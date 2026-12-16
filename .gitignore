@@ -1,0 +1,47 @@
+# Local credentials and private configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+*credentials*.json
+secrets*.json
+
+# Private hosting metadata
+.openai/
+.vercel/
+.netlify/
+
+# Personal viewing-history exports and recovery snapshots
+GosterMovies-Backup-*.json
+GosterMovies-Recovery-*.json
+*film-archive*.json
+*watch-history*.json
+*backup*.json
+*recovery*.json
+personal-additions.json
+personal-*.json
+personal-updates.private.js
+# The tracked dist/personal-updates.js must remain an empty public template.
+
+# Artwork is referenced remotely
+dist/assets/posters/
+assets/posters/
+posters/
+
+# Local tools, research, and generated working files
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+scratch/
+research/
+test-fixtures/
+*.tmp
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,863 @@
+(() => {
+  'use strict';
+
+  const catalog = window.FILM_CATALOG || {};
+  const movies = Array.isArray(catalog.movies) ? catalog.movies : [];
+  const categories = Array.isArray(catalog.categories) ? catalog.categories : [];
+  const State = window.FilmArchiveState;
+  const Store = window.FilmArchiveStore;
+  const byId = new Map(movies.map(movie => [movie.id, movie]));
+  const categoryMap = new Map(categories.map(category => [category.id, category]));
+  const $ = id => document.getElementById(id);
+  const statusLabels = { unmarked: 'Not sorted yet', unwatched: 'Not watched', possible: 'Possibly watched', watched: 'Watched' };
+  const statusIcons = { unmarked: 'film', unwatched: 'circle', possible: 'maybe', watched: 'check' };
+  const reactions = [
+    { value: 'liked', short: 'Liked', label: 'Liked it', icon: 'like' },
+    { value: 'okay', short: 'Okay', label: 'It was okay', icon: 'okay' },
+    { value: 'disliked', short: 'Disliked', label: 'Didn’t like it', icon: 'dislike' }
+  ];
+  const shelfCopy = {
+    all: ['YOUR MOVIE LIBRARY', 'Your collection.', 'Every story has its place. Keep what you’ve seen, what sounds familiar, and what’s next on separate shelves.'],
+    watched: ['THE STORIES YOU KNOW', 'Watched.', 'The films you’ve already seen. A quick reaction helps the next recommendation feel more like you.'],
+    possible: ['A FAMILIAR FEELING', 'Possibly watched.', 'You remember something. Open a cover for the setup, the cast, and a few details that might bring it back.'],
+    unwatched: ['SOMETHING FOR TONIGHT', 'Not watched.', 'Films you’ve confirmed you haven’t seen. Save the promising ones for another night.'],
+    unmarked: ['PUT A NAME TO THE MEMORY', 'Not sorted yet.', 'These films haven’t been checked yet. Use the covers and story reminders to place each one.'],
+    watchlist: ['FOR ANOTHER NIGHT', 'Your watchlist.', 'The films you’ve saved for later, including any you want to revisit.'],
+    new: ['MORE OF YOUR KIND OF MYSTERY', 'New discoveries.', 'More mysteries, clever investigations, and adventures selected around your favourites, now including TV shows.']
+  };
+  const shelfHints = {
+    watched: 'Confirmed seen. Add a reaction whenever you remember.',
+    possible: 'Familiar, but you’re not quite sure.',
+    unwatched: 'You’ve confirmed these are still to watch.',
+    unmarked: 'An unchecked film is still an open question.'
+  };
+  const view = { shelf: 'all', category: 'all', type: 'all', reaction: 'all', sort: 'for-you', query: '', detailed: false };
+  const personalUpdates = Array.isArray(window.GOSTER_CONFIRMED_UPDATES) ? window.GOSTER_CONFIRMED_UPDATES : [];
+  const personalNotes = new Map(personalUpdates.flatMap(batch => (batch.entries || []).filter(entry => entry.note).map(entry => [entry.id, entry.note])));
+  const cards = new Map();
+  const searchIndex = new Map();
+  let store;
+  let saved;
+  let state;
+  let visibleIds = [];
+  let renderKey = '';
+  let activeFilm = null;
+  let ratingsRevealed = false;
+  let filmSequence = [];
+  let pendingImport = null;
+  let pendingAppliedUpdates = [];
+  let importMode = 'import';
+  let recoveryCopies = [];
+  let undoAction = null;
+  let toastTimer = 0;
+  let announcementTimer = 0;
+  let migrated = false;
+  let migrationDismissed = false;
+
+  function normalized(value) {
+    return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function button(className, label) {
+    const node = el('button', className, label);
+    node.type = 'button';
+    return node;
+  }
+
+  function svg(name) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    node.classList.add('icon');
+    node.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#i-' + name);
+    node.append(use);
+    return node;
+  }
+
+  function safeLink(node, value) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'https:') throw new Error('Invalid link');
+      node.href = url.href;
+      node.hidden = false;
+    } catch (_) {
+      node.removeAttribute('href');
+      node.hidden = true;
+    }
+  }
+
+  function primewireURL(movie) {
+    return 'https://primewire.channel/filter?' + (movie.type === 'series' ? '' : 'type=movie&') + 's=' + encodeURIComponent(movie.title);
+  }
+
+  function poster(movie, eager = false) {
+    const fragment = document.createDocumentFragment();
+    const fallback = el('div', 'poster-fallback');
+    fallback.setAttribute('aria-hidden', 'true');
+    fallback.append(svg('film'), el('strong', '', movie.title), el('span', '', String(movie.year)), el('small', '', 'Cover unavailable'));
+    fragment.append(fallback);
+    if (movie.poster) {
+      const image = el('img', 'poster-image');
+      image.src = movie.poster;
+      image.alt = movie.title + ' (' + movie.year + ') poster';
+      image.width = 400;
+      image.height = 600;
+      image.loading = eager ? 'eager' : 'lazy';
+      image.decoding = 'async';
+      image.referrerPolicy = 'no-referrer';
+      if (movie.posterFit === 'contain') image.classList.add('poster-contain');
+      image.addEventListener('error', () => image.remove(), { once: true });
+      fragment.append(image);
+    }
+    return fragment;
+  }
+
+  function ratingButtons(movie, full = false) {
+    return reactions.map(reaction => {
+      const node = button('rating-control');
+      node.dataset.action = 'rating';
+      node.dataset.movieId = movie.id;
+      node.dataset.rating = reaction.value;
+      node.setAttribute('aria-label', movie.title + ', ' + reaction.label);
+      node.setAttribute('aria-pressed', 'false');
+      node.title = reaction.label;
+      node.append(svg(reaction.icon), el('span', '', full ? reaction.label : reaction.short));
+      return node;
+    });
+  }
+
+  function createCard(movie, index) {
+    const node = el('li', 'movie-card');
+    node.dataset.movieId = movie.id;
+    const artwork = el('div', 'poster-wrap');
+    const open = button('poster-button');
+    open.dataset.action = 'details';
+    open.dataset.movieId = movie.id;
+    open.setAttribute('aria-label', 'View ' + movie.title + ' (' + movie.year + ') story details');
+    open.append(poster(movie, index < 4), el('span', 'poster-gradient'));
+    const openLabel = el('span', 'poster-view-label');
+    openLabel.append(svg('info'), document.createTextNode('Story & memory cues'));
+    open.append(openLabel);
+    const badge = el('span', 'poster-status');
+    badge.setAttribute('aria-hidden', 'true');
+    const bookmark = button('bookmark-button');
+    bookmark.dataset.action = 'watchlist';
+    bookmark.dataset.movieId = movie.id;
+    bookmark.setAttribute('aria-label', movie.title + ', save to watchlist');
+    bookmark.append(svg('bookmark'));
+    artwork.append(open, badge, bookmark);
+    if (movie.added) artwork.append(el('span', 'new-badge', 'NEW ADDITION'));
+
+    const body = el('div', 'card-body');
+    const heading = el('div', 'card-heading');
+    heading.append(el('h3', 'movie-title', movie.title), el('span', 'movie-year', String(movie.year)));
+    if (movie.type === 'series') heading.append(el('span', 'movie-format', 'TV show'));
+    const cast = el('p', 'movie-cast', (movie.cast || []).slice(0, 3).join(' · '));
+    const description = el('p', 'movie-description', movie.description || '');
+    const cues = el('div', 'card-cues');
+    for (const cue of movie.recognition || []) cues.append(el('span', '', cue));
+    const story = button('card-story', 'Story details');
+    story.dataset.action = 'details';
+    story.dataset.movieId = movie.id;
+    story.setAttribute('aria-label', 'Read ' + movie.title + ' story details');
+    story.append(svg('next'));
+    body.append(heading, cast);
+    const personalNote = el('p', 'personal-note');
+    body.append(personalNote);
+    body.append(description, cues, story);
+
+    const bottom = el('div', 'card-bottom');
+    const field = el('label', 'status-select select-field');
+    const select = el('select');
+    select.dataset.action = 'status';
+    select.dataset.movieId = movie.id;
+    select.setAttribute('aria-label', movie.title + ' (' + movie.year + '), viewing status');
+    for (const [value, label] of Object.entries(statusLabels)) {
+      const option = el('option', '', label);
+      option.value = value;
+      select.append(option);
+    }
+    field.append(select, svg('chevron'));
+    const ratings = el('div', 'rating-controls');
+    ratings.setAttribute('role', 'group');
+    ratings.setAttribute('aria-label', 'Your reaction to ' + movie.title);
+    const ratingControls = ratingButtons(movie);
+    ratings.append(...ratingControls);
+    const search = el('a', 'primewire-link');
+    search.href = primewireURL(movie);
+    search.target = '_blank';
+    search.rel = 'noopener noreferrer';
+    search.setAttribute('aria-label', 'Search for ' + movie.title + ' (' + movie.year + ') on PrimeWire, opens a new tab');
+    search.append(svg('search'), document.createTextNode('Search on PrimeWire'));
+    bottom.append(field, ratings, search);
+    node.append(artwork, body, bottom);
+    return { node, badge, bookmark, select, field, ratings, ratingControls, personalNote };
+  }
+
+  function updateCard(movie) {
+    const card = cards.get(movie.id);
+    const entry = state[movie.id];
+    card.node.dataset.status = entry.status;
+    card.personalNote.textContent = entry.note ?? personalNotes.get(movie.id) ?? '';
+    card.personalNote.hidden = true;
+    card.select.value = entry.status;
+    card.field.dataset.status = entry.status;
+    card.badge.dataset.status = entry.status;
+    card.badge.hidden = entry.status === 'unmarked';
+    card.badge.replaceChildren(svg(statusIcons[entry.status]), document.createTextNode(statusLabels[entry.status]));
+    card.bookmark.setAttribute('aria-pressed', String(entry.watchlist));
+    card.bookmark.setAttribute('aria-label', movie.title + (entry.watchlist ? ', remove from watchlist' : ', save to watchlist'));
+    card.bookmark.title = entry.watchlist ? 'Remove from watchlist' : 'Save for later';
+    card.ratings.hidden = true;
+    for (const control of card.ratingControls) {
+      control.setAttribute('aria-pressed', String(entry.status === 'watched' && entry.rating === control.dataset.rating));
+    }
+  }
+
+  function adopt(result) {
+    saved = result;
+    state = result.state;
+  }
+
+  // Editorial ordering supports the user's tastes; these are not public review scores.
+  const curatedIds = [
+    'national-treasure-2004', 'the-mummy-1999', 'sherlock-2010-series',
+    'the-mentalist-2008-series', 'white-collar-2009-series', 'better-call-saul-2015-series',
+    'national-treasure-book-of-secrets-2007', 'the-prestige-2006', 'the-game-1997',
+    'sneakers-1992', 'angels-demons-2009', 'the-da-vinci-code-2006',
+    'the-librarians-2014-series', 'the-night-manager-2016-series', 'hustle-2004-series',
+    'deceiver-1997', 'the-spanish-prisoner-1997', 'burn-notice-2007-series',
+    'numb3rs-2005-series', 'elementary-2012-series', 'the-adventures-of-tintin-2011',
+    'romancing-the-stone-1984', 'a-simple-plan-1998', 'memento-2000',
+    'the-usual-suspects-1995', 'the-illusionist-2006', 'the-sixth-sense-1999',
+    'shutter-island-2010', 'zodiac-2007', 'red-rock-west-1993',
+    'the-lookout-2007', 'the-ninth-gate-1999', 'sahara-2005', 'zero-effect-1998'
+  ];
+  const curatedRank = new Map(curatedIds.filter(id => byId.has(id)).map((id, index) => [id, curatedIds.length - index]));
+
+  // Broad editorial starting points, not review ratings. Every title receives a
+  // baseline; taste and the viewer's own reactions can move it above that group.
+  const editorialGroups = [
+    [40, `the-prestige-2006 se7en-1995 zodiac-2007 the-silence-of-the-lambs-1991
+      l-a-confidential-1997 memories-of-murder-2003 memento-2000 the-sixth-sense-1999
+      the-usual-suspects-1995 the-secret-in-their-eyes-2009 the-fugitive-1993
+      the-bourne-identity-2002 the-bourne-ultimatum-2007 michael-clayton-2007
+      inside-man-2006 the-departed-2006 collateral-2004 heat-1995 rear-window-1954
+      the-truman-show-1998 stand-by-me-1986 the-grand-budapest-hotel-2014 knives-out-2019
+      prisoners-2013 mystic-river-2003 no-country-for-old-men-2007 fargo-1996
+      the-conversation-1974 the-insider-1999 hot-fuzz-2007 the-nice-guys-2016 in-bruges-2008
+      raiders-of-the-lost-ark-1981 indiana-jones-and-the-last-crusade-1989
+      breaking-bad-2008-series better-call-saul-2015-series the-night-of-2016-series`],
+    [32, `insomnia-2002 a-history-of-violence-2005 wind-river-2017 the-dry-2020
+      winter-s-bone-2010 the-name-of-the-rose-1986 the-others-2001 the-illusionist-2006
+      the-mummy-1999 dirty-pretty-things-2002 gone-baby-gone-2007 manhunter-1986
+      the-girl-with-the-dragon-tattoo-2009 the-girl-with-the-dragon-tattoo-2011
+      primal-fear-1996 shutter-island-2010 the-game-1997 fight-club-1999
+      the-talented-mr-ripley-1999 unbreakable-2000 gone-girl-2014 the-bourne-supremacy-2004
+      the-ghost-writer-2010 brick-2005 the-kid-detective-2020 the-vast-of-night-2019 searching-2018
+      a-simple-plan-1998 red-rock-west-1993 breakdown-1997 the-lookout-2007 lantana-2001
+      insomnia-1997 marshland-2014 blood-simple-1984 the-devil-s-backbone-2001
+      the-orphanage-2007 dark-city-1998 tell-no-one-2006 mother-2009 the-chaser-2008
+      devil-in-a-blue-dress-1995 the-interview-1998 zero-effect-1998 presumed-innocent-1990
+      timecrimes-2007 the-last-seduction-1994 the-spanish-prisoner-1997 sneakers-1992
+      breach-2007 the-constant-gardener-2005 blow-out-1981 the-parallax-view-1974
+      ronin-1998 kiss-kiss-bang-bang-2005 shallow-grave-1994 matchstick-men-2003 bound-1996
+      before-the-devil-knows-you-re-dead-2007 sherlock-2010-series the-mentalist-2008-series
+      white-collar-2009-series the-night-manager-2016-series hustle-2004-series
+      romancing-the-stone-1984 the-adventures-of-tintin-2011 the-mask-of-zorro-1998`],
+    [19, `the-night-listener-2006 the-mothman-prophecies-2002 the-ice-harvest-2005
+      disappearance-at-clifton-hill-2019 cold-weather-2010 the-village-2004 hold-the-dark-2018
+      the-ninth-gate-1999 eyes-wide-shut-1999 from-hell-2001 as-above-so-below-2014
+      hannibal-2001 8mm-1999 the-black-dahlia-2006 the-cell-2000 the-machinist-2004
+      the-butterfly-effect-2004 the-jacket-2005 donnie-darko-2001 the-lovely-bones-2009
+      the-beach-2000 the-chambermaid-lynn-2014 the-double-2013 cure-1997 blue-velvet-1986
+      the-salton-sea-2002 angel-heart-1987 the-wicker-man-1973 the-empty-man-2020
+      in-the-mouth-of-madness-1994 the-nameless-1999 in-the-electric-mist-2009
+      jacob-s-ladder-1990 mulholland-drive-2001 lost-highway-1997 session-9-2001
+      triangle-2009 the-thirteenth-floor-1999 the-brothers-bloom-2008 da-vinci-s-demons-2013-series`],
+    [12, `the-vanishing-1993 the-frozen-ground-2013 inferno-2016 the-oxford-murders-2008
+      crimson-rivers-ii-2004 the-order-2003 the-skulls-2000 stigmata-1999 end-of-days-1999
+      taking-lives-2004 along-came-a-spider-2001 twisted-2004 the-little-things-2021
+      the-general-s-daughter-1999 the-watcher-2000 untraceable-2008 gothika-2003
+      the-forgotten-2004 the-number-23-2007 before-i-go-to-sleep-2014 the-devil-s-own-1997
+      the-lake-house-2006 the-life-of-david-gale-2003 the-lost-symbol-2021-series
+      indiana-jones-and-the-kingdom-of-the-crystal-skull-2008
+      indiana-jones-and-the-dial-of-destiny-2023 uncharted-2022
+      lara-croft-tomb-raider-2001 lara-croft-tomb-raider-the-cradle-of-life-2003`]
+  ];
+  const editorialBaseline = new Map(movies.map(movie => [movie.id, 25]));
+  for (const [weight, ids] of editorialGroups) {
+    for (const id of ids.trim().split(/\s+/)) if (byId.has(id)) editorialBaseline.set(id, weight);
+  }
+
+  function personalOrdering() {
+    const themes = new Map(categories.map(category => [category.id, { total: 0, count: 0 }]));
+    for (const movie of movies) {
+      const entry = state[movie.id];
+      if (entry.status !== 'watched' || !entry.rating) continue;
+      const theme = themes.get(movie.category);
+      if (!theme) continue;
+      theme.total += entry.rating === 'liked' ? 1 : entry.rating === 'okay' ? 0.15 : -0.75;
+      theme.count++;
+    }
+    const scores = new Map();
+    for (const movie of movies) {
+      const entry = state[movie.id];
+      const theme = themes.get(movie.category);
+      const affinity = theme?.count ? (theme.total / theme.count) * (theme.count / (theme.count + 2)) : 0;
+      let score = editorialBaseline.get(movie.id) + (curatedRank.get(movie.id) || 0) * 0.3 + affinity * 26;
+      if (movie.type !== 'series' && movie.year >= 1990 && movie.year <= 2010) score += 4;
+      if (entry.watchlist) score += 6;
+      if (entry.status === 'watched') {
+        score += entry.rating === 'liked' ? 600 : entry.rating === 'okay' ? 100 : entry.rating === 'disliked' ? -300 : 200;
+        if (entry.rating === 'liked' && /all-time|favourite|favorite/i.test(entry.note || '')) score += 200;
+        else if (entry.rating === 'liked' && /loved/i.test(entry.note || '')) score += 100;
+      }
+      scores.set(movie.id, score);
+    }
+    return scores;
+  }
+
+  function filteredMovies() {
+    const words = normalized(view.query.trim()).split(/\s+/).filter(Boolean);
+    const result = movies.filter(movie => {
+      const entry = state[movie.id];
+      const shelfMatch = view.shelf === 'all'
+        || view.shelf === entry.status
+        || (view.shelf === 'watchlist' && entry.watchlist)
+        || (view.shelf === 'new' && movie.added);
+      return shelfMatch
+        && (view.category === 'all' || view.category === movie.category)
+        && (view.type === 'all' || view.type === (movie.type || 'movie'))
+        && (view.reaction === 'all' || (entry.status === 'watched' && entry.rating === view.reaction))
+        && words.every(word => searchIndex.get(movie.id).includes(word));
+    });
+    if (view.sort === 'for-you') { const ranks = personalOrdering(); result.sort((a, b) => ranks.get(b.id) - ranks.get(a.id) || a.title.localeCompare(b.title) || b.year - a.year); }
+    if (view.sort === 'title') result.sort((a, b) => a.title.localeCompare(b.title));
+    if (view.sort === 'newest') result.sort((a, b) => b.year - a.year || a.title.localeCompare(b.title));
+    if (view.sort === 'oldest') result.sort((a, b) => a.year - b.year || a.title.localeCompare(b.title));
+    return result;
+  }
+
+  function render({ retainFocus = false, announce = false } = {}) {
+    const focused = retainFocus ? document.activeElement : null;
+    const focusId = focused?.dataset?.movieId;
+    const focusAction = focused?.dataset?.action;
+    const focusRating = focused?.dataset?.rating;
+    const oldIndex = focusId ? visibleIds.indexOf(focusId) : -1;
+    const counts = State.counts(state);
+    counts.new = movies.filter(movie => movie.added).length;
+    for (const node of document.querySelectorAll('[data-count]')) node.textContent = String(counts[node.dataset.count] || 0);
+    for (const node of $('shelfNav').querySelectorAll('[data-shelf]')) {
+      const active = node.dataset.shelf === view.shelf;
+      node.classList.toggle('active', active);
+      if (active) node.setAttribute('aria-current', 'page');
+      else node.removeAttribute('aria-current');
+    }
+    const copy = shelfCopy[view.shelf];
+    $('pageEyebrow').textContent = copy[0];
+    $('pageTitle').textContent = copy[1];
+    $('pageDescription').textContent = copy[2];
+    $('totalCount').textContent = String(movies.length);
+    $('clearSearch').hidden = !view.query;
+    $('clearFilters').hidden = !view.query && view.category === 'all' && view.reaction === 'all' && view.type === 'all';
+    $('typeFilter').value = view.type;
+    $('categoryFilter').value = view.category;
+    $('reactionFilter').value = view.reaction;
+    $('filmSort').value = view.sort;
+    $('gridView').setAttribute('aria-pressed', String(!view.detailed));
+    $('listView').setAttribute('aria-pressed', String(view.detailed));
+    $('collection').classList.toggle('detailed', view.detailed);
+    $('saveStatus').textContent = saved.canSave ? 'Saved in this browser' : 'Export to keep your changes';
+    $('saveStatus').closest('.saved-indicator').classList.toggle('is-warning', !saved.canSave);
+    $('storageWarning').hidden = !saved.warning;
+    $('storageWarning').textContent = saved.warning || '';
+    $('historyNotice').hidden = !saved.notice || saved.notice === 'Change saved.' || (migrated && !migrationDismissed);
+    $('historyNotice').textContent = saved.notice || '';
+    $('restoreList').hidden = !saved.restoreAvailable;
+    $('recoveryExport').hidden = saved.canSave;
+    $('migrationNotice').hidden = !migrated || migrationDismissed;
+    if (migrated && !migrationDismissed) {
+      $('migrationNotice').querySelector('span').textContent = 'Your existing history was loaded: ' + counts.watched + ' watched, ' + counts.watchlist + ' on your watchlist. The original saved copy is still available.';
+    }
+    for (const movie of movies) updateCard(movie);
+    const displayed = filteredMovies();
+    const grouped = view.shelf === 'all';
+    const sections = grouped
+      ? ['watched', 'possible', 'unwatched', 'unmarked'].map(status => ({ status, films: displayed.filter(movie => state[movie.id].status === status) }))
+      : [{ status: view.shelf, films: displayed }];
+    const hasFilter = Boolean(view.query || view.category !== 'all' || view.reaction !== 'all' || view.type !== 'all');
+    const nextKey = JSON.stringify([view.shelf, hasFilter, sections.map(section => [section.status, section.films.map(movie => movie.id)])]);
+    visibleIds = sections.flatMap(section => section.films.map(movie => movie.id));
+    if (nextKey !== renderKey) {
+      const fragment = document.createDocumentFragment();
+      for (const section of sections) {
+        if (!section.films.length && (!grouped || hasFilter)) continue;
+        const wrapper = el('section', 'shelf-section');
+        wrapper.dataset.status = section.status;
+        if (grouped) {
+          const heading = el('div', 'shelf-heading');
+          const icon = el('span', 'shelf-icon');
+          icon.append(svg(statusIcons[section.status]));
+          const text = el('div');
+          const title = el('h2', '', statusLabels[section.status]);
+          title.append(el('span', 'section-count', String(section.films.length)));
+          text.append(title, el('p', '', shelfHints[section.status]));
+          heading.append(icon, text);
+          wrapper.append(heading);
+        }
+        if (section.films.length) {
+          const grid = el('ul', 'movie-grid');
+          grid.setAttribute('aria-label', statusLabels[section.status] || shelfCopy[view.shelf][1].replace(/\.$/, ''));
+          for (const movie of section.films) grid.append(cards.get(movie.id).node);
+          wrapper.append(grid);
+        } else {
+          const emptyCopy = {
+            watched: 'Mark a film Watched to start building your history.',
+            possible: 'Choose Possibly watched when a title sounds familiar.',
+            unwatched: 'Choose Not watched for a film you know you haven’t seen.',
+            unmarked: 'Every film has a place. Nice and organized.'
+          };
+          wrapper.append(el('p', 'shelf-empty', emptyCopy[section.status]));
+        }
+        fragment.append(wrapper);
+      }
+      $('collection').replaceChildren(fragment);
+      renderKey = nextKey;
+    }
+    const shownCounts = State.counts(Object.fromEntries(displayed.map(movie => [movie.id, state[movie.id]])));
+    $('resultsCount').textContent = displayed.length + ' ' + (displayed.length === 1 ? 'title' : 'titles') + (view.shelf === 'all' ? ' · ' + shownCounts.watched + ' watched · ' + shownCounts.possible + ' possibly watched' : '');
+    $('emptyState').hidden = displayed.length > 0 || (grouped && !hasFilter);
+    if (!displayed.length) {
+      $('emptyTitle').textContent = hasFilter ? 'No matching films.' : 'Nothing on this shelf yet.';
+      $('emptyDescription').textContent = hasFilter
+        ? 'Try a different title, actor, story detail, or filter.'
+        : view.shelf === 'watchlist' ? 'Tap the bookmark on a cover to save it for later.'
+        : view.shelf === 'possible' ? 'Choose Possibly watched on any film that sounds familiar.'
+        : view.shelf === 'unwatched' ? 'Choose Not watched on films you know you haven’t seen. Unchecked films stay under Not sorted yet.'
+        : 'Choose a viewing status on a film to place it here.';
+    }
+    if (retainFocus && focusId && focusAction && !focused.isConnected) {
+      const nextId = visibleIds.includes(focusId) ? focusId : visibleIds[Math.min(Math.max(oldIndex, 0), visibleIds.length - 1)];
+      let selector = '[data-action="' + focusAction + '"]';
+      if (focusRating) selector += '[data-rating="' + focusRating + '"]';
+      const target = nextId && cards.get(nextId)?.node.querySelector(selector);
+      (target || $('filmSearch')).focus({ preventScroll: true });
+    }
+    if (activeFilm && $('filmDialog').open) updateFilmState();
+    if (announce) {
+      clearTimeout(announcementTimer);
+      announcementTimer = setTimeout(() => {
+        $('resultAnnouncement').textContent = displayed.length + ' titles shown. ' + shownCounts.watched + ' watched, ' + shownCounts.possible + ' possibly watched.';
+      }, 180);
+    }
+  }
+
+  function changeMovie(id, patch, message) {
+    if (!state[id]) return;
+    const before = Object.fromEntries(Object.keys(patch).map(key => [key, state[id][key]]));
+    adopt(store.change(id, patch));
+    render({ retainFocus: true, announce: true });
+    toast(message + (saved.canSave ? '' : ' Export a backup to keep this change.'), () => {
+      adopt(store.change(id, before));
+      render({ retainFocus: true, announce: true });
+      toast('Change undone.' + (saved.canSave ? '' : ' This tab is not saving to your browser.'));
+    });
+  }
+
+  function setStatus(id, status) {
+    if (!Object.hasOwn(statusLabels, status)) return;
+    changeMovie(id, { status }, byId.get(id).title + ' → ' + statusLabels[status] + '.');
+  }
+
+  function toggleWatchlist(id) {
+    if (!state[id]) return;
+    const next = !state[id].watchlist;
+    changeMovie(id, { watchlist: next }, byId.get(id).title + (next ? ' saved for later.' : ' removed from your watchlist.'));
+  }
+
+  function toggleRating(id, rating) {
+    if (!state[id] || !reactions.some(reaction => reaction.value === rating)) return;
+    const next = state[id].rating === rating ? null : rating;
+    const patch = { rating: next };
+    if (next) patch.status = 'watched';
+    changeMovie(id, patch, next ? 'Reaction saved for ' + byId.get(id).title + '.' : 'Reaction cleared for ' + byId.get(id).title + '.');
+  }
+
+  function toast(message, undo = null) {
+    clearTimeout(toastTimer);
+    undoAction = undo;
+    $('toastMessage').textContent = message;
+    $('toastUndo').hidden = !undo;
+    $('toast').hidden = false;
+    toastTimer = setTimeout(hideToast, undo ? 9000 : 6500);
+  }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    $('toast').hidden = true;
+    undoAction = null;
+  }
+
+  function openDialog(dialog) {
+    $('toolsMenu').open = false;
+    hideToast();
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function openFilm(id, keepSequence = false) {
+    const movie = byId.get(id);
+    if (!movie) return;
+    if (!keepSequence) filmSequence = visibleIds.includes(id) ? [...visibleIds] : [id];
+    activeFilm = id;
+    ratingsRevealed = false;
+    $('detailPoster').replaceChildren(poster(movie, true));
+    $('detailTheme').textContent = categoryMap.get(movie.category)?.name || '';
+    $('filmTitle').textContent = movie.title;
+    $('detailMeta').textContent = movie.year + (movie.type === 'series' ? ' · TV show' : ' · Movie') + ' · ' + (movie.cast || []).join(' · ');
+    let note = $('filmPersonalNote');
+    if (!note) { note = el('p', 'personal-note'); note.id = 'filmPersonalNote'; $('detailMeta').after(note); }
+    note.textContent = state[movie.id].note ?? personalNotes.get(movie.id) ?? '';
+    note.hidden = true;
+    $('detailDescription').textContent = movie.description || '';
+    $('detailCues').replaceChildren(...(movie.recognition || []).map(cue => el('span', '', cue)));
+    $('detailRatings').replaceChildren(...ratingButtons(movie, true));
+    $('detailPrimewire').href = primewireURL(movie);
+    safeLink($('filmSource'), movie.descriptionSource || movie.source);
+    safeLink($('posterSource'), movie.posterSource || movie.source);
+    updateFilmState();
+    openDialog($('filmDialog'));
+  }
+
+  function updateFilmState() {
+    const entry = state[activeFilm];
+    if (!entry) return;
+    $('detailStatus').value = entry.status;
+    for (const control of document.querySelectorAll('[data-detail-status]')) control.setAttribute('aria-pressed', String(control.dataset.detailStatus === entry.status));
+    $('detailStatus').closest('.detail-status-block').dataset.status = entry.status;
+    $('detailRatingBlock').hidden = entry.status !== 'watched' || !ratingsRevealed;
+    $('revealRatings').hidden = entry.status !== 'watched';
+    $('revealRatings').setAttribute('aria-expanded', String(ratingsRevealed));
+    $('revealRatings').textContent = ratingsRevealed ? 'Hide my rating' : 'Reveal my rating';
+    const note = $('filmPersonalNote');
+    if (note) { note.textContent = entry.note ?? personalNotes.get(activeFilm) ?? ''; note.hidden = !ratingsRevealed || !note.textContent; }
+    for (const control of $('detailRatings').querySelectorAll('[data-rating]')) {
+      control.setAttribute('aria-pressed', String(entry.status === 'watched' && entry.rating === control.dataset.rating));
+    }
+    $('detailWatchlist').setAttribute('aria-pressed', String(entry.watchlist));
+    $('detailWatchlist').querySelector('span').textContent = entry.watchlist ? 'Saved for later' : 'Save for later';
+    const index = filmSequence.indexOf(activeFilm);
+    $('detailPosition').textContent = (index + 1) + ' of ' + filmSequence.length + ' in this view';
+    $('previousFilm').disabled = index <= 0;
+    $('nextFilm').disabled = index >= filmSequence.length - 1;
+  }
+
+  function moveFilm(direction) {
+    const index = filmSequence.indexOf(activeFilm) + direction;
+    if (index >= 0 && index < filmSequence.length) {
+      openFilm(filmSequence[index], true);
+      $('filmDialog').scrollTop = 0;
+    }
+  }
+
+  function movieLine(movie) { return movie.title + ' (' + movie.year + (movie.type === 'series' ? ', TV show' : '') + ')'; }
+
+  function buildSummary() {
+    const watched = movies.filter(movie => state[movie.id].status === 'watched');
+    const possible = movies.filter(movie => state[movie.id].status === 'possible');
+    const unseen = movies.filter(movie => state[movie.id].status === 'unwatched');
+    const watchlist = movies.filter(movie => state[movie.id].watchlist);
+    const lines = ['Use this as my movie history for recommendations in this conversation.', '', 'CONFIRMED WATCHED (' + watched.length + '):'];
+    lines.push(...(watched.length ? watched.map(movie => '- ' + movieLine(movie)) : ['No films are currently confirmed watched.']));
+    for (const reaction of reactions) {
+      const matches = watched.filter(movie => state[movie.id].rating === reaction.value);
+      if (matches.length) lines.push('', reaction.label.toUpperCase() + ':', ...matches.map(movie => '- ' + movieLine(movie)));
+    }
+    if (possible.length) lines.push('', 'POSSIBLY WATCHED — STATUS UNCERTAIN (' + possible.length + '):', ...possible.map(movie => '- ' + movieLine(movie)));
+    if (unseen.length) lines.push('', 'CONFIRMED NOT WATCHED (' + unseen.length + '):', ...unseen.map(movie => '- ' + movieLine(movie)));
+    if (watchlist.length) lines.push('', 'WATCHLIST — SAVED FOR LATER (may include rewatches):', ...watchlist.map(movie => '- ' + movieLine(movie) + ' [' + statusLabels[state[movie.id].status] + ']'));
+    const notes = movies.filter(movie => (state[movie.id].note || personalNotes.has(movie.id)) && ['watched', 'possible'].includes(state[movie.id].status));
+    if (notes.length) lines.push('', 'MY NOTES:', ...notes.map(movie => '- ' + movieLine(movie) + ': ' + (state[movie.id].note ?? personalNotes.get(movie.id))));
+    lines.push('', 'Avoid recommending confirmed-watched films unless I ask to revisit them. Check with me before recommending something in Possibly watched. Films I have not sorted are unconfirmed; do not assume I have never seen them.', '', 'My interests: atmospheric mysteries, intelligent detectives, symbolism, secret societies, conspiracies, and plot twists. I tend to prefer the look and feel of films from about 1990–2010. Use my reactions above to refine the suggestions.', '', 'Copied from GosterMovies.');
+    return lines.join('\n');
+  }
+
+  function statChips(target, value) {
+    const counts = State.counts(value);
+    target.replaceChildren(...[
+      counts.watched + ' watched',
+      counts.possible + ' possibly watched',
+      counts.confirmedUnwatched + ' not watched',
+      counts.watchlist + ' on watchlist'
+    ].map(label => el('span', 'stat-chip', label)));
+  }
+
+  function openSummary() {
+    $('shareText').value = buildSummary();
+    statChips($('shareStats'), state);
+    $('copySummary').textContent = 'Copy for ChatGPT';
+    $('copyNote').textContent = 'Paste this list into ChatGPT to use your current history. Changes on this page do not automatically update your chat.';
+    openDialog($('shareDialog'));
+  }
+
+  function selectSummary() {
+    $('shareText').focus();
+    $('shareText').select();
+    $('shareText').setSelectionRange(0, $('shareText').value.length);
+  }
+
+  async function copySummary() {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText($('shareText').value);
+      $('copySummary').textContent = 'Copied';
+      $('copyNote').textContent = 'Copied. Paste it into your ChatGPT conversation.';
+    } catch (_) {
+      selectSummary();
+      $('copyNote').textContent = 'The text is selected. Use your device’s Copy command, then paste it into chat.';
+    }
+  }
+
+  function downloadJSON(value, filename) {
+    $('toolsMenu').open = false;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
+    const link = el('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  function exportBackup() {
+    const archive = State.archive(state, movies);
+    archive.appliedUpdates = [...(saved.appliedUpdates || [])];
+    downloadJSON(archive, 'GosterMovies-Backup-' + new Date().toISOString().slice(0, 10) + '.json');
+    toast('Backup download started. Keep the JSON file to restore your history.');
+  }
+
+  function exportRecovery() {
+    downloadJSON(store.rawBackup(), 'GosterMovies-Recovery-' + new Date().toISOString().slice(0, 10) + '.json');
+    toast('Recovery download started. It includes the saved archive copies available in this browser.');
+  }
+
+  function showImportPreview(nextState, mode, label, appliedUpdates = []) {
+    pendingImport = State.clone(nextState);
+    pendingAppliedUpdates = Array.isArray(appliedUpdates) ? appliedUpdates.filter(value => typeof value === 'string') : [];
+    importMode = mode;
+    $('importTitle').textContent = mode === 'import' ? 'Import this movie history?' : 'Restore this saved copy?';
+    const current = State.counts(state);
+    const next = State.counts(nextState);
+    $('importDescription').textContent = (label ? label + '. ' : '') + 'This replaces the current selections (' + current.watched + ' watched) with the history below (' + next.watched + ' watched). Your current list is kept as a restore point when browser saving is available.';
+    $('confirmImport').textContent = mode === 'import' ? 'Import history' : 'Restore this copy';
+    $('importNote').textContent = saved.canSave ? 'Preview only. Nothing changes until you choose the button below.' : 'Browser saving is blocked. This copy will work in this tab only; export a normal backup to keep it.';
+    statChips($('importPreview'), nextState);
+    if ($('recoveryDialog').open) $('recoveryDialog').close();
+    openDialog($('importDialog'));
+  }
+
+  async function readImport(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { toast('Choose a GosterMovies JSON backup under 2 MB.'); return; }
+    try {
+      const archive = JSON.parse(await file.text());
+      const parsed = State.parse(archive, movies);
+      showImportPreview(parsed, 'import', file.name, archive.appliedUpdates);
+    } catch (error) {
+      toast(error instanceof SyntaxError ? 'This file is not valid JSON. Your list has not changed.' : error.message || 'This backup could not be read. Your list has not changed.');
+    }
+  }
+
+  function confirmImport() {
+    if (!pendingImport) return;
+    adopt(store.replace(pendingImport, { appliedUpdates: pendingAppliedUpdates }));
+    pendingImport = null;
+    migrated = false;
+    $('importDialog').close();
+    render({ announce: true });
+    toast(saved.canSave ? (importMode === 'import' ? 'Movie history imported. The previous list is in saved copies.' : 'Saved copy restored. The previous list is in saved copies.') : 'History loaded into this tab. Export a backup before leaving.');
+  }
+
+  function showRecovery() {
+    recoveryCopies = store.copies();
+    $('savedCopies').replaceChildren();
+    for (const [index, copy] of recoveryCopies.entries()) {
+      const counts = State.counts(copy.state);
+      const row = el('section', 'recovery-copy');
+      const body = el('div');
+      body.append(el('h3', '', copy.label), el('p', '', counts.watched + ' watched · ' + counts.possible + ' possibly watched · ' + counts.watchlist + ' saved for later'));
+      if (copy.savedAt) {
+        const date = new Date(copy.savedAt);
+        if (Number.isFinite(date.getTime())) body.append(el('small', '', 'Saved ' + date.toLocaleString()));
+      }
+      const preview = button('button secondary', 'Preview');
+      preview.dataset.copyIndex = String(index);
+      row.append(body, preview);
+      $('savedCopies').append(row);
+    }
+    if (!recoveryCopies.length) $('savedCopies').append(el('p', 'shelf-empty', 'No readable saved copy was found in this browser. A backup from the browser where you checked the films can restore them here.'));
+    $('recoveryNote').textContent = 'Recovery data preserves the available raw archive copies for troubleshooting. Export a normal backup from the menu when your current list is correct.';
+    openDialog($('recoveryDialog'));
+  }
+
+  function undoLastImport() {
+    const copies = store.copies();
+    const previous = copies.find(copy => copy.key === 'stefan-film-archive:before-import:v2')
+      || copies.find(copy => copy.key === 'stefan-film-archive:before-import:v1');
+    if (previous) showImportPreview(previous.state, 'restore', previous.label, previous.appliedUpdates);
+    else toast('No previous import copy is available in this browser.');
+  }
+
+  function clearFilters(resetShelf = false) {
+    if (resetShelf) view.shelf = 'all';
+    view.query = '';
+    view.category = 'all';
+    view.type = 'all';
+    view.reaction = 'all';
+    $('filmSearch').value = '';
+    render({ announce: true });
+  }
+
+  function init() {
+    if (!State || !Store || !movies.length || byId.size !== movies.length) {
+      $('storageWarning').hidden = false;
+      $('storageWarning').textContent = 'The archive did not load completely. Reload the page before making changes. Your saved list has not been changed.';
+      $('resultsCount').textContent = 'Your saved history has not been opened.';
+      for (const control of document.querySelectorAll('button, input, select')) control.disabled = true;
+      return;
+    }
+    store = Store.create({
+      movies,
+      stateAPI: State,
+      storage: {
+        getItem: key => window.localStorage.getItem(key),
+        setItem: (key, value) => window.localStorage.setItem(key, value),
+        removeItem: key => window.localStorage.removeItem(key)
+      }
+    });
+    adopt(store.load());
+    migrated = saved.source === 'v1';
+    for (const batch of personalUpdates) {
+      try { adopt(store.applyConfirmed(batch.entries, batch.batchId)); }
+      catch (_) { saved.warning = (saved.warning ? saved.warning + ' ' : '') + 'A named-title update could not be applied. Your existing history is still loaded.'; }
+    }
+    for (const category of categories) {
+      const option = el('option', '', category.name);
+      option.value = category.id;
+      $('categoryFilter').append(option);
+    }
+    movies.forEach((movie, index) => {
+      cards.set(movie.id, createCard(movie, index));
+      searchIndex.set(movie.id, normalized([movie.title, movie.year, ...(movie.cast || []), movie.description, ...(movie.recognition || []), categoryMap.get(movie.category)?.name].join(' ')));
+    });
+    $('collection').addEventListener('click', event => {
+      const control = event.target.closest('button[data-action]');
+      if (!control) return;
+      const { action, movieId, rating } = control.dataset;
+      if (action === 'details') openFilm(movieId);
+      if (action === 'watchlist') toggleWatchlist(movieId);
+      if (action === 'rating') toggleRating(movieId, rating);
+    });
+    $('collection').addEventListener('change', event => {
+      const control = event.target.closest('select[data-action="status"]');
+      if (control) setStatus(control.dataset.movieId, control.value);
+    });
+    $('shelfNav').addEventListener('click', event => {
+      const control = event.target.closest('[data-shelf]');
+      if (!control) return;
+      view.shelf = control.dataset.shelf;
+      render({ announce: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+    $('filmSearch').addEventListener('input', event => { view.query = event.target.value; render({ announce: true }); });
+    $('filmSearch').addEventListener('keydown', event => {
+      if (event.key === 'Escape' && view.query) {
+        event.preventDefault();
+        view.query = '';
+        event.target.value = '';
+        render({ announce: true });
+      }
+    });
+    $('clearSearch').addEventListener('click', () => { view.query = ''; $('filmSearch').value = ''; render({ announce: true }); $('filmSearch').focus(); });
+    $('categoryFilter').addEventListener('change', event => { view.category = event.target.value; render({ announce: true }); });
+    $('typeFilter').addEventListener('change', event => { view.type = event.target.value; render({ announce: true }); });
+    $('reactionFilter').addEventListener('change', event => { view.reaction = event.target.value; render({ announce: true }); });
+    $('filmSort').addEventListener('change', event => { view.sort = event.target.value; render({ announce: true }); });
+    $('gridView').addEventListener('click', () => { view.detailed = false; render(); });
+    $('listView').addEventListener('click', () => { view.detailed = true; render(); });
+    $('clearFilters').addEventListener('click', () => clearFilters());
+    $('showAll').addEventListener('click', () => clearFilters(true));
+    $('homeLink').addEventListener('click', event => { event.preventDefault(); clearFilters(true); window.scrollTo({ top: 0, behavior: 'instant' }); });
+    $('shareList').addEventListener('click', openSummary);
+    $('copySummary').addEventListener('click', copySummary);
+    $('selectShareText').addEventListener('click', selectSummary);
+    $('detailStatus').addEventListener('change', event => setStatus(activeFilm, event.target.value));
+    $('detailStatusButtons')?.addEventListener('click', event => { const control = event.target.closest('[data-detail-status]'); if (control) setStatus(activeFilm, control.dataset.detailStatus); });
+    $('detailWatchlist').addEventListener('click', () => toggleWatchlist(activeFilm));
+    $('revealRatings').addEventListener('click', () => { ratingsRevealed = !ratingsRevealed; updateFilmState(); });
+    $('detailRatings').addEventListener('click', event => {
+      const control = event.target.closest('[data-rating]');
+      if (control) toggleRating(activeFilm, control.dataset.rating);
+    });
+    $('previousFilm').addEventListener('click', () => moveFilm(-1));
+    $('nextFilm').addEventListener('click', () => moveFilm(1));
+    $('filmDialog').addEventListener('close', () => { activeFilm = null; });
+    $('exportList').addEventListener('click', exportBackup);
+    $('importList').addEventListener('click', () => { $('toolsMenu').open = false; $('importFile').click(); });
+    $('importFile').addEventListener('change', readImport);
+    $('confirmImport').addEventListener('click', confirmImport);
+    $('importDialog').addEventListener('close', () => { pendingImport = null; });
+    $('restoreList').addEventListener('click', undoLastImport);
+    $('reviewCopies').addEventListener('click', showRecovery);
+    $('recoveryDownload').addEventListener('click', exportRecovery);
+    $('recoveryExport').addEventListener('click', exportRecovery);
+    $('savedCopies').addEventListener('click', event => {
+      const control = event.target.closest('[data-copy-index]');
+      if (!control) return;
+      const copy = recoveryCopies[Number(control.dataset.copyIndex)];
+      if (copy) showImportPreview(copy.state, 'recovery', copy.label, copy.appliedUpdates);
+    });
+    for (const id of ['aboutArchive', 'sidebarAbout', 'footerAbout']) $(id).addEventListener('click', () => openDialog($('aboutDialog')));
+    $('dismissMigration').addEventListener('click', () => { migrationDismissed = true; render(); });
+    $('toastUndo').addEventListener('click', () => { const action = undoAction; hideToast(); action?.(); });
+    $('dismissToast').addEventListener('click', hideToast);
+    for (const dialog of document.querySelectorAll('dialog')) {
+      for (const close of dialog.querySelectorAll('[data-close]')) close.addEventListener('click', () => dialog.close());
+      dialog.addEventListener('click', event => {
+        if (event.target !== dialog) return;
+        const bounds = dialog.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+      });
+    }
+    document.addEventListener('click', event => { if (!$('toolsMenu').contains(event.target)) $('toolsMenu').open = false; });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') $('toolsMenu').open = false;
+      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+      if (event.key === '/' && !typing && !document.querySelector('dialog[open]')) { event.preventDefault(); $('filmSearch').focus(); }
+      if ($('filmDialog').open && !document.body.classList.contains('tv-mode') && !typing && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        event.preventDefault();
+        moveFilm(event.key === 'ArrowLeft' ? -1 : 1);
+      }
+    });
+    window.addEventListener('storage', event => {
+      if (event.key !== null && !event.key.startsWith('stefan-film-archive:')) return;
+      hideToast();
+      adopt(store.externalChange(event.key, event.newValue));
+      render({ retainFocus: true, announce: true });
+    });
+    render();
+  }
+
+  init();
+})();
+
