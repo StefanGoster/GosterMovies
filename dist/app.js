@@ -17,6 +17,7 @@
     { value: 'disliked', short: 'Disliked', label: 'Didn’t like it', icon: 'dislike' }
   ];
   const shelfCopy = {
+    home: ['MAKE A NIGHT OF IT', 'Find your next story.', 'A few good places to get lost.'],
     all: ['YOUR MOVIE LIBRARY', 'Your collection.', 'Every story has its place. Keep what you’ve seen, what sounds familiar, and what’s next on separate shelves.'],
     watched: ['THE STORIES YOU KNOW', 'Watched.', 'The films you’ve already seen. A quick reaction helps the next recommendation feel more like you.'],
     possible: ['A FAMILIAR FEELING', 'Possibly watched.', 'You remember something. Open a cover for the setup, the cast, and a few details that might bring it back.'],
@@ -31,7 +32,7 @@
     unwatched: 'You’ve confirmed these are still to watch.',
     unmarked: 'An unchecked film is still an open question.'
   };
-  const view = { shelf: 'all', category: 'all', type: 'all', reaction: 'all', sort: 'for-you', query: '', detailed: false };
+  const view = { shelf: 'home', category: 'all', type: 'all', reaction: 'all', sort: 'for-you', query: '', detailed: false };
   const personalUpdates = Array.isArray(window.GOSTER_CONFIRMED_UPDATES) ? window.GOSTER_CONFIRMED_UPDATES : [];
   const personalNotes = new Map(personalUpdates.flatMap(batch => (batch.entries || []).filter(entry => entry.note).map(entry => [entry.id, entry.note])));
   const cards = new Map();
@@ -53,6 +54,10 @@
   let announcementTimer = 0;
   let migrated = false;
   let migrationDismissed = false;
+  let homeRenderKey = '';
+  let featuredId = null;
+  let homeFeaturePool = [];
+  const homeCards = new Map();
 
   function normalized(value) {
     return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -325,6 +330,197 @@
     return scores;
   }
 
+  function homeModel() {
+    const scores = personalOrdering();
+    const ordered = [...movies].sort((a, b) => scores.get(b.id) - scores.get(a.id) || a.title.localeCompare(b.title));
+    const discovery = ordered.filter(movie => ['unmarked', 'unwatched'].includes(state[movie.id].status));
+    const films = discovery.filter(movie => movie.type !== 'series');
+    const pool = (films.length ? films : discovery).slice(0, 24);
+    const feature = pool.find(movie => movie.id === featuredId) || pool[0] || ordered[0];
+    const readingPeople = new Set(['the-mentalist-2008-series', 'white-collar-2009-series', 'sherlock-2010-series', 'elementary-2012-series', 'hustle-2004-series', 'deceiver-1997', 'the-interview-1998', 'under-suspicion-2000', 'the-usual-suspects-1995', 'matchstick-men-2003', 'the-spanish-prisoner-1997', 'sneakers-1992', 'primal-fear-1996', 'the-prestige-2006']);
+    const rows = [
+      { id: 'watchlist', title: 'Saved for later', description: 'Your shortlist, ready when you are.', films: ordered.filter(movie => state[movie.id].watchlist).slice(0, 16) },
+      { id: 'tonight', title: 'Picked for tonight', description: 'A little mystery. A little escape.', films: discovery.filter(movie => movie.id !== feature?.id).slice(0, 12) },
+      { id: 'symbols', title: 'Follow the symbols', description: 'Hidden worlds, ancient clues, and one more door to open.', films: discovery.filter(movie => movie.category === 'symbols').slice(0, 12) },
+      { id: 'people', title: 'Everyone has a tell', description: 'Sharp minds, careful lies, and the details that give them away.', films: discovery.filter(movie => readingPeople.has(movie.id)).slice(0, 12) },
+      { id: 'atmosphere', title: 'Something feels off', description: 'Quiet places. Long shadows. Something beneath the surface.', films: discovery.filter(movie => movie.category === 'atmospheric').slice(0, 12) },
+      { id: 'series', title: 'Stay a little longer', description: 'A series to get into.', films: discovery.filter(movie => movie.type === 'series').slice(0, 12) },
+      { id: 'possible', title: 'Does this ring a bell?', description: 'The stories you might already know.', films: ordered.filter(movie => state[movie.id].status === 'possible').slice(0, 12) }
+    ].filter(row => row.films.length);
+    if (!discovery.length) rows.push({ id: 'revisit', title: 'From your watched library', description: 'A familiar story can still make a good night.', films: ordered.filter(movie => state[movie.id].status === 'watched').slice(0, 12) });
+    return { feature, pool, rows, discoveryCount: discovery.length };
+  }
+
+  function createHomeCard(movie, rowId) {
+    const node = el('li', 'movie-card home-card');
+    node.dataset.movieId = movie.id;
+    const artwork = el('div', 'poster-wrap');
+    const open = button('poster-button');
+    open.dataset.action = 'details';
+    open.dataset.movieId = movie.id;
+    open.setAttribute('aria-label', 'View ' + movie.title + ' (' + movie.year + ') story details');
+    open.append(poster(movie), el('span', 'poster-gradient'));
+    const badge = el('span', 'poster-status');
+    badge.setAttribute('aria-hidden', 'true');
+    const bookmark = button('bookmark-button');
+    bookmark.dataset.action = 'watchlist';
+    bookmark.dataset.movieId = movie.id;
+    bookmark.append(svg('bookmark'));
+    artwork.append(open, badge, bookmark);
+    const body = el('div', 'card-body');
+    const heading = el('div', 'card-heading');
+    heading.append(el('h3', 'movie-title', movie.title), el('span', 'movie-year', String(movie.year)));
+    if (movie.type === 'series') heading.append(el('span', 'movie-format', 'TV show'));
+    body.append(heading);
+    node.append(artwork, body);
+    const card = { node, bookmark, badge, movieId: movie.id };
+    homeCards.set(rowId + ':' + movie.id, card);
+    return card;
+  }
+
+  function createHomeHero(movie, discoveryCount) {
+    const hero = el('article', 'home-hero');
+    hero.dataset.movieId = movie.id;
+    hero.setAttribute('aria-labelledby', 'homeFeatureTitle');
+    const ambient = el('div', 'home-hero-ambient');
+    ambient.setAttribute('aria-hidden', 'true');
+    if (movie.poster) {
+      const image = el('img');
+      image.src = movie.poster;
+      image.alt = '';
+      image.referrerPolicy = 'no-referrer';
+      image.decoding = 'async';
+      image.addEventListener('error', () => image.remove(), { once: true });
+      ambient.append(image);
+    }
+    const copy = el('div', 'home-hero-copy');
+    const title = el('h1', '', movie.title);
+    title.id = 'homeFeatureTitle';
+    const actions = el('div', 'home-hero-actions');
+    const details = button('button primary', 'More details');
+    details.id = 'homeFeatureDetails';
+    details.dataset.action = 'details';
+    details.dataset.movieId = movie.id;
+    details.prepend(svg('info'));
+    const save = button('button secondary');
+    save.id = 'homeFeatureWatchlist';
+    save.dataset.action = 'watchlist';
+    save.dataset.movieId = movie.id;
+    save.append(svg('bookmark'), el('span', '', 'Save for later'));
+    const surprise = button('button secondary', 'Surprise me');
+    surprise.id = 'homeFeatureNext';
+    surprise.dataset.action = 'feature-next';
+    surprise.prepend(svg('next'));
+    surprise.disabled = homeFeaturePool.length < 2;
+    actions.append(details, save, surprise);
+    let description = movie.description || '';
+    if (description.length > 290) description = description.slice(0, 287).replace(/\s+\S*$/, '') + '…';
+    copy.append(el('p', 'home-eyebrow', discoveryCount ? 'TONIGHT, TAKE THE LONG WAY HOME' : 'FROM YOUR COLLECTION'), title,
+      el('p', 'home-hero-meta', movie.year + ' · ' + (movie.type === 'series' ? 'TV show' : 'Movie') + ' · ' + (categoryMap.get(movie.category)?.name || '')),
+      el('p', 'home-hero-description', description), actions);
+    const art = el('div', 'home-hero-art');
+    art.append(poster(movie, true));
+    hero.append(ambient, copy, art);
+    return hero;
+  }
+
+  function renderHome() {
+    const model = homeModel();
+    featuredId = model.feature?.id || null;
+    homeFeaturePool = model.pool;
+    const screen = $('homeScreen');
+    const focused = document.activeElement;
+    const oldFocus = screen.contains(focused) ? {
+      id: focused.id,
+      row: focused.closest('[data-row-id]')?.dataset.rowId,
+      movie: focused.dataset.movieId,
+      action: focused.dataset.action
+    } : null;
+    const key = JSON.stringify([featuredId, model.rows.map(row => [row.id, row.films.map(movie => movie.id)])]);
+    visibleIds = [...new Set([featuredId, ...model.rows.flatMap(row => row.films.map(movie => movie.id))].filter(Boolean))];
+    if (key !== homeRenderKey) {
+      const scrollPositions = new Map([...screen.querySelectorAll('.home-row')].map(row => [row.dataset.rowId, row.querySelector('.home-rail')?.scrollLeft || 0]));
+      const fragment = document.createDocumentFragment();
+      homeCards.clear();
+      if (model.feature) fragment.append(createHomeHero(model.feature, model.discoveryCount));
+      for (const row of model.rows) {
+        const section = el('section', 'home-row');
+        section.id = 'home-row-' + row.id;
+        section.dataset.homeRow = row.id;
+        section.dataset.rowId = row.id;
+        const heading = el('div', 'home-row-heading');
+        const copy = el('div');
+        const title = el('h2', '', row.title);
+        title.id = section.id + '-title';
+        copy.append(title, el('p', '', row.description));
+        const controls = el('div', 'home-row-controls');
+        const previous = button('icon-button');
+        const next = button('icon-button');
+        for (const [control, direction, icon] of [[previous, -1, 'back'], [next, 1, 'next']]) {
+          control.dataset.action = 'row-scroll';
+          control.dataset.direction = String(direction);
+          control.setAttribute('aria-label', (direction < 0 ? 'Previous' : 'Next') + ' titles in ' + row.title);
+          control.append(svg(icon));
+        }
+        controls.append(previous, next);
+        heading.append(copy, controls);
+        const rail = el('ul', 'home-rail');
+        rail.setAttribute('aria-labelledby', title.id);
+        for (const movie of row.films) rail.append(createHomeCard(movie, row.id).node);
+        section.append(heading, rail);
+        fragment.append(section);
+        const updateArrows = () => {
+          previous.disabled = rail.scrollLeft <= 2;
+          next.disabled = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 2;
+        };
+        rail.addEventListener('scroll', updateArrows, { passive: true });
+        requestAnimationFrame(() => { rail.scrollLeft = scrollPositions.get(row.id) || 0; updateArrows(); });
+      }
+      screen.replaceChildren(fragment);
+      homeRenderKey = key;
+    }
+    for (const card of homeCards.values()) {
+      const movie = byId.get(card.movieId);
+      const entry = state[card.movieId];
+      card.node.dataset.status = entry.status;
+      card.bookmark.setAttribute('aria-pressed', String(entry.watchlist));
+      card.bookmark.setAttribute('aria-label', movie.title + (entry.watchlist ? ', remove from watchlist' : ', save to watchlist'));
+      card.badge.hidden = entry.status === 'unmarked';
+      card.badge.dataset.status = entry.status;
+      card.badge.replaceChildren(svg(statusIcons[entry.status]), document.createTextNode(statusLabels[entry.status]));
+    }
+    const featureSave = $('homeFeatureWatchlist');
+    if (featureSave && featuredId) {
+      featureSave.setAttribute('aria-pressed', String(state[featuredId].watchlist));
+      featureSave.querySelector('span').textContent = state[featuredId].watchlist ? 'Saved for later' : 'Save for later';
+    }
+    if (oldFocus && !focused.isConnected) {
+      const row = oldFocus.row && $('home-row-' + oldFocus.row);
+      const target = (oldFocus.id && $(oldFocus.id)) || (row && [...row.querySelectorAll('[data-action]')].find(control => control.dataset.movieId === oldFocus.movie && control.dataset.action === oldFocus.action));
+      (target || $('homeFeatureDetails'))?.focus({ preventScroll: true });
+    }
+  }
+
+  function goHome() {
+    view.shelf = 'home';
+    view.query = '';
+    view.category = 'all';
+    view.type = 'all';
+    view.reaction = 'all';
+    $('filmSearch').value = '';
+    render({ announce: true });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    window.dispatchEvent(new CustomEvent('gostermovies:navigate', { detail: { home: true } }));
+  }
+
+  function surpriseFeature() {
+    const alternatives = homeFeaturePool.filter(movie => movie.id !== featuredId);
+    if (!alternatives.length) return;
+    featuredId = alternatives[Math.floor(Math.random() * alternatives.length)].id;
+    render({ retainFocus: true });
+    $('resultAnnouncement').textContent = 'Tonight’s feature: ' + byId.get(featuredId).title + '. Open More details for the story.';
+  }
+
   function filteredMovies() {
     const words = normalized(view.query.trim()).split(/\s+/).filter(Boolean);
     const result = movies.filter(movie => {
@@ -388,6 +584,16 @@
       $('migrationNotice').querySelector('span').textContent = 'Your existing history was loaded: ' + counts.watched + ' watched, ' + counts.watchlist + ' on your watchlist. The original saved copy is still available.';
     }
     for (const movie of movies) updateCard(movie);
+    const home = view.shelf === 'home';
+    $('homeScreen').hidden = !home;
+    $('libraryScreen').hidden = home;
+    document.body.classList.toggle('home-view', home);
+    if (home) {
+      renderHome();
+      if (activeFilm && $('filmDialog').open) updateFilmState();
+      if (announce) $('resultAnnouncement').textContent = 'Home. Featured: ' + (byId.get(featuredId)?.title || 'your collection') + '. Recommendations and your saved shelves follow.';
+      return;
+    }
     const displayed = filteredMovies();
     const grouped = view.shelf === 'all';
     const sections = grouped
@@ -772,14 +978,32 @@
       const control = event.target.closest('select[data-action="status"]');
       if (control) setStatus(control.dataset.movieId, control.value);
     });
+    $('homeScreen').addEventListener('click', event => {
+      const control = event.target.closest('button[data-action]');
+      if (!control) return;
+      const { action, movieId } = control.dataset;
+      if (action === 'details') openFilm(movieId);
+      if (action === 'watchlist') toggleWatchlist(movieId);
+      if (action === 'feature-next') surpriseFeature();
+      if (action === 'row-scroll') {
+        const rail = control.closest('.home-row').querySelector('.home-rail');
+        rail.scrollBy({ left: Number(control.dataset.direction) * rail.clientWidth * 0.85, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      }
+    });
     $('shelfNav').addEventListener('click', event => {
       const control = event.target.closest('[data-shelf]');
       if (!control) return;
+      if (control.dataset.shelf === 'home') { goHome(); return; }
       view.shelf = control.dataset.shelf;
       render({ announce: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
+      window.dispatchEvent(new CustomEvent('gostermovies:navigate', { detail: { home: false } }));
     });
-    $('filmSearch').addEventListener('input', event => { view.query = event.target.value; render({ announce: true }); });
+    $('filmSearch').addEventListener('input', event => {
+      view.query = event.target.value;
+      if (view.shelf === 'home' && view.query.trim()) view.shelf = 'all';
+      render({ announce: true });
+    });
     $('filmSearch').addEventListener('keydown', event => {
       if (event.key === 'Escape' && view.query) {
         event.preventDefault();
@@ -797,7 +1021,7 @@
     $('listView').addEventListener('click', () => { view.detailed = true; render(); });
     $('clearFilters').addEventListener('click', () => clearFilters());
     $('showAll').addEventListener('click', () => clearFilters(true));
-    $('homeLink').addEventListener('click', event => { event.preventDefault(); clearFilters(true); window.scrollTo({ top: 0, behavior: 'instant' }); });
+    $('homeLink').addEventListener('click', event => { event.preventDefault(); goHome(); });
     $('shareList').addEventListener('click', openSummary);
     $('copySummary').addEventListener('click', copySummary);
     $('selectShareText').addEventListener('click', selectSummary);
@@ -855,6 +1079,7 @@
       adopt(store.externalChange(event.key, event.newValue));
       render({ retainFocus: true, announce: true });
     });
+    window.GosterMoviesNavigation = { goHome, isHome: () => view.shelf === 'home' };
     render();
   }
 

@@ -25,6 +25,10 @@
     });
     return best;
   }
+  function inRailView(rect, rail, viewportWidth) {
+    // A rail may contain laid-out cards beyond its clipped horizontal viewport.
+    return Math.min(rect.right, rail.right, viewportWidth) - Math.max(rect.left, rail.left, 0) > 0;
+  }
   function createRepeater(delay, interval) {
     delay = delay === undefined ? 280 : delay;
     interval = interval === undefined ? 120 : interval;
@@ -78,7 +82,7 @@
   }
   // Pure helpers allow deterministic geometry/input tests without claiming physical-controller coverage.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {spatialIndex: spatialIndex, createRepeater: createRepeater, createButtonEdges: createButtonEdges, editSearchText: editSearchText, standardInput: standardInput};
+    module.exports = {spatialIndex: spatialIndex, inRailView: inRailView, createRepeater: createRepeater, createButtonEdges: createButtonEdges, editSearchText: editSearchText, standardInput: standardInput};
     return;
   }
   if (typeof document === 'undefined') return;
@@ -163,11 +167,19 @@
       var modal = topDialog();
       return visible(node) && (!modal || modal.contains(node));
     }
+    function rowKey(node) {
+      var row = node && node.closest('.home-row');
+      return row ? row.dataset.rowId || row.dataset.homeRow || row.id || 'row-' + Array.from(document.querySelectorAll('.home-row')).indexOf(row) : null;
+    }
+    function railVisible(node) {
+      var rail = node.closest('.home-rail');
+      return !rail || inRailView(node.getBoundingClientRect(), rail.getBoundingClientRect(), window.innerWidth);
+    }
     function describe(node) {
-      var card = node.closest('.movie-card');
+      var card = node.closest('.movie-card,.home-hero');
       var dialog = node.closest('dialog');
       return {node: node, id: node.id, movieId: card && card.dataset.movieId,
-        action: node.dataset.action, rating: node.dataset.rating, dialog: dialog, rect: node.getBoundingClientRect()};
+        row: rowKey(node), action: node.dataset.action, rating: node.dataset.rating, dialog: dialog, rect: node.getBoundingClientRect()};
     }
     function focus(node) {
       if (!permitted(node)) return false;
@@ -176,15 +188,21 @@
       if (ring && ring !== node) ring.classList.remove('tv-focus');
       ring = node;
       if (enabled) ring.classList.add('tv-focus');
-      node.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'auto'});
+      node.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+      lastFocus = describe(node);
       return true;
     }
     function firstControl(container) {
       container = container || scope();
       var candidates = controls(container);
       if (container === document) {
+        var feature = $('homeFeatureDetails');
+        if (permitted(feature)) {
+          var featureRect = feature.getBoundingClientRect();
+          if (featureRect.bottom > 0 && featureRect.top < window.innerHeight) return feature;
+        }
         var posters = candidates.filter(function (node) { return node.classList.contains('poster-button'); });
-        var onScreen = posters.find(function (node) { var r = node.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; });
+        var onScreen = posters.find(function (node) { var r = node.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight && railVisible(node); });
         return onScreen || posters[0] || candidates[0];
       }
       return candidates[0];
@@ -195,11 +213,12 @@
       if (description) {
         if (description.id) { var byId = $(description.id); if (permitted(byId)) return byId; }
         if (permitted(description.node)) return description.node;
-        var matching = candidates.find(function (node) {
+        var matches = candidates.filter(function (node) {
           var card = node.closest('.movie-card');
           var sameMovie = container !== document || (card && card.dataset.movieId === description.movieId);
           return sameMovie && description.action && node.dataset.action === description.action && (!description.rating || node.dataset.rating === description.rating);
         });
+        var matching = matches.find(function (node) { return rowKey(node) === description.row; }) || matches[0];
         if (matching) return matching;
         if (description.rect) {
           var center = description.rect;
@@ -231,7 +250,23 @@
       if (!candidates.length) return;
       var current = document.activeElement;
       if (!candidates.includes(current)) { focus(firstControl()); return; }
+      var rail = current.closest('.home-rail');
+      if (rail && (direction === 'left' || direction === 'right')) {
+        // Include clipped cards here: focusing the adjacent poster scrolls it into view.
+        var posters = Array.from(rail.querySelectorAll('.poster-button')).filter(visible);
+        var card = current.closest('.movie-card');
+        var position = posters.findIndex(function (node) { return node.closest('.movie-card') === card; });
+        var adjacent = posters[position + (direction === 'left' ? -1 : 1)];
+        if (position >= 0 && adjacent) focus(adjacent);
+        return;
+      }
       var targets = candidates.filter(function (node) { return node !== current; });
+      if (direction === 'up' || direction === 'down') {
+        targets = targets.filter(function (node) {
+          var targetRail = node.closest('.home-rail');
+          return !targetRail || (targetRail !== rail && node.classList.contains('poster-button') && railVisible(node));
+        });
+      }
       var index = spatialIndex(current.getBoundingClientRect(), targets.map(function (node) { return node.getBoundingClientRect(); }), direction);
       if (index >= 0) focus(targets[index]);
     }
@@ -257,7 +292,10 @@
       if (dialog) { dialog.close(); return; }
       var menu = $('toolsMenu');
       if (menu && menu.open) { menu.open = false; focus(menu.querySelector('summary')); return; }
-      if (typing(document.activeElement)) focus(firstControl());
+      if (typing(document.activeElement)) { focus(firstControl()); return; }
+      var navigation = window.GosterMoviesNavigation;
+      if (navigation && typeof navigation.goHome === 'function' && typeof navigation.isHome === 'function' && !navigation.isHome()) navigation.goHome();
+      if (permitted($('homeFeatureDetails'))) focus($('homeFeatureDetails'));
     }
     function bookmark() {
       var dialog = topDialog();
@@ -265,7 +303,9 @@
         if (dialog.id === 'filmDialog' && permitted($('detailWatchlist'))) $('detailWatchlist').click();
         return;
       }
-      var card = document.activeElement && document.activeElement.closest('.movie-card');
+      var active = document.activeElement;
+      if (active && active.closest('.home-hero') && permitted($('homeFeatureWatchlist'))) { $('homeFeatureWatchlist').click(); return; }
+      var card = active && active.closest('.movie-card');
       if (!card && hoveredCard && visible(hoveredCard)) card = hoveredCard;
       var control = card && card.querySelector('button[data-action="watchlist"]');
       if (control && !control.disabled && visible(card)) control.click();
@@ -459,6 +499,11 @@
     window.addEventListener('focus', wake);
     window.addEventListener('blur', stopPolling);
     window.addEventListener('pagehide', stopPolling);
+    window.addEventListener('gostermovies:navigate', function (event) {
+      hoveredCard = null;
+      if (!enabled || topDialog() || typing(document.activeElement)) return;
+      if ((event.detail && event.detail.home) || lostFocus()) focus(firstControl());
+    });
     window.addEventListener('storage', function (event) {
       if (event.key !== preferenceKey && event.key !== null) return;
       explicitPreference = event.key === null ? null : parsePreference(event.newValue);
