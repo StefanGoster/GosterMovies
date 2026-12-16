@@ -284,6 +284,7 @@
     }
     function replace(nextState, metadata) {
       var candidate = normalizeState(nextState);
+      var syncing = metadata && metadata.pcSync === true;
       if (metadata != null && (typeof metadata !== 'object' || Array.isArray(metadata))) throw new Error('The replacement metadata is invalid.');
       var importedUpdates = markers(metadata && metadata.appliedUpdates);
       ensureLoaded();
@@ -293,10 +294,11 @@
         try { base = latest(); }
         catch (_) { pause('The current saved list changed, was removed, or could not be read.'); }
       }
+      if (syncing && (!canSave || !same(base.state, state))) throw new Error('The list changed in another tab while syncing.');
       var updates = union(appliedUpdates, base.appliedUpdates, importedUpdates);
       state = api.clone(candidate);
       appliedUpdates = updates.slice();
-      source = 'import';
+      source = syncing ? 'v2' : 'import';
       dirty = true;
       if (canSave && same(candidate, base.state) && JSON.stringify(updates) === JSON.stringify(base.appliedUpdates)) {
         dirty = false;
@@ -306,15 +308,15 @@
       }
       if (canSave) {
         try {
-          if (base.raw !== null) {
+          if (base.raw !== null && !syncing) {
             var priorRestore = read(keys.restore);
             if (priorRestore !== null && !tryDecode(priorRestore, 2)) throw new Error('The existing restore copy is unreadable.');
             if (read(keys.current) !== base.raw) throw new Error('The current archive changed before import.');
             write(keys.restore, base.raw);
           }
           commit(candidate, base.raw, updates);
-          notice = base.raw === null ? 'Backup imported and saved.' : 'Backup imported and saved. The previous saved list is available to restore.';
-        } catch (_) { pause('The import could not be safely saved. Existing original data has been kept.'); }
+          notice = syncing ? '' : base.raw === null ? 'Backup imported and saved.' : 'Backup imported and saved. The previous saved list is available to restore.';
+        } catch (_) { pause(syncing ? 'PC changes could not be safely saved.' : 'The import could not be safely saved. Existing original data has been kept.'); }
       }
       if (!canSave) notice = 'Backup opened in this tab only; it has not replaced the saved list.';
       refresh();

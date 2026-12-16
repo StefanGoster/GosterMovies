@@ -196,7 +196,7 @@
       container = container || scope();
       var candidates = controls(container);
       if (container === document) {
-        var feature = $('homeFeatureDetails');
+        var feature = $('homeFeaturePlay') || $('homeFeatureDetails');
         if (permitted(feature)) {
           var featureRect = feature.getBoundingClientRect();
           if (featureRect.bottom > 0 && featureRect.top < window.innerHeight) return feature;
@@ -250,6 +250,14 @@
       if (!candidates.length) return;
       var current = document.activeElement;
       if (!candidates.includes(current)) { focus(firstControl()); return; }
+      if (current.matches('#playerDialog input[type=range], #detailPlayback input[type=number]') && (direction === 'left' || direction === 'right') === (current.id === 'playerSeek')) {
+        var amount = current.id === 'playerSeek' ? 10 : 1;
+        if (direction === 'left' || direction === 'down') current.stepDown(amount);
+        else current.stepUp(amount);
+        current.dispatchEvent(new Event('input', {bubbles: true}));
+        current.dispatchEvent(new Event('change', {bubbles: true}));
+        return;
+      }
       var rail = current.closest('.home-rail');
       if (rail && (direction === 'left' || direction === 'right')) {
         // Include clipped cards here: focusing the adjacent poster scrolls it into view.
@@ -414,6 +422,14 @@
       status(); automaticMode();
     }
     function runAction(action) {
+      if ($('playerDialog').open) {
+        var shortcuts = {previousShelf: 'playerBack', nextShelf: 'playerAhead', bookmark: 'playerToggle', search: 'playerFullscreen'};
+        if (shortcuts[action]) {
+          var control = $(shortcuts[action]);
+          if (permitted(control)) control.click();
+          return;
+        }
+      }
       if (action === 'back') back();
       else if (action === 'search') openSearch(false);
       else if (action === 'select') select();
@@ -476,6 +492,10 @@
       if (!enabled || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
       var active = document.activeElement;
       var direction = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'}[event.key];
+      if (direction && (active.matches('#playerDialog input, #detailPlayback input') ||
+          (active.matches('#playerDialog select, #detailPlayback select') && (direction === 'left' || direction === 'right')))) {
+        event.preventDefault(); event.stopImmediatePropagation(); navigate(direction); return;
+      }
       if (direction && !typing(active)) {
         event.preventDefault(); event.stopImmediatePropagation(); navigate(direction); return;
       }

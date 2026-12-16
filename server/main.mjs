@@ -1,0 +1,198 @@
+import http from 'node:http';
+import https from 'node:https';
+import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { readFileSync, existsSync } from 'node:fs';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { resolve, join } from 'node:path';
+import { broker } from './broker.mjs';
+import { library } from './library.mjs';
+import { cleanupEngines } from './engine.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const allowed = new Set([
+  'index.html',
+  'data.js',
+  'app.js',
+  'personal-updates.js',
+  'store.js',
+  'state.js',
+  'tv.js',
+  'styles.css',
+  'playback.js',
+  'playback.css',
+  'host.js',
+  'vendor/shaka.js',
+]);
+const digest = (s) => createHash('sha256').update(s).digest();
+async function json(req) {
+  if (req.headers['content-type'] !== 'application/json') throw Error();
+  const parts = [];
+  let length = 0;
+  for await (const chunk of req) {
+    if ((length += chunk.length) > 3 * 1024 * 1024) throw Error();
+    parts.push(chunk);
+  }
+  const body = JSON.parse(Buffer.concat(parts).toString());
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error();
+  return body;
+}
+export async function startHost({ directory = join(root, '.private'), port = 8080, config, testing } = {}) {
+  const settings = join(directory, 'config.json');
+  config ??= existsSync(settings) ? JSON.parse(readFileSync(settings, 'utf8')) : {};
+  await cleanupEngines();
+  const db = library(directory);
+  const player = broker(config, db, testing);
+  const key = randomBytes(32).toString('hex');
+  const servers = [];
+  async function listen(tls) {
+    const remote = Boolean(tls);
+    const password = tls?.password;
+    if (
+      remote &&
+      (!tls.host || !tls.bind || !tls.port || typeof password !== 'string' || password.length < 24)
+    )
+      throw Error('Device access needs a private host, TLS certificate and a strong password.');
+    const server = remote
+      ? https.createServer({
+          cert: readFileSync(tls.cert),
+          key: readFileSync(tls.key),
+          minVersion: 'TLSv1.2',
+        })
+      : http.createServer();
+    const cookie = 'gm_session=' + key;
+    let origin, hostname;
+    server.on('request', async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob:",
+      );
+      const fail = (code) => res.writeHead(code).end();
+      try {
+        const h = req.headers;
+        const navigation =
+          req.method === 'GET' &&
+          h['sec-fetch-dest'] === 'document' &&
+          (req.url === '/' || req.url === '/index.html');
+        if (
+          h.host !== hostname ||
+          (h.origin && h.origin !== origin) ||
+          (!navigation && h['sec-fetch-site'] && !['none', 'same-origin'].includes(h['sec-fetch-site']))
+        )
+          return fail(403);
+        if (
+          remote &&
+          !timingSafeEqual(
+            digest(h.authorization || ''),
+            digest('Basic ' + Buffer.from('goster:' + password).toString('base64')),
+          )
+        ) {
+          res.setHeader('WWW-Authenticate', 'Basic realm="GosterMovies"');
+          return fail(401);
+        }
+        const url = new URL(req.url, origin);
+        const name = url.pathname.slice(1) || 'index.html';
+        const authenticated = h.cookie?.split(/;\s*/).includes(cookie);
+        if (name === 'index.html' && req.method === 'GET') {
+          // Only a top-level visit to this exact PC origin grants a browser session.
+          if (h['sec-fetch-dest'] && h['sec-fetch-dest'] !== 'document') return fail(403);
+          res.setHeader(
+            'Set-Cookie',
+            cookie + '; HttpOnly; SameSite=Strict; Path=/' + (remote ? '; Secure' : ''),
+          );
+        } else if (!authenticated) return fail(401);
+        if (allowed.has(name) && req.method === 'GET') {
+          const file =
+            name === 'vendor/shaka.js'
+              ? join(root, 'node_modules/shaka-player/dist/shaka-player.compiled.js')
+              : join(root, 'dist', name);
+          let data = readFileSync(file);
+          if (name === 'index.html')
+            data = data.toString().replace('src="host.js"', 'data-pc-host src="host.js"');
+          res.setHeader(
+            'Content-Type',
+            (name.endsWith('.html') ? 'text/html' : name.endsWith('.js') ? 'text/javascript' : 'text/css') +
+              '; charset=utf-8',
+          );
+          return res.end(data);
+        }
+        if (name.startsWith('api/')) {
+          if (
+            h['x-gostermovies'] !== '1' ||
+            !['GET', 'POST'].includes(req.method) ||
+            (req.method === 'POST' && h.origin !== origin)
+          )
+            return fail(403);
+          const path = name.slice(4);
+          if (req.method === 'GET' && !['archive', 'progress'].includes(path)) return fail(405);
+          const abort = new AbortController();
+          res.once('close', () => {
+            if (!res.writableFinished) abort.abort();
+          });
+          const result = await player.api(
+            path,
+            req.method === 'GET' ? undefined : await json(req),
+            abort.signal,
+          );
+          if (abort.signal.aborted && result.session) await player.api('stop', { session: result.session });
+          res.setHeader('Content-Type', 'application/json');
+          return res.end(JSON.stringify(result));
+        }
+        const media = /^media\/([0-9a-f]{48})\/((?:seg\/)?[a-z0-9.-]+)$/.exec(name);
+        if (media && ['GET', 'HEAD'].includes(req.method))
+          return await player.send(media[1], media[2], req, res);
+        fail(404);
+      } catch (error) {
+        if (res.destroyed) return;
+        if (res.headersSent) return res.destroy();
+        const status = [409, 422].includes(error.status) ? error.status : 400;
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        const { restartRequired, restartKey, sources } = error;
+        res.end(
+          JSON.stringify({
+            message: status === 400 ? 'Request failed. Check your selection and try again.' : error.message,
+            restartRequired,
+            restartKey,
+            sources,
+          }),
+        );
+      }
+    });
+    server.listen(remote ? tls.port : port, remote ? tls.bind : '127.0.0.1');
+    await once(server, 'listening');
+    servers.push(server);
+    hostname = remote
+      ? tls.host + (tls.port === 443 ? '' : ':' + tls.port)
+      : '127.0.0.1:' + server.address().port;
+    origin = (remote ? 'https://' : 'http://') + hostname;
+    return origin;
+  }
+  async function close() {
+    for (const srv of servers) {
+      srv.close();
+      srv.closeAllConnections();
+    }
+    await player.close();
+  }
+  try {
+    const origin = await listen();
+    if (config.tls) await listen(config.tls);
+    return { origin, close, player };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const host = await startHost();
+  console.log('GosterMovies is ready at ' + host.origin);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK'])
+    process.once(signal, async () => {
+      await host.close();
+      process.exit(0);
+    });
+}

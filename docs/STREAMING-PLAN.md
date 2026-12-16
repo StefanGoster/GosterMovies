@@ -1,6 +1,6 @@
 # Subscription-free playback plan
 
-**Status: implementation handoff, not a working streaming feature.** GosterMovies currently provides the catalog, Home, local lists, and search links. No torrent engine, embedded player, source resolver, or device synchronization has been installed or connected.
+**Windows implementation verified on December 16, 2026.** See [PC setup, results and limits](PC.md). This document retains the original design targets. The installed host supports one active session, local history and an optional authenticated HTTPS listener. Public swarms and a second physical device remain unverified.
 
 The target is a **Windows PC acting as the personal streaming host**, with automatic source selection and playback inside GosterMovies. No paid streaming or debrid service is required. The PC must stay on and reachable while another device watches; this does not provide an always-on cloud server when the PC is off.
 
@@ -43,7 +43,7 @@ The application must receive media into **bounded temporary buffers**, then disc
 - Stop the torrent session and conversion workers on Stop, timeout, or failure. Release buffers, remove temporary segments, and clean abandoned session artifacts at startup after a crash. Do not leave background downloads running after playback ends.
 - Persist only small application records such as preferences, source configuration, and resume position. Never put media into the app's offline cache or Git repository.
 
-These are implementation acceptance requirements. No RAM-only or cleanup behavior has been tested on the intended PC yet.
+The PC tests exercise memory-backed playback, cache turnover, session files, idle cleanup and abrupt broker exit.
 
 ## 4. Quality, alternatives, and recovery
 
@@ -81,11 +81,11 @@ Refresh metadata in the background without changing personal state. Resolve sour
 
 ## 7. Local Codex handoff
 
-Code can be developed in this repository. Installation and end-to-end validation require a **local Codex session or equivalent access on the Windows PC**; this cloud workspace cannot install services on that computer.
+The following checklist can be repeated on another Windows PC.
 
 1. Clone the repo on that PC. Install the pinned engine and backend dependencies; test native HLS before adding FFmpeg as a fallback. Configure loopback access and RAM-first buffering. Check memory, codec support, and conversion performance.
 2. Build the broker, ID mapping, configured source adapters, exact file selection, and session cleanup. Validate with known sample media and inspect disk activity.
 3. Add Shaka, language/quality menus, source alternatives, and bounded recovery. Test 1080p, supported 4K, missing English, seeking, failed peers, and changed cuts.
 4. Add authenticated device access and state synchronization. Test restart/crash cleanup, stale-device conflicts, genuine resume behavior, and preservation of existing lists.
 
-Completion requires demonstrated stream-only cleanup, correct title/episode matching, the quality floor, actual audio selection, and playback on the intended devices. Until then, the shipped app remains the catalog and Home experience.
+Keep the catalog available independently. Repeat playback and certificate checks on each additional device before relying on it.

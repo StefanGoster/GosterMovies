@@ -1,0 +1,71 @@
+# GosterMovies on a Windows PC
+
+Double-click **GosterMovies.cmd** to start or reuse the local host and open [GosterMovies](http://127.0.0.1:8080/). The PC must be awake. The launcher starts a background Node process on demand. It does not install a Windows service. After a restart, use the launcher again.
+
+## Watch
+
+- Pick **Play** on Home or open a title. Series details let you choose the season and episode. The player starts with the latest unfinished episode when available, otherwise season 1 episode 1. It inspects the torrent file list and rejects ambiguous matches.
+- **Auto** prefers compatible UHD releases, including Blu-ray and remux candidates. Select **1080p** or **4K** to require that tier. Filenames are hints. FFprobe, browser decode capabilities, HDR support, delivery rate and displayed video dimensions determine eligibility. A cropped widescreen frame can qualify. There is no upscaling or 720p fallback.
+- Use **Source** to switch. Checked options include the latest check time. The player can retry a failed native stream through FFmpeg and try alternate sources. It asks before restarting a different or uncertain edition. A title with no eligible source remains unavailable.
+- English is the initial preference when present. **Audio** changes the actual selected track. Resume remembers the selected language for that title or episode. Matching UTF-8 WebVTT and SRT sidecars up to 1 MiB are available on demand. Embedded and image-based subtitles are outside this version.
+- Seek on the timeline, use **J / K / L** to go back, pause or go forward, and use **Stop** to release the stream. Continue Watching requires elapsed playback. The four manual viewing states remain independent.
+- Direct peer connections expose your address and the requested torrent hash to other participants. Only use media you have permission to access. Source queries send the requested IMDb ID and episode to configured providers when you press Play. Browsing and list sync do not initiate discovery.
+
+## Install another copy
+
+Use x64 Windows, Node.js 22.15 or newer, npm, and FFmpeg with FFprobe on PATH. The verified PC used Node 26.13.1, FFmpeg 8.1.1 and Chrome. In PowerShell from the checkout, run
+
+```powershell
+npm.cmd ci --ignore-scripts
+& ./tools/install-engine.ps1
+New-Item -ItemType Directory -Force .private | Out-Null
+if (-not (Test-Path .private/config.json)) {
+    Copy-Item tools/free-sources.json .private/config.json
+}
+```
+
+The installer verifies the SHA-256 pins for [TorrServer MatriX.152](https://github.com/YouROK/TorrServer/releases/tag/MatriX.152) and compiles the Windows Job guard with the built-in .NET compiler. Shaka Player 5.3.8 is served from the locked local npm installation. Use `npm start` for a foreground host and Ctrl+C to stop that host. Do not run the separate Python preview on the same port.
+
+### Preserve your history
+
+Before moving origins, export the old browser list from GosterMovies. Keep the JSON outside your checkout. For a fresh host, run the import once **before opening the new site**, substituting the path of the exported file.
+
+```powershell
+node tools/import-history.mjs "C:\path\to\GosterMovies-Backup.json"
+```
+
+The importer validates all catalog IDs, writes an exact private pre-import copy, reads it back, imports and compares all records. It refuses to replace an existing PC library. Existing hosts can use the app's backup preview and recovery tools. The legacy browser keys are retained. The public defaults contain no personal selections.
+
+The PC library lives in `.private/library.json`. Back up this file with the host stopped to preserve progress as well as selections. Browser edits carry per-title revisions. If a second device has changed the same title, sync pauses and the browser can export its copy before taking the newer PC selection. A stale playback revision cannot replace newer progress.
+
+### Sources and devices
+
+The free preset uses [Torrentio](https://torrentio.strem.fun/manifest.json) and [Pipe](https://pipe.boringways.workers.dev/manifest.json) with direct torrents. It needs no debrid subscription. The preset uses three public UDP trackers from [trackerslist](https://github.com/ngosang/trackerslist). Add-ons and trackers are independent third parties. You can remove or replace them in `.private/config.json` while the host is stopped. An empty configuration enables the catalog without external playback sources.
+
+Each `addons` entry needs a name and an HTTPS `baseUrl`. Direct media URLs from an add-on require explicit `directHosts` entries. Provider-supplied redirects, trackers and command arguments are ignored. A trusted `sources` entry can bind a catalog `id`, optional numeric `season` and `episode`, a label and known cut to one `infoHash` or HTTPS `url`. The original catalog IDs remain stable. [IMDb title basics](https://datasets.imdbws.com/title.basics.tsv.gz) supplied the 252 verified ID mappings in `server/ids.json`.
+
+The PC grants a session cookie on local launch and limits the app to 127.0.0.1 by default. This assumes a trusted PC. Other local users and applications can visit the local site. Optional second-device access uses a `tls` object in the private config with `host` (certificate hostname), `bind` (private interface address), numeric `port`, absolute `cert` and `key` file paths and a random `password` of at least 24 characters. Use a certificate trusted by the device and sign in as `goster`. Keep the engine port private. Never expose that port or the PC library to the internet.
+
+### Buffering and cleanup
+
+One session owns one torrent engine. The guard sets a **512 MiB engine job limit** separate from a **96 MiB torrent piece cache**. In-flight pieces may briefly exceed the piece target. The browser, Node and FFmpeg have their own memory usage. TorrServer starts with disk storage, preload and uploading disabled. Its admin API uses fresh credentials on loopback. A local process knowing the engine port and torrent hash may still read the upstream stream. The browser gets only short-lived broker routes.
+
+Compatible single-track MP4 streams support direct range requests. Multi-track Matroska can use native HLS. The FFmpeg path copies video, preserves compatible AAC and converts incompatible audio to stereo AAC. FFmpeg pushes transport segments into an in-memory HTTP endpoint with backpressure and a 96 MiB per-segment limit. The fallback uses nominal six-second segments, so long or irregular keyframe intervals can affect seeking. There is no video transcoding profile.
+
+Media responses use `no-store`. Stop, failure or a lost heartbeat for 45 seconds releases the session. The player also stops after a long pause. Windows closes the engine job on broker exit. Startup removes abandoned engine session directories. The `.runtime` folder retains executables and GStreamer libraries. Preferences and progress remain private. No movie directory is created. These application settings do not control Windows paging.
+
+## Verification on December 16, 2026
+
+Run `npm test`, `npm run test:sync` and `npm run test:pc` from the installed checkout. Tests use disposable data and private loopback peers. The PC browser test requires Chrome. The optional HTTPS test uses OpenSSL from Git for Windows.
+
+| Check | Observed result |
+| --- | --- |
+| Automated suite | 19 passed, including wrong years, misleading file indexes, unsupported formats, stale revisions, TLS authentication, cache eviction, and crash cleanup |
+| Live add-on discovery | Both providers returned torrent hashes for a public-domain title. Public peer delivery was not tested. |
+| Real local BitTorrent | A hash-only magnet fetched metadata from a private peer. The player selected the smaller S01E02 over S01E01 and decoded 1920 × 1080 in Chrome. |
+| Audio and seeking | English was the second track. Browser measurements were 879 Hz for English and 439 Hz after switching to French. Playback advanced after a jump to 32 seconds and continued across a source switch. |
+| Quality and recovery | An unreachable URL and mislabeled 720p video were rejected. Spanish-only 1080p played with its actual language. Auto chose 3840 × 2160 over 1080p and playback continued after a seek to 7 seconds. |
+| Native and fallback | Native HLS preserved encoded H.264 image data. Fragmented MP4 was unsupported by native HLS and played directly. The FFmpeg bridge served the alternate MKV without writing media segments. |
+| Sync and stop | Three isolated Chrome profiles exercised sync, conflicts and recovery. No test sessions, active peer connections or media files remained after Stop. Separate tests covered missed heartbeat and abrupt exit. |
+
+Public swarm throughput, physical controllers, TV browsers and another physical device are unverified. The catalog is curated locally. Updating artwork and metadata does not require a torrent job.

@@ -1,0 +1,397 @@
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const runtime = join(import.meta.dirname, '..', '.runtime');
+const sessions = join(runtime, 'engine-sessions');
+const loopback = '127.0.0.1';
+const MiB = 1024 ** 2;
+const gstSettings = {
+  MaxTasks: 1,
+  SegmentSeconds: 4,
+  SegmentDiff: 3,
+  InactiveMinutes: 2,
+  Subtitles: false,
+  TranscodeH264: false,
+  TranscodeH265: false,
+  TranscodeAV1: false,
+  TranscodeVP9: false,
+  TranscodeVP8: false,
+  TranscodeAVI: false,
+  HDRToSDR: false,
+  HardwareAcceleration: false,
+  UseGPU: false,
+};
+
+async function freePort() {
+  const srv = createServer();
+  srv.listen(0, loopback);
+  await once(srv, 'listening');
+  const { port } = srv.address();
+  await new Promise((resolve) => srv.close(resolve));
+  return port;
+}
+
+function bounds(n, min, max) {
+  if (!Number.isInteger(n) || n < min || n > max) throw Error('Invalid engine memory budget');
+  return n;
+}
+
+// Each instance owns a fresh config directory. Only reap instances whose
+// original broker is gone, and only under this application's runtime path.
+export async function cleanupEngines() {
+  await mkdir(sessions, { recursive: true });
+  for (const entry of await readdir(sessions, { withFileTypes: true })) {
+    const match = /^(\d+)-[a-f\d]{32}$/.exec(entry.name);
+    if (!entry.isDirectory() || !match) continue;
+    try {
+      process.kill(Number(match[1]), 0);
+    } catch (error) {
+      if (error.code === 'ESRCH') await removeSession(entry.name);
+    }
+  }
+}
+async function removeSession(name) {
+  if (!/^\d+-[a-f\d]{32}$/.test(name)) throw Error('Unexpected session directory');
+  await rm(join(sessions, name), { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+}
+
+export function engineSettings(cacheMiB, localOnly) {
+  return {
+    UseDisk: false,
+    TorrentsSavePath: '',
+    RemoveCacheOnDrop: true,
+    CacheSize: cacheMiB * MiB,
+    ReaderReadAHead: 25,
+    PreloadCache: 0,
+    TorrentDisconnectTimeout: 120,
+    ResponsiveMode: false,
+    StoreSettingsInJson: true,
+    TrackTimecode: false,
+    ConnectionsLimit: 24,
+    RetrackersMode: 0,
+    DisableDHT: localOnly,
+    DisablePEX: localOnly,
+    DisableUpload: true,
+    DisableUTP: localOnly,
+    EnableIPv6: false,
+    DisableUPNP: true,
+    EnableLPD: false,
+    EnableDLNA: false,
+    EnableBonjour: false,
+    EnableRutorSearch: false,
+    EnableTorznabSearch: false,
+    EnableDebug: false,
+  };
+}
+
+function magnet(hash, trackers, local) {
+  if (typeof hash !== 'string' || !/^[0-9a-f]{40}$/i.test(hash)) throw Error('Invalid torrent hash');
+  if (!Array.isArray(trackers) || trackers.length > 16 || (local && trackers.length !== 1))
+    throw Error('Invalid configured trackers');
+  let result = 'magnet:?xt=urn:btih:' + hash;
+  for (const tracker of trackers) {
+    const u = new URL(tracker);
+    const allowed = local
+      ? /^http:\/\/127\.0\.0\.1:\d+\/announce\/[a-f\d]{40}$/.test(u.href)
+      : ['https:', 'udp:'].includes(u.protocol);
+    if (!allowed || u.username || u.password || u.hash) throw Error('Invalid configured tracker');
+    result += '&tr=' + encodeURIComponent(u.href);
+  }
+  return result;
+}
+
+export class Engine {
+  #job;
+  #closed;
+  #starting;
+  #generation = 0;
+  #controller = new AbortController();
+  #closing;
+  #origin;
+  #headers;
+  #session;
+  #hash;
+  #files;
+  #local;
+  #gst;
+  #trackers;
+  #settings;
+  #budget;
+  pid;
+
+  constructor({ cacheMiB = 96, memoryMiB = 512, localOnly = false, trackers = [], gst = false } = {}) {
+    this.#local = localOnly === true;
+    this.#gst = gst === true;
+    this.#budget = bounds(memoryMiB, 256, 2048);
+    this.#settings = engineSettings(bounds(cacheMiB, 16, Math.min(512, memoryMiB / 2)), this.#local);
+    this.#trackers = trackers;
+  }
+
+  async #request(endpoint, body, signal = this.#controller.signal) {
+    const form = body instanceof FormData;
+    const response = await fetch(this.#origin + endpoint, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+      headers: form ? this.#headers : { ...this.#headers, 'Content-Type': 'application/json' },
+      body: form ? body : JSON.stringify(body),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Error('TorrServer returned HTTP ' + response.status);
+    }
+    const value = await response.text();
+    return value ? JSON.parse(value) : null;
+  }
+
+  async #start(signal) {
+    await cleanupEngines();
+    const port = await freePort();
+    signal.throwIfAborted();
+    this.#origin = 'http://' + loopback + ':' + port;
+    this.#session = process.pid + '-' + randomBytes(16).toString('hex');
+    const cwd = join(sessions, this.#session);
+    await mkdir(cwd);
+    const key = randomBytes(32).toString('hex');
+    this.#headers = { Authorization: 'Basic ' + Buffer.from('broker:' + key).toString('base64') };
+    await writeFile(join(cwd, 'accs.db'), JSON.stringify({ broker: key }), { flag: 'wx', mode: 0o600 });
+    await writeFile(
+      join(cwd, 'settings.json'),
+      JSON.stringify({
+        BitTorr: this.#settings,
+        gstreamer: gstSettings,
+      }),
+      { flag: 'wx', mode: 0o600 },
+    );
+    signal.throwIfAborted();
+    const env = {
+      SystemRoot: process.env.SystemRoot,
+      PATH: process.env.PATH,
+      TEMP: cwd,
+      TMP: cwd,
+      LOCALAPPDATA: this.#gst ? join(runtime, 'gst-libs') : cwd,
+      APPDATA: cwd,
+      USERPROFILE: cwd,
+      GOMEMLIMIT: Math.floor(this.#budget * 0.65) + 'MiB',
+      // Suppress the engine's startup HTTP tracker-list refresh during isolated testing.
+      ...(this.#local && { HTTPS_PROXY: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1,localhost' }),
+    };
+    const job = (this.#job = spawn(
+      join(runtime, 'EngineJob.exe'),
+      [String(port), String(this.#budget), this.#local ? 'local' : 'normal', this.#gst ? 'gst' : 'std'],
+      { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] },
+    ));
+    job.stdin.on('error', () => {});
+    job.stdout.once('data', (chunk) => {
+      this.pid = Number(chunk.toString().trim());
+    });
+    this.#closed = new Promise((resolve) => job.once('close', resolve));
+    job.on('error', () => {}); // status checked below, without exposing paths or credentials
+    // The first GStreamer launch unpacks its libraries and builds the registry.
+    for (let attempt = 0; attempt < 175; ++attempt) {
+      signal.throwIfAborted();
+      if (!job.pid || job.exitCode !== null)
+        throw Error('TorrServer failed to start. Run tools/install-engine.ps1.');
+      try {
+        const check = await fetch(this.#origin + '/settings', {
+          method: 'POST',
+          body: '{"action":"get"}',
+          redirect: 'error',
+          signal,
+        });
+        await check.body?.cancel();
+        if (check.status !== 401) throw Error('TorrServer did not require administrator authentication');
+        const active = await this.#request('/settings', { action: 'get' }, signal);
+        if (Object.entries(this.#settings).some(([key, value]) => active[key] !== value))
+          throw Error('TorrServer did not apply the private RAM buffer settings');
+        return;
+      } catch (error) {
+        if (error.cause?.code !== 'ECONNREFUSED') throw error;
+      }
+      await delay(100, undefined, { signal });
+    }
+    throw Error('TorrServer timed out starting');
+  }
+
+  async open({ hash, torrent }, externalSignal) {
+    if (this.#starting || this.#closing) throw Error('Engine has already been used');
+    const signal = AbortSignal.any([
+      this.#controller.signal,
+      AbortSignal.timeout(30000),
+      ...(externalSignal ? [externalSignal] : []),
+    ]);
+    try {
+      let link;
+      if (torrent) {
+        // Only the local test harness supplies trusted in-memory metainfo.
+        if (!this.#local || !Buffer.isBuffer(torrent) || torrent.length > 2 * MiB)
+          throw Error('Unsupported torrent input');
+      } else link = magnet(hash, this.#trackers, this.#local);
+      this.#starting = this.#start(signal);
+      await this.#starting;
+      let result;
+      if (torrent) {
+        const body = new FormData();
+        body.set('file', new Blob([torrent]), 'fixture.torrent');
+        result = await this.#request('/torrent/upload', body, signal);
+      } else {
+        result = await this.#request(
+          '/torrents',
+          {
+            action: 'add',
+            link,
+            save_to_db: false,
+          },
+          signal,
+        );
+      }
+      if (!/^[0-9a-f]{40}$/i.test(result?.hash) || (hash && result.hash !== hash.toLowerCase()))
+        throw Error('TorrServer returned unexpected metadata');
+      this.#hash = result.hash;
+      while (!result?.file_stats?.length) {
+        await delay(200, undefined, { signal });
+        result = await this.#request('/torrents', { action: 'get', hash: this.#hash }, signal);
+      }
+      // MatriX.152 sorts the file list by path and numbers it from 1.
+      // Stremio fileIdx is in a different order and is never used directly.
+      this.#files = result.file_stats
+        .filter(
+          (f) =>
+            Number.isSafeInteger(f.id) &&
+            f.id > 0 &&
+            typeof f.path === 'string' &&
+            Number.isSafeInteger(f.length) &&
+            f.length > 0,
+        )
+        .map(({ id, path, length }) => ({ id, index: id, path, name: basename(path), length, size: length }));
+      if (!this.#files.length) throw Error('No usable files in torrent');
+      return this.#files;
+    } catch (error) {
+      await this.stop();
+      throw error;
+    }
+  }
+
+  async status() {
+    const s = await this.#request('/torrents', { action: 'get', hash: this.#hash });
+    return {
+      pid: this.pid,
+      cacheBytes: this.#settings.CacheSize,
+      memoryMiB: this.#budget,
+      loadedBytes: s.loaded_size || 0,
+      downloaded: s.bytes_read_data || 0,
+      speed: s.download_speed || 0,
+      peers: s.active_peers || 0,
+    };
+  }
+
+  stream(index) {
+    if (this.#closing || !this.#files?.some((f) => f.id === index)) throw Error('Unknown stream file');
+    return {
+      url: this.#origin + '/stream?link=' + this.#hash + '&index=' + index + '&play',
+      headers: { ...this.#headers },
+    };
+  }
+
+  async #get(path, signal) {
+    const response = await fetch(this.#origin + path, {
+      redirect: 'error',
+      headers: this.#headers,
+      signal: AbortSignal.any([
+        this.#controller.signal,
+        AbortSignal.timeout(20000),
+        ...(signal ? [signal] : []),
+      ]),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Error('Native HLS unavailable (HTTP ' + response.status + ')');
+    }
+    return response;
+  }
+
+  // Native HLS is one video and one audio stream. A new selection invalidates
+  // the previous segment reader. Do not forward the engine's admin URLs.
+  async hls(index, audio = 0, signal) {
+    if (!this.#gst || !this.#files?.some((f) => f.id === index) || !Number.isSafeInteger(audio))
+      throw Error('Native HLS unavailable');
+    const { built_in, config } = await (await this.#get('/gst/settings', signal)).json();
+    if (!built_in || !config || Object.entries(gstSettings).some(([k, v]) => config[k] !== v))
+      throw Error('Unexpected GStreamer configuration');
+    const base = '/gst/' + this.#hash + '/';
+    const probe = await (await this.#get(base + 'probe?index=' + index, signal)).json();
+    const videos = probe.Tracks.filter((t) => t.Type === 'video');
+    const track = probe.Tracks.find((t) => t.Type === 'audio' && t.Index === audio);
+    if (videos.length !== 1 || !track || !(probe.DurationNS > 0))
+      throw Error('Native track selection unavailable');
+    const { Width: width, Height: height, CapsName } = videos[0];
+    const videoCodec = {
+      'video/x-h264': 'h264',
+      'video/x-h265': 'hevc',
+      'video/x-av1': 'av1',
+      'video/x-vp9': 'vp9',
+    }[CapsName];
+    if (!videoCodec) throw Error('Native video stream copy unavailable');
+    const generation = ++this.#generation;
+    const master = await (
+      await this.#get(base + 'master.m3u8?index=' + index + '&audio=' + audio, signal)
+    ).text();
+    if (!master.includes('RESOLUTION=' + width + 'x' + height + ','))
+      throw Error('Unexpected native output size');
+    const playlist = await (await this.#get(base + 'video.m3u8?audio=' + audio, signal)).text();
+    const init = 'init.mp4?audio=' + audio;
+    const lines = playlist.trim().split(/\r?\n/);
+    const segments = new Set(lines.filter((line) => line && !line.startsWith('#')));
+    if (
+      lines[0] !== '#EXTM3U' ||
+      lines.at(-1) !== '#EXT-X-ENDLIST' ||
+      !segments.size ||
+      !lines.includes('#EXT-X-MAP:URI="' + init + '"') ||
+      lines.some((line) => line.includes('URI=') && line !== '#EXT-X-MAP:URI="' + init + '"') ||
+      [...segments].some((path) => !/^seg\/\d+\.m4s$/.test(path))
+    )
+      throw Error('Unexpected native playlist');
+    const segment = async (path, requestSignal) => {
+      if (generation !== this.#generation) throw Error('Expired native audio selection');
+      if (path === 'init.mp4') path = init;
+      if (path !== init && !segments.has(path)) throw Error('Unknown segment');
+      return this.#get(base + path, requestSignal);
+    };
+    return {
+      playlist,
+      segment,
+      width,
+      height,
+      videoCodec,
+      audioLanguage: track.Language,
+      duration: probe.DurationNS / 1e9,
+    };
+  }
+
+  stop() {
+    this.#controller.abort();
+    return (this.#closing ??= this.#finish());
+  }
+
+  async #finish() {
+    await this.#starting?.catch(() => {});
+    if (this.#job) {
+      if (this.#hash) {
+        await this.#request('/torrents', { action: 'rem', hash: this.#hash }, AbortSignal.timeout(500)).catch(
+          () => {},
+        );
+      }
+      this.#job.stdin.end();
+      const kill = setTimeout(() => this.#job.kill(), 1500);
+      await this.#closed;
+      clearTimeout(kill);
+    }
+    this.#headers = null;
+    if (this.#session) await removeSession(this.#session);
+  }
+}

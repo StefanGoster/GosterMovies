@@ -1,0 +1,20 @@
+{
+  "name": "goster-movies",
+  "private": true,
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "start": "node server/main.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:pc": "node test/pc.mjs",
+    "test:sync": "node test/sync.mjs"
+  },
+  "dependencies": {
+    "shaka-player": "5.3.8"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

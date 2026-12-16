@@ -45,3 +45,12 @@ test-fixtures/
 *.log
 .DS_Store
 Thumbs.db
+
+# Private host state, local engine and QA data
+.runtime/
+.private/
+*.torrent
+*.ts
+*.m4s
+*.mp4
+*.mkv

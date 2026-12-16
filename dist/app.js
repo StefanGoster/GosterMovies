@@ -6,6 +6,7 @@
   const categories = Array.isArray(catalog.categories) ? catalog.categories : [];
   const State = window.FilmArchiveState;
   const Store = window.FilmArchiveStore;
+  const playback = window.GosterPlayback;
   const byId = new Map(movies.map(movie => [movie.id, movie]));
   const categoryMap = new Map(categories.map(category => [category.id, category]));
   const $ = id => document.getElementById(id);
@@ -229,6 +230,7 @@
   function adopt(result) {
     saved = result;
     state = result.state;
+    if (window.gmArchive) window.dispatchEvent(new Event('gm-archive'));
   }
 
   // Editorial ordering supports the user's tastes; these are not public review scores.
@@ -339,6 +341,7 @@
     const feature = pool.find(movie => movie.id === featuredId) || pool[0] || ordered[0];
     const readingPeople = new Set(['the-mentalist-2008-series', 'white-collar-2009-series', 'sherlock-2010-series', 'elementary-2012-series', 'hustle-2004-series', 'deceiver-1997', 'the-interview-1998', 'under-suspicion-2000', 'the-usual-suspects-1995', 'matchstick-men-2003', 'the-spanish-prisoner-1997', 'sneakers-1992', 'primal-fear-1996', 'the-prestige-2006']);
     const rows = [
+      { id: 'continue', title: 'Continue Watching', description: 'Pick up where you left off.', films: (playback?.recent() || []).map(id => byId.get(id)).filter(Boolean) },
       { id: 'watchlist', title: 'Saved for later', description: 'Your shortlist, ready when you are.', films: ordered.filter(movie => state[movie.id].watchlist).slice(0, 16) },
       { id: 'tonight', title: 'Picked for tonight', description: 'A little mystery. A little escape.', films: discovery.filter(movie => movie.id !== feature?.id).slice(0, 12) },
       { id: 'symbols', title: 'Follow the symbols', description: 'Hidden worlds, ancient clues, and one more door to open.', films: discovery.filter(movie => movie.category === 'symbols').slice(0, 12) },
@@ -360,6 +363,15 @@
     open.dataset.movieId = movie.id;
     open.setAttribute('aria-label', 'View ' + movie.title + ' (' + movie.year + ') story details');
     open.append(poster(movie), el('span', 'poster-gradient'));
+    if (rowId === 'continue') {
+      open.dataset.action = 'play';
+      open.setAttribute('aria-label', 'Resume ' + movie.title + ' · ' + playback.caption(movie.id));
+      const resume = el('span', 'resume-strip');
+      const meter = el('progress');
+      meter.value = playback.fraction(movie.id);
+      resume.append(svg('play'), el('span', '', playback.caption(movie.id)), meter);
+      open.append(resume);
+    }
     const badge = el('span', 'poster-status');
     badge.setAttribute('aria-hidden', 'true');
     const bookmark = button('bookmark-button');
@@ -397,7 +409,15 @@
     const title = el('h1', '', movie.title);
     title.id = 'homeFeatureTitle';
     const actions = el('div', 'home-hero-actions');
-    const details = button('button primary', 'More details');
+    if (playback) {
+      const play = button('button primary', playback.caption(movie.id) ? 'Resume' : 'Play');
+      play.id = 'homeFeaturePlay';
+      play.dataset.action = 'play';
+      play.dataset.movieId = movie.id;
+      play.prepend(svg('play'));
+      actions.append(play);
+    }
+    const details = button(playback ? 'button secondary' : 'button primary', 'More details');
     details.id = 'homeFeatureDetails';
     details.dataset.action = 'details';
     details.dataset.movieId = movie.id;
@@ -571,7 +591,7 @@
     $('gridView').setAttribute('aria-pressed', String(!view.detailed));
     $('listView').setAttribute('aria-pressed', String(view.detailed));
     $('collection').classList.toggle('detailed', view.detailed);
-    $('saveStatus').textContent = saved.canSave ? 'Saved in this browser' : 'Export to keep your changes';
+    $('saveStatus').textContent = saved.canSave ? (window.gmSynced ? 'Saved on this PC' : 'Saved in this browser') : 'Export to keep your changes';
     $('saveStatus').closest('.saved-indicator').classList.toggle('is-warning', !saved.canSave);
     $('storageWarning').hidden = !saved.warning;
     $('storageWarning').textContent = saved.warning || '';
@@ -736,10 +756,12 @@
     $('detailCues').replaceChildren(...(movie.recognition || []).map(cue => el('span', '', cue)));
     $('detailRatings').replaceChildren(...ratingButtons(movie, true));
     $('detailPrimewire').href = primewireURL(movie);
+    playback?.details(movie);
     safeLink($('filmSource'), movie.descriptionSource || movie.source);
     safeLink($('posterSource'), movie.posterSource || movie.source);
     updateFilmState();
     openDialog($('filmDialog'));
+    if (playback && !keepSequence) $('detailPlay').focus({ preventScroll: true });
   }
 
   function updateFilmState() {
@@ -957,6 +979,13 @@
       try { adopt(store.applyConfirmed(batch.entries, batch.batchId)); }
       catch (_) { saved.warning = (saved.warning ? saved.warning + ' ' : '') + 'A named-title update could not be applied. Your existing history is still loaded.'; }
     }
+    window.gmArchive = {
+      read: () => saved,
+      replace(next, metadata) {
+        adopt(store.replace(next, metadata));
+        render();
+      }
+    };
     for (const category of categories) {
       const option = el('option', '', category.name);
       option.value = category.id;
@@ -982,6 +1011,7 @@
       const control = event.target.closest('button[data-action]');
       if (!control) return;
       const { action, movieId } = control.dataset;
+      if (action === 'play') playback?.play(byId.get(movieId));
       if (action === 'details') openFilm(movieId);
       if (action === 'watchlist') toggleWatchlist(movieId);
       if (action === 'feature-next') surpriseFeature();
@@ -1068,7 +1098,7 @@
       if (event.key === 'Escape') $('toolsMenu').open = false;
       const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
       if (event.key === '/' && !typing && !document.querySelector('dialog[open]')) { event.preventDefault(); $('filmSearch').focus(); }
-      if ($('filmDialog').open && !document.body.classList.contains('tv-mode') && !typing && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      if ($('filmDialog').open && !$('playerDialog').open && !document.body.classList.contains('tv-mode') && !typing && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
         event.preventDefault();
         moveFilm(event.key === 'ArrowLeft' ? -1 : 1);
       }
@@ -1081,6 +1111,11 @@
     });
     window.GosterMoviesNavigation = { goHome, isHome: () => view.shelf === 'home' };
     render();
+    playback?.init(() => {
+      homeRenderKey = '';
+      if (view.shelf === 'home') renderHome();
+      if (activeFilm) playback.details(byId.get(activeFilm), true);
+    });
   }
 
   init();
