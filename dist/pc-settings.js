@@ -176,92 +176,238 @@
   function setupDevices() {
     const section = node('section');
     const show = button('Connect phone or iPad', reveal);
+    const shortcut = button('Connect phone or iPad', () => { open(); reveal(); }, 'menu-action');
+    shortcut.id = 'pcPairShortcut';
+    shortcut.setAttribute('aria-haspopup', 'dialog');
+    shortcut.append(node('span', 'QR', 'pc-badge'));
+    group.append(shortcut);
+    function openConnection() {
+      if (location.hash !== '#connect') return;
+      history.replaceState(history.state, '', location.pathname + location.search);
+      if (document.querySelector('dialog[open]') ||
+          document.activeElement?.matches('input,textarea,select,[contenteditable=true]')) return;
+      shortcut.click();
+    }
+    window.addEventListener('hashchange', openConnection);
+    window.addEventListener('DOMContentLoaded', openConnection, { once: true });
+
     const hide = button('Hide details', () => clear(true));
+    const refresh = button('New QR code', reveal, 'button primary');
     const note = status();
     const panel = node('div');
+    const heading = row(node('h3', 'Private devices'), show);
+    const remembered = node('span');
+    const forget = button('Forget all browsers', () => {
+      confirm.hidden = false;
+      browsers.hidden = true;
+      keep.focus();
+    }, 'text-button');
+    const browsers = row(remembered, forget);
+    const keep = button('Cancel', () => {
+      confirm.hidden = true;
+      browsers.hidden = false;
+      forget.focus();
+    });
+    const remove = button('Forget all', forgetAll);
+    const confirm = row('Remove every saved browser login and close pairing?', keep, remove);
     show.id = 'pcPair';
     hide.id = 'pcPairHide';
+    note.id = 'pcPairState';
+    refresh.id = 'pcPairRefresh';
+    forget.id = 'pcPairForget';
+    remove.id = 'pcPairConfirmForget';
     panel.id = 'pcPairDetails';
-    panel.hidden = true;
+    panel.hidden = browsers.hidden = confirm.hidden = true;
     show.setAttribute('aria-controls', panel.id);
-    section.append(row(node('h3', 'Private devices'), show), note, panel);
+    section.append(heading, note, panel, browsers, confirm);
     dialog.append(section);
-    let expiry, generation = 0;
 
-    function clear(restore = false) {
-      const open = !panel.hidden || show.disabled;
+    let expiry, poll, ticket, checking, lan = false, generation = 0;
+    const active = request => request === generation && dialog.open;
+    function end(code) {
+      // The page may be closing. Revoke only the QR this tab displayed.
+      fetch('/api/devices', {
+        method: 'POST', credentials: 'same-origin', keepalive: true,
+        headers: { 'X-GosterMovies': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'hide', ticket: code }),
+      }).catch(() => {});
+    }
+    function reset() {
       generation++;
       clearTimeout(expiry);
-      panel.hidden = true;
+      clearTimeout(poll);
+      ticket = undefined;
+      lan = false;
       panel.replaceChildren();
+      panel.hidden = browsers.hidden = confirm.hidden = true;
       note.textContent = '';
-      show.hidden = show.disabled = false;
-      if (open) gmApi('devices', { action: 'hide' }, AbortSignal.timeout(5000)).catch(() => {});
+    }
+    function clear(restore = false) {
+      if (ticket || lan) end(ticket);
+      reset();
+      dialog.classList.remove('pc-pairing');
+      title.textContent = 'Cache & updates';
+      cacheSection.hidden = updateSection.hidden = heading.hidden = false;
       if (restore && dialog.open) show.focus();
+    }
+    function count(n) {
+      remembered.textContent = n === 1 ? '1 remembered browser' : n + ' remembered browsers';
+      browsers.hidden = !n;
+    }
+    function result(message, n) {
+      reset();
+      note.textContent = message;
+      panel.append(row(refresh, hide));
+      panel.hidden = false;
+      count(n);
+      refresh.focus();
+    }
+    async function forgetAll() {
+      if (ticket) end(ticket);
+      reset();
+      const request = generation;
+      note.textContent = 'Removing saved logins…';
+      try {
+        await gmApi('devices', { action: 'forget' }, AbortSignal.timeout(8000));
+        if (active(request)) result('Saved logins removed. Scan a new code to reconnect.', 0);
+      } catch {
+        if (!active(request)) return;
+        result('Could not confirm removal. Open a new code to check saved logins.', 0);
+      }
+    }
+    async function checkPairing(request) {
+      if (!active(request) || !ticket || document.hidden || checking === request) return;
+      checking = request;
+      try {
+        const data = await gmApi('devices', { action: 'check', ticket }, AbortSignal.timeout(5000));
+        if (!active(request)) return;
+        if (data.state === 'used')
+          return result('Connected. Bookmark GosterMovies on that device. Use a new code for another device.', data.remembered);
+        if (data.state !== 'waiting')
+          return result('Pairing closed. Use a new code to connect.', data.remembered);
+        note.textContent = 'Waiting for a scan';
+      } catch {
+        if (!active(request)) return;
+        note.textContent = 'Checking the connection to this PC…';
+      } finally {
+        if (checking === request) checking = undefined;
+      }
+      poll = setTimeout(() => checkPairing(request), 2000);
     }
     const field = (id, text) => {
       const value = node('code', text);
       value.id = 'pcPair' + id;
       return value;
     };
+    function credentials(data) {
+      const login = node('div', '', 'pc-pair-login');
+      login.append(
+        node('span', 'Username'), field('Username', data.username),
+        node('span', 'Password'), field('Password', data.password),
+      );
+      return login;
+    }
+    function scan(data, until) {
+      const grid = node('div', '', 'pc-pair-scan');
+      const image = node('img');
+      image.id = 'pcPairQr';
+      image.alt = 'Single-use QR code for GosterMovies';
+      image.draggable = false;
+      image.src = data.qr;
+      const steps = node('div');
+      steps.append(
+        node('strong', 'Scan with Camera'),
+        node('p', 'Turn on Tailscale with the same account as this PC. Keep the PC awake.'),
+        node('p', 'Open the link in a regular browser tab and bookmark GosterMovies.'),
+        node('p', 'Stay signed in for up to 180 days. Private tabs forget your login.'),
+        node('span', 'Single use · Expires at ' + until),
+      );
+      grid.append(image, steps);
+      const manual = node('details');
+      const label = node('summary', 'Show address and password');
+      label.id = 'pcPairManual';
+      const fields = node('div');
+      manual.append(label, fields);
+      manual.ontoggle = () => {
+        fields.replaceChildren();
+        if (manual.open) {
+          fields.append(field('Url', data.url), credentials(data));
+          manual.scrollIntoView({ block: 'nearest' });
+        }
+      };
+      steps.append(manual);
+      panel.append(grid, row(refresh, hide));
+      note.textContent = 'Waiting for a scan';
+      count(data.remembered);
+    }
     async function reveal() {
-      const request = ++generation;
-      show.disabled = true;
+      if (ticket) end(ticket);
+      reset();
+      const request = generation;
+      dialog.classList.add('pc-pairing');
+      title.textContent = show.textContent;
+      cacheSection.hidden = updateSection.hidden = heading.hidden = true;
       note.textContent = 'Checking device access…';
       try {
         const data = await gmApi('devices', { action: 'pair' }, AbortSignal.timeout(15000));
-        if (request !== generation || !dialog.open) return;
-        if (!data.enabled) {
-          note.textContent = 'Home access is unavailable. Check the PC setup and Wi-Fi connection.';
+        if (!active(request)) {
+          if (data.enabled) end(data.ticket);
           return;
         }
+        if (!data.enabled) {
+          clear(true);
+          note.textContent = 'Device access is unavailable. Check Tailscale or your home Wi-Fi on this PC.';
+          return;
+        }
+        ticket = data.ticket;
+        lan = !data.tailscale;
         const remaining = data.expires - Date.now();
         if (!(remaining > 0 && Number.isFinite(remaining))) throw Error();
         const until = new Date(data.expires).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        const credentials = node('div', '', 'pc-pair-login');
-        credentials.append(
-          node('span', 'Username'), field('Username', data.username),
-          node('span', 'Password'), field('Password', data.password),
-        );
         if (data.tailscale) {
+          if (!ticket || !data.qr?.startsWith('data:image/svg+xml')) throw Error();
+          scan(data, until);
+          poll = setTimeout(() => checkPairing(request), 2000);
+        } else {
+          note.textContent = '';
           panel.append(
-            node('strong', '1 · Connect Tailscale'),
-            node('p', 'Use the same personal account on this PC and your iPhone or iPad. Turn on the VPN.'),
-            node('strong', '2 · Open in Safari'),
+            node('strong', '1 · Download the certificate'),
+            node('p', 'On the same home Wi-Fi, open this address in Safari. Only the public certificate is available here.'),
+            field('Cert', data.certificateUrl),
+            node('strong', '2 · Check the fingerprint'),
+            node('p', 'In Settings → Profile Downloaded, open the certificate details. Stop if the SHA-256 fingerprint differs from this one.'),
+            field('Fingerprint', data.fingerprint),
+            node('p', 'After checking, install the profile. Enable it in Settings → General → About → Certificate Trust Settings.'),
+            node('strong', '3 · Sign in through Safari'),
             field('Url', data.url),
-            node('p', 'Use the address above on Wi-Fi or cellular. No certificate profile is needed.'),
-            credentials,
-            node('p', 'Open this panel for each new device. Paired devices stay connected after setup closes. Keep the PC awake.'),
-            row(node('span', 'Pairing closes at ' + until + '.'), hide),
+            credentials(data),
+            row(node('span', 'Setup closes at ' + until + '. Keep the PC awake.'), hide),
           );
-        } else panel.append(
-          node('strong', '1 · Download the certificate'),
-          node('p', 'On the same home Wi-Fi, open this address in Safari. Only the public certificate is available here.'),
-          field('Cert', data.certificateUrl),
-          node('strong', '2 · Check the fingerprint'),
-          node('p', 'In Settings → Profile Downloaded, open the certificate details. Stop if the SHA-256 fingerprint differs from this one.'),
-          field('Fingerprint', data.fingerprint),
-          node('p', 'After checking, install the profile. Enable it in Settings → General → About → Certificate Trust Settings.'),
-          node('strong', '3 · Sign in through Safari'),
-          field('Url', data.url),
-          credentials,
-          row(node('span', 'Setup closes at ' + until + '. Keep the PC awake.'), hide),
-        );
-        note.textContent = '';
-        show.hidden = true;
+        }
         panel.hidden = false;
         hide.focus({ preventScroll: true });
-        panel.scrollIntoView({ block: 'center', behavior: 'instant' });
-        expiry = setTimeout(() => clear(panel.contains(document.activeElement)), remaining);
+        dialog.scrollTop = 0;
+        expiry = setTimeout(() => {
+          if (active(request)) {
+            clear(true);
+            note.textContent = 'Pairing expired. Open setup again to connect.';
+          }
+        }, remaining);
       } catch {
-        if (request === generation) {
-          clear();
-          note.textContent = 'Could not open device setup. Try again while connected to your home network.';
+        if (active(request)) {
+          clear(true);
+          note.textContent = 'Could not open device setup. Reload GosterMovies and try again.';
         }
-      } finally {
-        if (request === generation) show.disabled = false;
       }
     }
+    document.addEventListener('visibilitychange', () => {
+      if (!ticket) return;
+      clearTimeout(poll);
+      if (document.hidden) {
+        const manual = panel.querySelector('details');
+        if (manual) manual.open = false;
+      } else checkPairing(generation);
+    });
     dialog.addEventListener('close', () => clear());
     window.addEventListener('pagehide', () => clear());
   }

@@ -162,11 +162,77 @@
 }
 #pcPairDetails .pc-pair-login {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: .25rem 1rem;
   padding-block: .5rem;
   border-block: 1px solid var(--line);
 }
 #pcPairDetails .pc-row {
   margin-top: .22rem;
+}
+
+/* Keep the whole QR in view even when the cache list is long. */
+#pcSettingsDialog.pc-pairing {
+  width: 44rem;
+}
+#pcSettingsDialog.pc-pairing section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#pcSettingsDialog.pc-pairing .dialog-header {
+  margin-bottom: .65rem;
+}
+#pcSettingsDialog.pc-pairing h2 {
+  font-size: 1.65rem;
+}
+#pcSettingsDialog #pcPairState,
+#pcSettingsDialog .pc-pair-scan span {
+  color: var(--green);
+  font-weight: 600;
+}
+#pcSettingsDialog #pcPairState {
+  line-height: 1.45;
+}
+.pc-pair-scan {
+  display: grid;
+  grid-template-columns: minmax(0, min(17rem, 43dvh)) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: center;
+}
+#pcPairQr {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: .5rem;
+  background: white;
+  user-select: none;
+}
+.pc-pair-scan > div {
+  display: grid;
+  gap: .55rem;
+  line-height: 1.35;
+}
+#pcPairDetails details {
+  border-top: 1px solid var(--line);
+}
+#pcPairDetails details summary {
+  font-size: .93em;
+}
+#pcPairDetails details .pc-pair-login {
+  margin-top: .5rem;
+  border-bottom: 0;
+}
+#pcSettingsDialog .pc-pair-scan + .pc-row {
+  justify-content: flex-end;
+}
+@media(max-width: 640px) {
+  .pc-pair-scan {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .85rem;
+  }
+  #pcPairQr {
+    width: min(16rem, 100%);
+    margin: auto;
+  }
 }

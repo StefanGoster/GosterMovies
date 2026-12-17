@@ -1,5 +1,6 @@
 // Tailscale terminates TLS on the PC. Never proxy to the desktop listener.
-// Authenticate the Serve identity AND the app password before pairing a device.
+// Check the Serve identity before accepting either a QR code or the app password.
+import { browserPairing } from './browser-pairing.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,7 +32,14 @@ export function privateDevices(directory, settings, readStatus = status, now = D
   const saved = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : [];
   if (!Array.isArray(saved) || !saved.every(nodeID)) throw Error('Invalid pairing list.');
   const paired = new Set(saved);
-  let expires = 0, until = 0, refreshing, addresses = new Map();
+  const browsers = browserPairing(directory, settings, now);
+  function pairNode(id) {
+    if (id === pc || paired.has(id)) return;
+    writeFileSync(path + '.tmp', JSON.stringify([...paired, id]), { mode: 0o600, flush: true });
+    renameSync(path + '.tmp', path);
+    paired.add(id);
+  }
+  let until = 0, refreshing, addresses = new Map();
   async function lookup(ip) {
     if (now() >= until || !addresses.has(ip)) {
       refreshing ??= readStatus().then(s => {
@@ -61,23 +69,27 @@ export function privateDevices(directory, settings, readStatus = status, now = D
           !isIP(h['x-forwarded-for'] || '')) return;
       const id = await lookup(h['x-forwarded-for']).catch(() => undefined);
       if (!id) return;
-      if (id === pc || paired.has(id)) return { allowed: true };
+      if (req.method === 'GET' && req.url === '/pair') return { bootstrap: true };
+      if (req.method === 'POST' && req.url === '/api/pair')
+        return { redeem: code => browsers.redeem(id, code, () => pairNode(id)) };
+      if (id === pc || paired.has(id)) return { allowed: true, session: browsers.session(id, h.cookie) };
       if (req.method !== 'GET' || !['/', '/index.html'].includes(req.url)) return;
-      if (expires <= now()) return { needsPairing:true };
-      // This callback runs synchronously only after Basic auth succeeds.
+      if (!browsers.open()) return { needsPairing: true };
+      // The listener calls this only after checking the app password.
       return { allowed: true, pair() {
-        if (expires <= now()) throw Error();
-        writeFileSync(path + '.tmp', JSON.stringify([...paired, id]), {mode:0o600, flush:true});
-        renameSync(path + '.tmp', path);
-        paired.add(id);
+        if (!browsers.open()) throw Error();
+        pairNode(id);
       } };
     },
-    command({action}) {
-      if (action === 'hide') { expires = 0; return {}; }
+    command({ action, ticket }) {
+      if (action === 'hide') { browsers.close(ticket); return {}; }
+      if (action === 'check') return browsers.check(ticket);
+      if (action === 'forget') return browsers.forget();
       if (action !== 'pair') throw Error();
-      expires = now() + 600000;
-      return {enabled:true, tailscale:true, url:'https://' + host + '/', username:'goster',
-        password, expires, paired:paired.size};
-    }
+      return {
+        enabled: true, tailscale: true, url: 'https://' + host + '/', username: 'goster',
+        password, paired: paired.size, ...browsers.issue(),
+      };
+    },
   };
 }

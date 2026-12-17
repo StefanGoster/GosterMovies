@@ -18,6 +18,10 @@ For a fresh review copy, use `git clone --branch codex/playback-reliability http
 - Test with `npm run test:prepare`, `npm run test:fullscreen`, `npm run test:mobile-recovery` and `npm run test:pad`. Fullscreen and touch tests simulate Apple APIs in desktop Chrome. The room reads its optional figure through an authenticated route. Test fixtures should use a temporary stand-in.
 - iPad access has been reported working. Pending physical checks include iPad video fullscreen, Counter framing, iPhone pairing and cellular handoff, a pause in the background, an interrupted stream, reopening a prepared episode, seek, audio changes and library saves. If the owner has confirmed these checks, retire the old LAN endpoint and have them remove only its specific profile on iOS. Recheck playback afterward.
 
+## Phone and iPad pairing
+
+The PC shortcut at [Connect phone or iPad](http://127.0.0.1:8080/#connect) generates a single-use QR in memory. The browser cannot reach the QR management API through Serve. Keep the browser digests, node list and all pairing images private. Run `npm run test:pair` with Windows Chrome and Git for Windows to check two disposable mobile profiles, restart and revocation through a loopback HTTPS fixture. Physical Camera scans on iOS and off-Wi-Fi access need separate verification. See [PC.md](PC.md) for setup and recovery.
+
 ## RU and episode handoff
 
 The public RU list lives in `dist/ru-data.js`. Do not seed it into personal archives. The player registers an individual preview on demand. Both the host and the client use this same file for identity and original-year matching. Keep the poster proxy restricted to exact provider hosts and paths.

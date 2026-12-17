@@ -123,6 +123,7 @@ config.json
 home-device.json
 tailscale-device.json
 paired-nodes.json
+paired-browsers.json
 CLAUDE.local.md
 .claude/settings.local.json
 home.cer

@@ -57,12 +57,12 @@ const allowed = new Set([
   'vendor/shaka.js',
 ]);
 const digest = (s) => createHash('sha256').update(s).digest();
-async function json(req) {
+async function json(req, maxBytes = 3 * 1024 * 1024) {
   if (req.headers['content-type'] !== 'application/json') throw Error();
   const parts = [];
   let length = 0;
   for await (const chunk of req) {
-    if ((length += chunk.length) > 3 * 1024 * 1024) throw Error();
+    if ((length += chunk.length) > maxBytes) throw Error();
     parts.push(chunk);
   }
   const body = JSON.parse(Buffer.concat(parts).toString());
@@ -141,7 +141,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         const navigation =
           req.method === 'GET' &&
           h['sec-fetch-dest'] === 'document' &&
-          (req.url === '/' || req.url === '/index.html');
+          (req.url === '/' || req.url === '/index.html' || (proxy && req.url === '/pair'));
         if (
           h.host !== hostname ||
           (h.origin && h.origin !== origin) ||
@@ -149,33 +149,53 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         )
           return fail(403);
         const access = proxy ? await tls.authorize(req) : null;
+        if (access?.bootstrap) {
+          if (h['sec-fetch-dest'] && h['sec-fetch-dest'] !== 'document') return fail(403);
+          const nonce = randomBytes(20).toString('base64');
+          res.setHeader('Content-Security-Policy',
+            "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce +
+            "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          return res.end(readFileSync(join(root, 'dist', 'pair.html'), 'utf8').replaceAll('PAIR_NONCE', nonce));
+        }
+        if (access?.redeem) {
+          if (h.origin !== origin || h['x-gostermovies'] !== '1' || updates.switching) return fail(403);
+          const login = access.redeem((await json(req, 256)).code);
+          if (!login) return fail(403);
+          res.setHeader('Set-Cookie', login);
+          res.setHeader('Content-Type', 'application/json');
+          return res.end('{"ok":true}');
+        }
         if (proxy && !access?.allowed) {
           if (navigation && access?.needsPairing) {
             res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-            return res.end('Pair this device on the PC. Open Cache & updates → Connect phone or iPad and reload this page.');
+            return res.end('On the PC, open Connect phone or iPad in the GosterMovies menu. Scan the QR code with your camera to sign in.');
           }
           return fail(403);
         }
         if (
-          remote &&
+          remote && !access?.session &&
           !timingSafeEqual(
             digest(h.authorization || ''),
             digest('Basic ' + Buffer.from('goster:' + password).toString('base64')),
           )
         ) {
-          res.setHeader('WWW-Authenticate', 'Basic realm="GosterMovies"');
+          // Background requests should never open a system password prompt.
+          if (!proxy || (req.method === 'GET' && ['/', '/index.html'].includes(req.url)))
+            res.setHeader('WWW-Authenticate', 'Basic realm="GosterMovies"');
           return fail(401);
         }
         const url = new URL(req.url, origin);
         const name = url.pathname.slice(1) || 'index.html';
-        const authenticated = h.cookie?.split(/;\s*/).includes(cookie);
+        const session = access?.session ? 'gm_session=' + access.session : cookie;
+        const authenticated = h.cookie?.split(/;\s*/).includes(session);
         if (name === 'index.html' && req.method === 'GET') {
           // Only a top-level visit to this exact PC origin grants a browser session.
           if (h['sec-fetch-dest'] && h['sec-fetch-dest'] !== 'document') return fail(403);
           access?.pair?.();
           res.setHeader(
             'Set-Cookie',
-            cookie + '; HttpOnly; SameSite=Strict; Path=/' + (remote ? '; Secure' : ''),
+            session + '; HttpOnly; SameSite=Strict; Path=/' + (remote ? '; Secure' : ''),
           );
         } else if (!authenticated) return fail(401);
         // One private store figure, behind the same device, origin and session gates as the room.

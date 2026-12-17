@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Connect this device · GosterMovies</title>
+<style nonce="PAIR_NONCE">
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid; place-items: center;
+    padding: 1.5rem; text-align: center; font: 1rem/1.5 system-ui,sans-serif;
+    background: radial-gradient(ellipse at 50% 0,#1a3740,transparent 65%),#0d1118; color: #f7f8f6 }
+  main { width: min(100%,24rem) }
+  header { color: #a2efca; font-weight: 750; letter-spacing: .16em; font-size: .85rem }
+  h1 { margin: 1.4rem 0 .75rem; font-size: clamp(1.6rem,7vw,2.15rem); line-height: 1.13; letter-spacing: -.04em }
+  p { color: #becacf; text-wrap: balance }
+  a { display: inline-block; text-decoration: none; border-radius: 2rem; background: #a2efca;
+    font-weight: bold; color: #122521; padding: .85rem 1.4rem; margin-top: 1rem }
+  [hidden] { display: none }
+</style>
+</head>
+<body>
+<main>
+  <header>GOSTERMOVIES</header>
+  <section role="status">
+    <h1 id="heading">Connecting to your PC…</h1>
+    <p id="help">Keep Tailscale connected and your PC awake.</p>
+  </section>
+  <a hidden href="/">Open GosterMovies</a>
+  <noscript>Enable JavaScript, then scan a fresh code from your PC.</noscript>
+</main>
+<script nonce="PAIR_NONCE">
+  // Camera can reuse the last tab. A new fragment alone does not reload it.
+  async function connect() {
+    const code = location.hash.slice(1);
+    history.replaceState(null, '', '/pair');
+    const heading = document.querySelector('#heading');
+    const help = document.querySelector('#help');
+    const retry = () => {
+      heading.textContent = 'Scan a fresh code';
+      help.textContent = 'On your PC, choose Connect phone or iPad and scan a new code. Each code works once for ten minutes.';
+      document.querySelector('a').hidden = false;
+    };
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) return retry();
+    if (document.hidden) await new Promise(resolve => {
+      function shown() {
+        if (document.hidden) return;
+        document.removeEventListener('visibilitychange', shown);
+        resolve();
+      }
+      document.addEventListener('visibilitychange', shown);
+    });
+    try {
+      const response = await fetch('/api/pair', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-GosterMovies': '1' },
+        credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(15000), body: JSON.stringify({ code }),
+      });
+      if (!response.ok) return retry();
+      location.replace('/');
+    } catch {
+      heading.textContent = 'Couldn’t reach your PC';
+      help.textContent = 'Make sure Tailscale is connected and the PC is awake. Open GosterMovies or scan a fresh code.';
+      document.querySelector('a').hidden = false;
+    }
+  }
+  window.addEventListener('hashchange', connect);
+  connect();
+</script>
+</body>
+</html>
