@@ -55,6 +55,18 @@
   const usage = node('strong', 'Reading storage…');
   const available = node('span');
   const quota = meter('Media cache usage');
+  const dataPanel = node('div');
+  const dataText = node('strong');
+  const dataMeter = meter('Private data usage');
+  dataPanel.hidden = true;
+  dataPanel.append(
+    dataText,
+    dataMeter,
+    node(
+      'p',
+      'Your library, notes, Inspo, progress and private backups stay separate. Clear cache never removes them.',
+    ),
+  );
   const progress = node('div', '', 'pc-job');
   const jobTitle = node('strong');
   const jobMeter = meter('Preparation progress');
@@ -107,6 +119,7 @@
     files,
     row(keep, clear),
     confirmClear,
+    dataPanel,
     node(
       'p',
       'Older files may clear sooner to make room. Active media, history, notes and resume points stay protected.',
@@ -159,6 +172,19 @@
     available.textContent = bytes(data.available) + ' available';
     quota.max = data.quota;
     quota.value = data.used;
+    const d = data.privateData;
+    dataPanel.hidden = !d;
+    if (d) {
+      dataText.textContent =
+        'Private data · ' +
+        (d.used === null ? 'Usage unavailable' : bytes(d.used)) +
+        ' / ' +
+        bytes(d.allowance) +
+        ' allowance';
+      dataMeter.max = d.allowance;
+      dataMeter.value = d.used || 0;
+      dataMeter.hidden = d.used === null;
+    }
     retention.disabled = false;
     if (![...retention.options].some((o) => Number(o.value) === data.retentionDays))
       retention.add(new Option(data.retentionDays + ' days', data.retentionDays));

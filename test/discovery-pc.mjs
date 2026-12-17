@@ -75,9 +75,14 @@ try {
   page = await browser.newPage({ viewport: { width: 1500, height: 920 } });
   const errors = [],
     requests = [];
+  const trailers = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
+    if (url.origin === 'https://www.youtube-nocookie.com') {
+      trailers.push(url.href);
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Trailer fixture</title>' });
+    }
     if (url.origin !== host.origin || url.pathname.startsWith('/artwork/')) return route.abort();
     if (/^\/api\/(play|prepare|discover)$/.test(url.pathname)) requests.push(url.pathname);
     return route.continue();
@@ -91,6 +96,19 @@ try {
   await page.click('#catalogDiscovery .catalog-card[data-imdb="' + movie.id + '"]');
   await page.waitForSelector('#catalogPreview .title-trailer[href$=DemoVideo01]');
   await page.waitForSelector('#catalogPreview .title-related .catalog-card');
+  assert.deepEqual(trailers, []);
+  await page.click('#catalogPreview .title-trailer');
+  await page.waitForSelector('#trailerDialog[open] iframe');
+  await page.waitForSelector('#trailerBack:focus');
+  assert.deepEqual(trailers, ['https://www.youtube-nocookie.com/embed/DemoVideo01?autoplay=1']);
+  assert.equal(await page.getAttribute('#trailerDialog iframe', 'referrerpolicy'), 'origin');
+  assert.equal(
+    await page.getAttribute('#trailerDialog a', 'href'),
+    'https://www.youtube.com/watch?v=DemoVideo01',
+  );
+  await page.click('#trailerBack');
+  await page.waitForSelector('#trailerDialog iframe', { state: 'detached' });
+  assert.equal(await page.isVisible('#catalogPreview'), true);
   await page.click('#catalogPreview .actor-credit');
   await page.waitForSelector('#castFilms .catalog-card');
   assert.equal(await page.textContent('#castFilms .catalog-card strong'), other.name);

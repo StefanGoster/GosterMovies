@@ -75,6 +75,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
   const local = !testing && port === 8080 && directory === join(root, '.private');
   const player = broker(config, db, {
     directory,
+    protectData: local,
     cacheDirectory: local ? join(homedir(), 'GosterMovies-Cache') : join(directory, 'test-cache'),
     ...testing,
   });

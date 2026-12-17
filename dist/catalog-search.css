@@ -14,6 +14,15 @@
 .catalog-unavailable{opacity:.35}
 .title-extras{display:flex;gap:.6em 1em;align-items:center;flex-wrap:wrap;margin:1em 0}
 .title-trailer{display:inline-flex;align-items:center;text-decoration:none;color:var(--text);white-space:nowrap;flex:none}
+#trailerDialog{width:min(92vw,calc((94dvh - 5em) * 16 / 9));max-width:96vw;padding:0;background:#0c0d12;color:var(--text);border:1px solid var(--line2)}
+#trailerDialog::backdrop{background:#03050ced}
+#trailerDialog header{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.9em 1em}
+#trailerDialog h2{font-size:1em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#trailerDialog .catalog-page{flex:none;text-decoration:none}
+#trailerBack{background:var(--text);color:var(--bg)}
+#trailerDialog iframe{display:block;width:100%;min-height:200px;aspect-ratio:16/9;border:0;background:#000}
+body.tv-mode #trailerDialog{font-size:clamp(20px,1.6vw,40px)}
+@media(max-width:620px){#trailerDialog h2{position:absolute;clip-path:inset(100%);width:1px}#trailerDialog header{font-size:.85em;gap:.4em}}
 .title-cast{display:flex;flex-wrap:wrap;align-items:center;gap:.3em .75em}
 .actor-credit{border:0;background:transparent;padding:.18em 0;font-size:.91em;color:inherit;text-align:left;text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.23em}
 .actor-credit:hover{color:var(--amber)}

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
-import { MediaCache, CACHE_QUOTA } from '../server/cache.mjs';
+import { MediaCache, CACHE_QUOTA, privateStorage, DATA_ALLOWANCE } from '../server/cache.mjs';
 import { existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -361,3 +361,19 @@ test(
     }
   },
 );
+test('The PC protects a separate 10 GB private allowance before accepting media writes', async (t) => {
+  const folder = dir(t);
+  const data = join(folder, 'library.json');
+  writeFileSync(data, '{}');
+  const info = privateStorage(folder);
+  assert.equal(info.used, 2);
+  assert.equal(DATA_ALLOWANCE, 10_000_000_000);
+  const cache = new MediaCache(dir(t), { freeBytes: () => DATA_ALLOWANCE + 2 * 1024 ** 3 + 100 });
+  t.after(() => cache.close());
+  cache.protectPrivate(info);
+  assert.equal(cache.status().available, 102);
+  assert.equal(cache.status().quota, 30_000_000_000);
+  assert.match(cache.room(103), /Low disk/);
+  cache.clear();
+  assert.equal(readFileSync(data, 'utf8'), '{}');
+});

@@ -10,7 +10,7 @@ Fetch the published integration commit, inspect the local worktree, and merge de
 
 Retain the script order in `dist/index.html`, including the catalog, discovery, artwork, store, host, and playback modules. Continue using the PC launcher and backend; the Python static preview does not replace them. [PC setup](PC.md) remains the source for installation, source configuration, playback limitations, and host tests.
 
-See the [playback reliability requirements](PLAYBACK-RELIABILITY.md) and [PC setup](PC.md) for media selection, preparation, cache and resume behavior. Browsing a title, viewing a trailer, adding a title, and saving Inspo must never open a playback session.
+See the [playback reliability requirements](PLAYBACK-RELIABILITY.md) and [PC setup](PC.md) for media selection, preparation, cache and resume behavior. Browsing a title, viewing a trailer, adding a title, and saving Inspo must never start a torrent or open the main player.
 
 ## PC search, cast and trailers
 
@@ -29,7 +29,11 @@ Use authenticated `POST /api/search` with one of the following request shapes.
 
 Cinemeta returns a bounded result list for a search. The server merges it by IMDb identity and title, year and format, then pages that snapshot. It holds up to 96 short-lived metadata responses in memory and limits concurrent requests. Search results expire after ten minutes and title details after one hour. The catalog API shares public IMDb mappings so an alternate name or shifted release year can still resolve to the original curated title. The title's original description and personal history stay attached to that identity.
 
-Selecting a title can send its public IMDb ID to Cinemeta. Cinemeta’s trailer IDs are checked with [YouTube oEmbed](https://www.youtube.com/oembed) before offering **Watch trailer**. The link opens YouTube outside the application when selected. **Find trailer** opens a labelled title-and-year search if verification fails. The host never renders remote player HTML. Actor buttons show local credits followed by matching online credits. Cast matching uses a normalized name, so namesakes can overlap and minor roles can be absent. **Similar vibe** uses local themes, genre, cast, story terms and viewing preferences. Personal notes, reactions and watched state stay out of provider queries.
+Selecting a title can send its public IMDb ID to Cinemeta. Cinemeta’s trailer IDs are checked with [YouTube oEmbed](https://www.youtube.com/oembed) before offering **Watch trailer**. Only that explicit action creates the [privacy-enhanced YouTube embed](https://support.google.com/youtube/answer/171780?hl=en) inside a modal. The iframe loads from `https://www.youtube-nocookie.com/embed/` using the verified ID and an origin-only [referrer](https://developers.google.com/youtube/terms/required-minimum-functionality). Never copy embed HTML or remote scripts into the main document.
+
+**Back** dismisses the trailer, removes the iframe and restores focus. **Open on YouTube** remains available if the embed is blocked. **Find trailer** opens a title-and-year search if ID verification fails. YouTube manages its own preview resolution. The 1080p floor applies to movie and episode playback. A live Windows Chrome check verified trailer playback, the origin-only referrer and scripted gamepad dismissal.
+
+Actor buttons show local credits followed by matching online credits. Cast matching uses a normalized name, so namesakes can overlap and minor roles can be absent. **Similar vibe** uses local themes, genre, cast, story terms and viewing preferences. Personal notes, reactions and watched state stay out of provider queries.
 
 ## VIBE
 

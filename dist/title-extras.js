@@ -12,7 +12,52 @@
   const format = (movie) => (movie.type === 'series' ? 'Series' : 'Movie');
   const storeEra = (movie) => movie.type !== 'series' && movie.year >= 1990 && movie.year <= 2010;
 
+  // No external player document exists until the user chooses Watch trailer.
+  // Keep controller focus in the host and remove the full frame on Back.
+  function trailerPlayer() {
+    const dialog = node('dialog', '', 'dialog');
+    dialog.id = 'trailerDialog';
+    dialog.setAttribute('aria-labelledby', 'trailerHeading');
+    const header = node('header');
+    const back = node('button', '← Back', 'catalog-page');
+    back.id = 'trailerBack';
+    back.onclick = () => dialog.close();
+    const heading = node('h2');
+    heading.id = 'trailerHeading';
+    const external = node('a', 'Open on YouTube ↗', 'catalog-page');
+    external.target = '_blank';
+    external.rel = 'noopener noreferrer';
+    header.append(back, heading, external);
+    dialog.append(header);
+    document.body.append(dialog);
+    let frame;
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return;
+      frame?.remove();
+      frame = null;
+    });
+    return (movie, id, signal) => {
+      if (signal.aborted || dialog.open || !/^[\w-]{11}$/.test(id)) return;
+      frame?.remove();
+      heading.textContent = movie.title + ' · Trailer';
+      external.href = 'https://www.youtube.com/watch?v=' + id;
+      frame = node('iframe');
+      frame.title = heading.textContent;
+      frame.tabIndex = -1;
+      frame.referrerPolicy = 'origin';
+      frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
+      frame.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1';
+      dialog.append(frame);
+      dialog.showModal();
+      back.focus({ preventScroll: true });
+      const close = () => dialog.close();
+      signal.addEventListener('abort', close, { once: true });
+      dialog.addEventListener('close', () => signal.removeEventListener('abort', close), { once: true });
+    };
+  }
+
   function mount({ preview, posterURL, getState }) {
+    const watchTrailer = trailerPlayer();
     const panel = node('dialog', '', 'dialog');
     panel.id = 'castFilms';
     panel.setAttribute('aria-labelledby', 'castFilmsHeading');
@@ -172,8 +217,13 @@
           addCast(data.item.cast);
           if (typeof data.trailer === 'string' && /^[\w-]{11}$/.test(data.trailer)) {
             trailer.href = 'https://www.youtube.com/watch?v=' + data.trailer;
-            trailer.textContent = 'Watch trailer ↗';
-            trailer.title = 'Open trailer on YouTube';
+            trailer.textContent = 'Watch trailer';
+            trailer.title = 'Watch the YouTube trailer in GosterMovies';
+            trailer.onclick = (event) => {
+              if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              watchTrailer(movie, data.trailer, signal);
+            };
           }
           // Newly discovered cases may have only a title and year until
           // their detail response supplies enough context to match a theme.

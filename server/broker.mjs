@@ -77,7 +77,7 @@ function view(s, sources, position, revision) {
   };
 }
 
-import { MediaCache } from './cache.mjs';
+import { MediaCache, privateStorage } from './cache.mjs';
 import { Health, fault, classify, messages } from './health.mjs';
 import { Timelines } from './resume.mjs';
 
@@ -170,6 +170,7 @@ export function broker(
     directory,
     cacheDirectory,
     cacheOptions,
+    protectData = false,
     EngineClass = Engine,
   } = {},
 ) {
@@ -183,7 +184,13 @@ export function broker(
   const health = new Health(directory),
     timelines = new Timelines(directory),
     checks = new Map();
-  const storage = () => (cache ??= new MediaCache(cacheDirectory, cacheOptions));
+  const storage = () => {
+    if (!cache) {
+      cache = new MediaCache(cacheDirectory, cacheOptions);
+      if (protectData) cache.protectPrivate(privateStorage(directory));
+    }
+    return cache;
+  };
   const maxAttempts = clamp(config.playback?.attempts, 5, 1, 8);
   const budget = clamp(config.playback?.budgetMs, 95000, 5000, 180000);
   const timeoutMs = clamp(config.playback?.attemptMs, 20000, 1000, 45000);
@@ -243,8 +250,11 @@ export function broker(
   }
   const cacheView = () => {
     const s = active?.preparing ? active : null;
+    const privateData = protectData ? privateStorage(directory) : undefined;
+    if (privateData) storage().protectPrivate(privateData);
     return {
       ...storage().status(),
+      privateData,
       message: jobMessage,
       preparation: s
         ? {

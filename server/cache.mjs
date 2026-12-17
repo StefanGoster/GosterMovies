@@ -24,6 +24,28 @@ import { CacheLease, validateOrigin, directOnly } from './cache-stream.mjs';
 export const CACHE_QUOTA = 30_000_000_000;
 const BLOCK = 2 * 1024 ** 2;
 const FLOOR = 2 * 1024 ** 3;
+export const DATA_ALLOWANCE = 10_000_000_000;
+
+// Leave headroom for the private archive on the same drive. Count regular
+// private files and updater snapshots, never follow links or scan media.
+// This is a soft allowance: an archive can outgrow it without being deleted.
+export function privateStorage(directory) {
+  let used = 0;
+  function scan(folder, depth) {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isFile()) used += lstatSync(path).size;
+      else if (entry.isDirectory() && (depth === 0 ? entry.name === 'update-backups' : depth < 2))
+        scan(path, depth + 1);
+    }
+  }
+  try {
+    scan(directory, 0);
+  } catch {
+    return { used: null, allowance: DATA_ALLOWANCE, remaining: DATA_ALLOWANCE };
+  }
+  return { used, allowance: DATA_ALLOWANCE, remaining: Math.max(0, DATA_ALLOWANCE - used) };
+}
 const DAY = 86_400_000;
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 const fingerprint = (data) => sha(JSON.stringify(data));
@@ -239,6 +261,9 @@ export class MediaCache {
   }
   length(r, n) {
     return Math.min(r.meta.block, r.meta.total - r.meta.block * n);
+  }
+  protectPrivate(data) {
+    this.floor = FLOOR + data.remaining;
   }
   free() {
     try {
