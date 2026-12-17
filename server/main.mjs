@@ -319,7 +319,10 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         const { restartRequired, restartKey, unverifiedResume, resumePosition, sources } = error;
         res.end(
           JSON.stringify({
-            code: status === 422 && typeof error.code === 'string' ? error.code : undefined,
+            code: (status === 422 && typeof error.code === 'string') ||
+                (status === 409 && ['PLAYER_BUSY', 'SESSION_MOVED'].includes(error.code))
+              ? error.code : undefined,
+            takeover: status === 409 && error.code === 'PLAYER_BUSY' ? error.takeover : undefined,
             message: status === 400 ? 'Request failed. Check your selection and try again.' : error.message,
             restartRequired,
             restartKey,

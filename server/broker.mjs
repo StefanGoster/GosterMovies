@@ -637,10 +637,40 @@ export function broker(
       .catch(() => {});
     return { session: s.session, background, resumeOnStartup: s.resumeOnStartup };
   }
+  // A handoff code is distinct from the media session and only valid for
+  // that occupant. Never hand out the other viewer's save/stop capability.
+  const moved = new Set();
+  const movedError = () => Object.assign(
+    new Conflict('Playback moved to another screen. Your last saved position is on the PC.'),
+    { code: 'SESSION_MOVED' },
+  );
+  function handoff(req, preparing) {
+    const s = active;
+    if (!s || s.preparing || req.previous === s.session) return;
+    // Never let an automatic retry, a delayed source change or an episode
+    // countdown interrupt the new viewer, even if the new tab is paused.
+    if (req.recover || req.previous || req.fromEpisode || shared || req[restoring]) throw movedError();
+    const idleMs = Date.now() - Math.max(s.used, s.lastMediaAt || 0);
+    const confirmed = s.handoff && req.takeover === s.handoff;
+    if (!confirmed && (preparing || req.takeover || idleMs < ttl)) {
+      const message = s.paused ? 'Playback is paused on another screen.' : 'Another screen has the PC player.';
+      s.handoff ??= token();
+      throw Object.assign(new Conflict(message), { code: 'PLAYER_BUSY', takeover: s.handoff });
+    }
+    // Keep long pause leases while nobody else wants to play. A new Play
+    // can reclaim an abandoned one after a whole normal lease of silence.
+    moved.add(s.session);
+    if (moved.size > 64) moved.delete(moved.values().next().value);
+    trace(s, 'handoff', { ms: Math.max(0, idleMs), mode: confirmed ? 'confirmed' : 'inactive' });
+    return s;
+  }
   async function open(media, req, signal, preparing, chain) {
+    signal.throwIfAborted();
+    const displaced = handoff(req, preparing);
+    if (displaced) await stop(displaced);
+    if (sync?.busy) await sync.stop();
+    signal.throwIfAborted();
     if (active?.preparing && progressKey(active.media) !== progressKey(media)) await stop();
-    if (active && !active.preparing && req.previous !== active.session)
-      throw new Conflict('The PC player is busy. Stop the current session before starting another.');
     const previous = active,
       saved = db.progress(media);
     const same = previous && progressKey(previous.media) === progressKey(media);
@@ -1332,6 +1362,8 @@ export function broker(
         }
         trace(s, preparing ? 'preparing' : 'ready', { ...details, deepCheck: deep });
         s.session = token();
+        delete s.handoff;
+        delete s.lastMediaAt;
         s.request = typeof req.request === 'string' && req.request.length <= 100 ? req.request : undefined;
         s.used = Date.now();
         s.paused = s.hidden = false;
@@ -1626,7 +1658,10 @@ export function broker(
         } catch {
           throw fault('IDENTITY');
         }
-        if (sync?.busy) await sync.stop();
+        // Delayed recovery traffic must not cancel a newer preparation.
+        if (moved.has(body.previous) || moved.has(body.fromEpisode)) throw movedError();
+        if (body.takeover && (pending || opening?.preparing || active?.preparing))
+          throw new Conflict('Preparation has started. Check the PC cache and retry.');
         if (
           opening?.selection && !body.key && !body.trackerOnly &&
           progressKey(opening.selection) === progressKey(media)
@@ -1749,6 +1784,7 @@ export function broker(
         const s = active;
         if (!s || s.session !== body.session) {
           if (path === 'stop') return {};
+          if (moved.has(body.session)) throw movedError();
           throw new Unavailable('Session expired.');
         }
         if (!s.background) s.used = Date.now();
@@ -1810,6 +1846,7 @@ export function broker(
       if (!s || s.session !== id) return res.writeHead(410).end();
       const sub = /^sub-(\d+)\.vtt$/.exec(name);
       if (sub) return caption(s, +sub[1], res);
+      s.lastMediaAt = Date.now();
       return output(s, name, req, res);
     },
     async close() {

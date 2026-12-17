@@ -1188,3 +1188,63 @@ test(
     assert.ok(!host.player.busy);
   },
 );
+
+test('A silent paused player yields to Play, while live media and the long pause lease are respected', hostTest, async (t) => {
+  const directory = temp(t);
+  const { config } = await source(t, ['/ok']);
+  const { api, host, read } = await launch(t, directory, config);
+  const first = await api('play', request);
+  await api('heartbeat', { session: first.session, paused: true, hidden: true, position: 5, revision: first.revision });
+  const old = host.player.active;
+  // Simulate a mobile browser which paused and never delivered pagehide.
+  old.used = Date.now() - 90000;
+  await read(first.url);
+  const busy = await api('play', request, 409);
+  assert.equal(busy.code, 'PLAYER_BUSY');
+  assert.match(busy.takeover, /^[0-9a-f]{48}$/);
+  assert.ok(!JSON.stringify(busy).includes(first.session));
+  assert.ok(!JSON.stringify(await api('cache')).includes(busy.takeover));
+  assert.equal(host.player.active, old);
+  old.lastMediaAt = Date.now() - 60000;
+  assert.equal((await api('prepare', request, 409)).code, 'PLAYER_BUSY');
+  assert.equal((await api('play', { ...request, fromEpisode: 'other' }, 409)).code, 'SESSION_MOVED');
+  assert.equal(host.player.active, old);
+  const next = await api('play', request);
+  assert.notEqual(next.session, first.session);
+  assert.equal(next.position, 5);
+  assert.equal(old.workers.size, 0);
+  assert.equal(old.gateway.listening, false);
+  assert.ok(new Health(directory).log.some(row => row.event === 'handoff' && row.mode === 'inactive'));
+  await api('stop', { session: next.session });
+  assert.equal(host.player.busy, false);
+});
+
+test('Move playback only from the confirmed screen and ignore late saves, retries and Stop', hostTest, async (t) => {
+  const directory = temp(t);
+  const { config } = await source(t, ['/ok']);
+  const { api, host } = await launch(t, directory, config);
+  const first = await api('play', { ...request, request: 'old' });
+  const prompt = await api('play', request, 409);
+  assert.equal(prompt.code, 'PLAYER_BUSY');
+  assert.equal((await api('play', { ...request, takeover: true }, 409)).code, 'PLAYER_BUSY');
+  assert.equal(host.player.active.session, first.session);
+  await api('heartbeat', { session: first.session, position: 6, revision: first.revision });
+  const next = await api('play', { ...request, takeover: prompt.takeover, request: 'new' });
+  assert.equal(next.position, 6);
+  assert.equal((await api('play', { ...request, takeover: prompt.takeover }, 409)).code, 'PLAYER_BUSY');
+  const late = { session: first.session, position: 1, revision: next.revision };
+  assert.equal((await api('heartbeat', late, 409)).code, 'SESSION_MOVED');
+  await api('stop', late);
+  await api('cancel', { request: 'old' });
+  const reconnect = { ...request, previous: first.session, recover: true, renew: true };
+  assert.equal((await api('play', reconnect, 409)).code, 'SESSION_MOVED');
+  assert.equal(host.player.active.session, next.session);
+  await api('stop', { session: next.session, position: 9, revision: next.revision });
+  assert.equal((await api('play', reconnect, 409)).code, 'SESSION_MOVED');
+  assert.equal((await api('play', { ...request, fromEpisode: first.session }, 409)).code, 'SESSION_MOVED');
+  assert.equal((await api('progress')).items[0].position, 9);
+  assert.equal(host.player.busy, false);
+  const health = new Health(directory);
+  assert.ok(health.log.some(row => row.event === 'handoff' && row.mode === 'confirmed'));
+  assert.ok(!JSON.stringify(health.log).includes(prompt.takeover));
+});

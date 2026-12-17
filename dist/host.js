@@ -18,7 +18,8 @@
       throw Object.assign(new Error(result.message || 'The PC could not complete this request.'), {
         status: response.status,
         sources: result.sources,
-        code:result.code,
+        code: result.code,
+        takeover: result.takeover,
         restartRequired: result.restartRequired,
         restartKey: result.restartKey,
         unverifiedResume: result.unverifiedResume,

@@ -9,6 +9,7 @@
     "handoff": "node tools/handoff.mjs",
     "start": "node server/main.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:handoff": "node test/handoff-pc.mjs",
     "test:pair": "node test/pairing-pc.mjs",
     "test:ru": "node test/ru-pc.mjs",
     "test:next": "node test/next-pc.mjs",

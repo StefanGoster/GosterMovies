@@ -133,7 +133,7 @@
 <dialog id="playerDialog" aria-labelledby="playerTitle">
   <video id="playerVideo" playsinline preload="metadata" disablepictureinpicture controlslist="nodownload noremoteplayback"></video>
   <header class="player-header player-layer">
-    <button id="playerStop" data-close class="button secondary"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Stop</button>
+    <button id="playerStop" data-close class="button secondary"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span id="playerStopLabel">Stop</span></button>
     <div><h2 id="playerTitle"></h2><p id="playerInfo"></p><p id="playerBuffer"></p></div>
     <strong id="playerResolution" hidden></strong>
     <button id="playerNextEpisode" type="button" class="button secondary" hidden>
@@ -149,6 +149,8 @@
       <button id="playerNext" type="button" class="button primary">Play now <span id="playerNextSeconds" aria-hidden="true"></span></button>
       <button id="playerFinish" type="button" data-close class="button secondary">Stop</button>
     </div>
+    <button id="playerTakeover" type="button" class="button primary" hidden>Play here</button>
+    <button id="playerStay" type="button" data-close class="button secondary" hidden>Cancel</button>
     <button id="playerRetry" class="button primary" hidden>Try again</button>
     <button id="playerReset" class="button secondary" hidden>Clear filters &amp; retry</button>
     <button id="playerApproximate" class="button secondary" hidden>Use approximate time</button>

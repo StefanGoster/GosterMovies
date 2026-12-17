@@ -25,6 +25,12 @@ Select **RU** from the main navigation. Movies, series and documentaries lead th
 
 Opening a preview leaves the private archive unchanged. Play, Prepare or saving an item registers its catalog identity. Normal source and audio preferences still apply. For verified entries the resolver recognizes the Russian title and original release year alongside the provider’s year. A different episode, an unknown year or an ambiguous file list still fails verification. TV controls include D-pad, A to open, B to return, X to save and Y for search.
 
+### Move playback between screens
+
+Open a title and press **Play** on the screen you want to use. If the previous player stopped checking in and requesting media for at least 45 seconds, Play can release it automatically. Pausing or switching apps alone still keeps the player available to resume.
+
+If the other session was active recently, choose **Play here** to stop it and start this title from the PC’s last saved position, or **Cancel** to leave the other screen alone. If you requested preparation instead, **Stop and prepare** requires confirmation. A late save, retry, episode countdown or Stop from the displaced session cannot change the new player. An abrupt disconnect can lose the last few seconds since the previous save.
+
 ### Next episode
 
 **Autoplay the next episode** and **Cache the next episode while I watch** are independent and on by default. Each browser remembers its choices. The player asks the PC for an exact successor, including season changes. It avoids gaps, unreleased episodes and speculative season changes. Without a guide, it can still use an exact next episode verified in the local cache or configuration.

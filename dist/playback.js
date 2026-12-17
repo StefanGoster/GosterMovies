@@ -269,7 +269,9 @@
       episode.value = e;
       details(detailMovie, true);
     }
-    start(request, { language: state.language, restart: watched === true });
+    start(request, {
+      language: state.language, restart: watched === true, fromEpisode: state.session.session,
+    });
   }
 
   function finishEpisode() {
@@ -500,6 +502,9 @@
   }
 
   function confirmation(visible) {
+    $('playerTakeover').hidden = $('playerStay').hidden = true;
+    $('playerTakeover').onclick = null;
+    $('playerStopLabel').textContent = 'Stop';
     $('playerApproximate').hidden = true;
     $('playerReset').hidden = true;
     $('playerTracker').hidden = true;
@@ -756,6 +761,10 @@
       })
       .catch((error) => {
         if (current?.session !== session) return;
+        if (error.code === 'SESSION_MOVED') {
+          if (!current.recovering) fail(current, error.message);
+          return;
+        }
         if (error.status === 409 || /revision|conflict|newer/i.test(error.message)) {
           session.conflict = true;
           notice('Another device has newer progress. Your position here won’t replace it.');
@@ -779,6 +788,14 @@
         frames: session.frames,
       });
     return api('stop', final, AbortSignal.timeout(5000)).catch(() => {});
+  }
+
+  // Explicit Stop can be followed immediately by a navigation while the
+  // previous save is pending. Keep the session reachable until Stop is sent.
+  const stopping = new Set();
+  function finishSave(session) {
+    stopping.add(session);
+    return session.pending.then(() => stopNow(session)).finally(() => stopping.delete(session));
   }
 
   function release(state, replacing = false, leaving = false) {
@@ -816,7 +833,7 @@
     const player = state.player;
     cleanup = Promise.all([
       player?.destroy().catch(() => {}),
-      leaving ? stopNow(session) : beat(session).then(() => (replacing ? null : stopNow(session))),
+      leaving ? stopNow(session) : replacing ? beat(session) : finishSave(session),
     ]);
     return cleanup;
   }
@@ -858,6 +875,21 @@
     sourceList(state);
     controls(false);
     retry(state, message);
+  }
+
+  function offerHandoff(state, error, choice) {
+    confirmation(true);
+    $('playerRetry').hidden = true;
+    $('playerStopLabel').textContent = 'Back';
+    const button = $('playerTakeover');
+    button.textContent = state.request.preparing ? 'Stop and prepare' : 'Play here';
+    status.textContent = error.message + ' Switching here stops that session and keeps its last saved position.';
+    button.hidden = $('playerStay').hidden = false;
+    button.onclick = () => {
+      if (current !== state || !dialog.open) return;
+      start(state.request, { ...choice, manual: state.manual, takeover: error.takeover });
+    };
+    button.focus();
   }
 
   function recover(state, code, reason = 'error', stageMs) {
@@ -1483,13 +1515,20 @@
       state.session = Object.assign(session, { pending: Promise.resolve(), failures: 0, frames: [] });
       await attach(state, shaka);
     } catch (error) {
+      // A lost HTTP reply can leave a fully opened session on the PC. Cancel
+      // by this exact request ID only. A background Prepare owns its own lease.
+      if (state.opening && !error.status && !signal.aborted &&
+          !(request.preparing && request.background))
+        cleanup = Promise.all([cleanup, api('cancel', { request: state.id }, AbortSignal.timeout(5000)).catch(() => {})]);
       state.opening = false;
       if (state !== current || signal.aborted) return;
       if (state.session) return recover(state, 'LOAD');
       if (error.sources) state.sources = error.sources;
 
       fail(state, error.message || 'Couldn’t reach the PC. Check the host and retry.');
-      if (error.restartRequired && error.restartKey) {
+      if (error.code === 'PLAYER_BUSY' && error.takeover) {
+        offerHandoff(state, error, choice);
+      } else if (error.restartRequired && error.restartKey) {
         source.value = error.restartKey;
         askTimeline(state, error);
       } else if (
@@ -1714,6 +1753,7 @@
     window.addEventListener('pagehide', (event) => {
       closeAlert();
       leavePreparation();
+      for (const session of stopping) stopNow(session);
       stop(event);
       if (dialog.open) dialog.close();
     });
