@@ -29,6 +29,32 @@
     // A rail may contain laid-out cards beyond its clipped horizontal viewport.
     return Math.min(rect.right, rail.right, viewportWidth) - Math.max(rect.left, rail.left, 0) > 0;
   }
+  function focusMatchIndex(saved, candidates) {
+    if (!saved) return -1;
+    function preferred(matches) {
+      var sameRow = matches.find(function (index) { return candidates[index].row === saved.row; });
+      return sameRow === undefined ? (matches.length ? matches[0] : -1) : sameRow;
+    }
+    function indexes(predicate) {
+      return candidates.reduce(function (result, candidate, index) { if (predicate(candidate)) result.push(index); return result; }, []);
+    }
+    if (saved.filter) return preferred(indexes(function (candidate) {
+      return candidate.filter === saved.filter && candidate.value === saved.value;
+    }));
+    if (!saved.action) return -1;
+    var actions = indexes(function (candidate) {
+      return candidate.action === saved.action && ['rating', 'direction', 'mood'].every(function (key) {
+        return saved[key] === undefined || saved[key] === candidate[key];
+      });
+    });
+    if (saved.movieId) {
+      var sameMovie = actions.filter(function (index) { return candidates[index].movieId === saved.movieId; });
+      if (sameMovie.length) return preferred(sameMovie);
+      // A skipped choice can be replaced in the same column while retaining its action.
+      return saved.choiceRole ? preferred(actions.filter(function (index) { return candidates[index].choiceRole === saved.choiceRole; })) : -1;
+    }
+    return preferred(actions);
+  }
   function createRepeater(delay, interval) {
     delay = delay === undefined ? 280 : delay;
     interval = interval === undefined ? 120 : interval;
@@ -82,7 +108,7 @@
   }
   // Pure helpers allow deterministic geometry/input tests without claiming physical-controller coverage.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {spatialIndex: spatialIndex, inRailView: inRailView, createRepeater: createRepeater, createButtonEdges: createButtonEdges, editSearchText: editSearchText, standardInput: standardInput};
+    module.exports = {spatialIndex: spatialIndex, inRailView: inRailView, focusMatchIndex: focusMatchIndex, createRepeater: createRepeater, createButtonEdges: createButtonEdges, editSearchText: editSearchText, standardInput: standardInput};
     return;
   }
   if (typeof document === 'undefined') return;
@@ -90,6 +116,7 @@
   function init() {
     var preferenceKey = 'gostermovies:display:v1';
     var selector = 'button,a[href],input:not([type="hidden"]),select,textarea,summary,[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
+    var cardSelector = '.movie-card,.home-hero,.tonight-card,.discovery-card';
     var largeScreen = window.matchMedia('(min-width: 1100px)');
     var explicitPreference = null;
     var enabled = false;
@@ -105,6 +132,7 @@
     var repairFrame = null;
     var dialogReturns = new WeakMap();
     var searchDialog = null;
+    var searchTarget = null;
     var searchDone = false;
     var controllerText = 'Controller: press a button to connect';
     var feedback = '';
@@ -169,17 +197,24 @@
     }
     function rowKey(node) {
       var row = node && node.closest('.home-row');
-      return row ? row.dataset.rowId || row.dataset.homeRow || row.id || 'row-' + Array.from(document.querySelectorAll('.home-row')).indexOf(row) : null;
+      if (row) return row.dataset.rowId || row.dataset.homeRow || row.id || 'row-' + Array.from(document.querySelectorAll('.home-row')).indexOf(row);
+      var group = node && node.closest('[data-tv-group]');
+      return group ? 'group:' + (group.dataset.tvGroup || group.id || Array.from(document.querySelectorAll('[data-tv-group]')).indexOf(group)) : null;
     }
     function railVisible(node) {
       var rail = node.closest('.home-rail');
       return !rail || inRailView(node.getBoundingClientRect(), rail.getBoundingClientRect(), window.innerWidth);
     }
     function describe(node) {
-      var card = node.closest('.movie-card,.home-hero');
+      var card = node.closest(cardSelector);
       var dialog = node.closest('dialog');
-      return {node: node, id: node.id, movieId: card && card.dataset.movieId,
-        row: rowKey(node), action: node.dataset.action, rating: node.dataset.rating, dialog: dialog, rect: node.getBoundingClientRect()};
+      var filter = node.dataset.discoveryFilter || (node.hasAttribute('data-tonight-mood') ? 'mood' : node.hasAttribute('data-tonight-time') ? 'time' : undefined);
+      var value = node.dataset.value;
+      if (value === undefined) value = filter === 'mood' ? node.dataset.tonightMood : filter === 'time' ? node.dataset.tonightTime : undefined;
+      return {node: node, id: node.id, movieId: (card && card.dataset.movieId) || node.dataset.movieId,
+        row: rowKey(node), action: node.dataset.action, rating: node.dataset.rating,
+        direction: node.dataset.direction, mood: node.dataset.mood, filter: filter, value: value,
+        choiceRole: card && card.dataset.discoveryRole, dialog: dialog, rect: node.getBoundingClientRect()};
     }
     function focus(node) {
       if (!permitted(node)) return false;
@@ -196,11 +231,12 @@
       container = container || scope();
       var candidates = controls(container);
       if (container === document) {
-        var feature = $('homeFeaturePlay') || $('homeFeatureDetails');
-        if (permitted(feature)) {
-          var featureRect = feature.getBoundingClientRect();
-          if (featureRect.bottom > 0 && featureRect.top < window.innerHeight) return feature;
-        }
+        var feature = [$('homeFeaturePlay'), $('homeChooseTonight'), $('homeFeatureDetails')].find(function (node) {
+          if (!permitted(node)) return false;
+          var rect = node.getBoundingClientRect();
+          return rect.bottom > 0 && rect.top < window.innerHeight;
+        });
+        if (feature) return feature;
         var posters = candidates.filter(function (node) { return node.classList.contains('poster-button'); });
         var onScreen = posters.find(function (node) { var r = node.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight && railVisible(node); });
         return onScreen || posters[0] || candidates[0];
@@ -213,13 +249,8 @@
       if (description) {
         if (description.id) { var byId = $(description.id); if (permitted(byId)) return byId; }
         if (permitted(description.node)) return description.node;
-        var matches = candidates.filter(function (node) {
-          var card = node.closest('.movie-card');
-          var sameMovie = container !== document || (card && card.dataset.movieId === description.movieId);
-          return sameMovie && description.action && node.dataset.action === description.action && (!description.rating || node.dataset.rating === description.rating);
-        });
-        var matching = matches.find(function (node) { return rowKey(node) === description.row; }) || matches[0];
-        if (matching) return matching;
+        var matchingIndex = focusMatchIndex(description, candidates.map(describe));
+        if (matchingIndex >= 0) return candidates[matchingIndex];
         if (description.rect) {
           var center = description.rect;
           return candidates.sort(function (a, b) {
@@ -282,7 +313,7 @@
     function select() {
       var current = document.activeElement;
       if (!permitted(current) || current === document.body) { focus(firstControl()); return; }
-      if (current.id === 'filmSearch') { openSearch(false); return; }
+      if (current.id === 'filmSearch' || current.id === 'storeSearch') { openSearch(false, current); return; }
       if (current.tagName === 'SELECT') {
         var options = Array.from(current.options).filter(function (option) { return !option.disabled && !(option.parentElement.tagName === 'OPTGROUP' && option.parentElement.disabled); });
         if (!options.length) return;
@@ -303,17 +334,23 @@
       if (typing(document.activeElement)) { focus(firstControl()); return; }
       var navigation = window.GosterMoviesNavigation;
       if (navigation && typeof navigation.goHome === 'function' && typeof navigation.isHome === 'function' && !navigation.isHome()) navigation.goHome();
-      if (permitted($('homeFeatureDetails'))) focus($('homeFeatureDetails'));
+      var homeControl = [$('homeChooseTonight'), $('homeFeatureDetails')].find(permitted);
+      if (homeControl) focus(homeControl);
     }
     function bookmark() {
       var dialog = topDialog();
       if (dialog) {
         if (dialog.id === 'filmDialog' && permitted($('detailWatchlist'))) $('detailWatchlist').click();
+        else {
+          var choiceCard = document.activeElement && document.activeElement.closest('.tonight-card,.discovery-card');
+          var choiceSave = choiceCard && choiceCard.querySelector('button[data-action="watchlist"]');
+          if (choiceSave && dialog.contains(choiceSave) && permitted(choiceSave)) choiceSave.click();
+        }
         return;
       }
       var active = document.activeElement;
       if (active && active.closest('.home-hero') && permitted($('homeFeatureWatchlist'))) { $('homeFeatureWatchlist').click(); return; }
-      var card = active && active.closest('.movie-card');
+      var card = active && active.closest('.movie-card,.tonight-card,.discovery-card');
       if (!card && hoveredCard && visible(hoveredCard)) card = hoveredCard;
       var control = card && card.querySelector('button[data-action="watchlist"]');
       if (control && !control.disabled && visible(card)) control.click();
@@ -335,6 +372,9 @@
       if (tag === 'button') element.type = 'button';
       return element;
     }
+    function searchInput() {
+      return document.body.classList.contains('store-view') && $('storeSearch') ? $('storeSearch') : $('filmSearch');
+    }
     function makeSearch() {
       searchDialog = node('dialog', 'dialog tv-search-dialog');
       searchDialog.id = 'tvSearchDialog';
@@ -344,19 +384,25 @@
       var close = node('button', 'button secondary', 'Close'); close.setAttribute('aria-label', 'Close on-screen search');
       close.addEventListener('click', function () { searchDialog.close(); });
       header.append(title, close);
-      var label = node('label', 'sr-only', 'Search titles, actors, or story details'); label.htmlFor = 'tvSearchProxy';
+      var label = node('label', 'sr-only', 'Search titles, actors, or story details'); label.htmlFor = 'tvSearchProxy'; label.id = 'tvSearchPrompt';
       var input = node('input', 'tv-keyboard-input'); input.id = 'tvSearchProxy'; input.type = 'search'; input.autocomplete = 'off'; input.spellcheck = false;
       input.placeholder = 'Title, actor, or a detail you remember';
       var keyboard = node('div', 'tv-keyboard'); keyboard.setAttribute('role', 'group'); keyboard.setAttribute('aria-label', 'On-screen keyboard');
       // Six columns are also declared here, so the keyboard remains usable if custom CSS is unavailable.
       keyboard.style.display = 'grid'; keyboard.style.gridTemplateColumns = 'repeat(6, minmax(0, 1fr))';
-      var sync = function () { var target = $('filmSearch'); if (target) { target.value = input.value; target.dispatchEvent(new Event('input', {bubbles: true})); } };
+      var sync = function () {
+        if (searchTarget && searchTarget.isConnected) {
+          searchTarget.value = input.value;
+          searchTarget.dispatchEvent(new Event('input', {bubbles: true}));
+        }
+      };
       function edit(value) {
         var start = input.selectionStart === null ? input.value.length : input.selectionStart;
         var end = input.selectionEnd === null ? start : input.selectionEnd;
         var edited = editSearchText(input.value, start, end, value);
-        input.value = edited.value;
-        input.setSelectionRange(edited.caret, edited.caret); sync();
+        input.value = input.maxLength >= 0 ? edited.value.slice(0, input.maxLength) : edited.value;
+        var caret = Math.min(edited.caret, input.value.length);
+        input.setSelectionRange(caret, caret); sync();
       }
       'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split('').forEach(function (character) {
         var key = node('button', 'tv-key', character); key.addEventListener('click', function () { edit(character.toLowerCase()); }); keyboard.append(key);
@@ -366,9 +412,23 @@
         var key = node('button', 'button secondary tv-key-action', item[0]); key.addEventListener('click', function () { edit(item[1]); }); actions.append(key);
       });
       var done = node('button', 'button primary tv-key-action', 'Done');
-      done.addEventListener('click', function () { searchDone = true; searchDialog.close(); }); actions.append(done);
+      function finish() {
+        sync();
+        // Store search reaches a remote catalog. Submit once, after typing,
+        // instead of making a request for each on-screen keyboard character.
+        if (searchTarget && searchTarget.id === 'storeSearch' && searchTarget.isConnected) {
+          var form = searchTarget.form || searchTarget.closest('form');
+          if (form) {
+            if (typeof form.requestSubmit === 'function') form.requestSubmit();
+            else form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));
+          }
+        }
+        searchDone = true;
+        searchDialog.close();
+      }
+      done.addEventListener('click', finish); actions.append(done);
       input.addEventListener('input', sync);
-      input.addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); searchDone = true; searchDialog.close(); } });
+      input.addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); finish(); } });
       searchDialog.addEventListener('click', function (event) {
         if (event.target !== searchDialog) return;
         var rect = searchDialog.getBoundingClientRect();
@@ -377,15 +437,24 @@
       searchDialog.append(header, label, input, keyboard, actions);
       document.body.append(searchDialog);
     }
-    function openSearch(keyboardTyping) {
-      if (!$('filmSearch')) return;
+    function openSearch(keyboardTyping, explicitInput) {
+      var target = explicitInput || searchInput();
+      if (!target) return;
       var dialog = topDialog();
-      if (dialog && dialog.id !== 'filmDialog' && dialog !== searchDialog) { say('Close this panel before searching the library.'); return; }
+      if (dialog && dialog.id !== 'filmDialog' && dialog !== searchDialog) { say('Close this panel before searching.'); return; }
       if (dialog && dialog.id === 'filmDialog') dialog.close();
       if (!searchDialog) makeSearch();
       if (searchDialog.open) { focus(keyboardTyping ? $('tvSearchProxy') : searchDialog.querySelector('.tv-key')); return; }
       dialogReturns.set(searchDialog, lastFocus);
-      var input = $('tvSearchProxy'); input.value = $('filmSearch').value; input.setSelectionRange(input.value.length, input.value.length);
+      searchTarget = target;
+      var inStore = target.id === 'storeSearch';
+      $('tvSearchTitle').textContent = inStore ? 'Search GOSTBUSTERS' : 'Search your library';
+      $('tvSearchPrompt').textContent = inStore ? 'Find a film from 1990–2010' : 'Search titles, actors, or story details';
+      var input = $('tvSearchProxy');
+      input.placeholder = inStore ? 'Find a film from back then' : 'Title, actor, or a detail you remember';
+      if (target.maxLength >= 0) input.maxLength = target.maxLength;
+      else input.removeAttribute('maxlength');
+      input.value = target.value; input.setSelectionRange(input.value.length, input.value.length);
       searchDone = false;
       searchDialog.showModal();
       focus(keyboardTyping ? input : searchDialog.querySelector('.tv-key'));
@@ -422,7 +491,7 @@
       status(); automaticMode();
     }
     function runAction(action) {
-      if ($('playerDialog').open) {
+      if ($('playerDialog')?.open) {
         var shortcuts = {previousShelf: 'playerBack', nextShelf: 'playerAhead', bookmark: 'playerToggle', search: 'playerFullscreen'};
         if (shortcuts[action]) {
           var control = $(shortcuts[action]);
@@ -476,15 +545,19 @@
       ring = target;
       if (enabled) ring.classList.add('tv-focus');
     });
-    document.addEventListener('pointerover', function (event) { hoveredCard = event.target.closest && event.target.closest('.movie-card'); });
+    document.addEventListener('pointerover', function (event) { hoveredCard = event.target.closest && event.target.closest('.movie-card,.tonight-card,.discovery-card'); });
     document.addEventListener('close', function (event) {
       if (!event.target.matches || !event.target.matches('dialog')) return;
       var dialog = event.target;
       var returnTo = dialogReturns.get(dialog);
       var results = dialog === searchDialog && searchDone;
+      var searchedStore = results && searchTarget && searchTarget.id === 'storeSearch';
       dialogReturns.delete(dialog);
       setTimeout(function () {
-        if (results && !topDialog()) focus(firstControl());
+        if (results && !topDialog()) {
+          var storeResult = searchedStore && Array.from(document.querySelectorAll('#videoStoreScreen .store-case')).find(permitted);
+          focus(storeResult || (searchedStore && permitted($('storeSearch')) ? $('storeSearch') : firstControl()));
+        }
         else if (lostFocus()) focus(locate(returnTo));
       }, 0);
     }, true);
@@ -492,15 +565,15 @@
       if (!enabled || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
       var active = document.activeElement;
       var direction = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'}[event.key];
-      if (direction && (active.matches('#playerDialog input, #detailPlayback input') ||
+      if (direction && active && (active.matches('#playerDialog input, #detailPlayback input') ||
           (active.matches('#playerDialog select, #detailPlayback select') && (direction === 'left' || direction === 'right')))) {
         event.preventDefault(); event.stopImmediatePropagation(); navigate(direction); return;
       }
       if (direction && !typing(active)) {
         event.preventDefault(); event.stopImmediatePropagation(); navigate(direction); return;
       }
-      if (event.key === 'Enter' && active && active.id === 'filmSearch') {
-        event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) openSearch(false); return;
+      if (event.key === 'Enter' && active && (active.id === 'filmSearch' || active.id === 'storeSearch')) {
+        event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) openSearch(false, active); return;
       }
       if (event.key === 'Enter' && !typing(active)) {
         event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) select(); return;

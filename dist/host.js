@@ -51,13 +51,30 @@
       $('saveStatus').textContent = onPC ? 'Saved on this PC' : 'Saved in this browser';
   }
 
+  function hydrateCatalog(entries) {
+    if (!Array.isArray(entries) || !entries.length || !window.GosterCatalog || !window.gmArchive) return;
+    const missing = entries.filter((entry) => !FILM_CATALOG.movies.some((movie) => movie.id === entry.id));
+    if (!missing.length) return;
+    applying = true;
+    try {
+      gmArchive.registerCatalog(missing);
+    } finally {
+      applying = false;
+    }
+  }
+
   async function exchange(resolving) {
+    // Title metadata must be known on both sides before the history parser
+    // sees a new ID. This also restores taken-home titles in another browser.
+    const additions = window.GosterCatalog?.entries() || [];
+    const catalog = await api('catalog', additions.length ? { entries: additions } : undefined,
+      AbortSignal.timeout?.(12000));
+    hydrateCatalog(catalog.entries);
     const { state, appliedUpdates, canSave } = gmArchive.read();
     if (!canSave) return;
     // A different tab can commit its local changes before our queued storage
     // event runs. Wait for the store to adopt them before calculating a delta.
-    const raw = localStorage.getItem(FilmArchiveStore.keys.current);
-    if (raw && !equal(state, FilmArchiveState.parse(JSON.parse(raw), FILM_CATALOG.movies))) return;
+    if (!gmArchive.isCurrent()) return;
     const prior = fresh ? {} : JSON.parse(localStorage.getItem(key) || '{}');
     const previous = prior.entries || {};
     const entries = [];
@@ -72,6 +89,7 @@
       write ? { entries, appliedUpdates } : undefined,
       AbortSignal.timeout?.(12000),
     );
+    hydrateCatalog(result.catalogAdditions);
     const latest = gmArchive.read();
     if (!latest.canSave) return;
     const next = {};
@@ -79,8 +97,9 @@
       const host = result.entries[id] || empty;
       const base = previous[id] || empty;
       if (host.revision < base.revision) throw Error('The PC library is older than this browser.');
-      const edited = !equal(value, state[id]);
-      if (edited && !equal(host.value, state[id]) && !equal(host.value, value)) throw changed();
+      const observed = state[id] || empty.value;
+      const edited = !equal(value, observed);
+      if (edited && !equal(host.value, observed) && !equal(host.value, value)) throw changed();
       const unsent = resolving && !equal(value, base.value) && host.revision === base.revision;
       next[id] = edited || unsent ? value : host.value;
       if (!equal(next[id], host.value)) again = true;
@@ -95,6 +114,14 @@
       }
       if (!gmArchive.read().canSave) return;
     }
+    // The store can preserve Inspiration that an older PC snapshot omitted.
+    // Recheck the accepted value so that retained fields are sent immediately
+    // and the save label does not claim an acknowledgement the PC never made.
+    const accepted = gmArchive.read();
+    for (const [id, value] of Object.entries(accepted.state)) {
+      if (!equal(value, (result.entries[id] || empty).value)) again = true;
+    }
+    if (accepted.appliedUpdates.some((value) => !result.appliedUpdates.includes(value))) again = true;
     localStorage.setItem(key, JSON.stringify(result));
     fresh = false;
     conflict = false;
@@ -155,7 +182,18 @@
       sync();
     }
   });
-  window.addEventListener('DOMContentLoaded', () => sync());
+  window.addEventListener('DOMContentLoaded', () => {
+    window.GosterMoviesLibraryBridge?.registerConsumer(async (record) => {
+      // Catalog registration prepares an identity, never starts a download.
+      // Only acknowledge the queue once the PC has durably accepted it.
+      const title = window.GosterCatalog?.entries().find((entry) => entry.id === record.id);
+      if (!title && record.id.startsWith('imdb-')) throw Error('Catalog metadata is not ready.');
+      if (title) await api('catalog', { entries: [title] }, AbortSignal.timeout?.(12000));
+      sync();
+      return { success: true };
+    });
+    sync();
+  });
   window.addEventListener('focus', () => sync());
   setInterval(() => {
     if (!document.hidden) sync();

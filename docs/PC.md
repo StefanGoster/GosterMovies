@@ -54,7 +54,9 @@ Compatible single-track MP4 streams support direct range requests. Multi-track M
 
 Media responses use `no-store`. Stop, failure or a lost heartbeat for 45 seconds releases the session. The player also stops after a long pause. Windows closes the engine job on broker exit. Startup removes abandoned engine session directories. The `.runtime` folder retains executables and GStreamer libraries. Preferences and progress remain private. No movie directory is created. These application settings do not control Windows paging.
 
-## Verification on December 16, 2026
+## PC baseline verification on December 16, 2026
+
+The results in this section came with the working PC implementation at commit `ed5c4ca95a0755637fd2c75da451f4ad237eba09`. They describe that Windows baseline; the later interface merge still needs the final local checks in [UI-HANDOFF.md](UI-HANDOFF.md).
 
 Run `npm test`, `npm run test:sync` and `npm run test:pc` from the installed checkout. Tests use disposable data and private loopback peers. The PC browser test requires Chrome. The optional HTTPS test uses OpenSSL from Git for Windows.
 
@@ -69,3 +71,13 @@ Run `npm test`, `npm run test:sync` and `npm run test:pc` from the installed che
 | Sync and stop | Three isolated Chrome profiles exercised sync, conflicts and recovery. No test sessions, active peer connections or media files remained after Stop. Separate tests covered missed heartbeat and abrupt exit. |
 
 Public swarm throughput, physical controllers, TV browsers and another physical device are unverified. The catalog is curated locally. Updating artwork and metadata does not require a torrent job.
+
+## Integrated interface verification
+
+The combined UI and PC source passed `npm test` in the Linux workspace: **50 tests, 45 passed, 0 failed, 5 skipped**. The skipped checks need the Windows engine/native HLS installation or the optional Windows TLS setup. The earlier Windows baseline results above are separate from this run.
+
+The integration tests use disposable libraries and synthetic selections. They cover the redesigned assets served by the authenticated PC host, durable registration of a new title, unchanged existing watching history, independent Inspo notes/tags, backup round trips, stale-tab conflicts, and canonical identities reaching the existing playback resolver. A custom title is not acknowledged before its metadata reaches the PC. Protected Inspo fields are sent immediately after an older snapshot omits them, and the save label waits for the PC acknowledgement. These tests do not read the user's recovered archive.
+
+Browser checks exercised Home, Tonight's duration filter and Not tonight replacement, nested title dialogs, Inspo persistence after reload, GOSTBUSTERS search, Take home and reload, and the TV on-screen search keyboard. Remote covers loaded at their recorded native resolution. The artwork map contains **241 verified TMDB originals out of 252 catalog titles**, including all featured Home titles and all series; the other titles retain their existing artwork. Covers remain remote references. The PC's fixed-provider artwork bridge supplies compatible textures for newly discovered titles without writing covers to disk.
+
+The cloud browser had WebGL disabled, so the accessible store shelves were checked there; the actual 3D room still needs a visual GPU check on the PC. Physical controller behavior, current public-source throughput, actual 1080p/4K playback, and multi-device access also need the local acceptance pass. Follow [UI-HANDOFF.md](UI-HANDOFF.md) to preserve the recovered library, restart the host, verify these paths, and measure performance on the intended screen. Blender is optional for improving store assets and is not an application runtime dependency.

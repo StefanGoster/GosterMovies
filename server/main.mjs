@@ -8,6 +8,7 @@ import { resolve, join } from 'node:path';
 import { broker } from './broker.mjs';
 import { library } from './library.mjs';
 import { cleanupEngines } from './engine.mjs';
+import { fetchArtwork } from './artwork.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const allowed = new Set([
@@ -22,6 +23,13 @@ const allowed = new Set([
   'playback.js',
   'playback.css',
   'host.js',
+  'catalog.js',
+  'discovery.js',
+  'discovery-data.js',
+  'artwork.js',
+  'video-store.js',
+  'video-store-3d.js',
+  'cinema.js',
   'vendor/shaka.js',
 ]);
 const digest = (s) => createHash('sha256').update(s).digest();
@@ -69,7 +77,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob:",
+        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; img-src 'self' data: https:; script-src 'self' https://cdn.jsdelivr.net/npm/three@0.180.0/build/; style-src 'self' 'unsafe-inline'; media-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: https://v3-cinemeta.strem.io",
       );
       const fail = (code) => res.writeHead(code).end();
       try {
@@ -120,6 +128,29 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           );
           return res.end(data);
         }
+        if (name.startsWith('artwork/')) {
+          const image = /^artwork\/(tt\d{7,10})\.jpg$/.exec(name);
+          if (!image || url.search || url.hash || req.url !== '/' + name) return fail(404);
+          if (req.method !== 'GET') return fail(405);
+          const abort = new AbortController();
+          const disconnected = () => { if (!res.writableFinished) abort.abort(); };
+          res.once('close', disconnected);
+          try {
+            const artwork = await fetchArtwork(image[1], {
+              signal: abort.signal,
+              fetchImpl: testing?.artworkFetch,
+            });
+            if (abort.signal.aborted || res.destroyed) return;
+            res.setHeader('Content-Type', artwork.contentType);
+            res.setHeader('Content-Length', artwork.bytes.length);
+            return res.end(artwork.bytes);
+          } catch (error) {
+            if (!res.destroyed) return fail(error.status === 504 ? 504 : 502);
+          } finally {
+            res.removeListener('close', disconnected);
+          }
+          return;
+        }
         if (name.startsWith('api/')) {
           if (
             h['x-gostermovies'] !== '1' ||
@@ -128,7 +159,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           )
             return fail(403);
           const path = name.slice(4);
-          if (req.method === 'GET' && !['archive', 'progress'].includes(path)) return fail(405);
+          if (req.method === 'GET' && !['archive', 'progress', 'catalog'].includes(path)) return fail(405);
           const abort = new AbortController();
           res.once('close', () => {
             if (!res.writableFinished) abort.abort();

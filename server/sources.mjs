@@ -23,8 +23,17 @@ const aliases = {
   tt0114369: ['Seven'],
 };
 
-export function lookup({ id, season, episode, type, year, imdb } = {}) {
-  const media = titles.get(id);
+export function lookup({ id, season, episode, type, year, imdb } = {}, catalog = []) {
+  // Added titles come only from the private library's validated catalog.
+  // Request-supplied names, IDs and years cannot create a playable identity.
+  const added = catalog.find((entry) => entry.id === id);
+  const media = titles.get(id) || (added && {
+    id: added.id,
+    title: added.title,
+    year: added.year,
+    type: added.type,
+    imdb: added.imdbId,
+  });
   if (
     !media ||
     !/^tt\d{7,10}$/.test(media.imdb) ||

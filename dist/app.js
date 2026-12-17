@@ -9,6 +9,10 @@
   const playback = window.GosterPlayback;
   const byId = new Map(movies.map(movie => [movie.id, movie]));
   const categoryMap = new Map(categories.map(category => [category.id, category]));
+  const discoveryMetadata = window.GOSTER_DISCOVERY_DATA || {};
+  const Discovery = window.GosterDiscovery;
+  const ExtraCatalog = window.GosterCatalog;
+  const inspoTagLabels = { lighting: 'Lighting', style: 'Style', composition: 'Composition', world: 'World & mood', sound: 'Sound', reel: 'Reel idea' };
   const $ = id => document.getElementById(id);
   const statusLabels = { unmarked: 'Not sorted yet', unwatched: 'Not watched', possible: 'Possibly watched', watched: 'Watched' };
   const statusIcons = { unmarked: 'film', unwatched: 'circle', possible: 'maybe', watched: 'check' };
@@ -25,6 +29,8 @@
     unwatched: ['SOMETHING FOR TONIGHT', 'Not watched.', 'Films you’ve confirmed you haven’t seen. Save the promising ones for another night.'],
     unmarked: ['PUT A NAME TO THE MEMORY', 'Not sorted yet.', 'These films haven’t been checked yet. Use the covers and story reminders to place each one.'],
     watchlist: ['FOR ANOTHER NIGHT', 'Your watchlist.', 'The films you’ve saved for later, including any you want to revisit.'],
+    inspo: ['THE START OF SOMETHING', 'Saved for Inspo.', 'A colour, a frame, a feeling. Keep the stories that make you want to create.'],
+    store: ['FRIDAY NIGHT, FOREVER', 'GOSTBUSTERS.', 'A video store caught somewhere around the year 2000.'],
     new: ['MORE OF YOUR KIND OF MYSTERY', 'New discoveries.', 'More mysteries, clever investigations, and adventures selected around your favourites, now including TV shows.']
   };
   const shelfHints = {
@@ -33,7 +39,8 @@
     unwatched: 'You’ve confirmed these are still to watch.',
     unmarked: 'An unchecked film is still an open question.'
   };
-  const view = { shelf: 'home', category: 'all', type: 'all', reaction: 'all', sort: 'for-you', query: '', detailed: false };
+  const view = { shelf: 'home', category: 'all', type: 'all', reaction: 'all', sort: 'for-you', query: '', detailed: false, inspoTag: 'all' };
+  const tonight = { mood: 'any', time: 'any', skipped: new Set(), choices: [] };
   const personalUpdates = Array.isArray(window.GOSTER_CONFIRMED_UPDATES) ? window.GOSTER_CONFIRMED_UPDATES : [];
   const personalNotes = new Map(personalUpdates.flatMap(batch => (batch.entries || []).filter(entry => entry.note).map(entry => [entry.id, entry.note])));
   const cards = new Map();
@@ -59,6 +66,11 @@
   let featuredId = null;
   let homeFeaturePool = [];
   const homeCards = new Map();
+  let inspoSaveTimer = 0;
+  let inspoDraftId = null;
+  let inspoDraftDirty = false;
+  let videoStore = null;
+  let pendingCatalog = [];
 
   function normalized(value) {
     return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -99,6 +111,10 @@
     }
   }
 
+  function posterURL(movie) {
+    return window.GosterArtwork?.poster?.(movie) || movie.poster || '';
+  }
+
   function primewireURL(movie) {
     return 'https://primewire.channel/filter?' + (movie.type === 'series' ? '' : 'type=movie&') + 's=' + encodeURIComponent(movie.title);
   }
@@ -109,9 +125,12 @@
     fallback.setAttribute('aria-hidden', 'true');
     fallback.append(svg('film'), el('strong', '', movie.title), el('span', '', String(movie.year)), el('small', '', 'Cover unavailable'));
     fragment.append(fallback);
-    if (movie.poster) {
+    const cover = posterURL(movie);
+    if (cover) {
       const image = el('img', 'poster-image');
-      image.src = movie.poster;
+      image.src = cover;
+      const responsive = window.GosterArtwork?.srcset?.(movie);
+      if (responsive) { image.srcset = responsive; image.sizes = eager ? '(min-width: 1100px) 40vw, 80vw' : '(min-width: 1100px) 25vw, 50vw'; }
       image.alt = movie.title + ' (' + movie.year + ') poster';
       image.width = 400;
       image.height = 600;
@@ -119,7 +138,14 @@
       image.decoding = 'async';
       image.referrerPolicy = 'no-referrer';
       if (movie.posterFit === 'contain') image.classList.add('poster-contain');
-      image.addEventListener('error', () => image.remove(), { once: true });
+      let fallbackTried = false;
+      image.addEventListener('error', () => {
+        if (!fallbackTried && movie.poster && movie.poster !== cover && /^https:\/\//.test(movie.poster)) {
+          fallbackTried = true;
+          image.removeAttribute('srcset');
+          image.src = movie.poster;
+        } else image.remove();
+      });
       fragment.append(image);
     }
     return fragment;
@@ -178,6 +204,14 @@
     const personalNote = el('p', 'personal-note');
     body.append(personalNote);
     body.append(description, cues, story);
+    const inspiration = el('div', 'inspo-card-content');
+    const inspirationTags = el('div', 'inspo-card-tags');
+    const inspirationNote = el('p', 'inspo-card-note');
+    const inspirationAction = button('text-button inspo-card-action', 'Open inspiration');
+    inspirationAction.dataset.action = 'details';
+    inspirationAction.dataset.movieId = movie.id;
+    inspiration.append(inspirationTags, inspirationNote, inspirationAction);
+    body.append(inspiration);
 
     const bottom = el('div', 'card-bottom');
     const field = el('label', 'status-select select-field');
@@ -204,7 +238,7 @@
     search.append(svg('search'), document.createTextNode('Search on PrimeWire'));
     bottom.append(field, ratings, search);
     node.append(artwork, body, bottom);
-    return { node, badge, bookmark, select, field, ratings, ratingControls, personalNote };
+    return { node, badge, bookmark, select, field, ratings, ratingControls, personalNote, inspirationTags, inspirationNote };
   }
 
   function updateCard(movie) {
@@ -222,6 +256,9 @@
     card.bookmark.setAttribute('aria-label', movie.title + (entry.watchlist ? ', remove from watchlist' : ', save to watchlist'));
     card.bookmark.title = entry.watchlist ? 'Remove from watchlist' : 'Save for later';
     card.ratings.hidden = true;
+    card.node.dataset.inspo = String(Boolean(entry.inspo));
+    card.inspirationNote.textContent = entry.inspoNote || 'What caught your eye? Open this title to save the thought.';
+    card.inspirationTags.replaceChildren(...(entry.inspoTags || []).map(tag => el('span', '', inspoTagLabels[tag])));
     for (const control of card.ratingControls) {
       control.setAttribute('aria-pressed', String(entry.status === 'watched' && entry.rating === control.dataset.rating));
     }
@@ -231,6 +268,71 @@
     saved = result;
     state = result.state;
     if (window.gmArchive) window.dispatchEvent(new Event('gm-archive'));
+  }
+
+  function createStore() {
+    return Store.create({ movies, stateAPI: State, storage: {
+      getItem: key => window.localStorage.getItem(key),
+      setItem: (key, value) => window.localStorage.setItem(key, value),
+      removeItem: key => window.localStorage.removeItem(key)
+    }});
+  }
+
+  function indexCatalogAdditions() {
+    let changed = false;
+    for (const movie of movies) {
+      if (byId.has(movie.id)) continue;
+      changed = true;
+      byId.set(movie.id, movie);
+      editorialBaseline.set(movie.id, 25);
+      cards.set(movie.id, createCard(movie, movies.length));
+      searchIndex.set(movie.id, normalized([movie.title, movie.year, ...(movie.cast || []), movie.description, ...(movie.recognition || []), categoryMap.get(movie.category)?.name].join(' ')));
+    }
+    if (changed) {
+      adopt(store.extendCatalog());
+      homeRenderKey = '';
+    }
+  }
+
+  function registerCatalogEntries(entries) {
+    if (!ExtraCatalog) throw new Error('Catalog additions are unavailable. Reload and try again.');
+    if (!saved.canSave) throw new Error('Export your current changes before adding a new title; browser saving is paused.');
+    saveInspoDraft();
+    if (!saved.canSave) throw new Error('Your latest note could not be saved. Export a backup before adding a title.');
+    const registered = ExtraCatalog.addMany(entries);
+    indexCatalogAdditions();
+    return registered;
+  }
+
+  async function takeHome(candidate, inspiration = false) {
+    try {
+      if (!saved.canSave) throw new Error('Your changes are currently kept only in this tab. Export a backup before adding a title.');
+      if (!Number.isInteger(candidate.year) || candidate.year < 1990 || candidate.year > 2010) throw new Error('GOSTBUSTERS stocks releases from 1990 through 2010.');
+      let movie = ExtraCatalog?.match(candidate) || (candidate.id && byId.get(candidate.id));
+      if (!movie) movie = registerCatalogEntries([candidate])[0];
+      changeMovie(movie.id, inspiration ? { inspo: true } : { watchlist: true }, movie.title + (inspiration ? ' saved for Inspo.' : ' is coming home with you.'));
+      if (!saved.canSave) return { success: false, message: 'This title is visible in this tab, but browser saving failed. Export a backup to keep it.' };
+      try { ExtraCatalog?.enqueue(Object.assign({}, movie, { imdbId: candidate.imdbId || movie.imdbId })); }
+      catch (_) { toast('Saved to your library. PC preparation could not be queued; your backup still includes this title.'); }
+      return { success: true, entry: movie, saved: true };
+    } catch (error) {
+      const message = error.message || 'This title could not be safely added.';
+      toast(message);
+      return { success: false, message };
+    }
+  }
+
+  function renderVideoStore() {
+    const target = $('videoStoreScreen');
+    if (!target || !window.GosterVideoStore) return;
+    if (!videoStore) videoStore = window.GosterVideoStore.mount({
+      container: target, catalog: movies, getState: () => state,
+      getPoster: posterURL,
+      onTakeHome: candidate => takeHome(candidate),
+      onInspo: candidate => takeHome(candidate, true)
+    });
+    videoStore.refresh?.(movies);
+    videoStore.show?.();
   }
 
   // Editorial ordering supports the user's tastes; these are not public review scores.
@@ -335,7 +437,7 @@
   function homeModel() {
     const scores = personalOrdering();
     const ordered = [...movies].sort((a, b) => scores.get(b.id) - scores.get(a.id) || a.title.localeCompare(b.title));
-    const discovery = ordered.filter(movie => ['unmarked', 'unwatched'].includes(state[movie.id].status));
+    const discovery = ordered.filter(movie => ['unmarked', 'unwatched'].includes(state[movie.id].status) && state[movie.id].rating !== 'disliked' && !tonight.skipped.has(movie.id));
     const films = discovery.filter(movie => movie.type !== 'series');
     const pool = (films.length ? films : discovery).slice(0, 24);
     const feature = pool.find(movie => movie.id === featuredId) || pool[0] || ordered[0];
@@ -343,12 +445,14 @@
     const rows = [
       { id: 'continue', title: 'Continue Watching', description: 'Pick up where you left off.', films: (playback?.recent() || []).map(id => byId.get(id)).filter(Boolean) },
       { id: 'watchlist', title: 'Saved for later', description: 'Your shortlist, ready when you are.', films: ordered.filter(movie => state[movie.id].watchlist).slice(0, 16) },
-      { id: 'tonight', title: 'Picked for tonight', description: 'A little mystery. A little escape.', films: discovery.filter(movie => movie.id !== feature?.id).slice(0, 12) },
-      { id: 'symbols', title: 'Follow the symbols', description: 'Hidden worlds, ancient clues, and one more door to open.', films: discovery.filter(movie => movie.category === 'symbols').slice(0, 12) },
+      { id: 'tonight', title: 'Your next good story', description: 'Start here. These fit the worlds you keep coming back to.', films: discovery.filter(movie => movie.id !== feature?.id).slice(0, 10) },
+      { id: 'store-finds', title: 'Brought home', description: 'Your finds from GOSTBUSTERS.', films: discovery.filter(movie => movie.custom).slice(0, 12) },
+      { id: 'symbols', title: 'Follow the symbols', description: 'Hidden worlds, ancient clues, and one more door to open.', films: discovery.filter(movie => !movie.custom && movie.category === 'symbols').slice(0, 12) },
       { id: 'people', title: 'Everyone has a tell', description: 'Sharp minds, careful lies, and the details that give them away.', films: discovery.filter(movie => readingPeople.has(movie.id)).slice(0, 12) },
-      { id: 'atmosphere', title: 'Something feels off', description: 'Quiet places. Long shadows. Something beneath the surface.', films: discovery.filter(movie => movie.category === 'atmospheric').slice(0, 12) },
+      { id: 'atmosphere', title: 'Something feels off', description: 'Quiet places. Long shadows. Something beneath the surface.', films: discovery.filter(movie => !movie.custom && movie.category === 'atmospheric').slice(0, 12) },
       { id: 'series', title: 'Stay a little longer', description: 'A series to get into.', films: discovery.filter(movie => movie.type === 'series').slice(0, 12) },
-      { id: 'possible', title: 'Does this ring a bell?', description: 'The stories you might already know.', films: ordered.filter(movie => state[movie.id].status === 'possible').slice(0, 12) }
+      { id: 'possible', title: 'Does this ring a bell?', description: 'A quick look at the story might bring it back.', films: ordered.filter(movie => state[movie.id].status === 'possible').slice(0, 10) },
+      { id: 'inspo', title: 'Keep the spark', description: 'Your references for the next thing you create.', films: ordered.filter(movie => state[movie.id].inspo).slice(0, 10) }
     ].filter(row => row.films.length);
     if (!discovery.length) rows.push({ id: 'revisit', title: 'From your watched library', description: 'A familiar story can still make a good night.', films: ordered.filter(movie => state[movie.id].status === 'watched').slice(0, 12) });
     return { feature, pool, rows, discoveryCount: discovery.length };
@@ -368,6 +472,7 @@
       open.setAttribute('aria-label', 'Resume ' + movie.title + ' · ' + playback.caption(movie.id));
       const resume = el('span', 'resume-strip');
       const meter = el('progress');
+      meter.max = 1;
       meter.value = playback.fraction(movie.id);
       resume.append(svg('play'), el('span', '', playback.caption(movie.id)), meter);
       open.append(resume);
@@ -384,6 +489,8 @@
     heading.append(el('h3', 'movie-title', movie.title), el('span', 'movie-year', String(movie.year)));
     if (movie.type === 'series') heading.append(el('span', 'movie-format', 'TV show'));
     body.append(heading);
+    if (rowId === 'inspo') body.append(el('p', 'home-inspo-note', state[movie.id].inspoNote || 'Saved for creative inspiration'));
+    else if (discoveryMetadata[movie.id]?.runtimeMinutes && movie.type !== 'series') body.append(el('p', 'home-card-meta', runtimeText(movie)));
     node.append(artwork, body);
     const card = { node, bookmark, badge, movieId: movie.id };
     homeCards.set(rowId + ':' + movie.id, card);
@@ -396,13 +503,16 @@
     hero.setAttribute('aria-labelledby', 'homeFeatureTitle');
     const ambient = el('div', 'home-hero-ambient');
     ambient.setAttribute('aria-hidden', 'true');
-    if (movie.poster) {
+    const backdrop = discoveryMetadata[movie.id]?.backdrop;
+    const cover = posterURL(movie);
+    if (backdrop && /^https:\/\//.test(backdrop)) hero.classList.add('has-backdrop');
+    if (backdrop || cover) {
       const image = el('img');
-      image.src = movie.poster;
+      image.src = backdrop || cover;
       image.alt = '';
       image.referrerPolicy = 'no-referrer';
       image.decoding = 'async';
-      image.addEventListener('error', () => image.remove(), { once: true });
+      image.addEventListener('error', () => { image.remove(); hero.classList.remove('has-backdrop'); }, { once: true });
       ambient.append(image);
     }
     const copy = el('div', 'home-hero-copy');
@@ -417,7 +527,7 @@
       play.prepend(svg('play'));
       actions.append(play);
     }
-    const details = button(playback ? 'button secondary' : 'button primary', 'More details');
+    const details = button(playback ? 'button secondary' : 'button primary', 'Explore title');
     details.id = 'homeFeatureDetails';
     details.dataset.action = 'details';
     details.dataset.movieId = movie.id;
@@ -427,21 +537,187 @@
     save.dataset.action = 'watchlist';
     save.dataset.movieId = movie.id;
     save.append(svg('bookmark'), el('span', '', 'Save for later'));
-    const surprise = button('button secondary', 'Surprise me');
+    const choose = button('button secondary', 'Help me choose');
+    choose.id = 'homeChooseTonight';
+    choose.dataset.action = 'choose';
+    choose.dataset.mood = 'any';
+    choose.prepend(svg('film'));
+    const surprise = button('text-button home-surprise', 'Another direction');
     surprise.id = 'homeFeatureNext';
     surprise.dataset.action = 'feature-next';
-    surprise.prepend(svg('next'));
     surprise.disabled = homeFeaturePool.length < 2;
-    actions.append(details, save, surprise);
+    actions.append(details);
+    if (!playback) actions.append(choose);
+    actions.append(save);
     let description = movie.description || '';
-    if (description.length > 290) description = description.slice(0, 287).replace(/\s+\S*$/, '') + '…';
-    copy.append(el('p', 'home-eyebrow', discoveryCount ? 'TONIGHT, TAKE THE LONG WAY HOME' : 'FROM YOUR COLLECTION'), title,
-      el('p', 'home-hero-meta', movie.year + ' · ' + (movie.type === 'series' ? 'TV show' : 'Movie') + ' · ' + (categoryMap.get(movie.category)?.name || '')),
+    if (description.length > 230) description = description.slice(0, 227).replace(/\s+\S*$/, '') + '…';
+    const metadata = [movie.year, movie.type === 'series' ? 'Series' : runtimeText(movie) || 'Movie'];
+    const finish = finishTime(movie);
+    if (finish) metadata.push(finish);
+    const metaLine = el('p', 'home-hero-meta', metadata.join(' · '));
+    metaLine.dataset.runtimeMovie = movie.id;
+    metaLine.title = 'Approximate finish time if you start now. Different cuts may have different runtimes.';
+    copy.append(el('p', 'home-eyebrow', discoveryCount ? 'A GOOD PLACE TO GET LOST' : 'FROM YOUR COLLECTION'), title,
+      metaLine,
+      el('p', 'home-hero-note', featureReason(movie)),
       el('p', 'home-hero-description', description), actions);
     const art = el('div', 'home-hero-art');
     art.append(poster(movie, true));
-    hero.append(ambient, copy, art);
+    const switcher = el('div', 'home-feature-switcher');
+    switcher.setAttribute('role', 'group');
+    switcher.setAttribute('aria-label', 'Choose a featured title');
+    switcher.dataset.tvGroup = 'feature-switcher';
+    const candidates = [movie, ...homeFeaturePool.filter(item => item.id !== movie.id).slice(0, 3)];
+    for (const candidate of candidates) {
+      const pick = button('feature-switch');
+      pick.dataset.action = 'feature-select';
+      pick.dataset.movieId = candidate.id;
+      pick.setAttribute('aria-pressed', String(candidate.id === movie.id));
+      pick.setAttribute('aria-label', 'Feature ' + candidate.title);
+      const thumbnail = el('span', 'feature-switch-art');
+      thumbnail.append(poster(candidate));
+      const words = el('span', 'feature-switch-copy');
+      words.append(el('strong', '', candidate.title), el('small', '', String(candidate.year)));
+      pick.append(thumbnail, words);
+      switcher.append(pick);
+    }
+    switcher.append(surprise);
+    hero.append(ambient, copy, art, switcher);
     return hero;
+  }
+
+  function runtimeText(movie) {
+    const metadata = discoveryMetadata[movie.id];
+    const minutes = metadata?.runtimeMinutes;
+    if (movie.type === 'series' || !metadata?.runtimeSource || !Number.isFinite(minutes) || minutes <= 0) return '';
+    return (minutes >= 60 ? Math.floor(minutes / 60) + 'h' : '') + (minutes % 60 ? (minutes >= 60 ? ' ' : '') + minutes % 60 + 'm' : '');
+  }
+
+  function finishTime(movie) {
+    if (!runtimeText(movie)) return '';
+    const end = new Date(Date.now() + discoveryMetadata[movie.id].runtimeMinutes * 60000);
+    return 'Ends around ' + end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
+  function featureReason(movie) {
+    if (movie.custom) return (movie.genres || []).slice(0, 3).join(' · ') || 'A find from your video store.';
+    return ({ symbols: 'Hidden clues. Old secrets. A world worth getting lost in.', atmospheric: 'For that quiet-town, something-is-off feeling.', detectives: 'Sharp minds, small details, and a case to get pulled into.', twists: 'A story that keeps you questioning what you know.', conspiracies: 'Follow the thread. See how far the cover-up goes.', character: 'Come for the mystery. Stay for the people and the place.' })[movie.category] || 'A different world for the evening.';
+  }
+
+  function createDiscoveryBar() {
+    const section = el('section', 'home-discovery-bar');
+    section.setAttribute('aria-labelledby', 'homeDiscoveryTitle');
+    const copy = el('div', 'discovery-copy');
+    const heading = el('h2', '', 'Tonight, three ways.');
+    heading.id = 'homeDiscoveryTitle';
+    copy.append(heading, el('p', '', 'Pick a feeling. Get three good places to start.'));
+    const controls = el('div', 'discovery-controls');
+    controls.dataset.tvGroup = 'home-moods';
+    const moods = [
+      ['any', 'film', 'Follow a hunch', 'A little of everything'],
+      ['adventure', 'home', 'Go on an adventure', 'Clues, relics, escape'],
+      ['puzzle', 'search', 'Unravel a mystery', 'One more piece of the puzzle'],
+      ['people', 'maybe', 'Read between the lies', 'Clever people, hidden motives'],
+      ['atmosphere', 'circle', 'Feel the atmosphere', 'Quiet places, uneasy stories']
+    ];
+    for (const [mood, icon, label, hint] of moods) {
+      const control = button('mood-card');
+      control.dataset.action = 'choose';
+      control.dataset.mood = mood;
+      const words = el('span');
+      words.append(el('strong', '', label), el('small', '', hint));
+      control.append(svg(icon), words);
+      controls.append(control);
+    }
+    section.append(copy, controls);
+    return section;
+  }
+
+  function openTonight(mood = 'any') {
+    tonight.mood = mood;
+    renderTonight(false);
+    openDialog($('tonightDialog'));
+  }
+
+  function renderTonight(retainFocus = true) {
+    if (!Discovery || !$('tonightResults')) return;
+    const focused = document.activeElement;
+    const previousRole = focused.closest?.('[data-discovery-role]')?.dataset.discoveryRole;
+    const previousAction = focused.dataset?.action;
+    const previousMovie = focused.dataset?.movieId;
+    const result = Discovery.choose({ movies, state, scoreMap: personalOrdering(), metadata: discoveryMetadata,
+      mood: tonight.mood, format: 'all', time: tonight.time, skipped: tonight.skipped });
+    tonight.choices = result.choices;
+    for (const control of document.querySelectorAll('[data-tonight-mood]')) control.setAttribute('aria-pressed', String(control.dataset.tonightMood === tonight.mood));
+    for (const control of document.querySelectorAll('[data-tonight-time]')) control.setAttribute('aria-pressed', String(control.dataset.tonightTime === tonight.time));
+    const fragment = document.createDocumentFragment();
+    const labels = { safe: 'In your element', stretch: 'A different angle', wildcard: 'A little unexpected' };
+    for (const choice of result.choices) {
+      const movie = byId.get(choice.id);
+      if (!movie) continue;
+      const card = el('article', 'tonight-card discovery-card');
+      card.dataset.movieId = movie.id;
+      card.dataset.discoveryRole = choice.role;
+      const route = el('p', 'tonight-route', labels[choice.role] || choice.label);
+      const art = button('tonight-art');
+      art.dataset.action = 'details';
+      art.dataset.movieId = movie.id;
+      art.setAttribute('aria-label', 'Explore ' + movie.title);
+      art.append(poster(movie, true));
+      const body = el('div', 'tonight-card-body');
+      body.append(el('h3', '', movie.title));
+      const meta = [movie.year, movie.type === 'series' ? 'Series' : runtimeText(movie) || 'Movie'];
+      const finish = finishTime(movie);
+      if (finish) meta.push(finish);
+      const metaLine = el('p', 'tonight-meta', meta.join(' · '));
+      metaLine.dataset.runtimeMovie = movie.id;
+      metaLine.title = 'Approximate finish time if you start now. Different cuts may have different runtimes.';
+      body.append(metaLine, el('p', 'tonight-reason', choice.reason));
+      body.append(el('p', 'tonight-status', state[movie.id].status === 'unwatched' ? 'You marked this not watched' : 'Viewing status not checked yet'));
+      const actions = el('div', 'tonight-actions');
+      const detail = button('button primary', 'Explore title');
+      detail.dataset.action = 'details';
+      const save = button('button secondary');
+      save.dataset.action = 'watchlist';
+      save.setAttribute('aria-pressed', String(state[movie.id].watchlist));
+      save.append(svg('bookmark'), el('span', '', state[movie.id].watchlist ? 'Saved' : 'Save'));
+      const skip = button('text-button', 'Not tonight');
+      skip.dataset.action = 'skip';
+      for (const control of [detail, save, skip]) control.dataset.movieId = movie.id;
+      actions.append(detail, save, skip);
+      body.append(actions);
+      card.append(route, art, body);
+      fragment.append(card);
+    }
+    if (!result.choices.length) {
+      const empty = el('div', 'tonight-empty');
+      empty.append(el('h3', '', 'Let’s widen the search.'), el('p', '', result.emptyReason || 'Nothing fits these choices right now. Try another mood or a little more time.'));
+      const reset = button('button primary', 'Show all directions');
+      reset.dataset.action = 'reset-tonight';
+      empty.append(reset);
+      fragment.append(empty);
+    }
+    $('tonightResults').replaceChildren(fragment);
+    $('tonightSummary').textContent = result.eligibleCount + ' matching ' + (result.eligibleCount === 1 ? 'title' : 'titles') + (tonight.time === 'under120' || tonight.time === 'under100' ? ' · Timed picks use verified film runtimes.' : ' · Your watched and possibly watched titles stay out.') + (tonight.skipped.size ? ' ' + tonight.skipped.size + ' set aside for this visit.' : '');
+    $('tonightReset').hidden = tonight.skipped.size === 0;
+    $('tonightRefresh').disabled = result.eligibleCount <= result.choices.length;
+    if (retainFocus && previousRole && !focused.isConnected && $('tonightDialog').open && !$('filmDialog').open) {
+      const candidates = [...$('tonightResults').querySelectorAll('[data-action]')];
+      const exact = candidates.find(node => node.dataset.movieId === previousMovie && node.dataset.action === previousAction);
+      const sameRole = candidates.find(node => node.closest('[data-discovery-role]')?.dataset.discoveryRole === previousRole && node.dataset.action === previousAction);
+      const fallback = $('tonightResults').querySelector('[data-action="reset-tonight"]') || candidates.find(node => !node.disabled) || (!$('tonightReset').hidden ? $('tonightReset') : $('tonightDialog').querySelector('[data-close]'));
+      (exact || sameRole || fallback)?.focus({ preventScroll: true });
+    }
+  }
+
+  function skipTonight(id) {
+    if (!byId.has(id)) return;
+    tonight.skipped.add(id);
+    render({ retainFocus: true });
+    toast('Set aside for this visit. Your viewing history hasn’t changed.', () => {
+      tonight.skipped.delete(id);
+      render({ retainFocus: true });
+    });
   }
 
   function renderHome() {
@@ -454,7 +730,8 @@
       id: focused.id,
       row: focused.closest('[data-row-id]')?.dataset.rowId,
       movie: focused.dataset.movieId,
-      action: focused.dataset.action
+      action: focused.dataset.action,
+      mood: focused.dataset.mood
     } : null;
     const key = JSON.stringify([featuredId, model.rows.map(row => [row.id, row.films.map(movie => movie.id)])]);
     visibleIds = [...new Set([featuredId, ...model.rows.flatMap(row => row.films.map(movie => movie.id))].filter(Boolean))];
@@ -463,6 +740,7 @@
       const fragment = document.createDocumentFragment();
       homeCards.clear();
       if (model.feature) fragment.append(createHomeHero(model.feature, model.discoveryCount));
+      fragment.append(createDiscoveryBar());
       for (const row of model.rows) {
         const section = el('section', 'home-row');
         section.id = 'home-row-' + row.id;
@@ -508,6 +786,8 @@
       card.badge.hidden = entry.status === 'unmarked';
       card.badge.dataset.status = entry.status;
       card.badge.replaceChildren(svg(statusIcons[entry.status]), document.createTextNode(statusLabels[entry.status]));
+      const inspiration = card.node.querySelector('.home-inspo-note');
+      if (inspiration) inspiration.textContent = entry.inspoNote || 'Saved for creative inspiration';
     }
     const featureSave = $('homeFeatureWatchlist');
     if (featureSave && featuredId) {
@@ -516,7 +796,7 @@
     }
     if (oldFocus && !focused.isConnected) {
       const row = oldFocus.row && $('home-row-' + oldFocus.row);
-      const target = (oldFocus.id && $(oldFocus.id)) || (row && [...row.querySelectorAll('[data-action]')].find(control => control.dataset.movieId === oldFocus.movie && control.dataset.action === oldFocus.action));
+      const target = (oldFocus.id && $(oldFocus.id)) || [...(row || screen).querySelectorAll('[data-action]')].find(control => control.dataset.movieId === oldFocus.movie && control.dataset.action === oldFocus.action && (!oldFocus.mood || control.dataset.mood === oldFocus.mood));
       (target || $('homeFeatureDetails'))?.focus({ preventScroll: true });
     }
   }
@@ -538,7 +818,7 @@
     if (!alternatives.length) return;
     featuredId = alternatives[Math.floor(Math.random() * alternatives.length)].id;
     render({ retainFocus: true });
-    $('resultAnnouncement').textContent = 'Tonight’s feature: ' + byId.get(featuredId).title + '. Open More details for the story.';
+    $('resultAnnouncement').textContent = 'Tonight’s feature: ' + byId.get(featuredId).title + '. Explore title for the story.';
   }
 
   function filteredMovies() {
@@ -548,12 +828,14 @@
       const shelfMatch = view.shelf === 'all'
         || view.shelf === entry.status
         || (view.shelf === 'watchlist' && entry.watchlist)
+        || (view.shelf === 'inspo' && entry.inspo)
         || (view.shelf === 'new' && movie.added);
       return shelfMatch
-        && (view.category === 'all' || view.category === movie.category)
+        && (view.category === 'all' || (view.category === 'from-store' ? movie.custom : !movie.custom && view.category === movie.category))
         && (view.type === 'all' || view.type === (movie.type || 'movie'))
         && (view.reaction === 'all' || (entry.status === 'watched' && entry.rating === view.reaction))
-        && words.every(word => searchIndex.get(movie.id).includes(word));
+        && (view.shelf !== 'inspo' || view.inspoTag === 'all' || (entry.inspoTags || []).includes(view.inspoTag))
+        && words.every(word => (searchIndex.get(movie.id) + (view.shelf === 'inspo' ? ' ' + normalized(entry.inspoNote || '') + ' ' + (entry.inspoTags || []).map(tag => normalized(inspoTagLabels[tag])).join(' ') : '')).includes(word));
     });
     if (view.sort === 'for-you') { const ranks = personalOrdering(); result.sort((a, b) => ranks.get(b.id) - ranks.get(a.id) || a.title.localeCompare(b.title) || b.year - a.year); }
     if (view.sort === 'title') result.sort((a, b) => a.title.localeCompare(b.title));
@@ -569,6 +851,7 @@
     const focusRating = focused?.dataset?.rating;
     const oldIndex = focusId ? visibleIds.indexOf(focusId) : -1;
     const counts = State.counts(state);
+    counts.inspo = movies.filter(movie => state[movie.id].inspo).length;
     counts.new = movies.filter(movie => movie.added).length;
     for (const node of document.querySelectorAll('[data-count]')) node.textContent = String(counts[node.dataset.count] || 0);
     for (const node of $('shelfNav').querySelectorAll('[data-shelf]')) {
@@ -583,11 +866,13 @@
     $('pageDescription').textContent = copy[2];
     $('totalCount').textContent = String(movies.length);
     $('clearSearch').hidden = !view.query;
-    $('clearFilters').hidden = !view.query && view.category === 'all' && view.reaction === 'all' && view.type === 'all';
+    $('clearFilters').hidden = !view.query && view.category === 'all' && view.reaction === 'all' && view.type === 'all' && (view.shelf !== 'inspo' || view.inspoTag === 'all');
     $('typeFilter').value = view.type;
     $('categoryFilter').value = view.category;
     $('reactionFilter').value = view.reaction;
     $('filmSort').value = view.sort;
+    if ($('inspoFilter')) $('inspoFilter').value = view.inspoTag;
+    if ($('inspoFilterField')) $('inspoFilterField').hidden = view.shelf !== 'inspo';
     $('gridView').setAttribute('aria-pressed', String(!view.detailed));
     $('listView').setAttribute('aria-pressed', String(view.detailed));
     $('collection').classList.toggle('detailed', view.detailed);
@@ -605,9 +890,16 @@
     }
     for (const movie of movies) updateCard(movie);
     const home = view.shelf === 'home';
+    const inStore = view.shelf === 'store';
     $('homeScreen').hidden = !home;
-    $('libraryScreen').hidden = home;
+    $('libraryScreen').hidden = home || inStore;
+    if ($('videoStoreScreen')) $('videoStoreScreen').hidden = !inStore;
     document.body.classList.toggle('home-view', home);
+    document.body.classList.toggle('inspo-view', view.shelf === 'inspo');
+    document.body.classList.toggle('store-view', inStore);
+    if (!inStore) videoStore?.hide?.();
+    if ($('tonightDialog')?.open) renderTonight();
+    if (inStore) { renderVideoStore(); return; }
     if (home) {
       renderHome();
       if (activeFilm && $('filmDialog').open) updateFilmState();
@@ -619,7 +911,7 @@
     const sections = grouped
       ? ['watched', 'possible', 'unwatched', 'unmarked'].map(status => ({ status, films: displayed.filter(movie => state[movie.id].status === status) }))
       : [{ status: view.shelf, films: displayed }];
-    const hasFilter = Boolean(view.query || view.category !== 'all' || view.reaction !== 'all' || view.type !== 'all');
+    const hasFilter = Boolean(view.query || view.category !== 'all' || view.reaction !== 'all' || view.type !== 'all' || (view.shelf === 'inspo' && view.inspoTag !== 'all'));
     const nextKey = JSON.stringify([view.shelf, hasFilter, sections.map(section => [section.status, section.films.map(movie => movie.id)])]);
     visibleIds = sections.flatMap(section => section.films.map(movie => movie.id));
     if (nextKey !== renderKey) {
@@ -666,6 +958,7 @@
       $('emptyDescription').textContent = hasFilter
         ? 'Try a different title, actor, story detail, or filter.'
         : view.shelf === 'watchlist' ? 'Tap the bookmark on a cover to save it for later.'
+        : view.shelf === 'inspo' ? 'Open a title and choose Save for Inspo. Keep the lighting, styling, scenes, and ideas you want to come back to.'
         : view.shelf === 'possible' ? 'Choose Possibly watched on any film that sounds familiar.'
         : view.shelf === 'unwatched' ? 'Choose Not watched on films you know you haven’t seen. Unchecked films stay under Not sorted yet.'
         : 'Choose a viewing status on a film to place it here.';
@@ -688,7 +981,8 @@
 
   function changeMovie(id, patch, message) {
     if (!state[id]) return;
-    const before = Object.fromEntries(Object.keys(patch).map(key => [key, state[id][key]]));
+    const optionalDefaults = { inspo: false, inspoNote: '', inspoTags: [] };
+    const before = Object.fromEntries(Object.keys(patch).map(key => [key, state[id][key] === undefined && Object.hasOwn(optionalDefaults, key) ? optionalDefaults[key] : state[id][key]]));
     adopt(store.change(id, patch));
     render({ retainFocus: true, announce: true });
     toast(message + (saved.canSave ? '' : ' Export a backup to keep this change.'), () => {
@@ -707,6 +1001,35 @@
     if (!state[id]) return;
     const next = !state[id].watchlist;
     changeMovie(id, { watchlist: next }, byId.get(id).title + (next ? ' saved for later.' : ' removed from your watchlist.'));
+  }
+
+  function toggleInspo(id) {
+    if (!state[id]) return;
+    saveInspoDraft();
+    const next = !state[id].inspo;
+    changeMovie(id, { inspo: next }, byId.get(id).title + (next ? ' saved for Inspo.' : ' removed from Inspo.'));
+    if (next && activeFilm === id) $('inspoNoteStatus').textContent = 'Add a thought or a tag. Your viewing status stays the same.';
+  }
+
+  function saveInspoDraft() {
+    clearTimeout(inspoSaveTimer);
+    if (!inspoDraftDirty || !inspoDraftId || !state[inspoDraftId] || !$('inspoNote')) return;
+    const id = inspoDraftId;
+    const note = $('inspoNote').value.slice(0, 2000);
+    inspoDraftDirty = false;
+    if (note !== (state[id].inspoNote || '')) {
+      adopt(store.change(id, { inspoNote: note }));
+      render({ retainFocus: true });
+    }
+    if ($('inspoNoteStatus')) $('inspoNoteStatus').textContent = saved.canSave ? 'Note saved in this browser.' : 'Note kept in this tab. Export a backup to keep it.';
+  }
+
+  function toggleInspoTag(tag) {
+    if (!activeFilm || !Object.hasOwn(inspoTagLabels, tag)) return;
+    saveInspoDraft();
+    const tags = [...(state[activeFilm].inspoTags || [])];
+    const next = tags.includes(tag) ? tags.filter(value => value !== tag) : [...tags, tag];
+    changeMovie(activeFilm, { inspoTags: next }, 'Inspiration tags updated.');
   }
 
   function toggleRating(id, rating) {
@@ -741,13 +1064,17 @@
   function openFilm(id, keepSequence = false) {
     const movie = byId.get(id);
     if (!movie) return;
+    saveInspoDraft();
     if (!keepSequence) filmSequence = visibleIds.includes(id) ? [...visibleIds] : [id];
     activeFilm = id;
+    inspoDraftId = id;
+    inspoDraftDirty = false;
     ratingsRevealed = false;
     $('detailPoster').replaceChildren(poster(movie, true));
-    $('detailTheme').textContent = categoryMap.get(movie.category)?.name || '';
+    $('detailTheme').textContent = movie.custom ? (movie.genres || []).slice(0, 3).join(' · ') || 'From GOSTBUSTERS' : categoryMap.get(movie.category)?.name || '';
     $('filmTitle').textContent = movie.title;
-    $('detailMeta').textContent = movie.year + (movie.type === 'series' ? ' · TV show' : ' · Movie') + ' · ' + (movie.cast || []).join(' · ');
+    $('detailMeta').textContent = [movie.year, movie.type === 'series' ? 'TV show' : runtimeText(movie) || 'Movie', ...(movie.cast || [])].join(' · ');
+    if ($('detailRecognition')) $('detailRecognition').open = state[id].status === 'possible' || ['possible', 'unmarked'].includes(view.shelf);
     let note = $('filmPersonalNote');
     if (!note) { note = el('p', 'personal-note'); note.id = 'filmPersonalNote'; $('detailMeta').after(note); }
     note.textContent = state[movie.id].note ?? personalNotes.get(movie.id) ?? '';
@@ -758,7 +1085,12 @@
     $('detailPrimewire').href = primewireURL(movie);
     playback?.details(movie);
     safeLink($('filmSource'), movie.descriptionSource || movie.source);
-    safeLink($('posterSource'), movie.posterSource || movie.source);
+    safeLink($('posterSource'), window.GosterArtwork?.source?.(movie) || movie.posterSource || movie.source);
+    let runtimeSource = $('runtimeSource');
+    if (!runtimeSource) {
+      runtimeSource = el('a'); runtimeSource.id = 'runtimeSource'; runtimeSource.target = '_blank'; runtimeSource.rel = 'noopener noreferrer'; runtimeSource.textContent = 'Runtime reference'; $('filmSource').parentElement.append(runtimeSource);
+    }
+    safeLink(runtimeSource, discoveryMetadata[id]?.runtimeSource);
     updateFilmState();
     openDialog($('filmDialog'));
     if (playback && !keepSequence) $('detailPlay').focus({ preventScroll: true });
@@ -781,6 +1113,15 @@
     }
     $('detailWatchlist').setAttribute('aria-pressed', String(entry.watchlist));
     $('detailWatchlist').querySelector('span').textContent = entry.watchlist ? 'Saved for later' : 'Save for later';
+    const inspiration = $('detailInspo');
+    if (inspiration) {
+      inspiration.setAttribute('aria-pressed', String(Boolean(entry.inspo)));
+      inspiration.replaceChildren(svg('inspo'), el('span', '', entry.inspo ? 'Saved for Inspo' : 'Save for Inspo'));
+      $('detailInspoEditor').hidden = !entry.inspo;
+      if (!inspoDraftDirty || inspoDraftId !== activeFilm) $('inspoNote').value = entry.inspoNote || '';
+      for (const tag of $('inspoTags').querySelectorAll('[data-inspo-tag]')) tag.setAttribute('aria-pressed', String((entry.inspoTags || []).includes(tag.dataset.inspoTag)));
+      if (!inspoDraftDirty) $('inspoNoteStatus').textContent = saved.canSave ? 'Notes save automatically in this browser.' : 'Export a backup to keep changes from this tab.';
+    }
     const index = filmSequence.indexOf(activeFilm);
     $('detailPosition').textContent = (index + 1) + ' of ' + filmSequence.length + ' in this view';
     $('previousFilm').disabled = index <= 0;
@@ -811,6 +1152,11 @@
     if (possible.length) lines.push('', 'POSSIBLY WATCHED — STATUS UNCERTAIN (' + possible.length + '):', ...possible.map(movie => '- ' + movieLine(movie)));
     if (unseen.length) lines.push('', 'CONFIRMED NOT WATCHED (' + unseen.length + '):', ...unseen.map(movie => '- ' + movieLine(movie)));
     if (watchlist.length) lines.push('', 'WATCHLIST — SAVED FOR LATER (may include rewatches):', ...watchlist.map(movie => '- ' + movieLine(movie) + ' [' + statusLabels[state[movie.id].status] + ']'));
+    const inspiration = movies.filter(movie => state[movie.id].inspo);
+    if (inspiration.length) lines.push('', 'SAVED FOR INSPO — CREATIVE REFERENCES:', ...inspiration.map(movie => {
+      const entry = state[movie.id];
+      return '- ' + movieLine(movie) + ((entry.inspoTags || []).length ? ' [' + entry.inspoTags.map(tag => inspoTagLabels[tag]).join(', ') + ']' : '') + (entry.inspoNote ? ': ' + entry.inspoNote : '');
+    }));
     const notes = movies.filter(movie => (state[movie.id].note || personalNotes.has(movie.id)) && ['watched', 'possible'].includes(state[movie.id].status));
     if (notes.length) lines.push('', 'MY NOTES:', ...notes.map(movie => '- ' + movieLine(movie) + ': ' + (state[movie.id].note ?? personalNotes.get(movie.id))));
     lines.push('', 'Avoid recommending confirmed-watched films unless I ask to revisit them. Check with me before recommending something in Possibly watched. Films I have not sorted are unconfirmed; do not assume I have never seen them.', '', 'My interests: atmospheric mysteries, intelligent detectives, symbolism, secret societies, conspiracies, and plot twists. I tend to prefer the look and feel of films from about 1990–2010. Use my reactions above to refine the suggestions.', '', 'Copied from GosterMovies.');
@@ -823,11 +1169,13 @@
       counts.watched + ' watched',
       counts.possible + ' possibly watched',
       counts.confirmedUnwatched + ' not watched',
-      counts.watchlist + ' on watchlist'
+      counts.watchlist + ' on watchlist',
+      Object.values(value).filter(entry => entry.inspo).length + ' saved for Inspo'
     ].map(label => el('span', 'stat-chip', label)));
   }
 
   function openSummary() {
+    saveInspoDraft();
     $('shareText').value = buildSummary();
     statChips($('shareStats'), state);
     $('copySummary').textContent = 'Copy for ChatGPT';
@@ -866,19 +1214,25 @@
   }
 
   function exportBackup() {
+    saveInspoDraft();
     const archive = State.archive(state, movies);
     archive.appliedUpdates = [...(saved.appliedUpdates || [])];
+    archive.catalogAdditions = ExtraCatalog?.entries() || [];
     downloadJSON(archive, 'GosterMovies-Backup-' + new Date().toISOString().slice(0, 10) + '.json');
     toast('Backup download started. Keep the JSON file to restore your history.');
   }
 
   function exportRecovery() {
-    downloadJSON(store.rawBackup(), 'GosterMovies-Recovery-' + new Date().toISOString().slice(0, 10) + '.json');
+    saveInspoDraft();
+    const recovery = store.rawBackup();
+    recovery.catalogAdditions = ExtraCatalog?.entries() || [];
+    downloadJSON(recovery, 'GosterMovies-Recovery-' + new Date().toISOString().slice(0, 10) + '.json');
     toast('Recovery download started. It includes the saved archive copies available in this browser.');
   }
 
-  function showImportPreview(nextState, mode, label, appliedUpdates = []) {
+  function showImportPreview(nextState, mode, label, appliedUpdates = [], catalogEntries = []) {
     pendingImport = State.clone(nextState);
+    pendingCatalog = catalogEntries;
     pendingAppliedUpdates = Array.isArray(appliedUpdates) ? appliedUpdates.filter(value => typeof value === 'string') : [];
     importMode = mode;
     $('importTitle').textContent = mode === 'import' ? 'Import this movie history?' : 'Restore this saved copy?';
@@ -899,8 +1253,10 @@
     if (file.size > 2 * 1024 * 1024) { toast('Choose a GosterMovies JSON backup under 2 MB.'); return; }
     try {
       const archive = JSON.parse(await file.text());
-      const parsed = State.parse(archive, movies);
-      showImportPreview(parsed, 'import', file.name, archive.appliedUpdates);
+      const additions = Array.isArray(archive.catalogAdditions) ? archive.catalogAdditions.map(entry => ExtraCatalog.validate(entry)) : [];
+      const prospective = [...movies, ...additions.filter(entry => !byId.has(entry.id))];
+      const parsed = State.parse(archive, prospective);
+      showImportPreview(parsed, 'import', file.name, archive.appliedUpdates, additions);
     } catch (error) {
       toast(error instanceof SyntaxError ? 'This file is not valid JSON. Your list has not changed.' : error.message || 'This backup could not be read. Your list has not changed.');
     }
@@ -908,8 +1264,13 @@
 
   function confirmImport() {
     if (!pendingImport) return;
+    if (pendingCatalog.length) {
+      try { registerCatalogEntries(pendingCatalog); }
+      catch (error) { toast(error.message || 'The imported catalog could not be saved. Your history has not been replaced.'); return; }
+    }
     adopt(store.replace(pendingImport, { appliedUpdates: pendingAppliedUpdates }));
     pendingImport = null;
+    pendingCatalog = [];
     migrated = false;
     $('importDialog').close();
     render({ announce: true });
@@ -952,6 +1313,7 @@
     view.category = 'all';
     view.type = 'all';
     view.reaction = 'all';
+    view.inspoTag = 'all';
     $('filmSearch').value = '';
     render({ announce: true });
   }
@@ -964,16 +1326,9 @@
       for (const control of document.querySelectorAll('button, input, select')) control.disabled = true;
       return;
     }
-    store = Store.create({
-      movies,
-      stateAPI: State,
-      storage: {
-        getItem: key => window.localStorage.getItem(key),
-        setItem: (key, value) => window.localStorage.setItem(key, value),
-        removeItem: key => window.localStorage.removeItem(key)
-      }
-    });
+    store = createStore();
     adopt(store.load());
+    if (ExtraCatalog?.warning()) saved.warning = (saved.warning ? saved.warning + ' ' : '') + ExtraCatalog.warning();
     migrated = saved.source === 'v1';
     for (const batch of personalUpdates) {
       try { adopt(store.applyConfirmed(batch.entries, batch.batchId)); }
@@ -981,9 +1336,16 @@
     }
     window.gmArchive = {
       read: () => saved,
+      isCurrent: () => store.isCurrent(),
+      registerCatalog(entries) {
+        const result = registerCatalogEntries(entries);
+        homeRenderKey = '';
+        render({ retainFocus: true });
+        return result;
+      },
       replace(next, metadata) {
         adopt(store.replace(next, metadata));
-        render();
+        render({ retainFocus: true });
       }
     };
     for (const category of categories) {
@@ -991,6 +1353,9 @@
       option.value = category.id;
       $('categoryFilter').append(option);
     }
+    const storeFilter = el('option', '', 'From the video store');
+    storeFilter.value = 'from-store';
+    $('categoryFilter').append(storeFilter);
     movies.forEach((movie, index) => {
       cards.set(movie.id, createCard(movie, index));
       searchIndex.set(movie.id, normalized([movie.title, movie.year, ...(movie.cast || []), movie.description, ...(movie.recognition || []), categoryMap.get(movie.category)?.name].join(' ')));
@@ -1015,6 +1380,10 @@
       if (action === 'details') openFilm(movieId);
       if (action === 'watchlist') toggleWatchlist(movieId);
       if (action === 'feature-next') surpriseFeature();
+      if (action === 'feature-select') {
+        if (homeFeaturePool.some(movie => movie.id === movieId)) { featuredId = movieId; render({ retainFocus: true }); }
+      }
+      if (action === 'choose') openTonight(control.dataset.mood || 'any');
       if (action === 'row-scroll') {
         const rail = control.closest('.home-row').querySelector('.home-rail');
         rail.scrollBy({ left: Number(control.dataset.direction) * rail.clientWidth * 0.85, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -1024,14 +1393,19 @@
       const control = event.target.closest('[data-shelf]');
       if (!control) return;
       if (control.dataset.shelf === 'home') { goHome(); return; }
+      if (control.closest('.primary-shelves')) {
+        view.query = ''; view.category = 'all'; view.type = 'all'; view.reaction = 'all';
+        $('filmSearch').value = '';
+      }
       view.shelf = control.dataset.shelf;
+      view.inspoTag = 'all';
       render({ announce: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
       window.dispatchEvent(new CustomEvent('gostermovies:navigate', { detail: { home: false } }));
     });
     $('filmSearch').addEventListener('input', event => {
       view.query = event.target.value;
-      if (view.shelf === 'home' && view.query.trim()) view.shelf = 'all';
+      if (['home', 'store'].includes(view.shelf) && view.query.trim()) view.shelf = 'all';
       render({ announce: true });
     });
     $('filmSearch').addEventListener('keydown', event => {
@@ -1046,6 +1420,7 @@
     $('categoryFilter').addEventListener('change', event => { view.category = event.target.value; render({ announce: true }); });
     $('typeFilter').addEventListener('change', event => { view.type = event.target.value; render({ announce: true }); });
     $('reactionFilter').addEventListener('change', event => { view.reaction = event.target.value; render({ announce: true }); });
+    $('inspoFilter')?.addEventListener('change', event => { view.inspoTag = event.target.value; render({ announce: true }); });
     $('filmSort').addEventListener('change', event => { view.sort = event.target.value; render({ announce: true }); });
     $('gridView').addEventListener('click', () => { view.detailed = false; render(); });
     $('listView').addEventListener('click', () => { view.detailed = true; render(); });
@@ -1058,6 +1433,17 @@
     $('detailStatus').addEventListener('change', event => setStatus(activeFilm, event.target.value));
     $('detailStatusButtons')?.addEventListener('click', event => { const control = event.target.closest('[data-detail-status]'); if (control) setStatus(activeFilm, control.dataset.detailStatus); });
     $('detailWatchlist').addEventListener('click', () => toggleWatchlist(activeFilm));
+    $('detailInspo')?.addEventListener('click', () => toggleInspo(activeFilm));
+    $('inspoNote')?.addEventListener('input', () => {
+      inspoDraftId = activeFilm;
+      inspoDraftDirty = true;
+      $('inspoNoteStatus').textContent = 'Saving your thought…';
+      clearTimeout(inspoSaveTimer);
+      inspoSaveTimer = setTimeout(saveInspoDraft, 700);
+    });
+    $('inspoNote')?.addEventListener('blur', saveInspoDraft);
+    $('saveInspoNote')?.addEventListener('click', saveInspoDraft);
+    $('inspoTags')?.addEventListener('click', event => { const control = event.target.closest('[data-inspo-tag]'); if (control) toggleInspoTag(control.dataset.inspoTag); });
     $('revealRatings').addEventListener('click', () => { ratingsRevealed = !ratingsRevealed; updateFilmState(); });
     $('detailRatings').addEventListener('click', event => {
       const control = event.target.closest('[data-rating]');
@@ -1065,12 +1451,29 @@
     });
     $('previousFilm').addEventListener('click', () => moveFilm(-1));
     $('nextFilm').addEventListener('click', () => moveFilm(1));
-    $('filmDialog').addEventListener('close', () => { activeFilm = null; });
+    $('filmDialog').addEventListener('close', () => { saveInspoDraft(); activeFilm = null; inspoDraftId = null; });
+    $('tonightDialog')?.addEventListener('click', event => {
+      const control = event.target.closest('button');
+      if (!control) return;
+      if (control.hasAttribute('data-tonight-mood')) { tonight.mood = control.dataset.tonightMood; renderTonight(); return; }
+      if (control.hasAttribute('data-tonight-time')) { tonight.time = control.dataset.tonightTime; renderTonight(); return; }
+      const { action, movieId } = control.dataset;
+      if (action === 'details') { filmSequence = tonight.choices.map(choice => choice.id); openFilm(movieId, true); }
+      if (action === 'watchlist') toggleWatchlist(movieId);
+      if (action === 'skip') skipTonight(movieId);
+      if (action === 'reset-tonight') { tonight.mood = 'any'; tonight.time = 'any'; tonight.skipped.clear(); render({ retainFocus: true }); }
+    });
+    $('tonightRefresh')?.addEventListener('click', () => {
+      for (const choice of tonight.choices) tonight.skipped.add(choice.id);
+      render({ retainFocus: true });
+    });
+    $('tonightReset')?.addEventListener('click', () => { tonight.skipped.clear(); render({ retainFocus: true }); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveInspoDraft(); });
     $('exportList').addEventListener('click', exportBackup);
     $('importList').addEventListener('click', () => { $('toolsMenu').open = false; $('importFile').click(); });
     $('importFile').addEventListener('change', readImport);
     $('confirmImport').addEventListener('click', confirmImport);
-    $('importDialog').addEventListener('close', () => { pendingImport = null; });
+    $('importDialog').addEventListener('close', () => { pendingImport = null; pendingCatalog = []; });
     $('restoreList').addEventListener('click', undoLastImport);
     $('reviewCopies').addEventListener('click', showRecovery);
     $('recoveryDownload').addEventListener('click', exportRecovery);
@@ -1098,18 +1501,31 @@
       if (event.key === 'Escape') $('toolsMenu').open = false;
       const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
       if (event.key === '/' && !typing && !document.querySelector('dialog[open]')) { event.preventDefault(); $('filmSearch').focus(); }
-      if ($('filmDialog').open && !$('playerDialog').open && !document.body.classList.contains('tv-mode') && !typing && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      if ($('filmDialog').open && !$('playerDialog')?.open && !document.body.classList.contains('tv-mode') && !typing && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
         event.preventDefault();
         moveFilm(event.key === 'ArrowLeft' ? -1 : 1);
       }
     });
     window.addEventListener('storage', event => {
-      if (event.key !== null && !event.key.startsWith('stefan-film-archive:')) return;
+      if (event.key !== null && !event.key.startsWith('stefan-film-archive:') && event.key !== Store.keys.inspo && event.key !== ExtraCatalog?.key) return;
       hideToast();
+      try { ExtraCatalog?.refresh(); indexCatalogAdditions(); }
+      catch (_) { toast('Catalog changes could not be read. Existing selections remain available; export a backup before reloading.'); }
       adopt(store.externalChange(event.key, event.newValue));
       render({ retainFocus: true, announce: true });
     });
     window.GosterMoviesNavigation = { goHome, isHome: () => view.shelf === 'home' };
+    setInterval(() => {
+      if (document.hidden) return;
+      for (const line of document.querySelectorAll('[data-runtime-movie]')) {
+        const movie = byId.get(line.dataset.runtimeMovie);
+        if (!movie) continue;
+        const parts = [movie.year, movie.type === 'series' ? 'Series' : runtimeText(movie) || 'Movie'];
+        const finish = finishTime(movie);
+        if (finish) parts.push(finish);
+        line.textContent = parts.join(' · ');
+      }
+    }, 60000);
     render();
     playback?.init(() => {
       homeRenderKey = '';

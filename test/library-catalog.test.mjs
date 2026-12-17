@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { library, movies } from '../server/library.mjs';
+
+const title = (number = 1) => ({
+  id: 'imdb-tt999000' + number, imdbId: 'tt999000' + number,
+  title: 'Synthetic catalog title ' + number, year: 2020, type: 'movie',
+  poster: 'https://example.com/poster.jpg', description: 'Synthetic metadata.',
+  genres: ['Adventure'], runtimeMinutes: 97,
+});
+const value = { status: 'watched', rating: 'liked', watchlist: true, note: 'Existing viewing note' };
+const inspiration = { inspo: true, inspoNote: 'Synthetic lighting note', inspoTags: ['lighting', 'reel'] };
+function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'gm-catalog-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return { dir, db: library(dir), path: join(dir, 'library.json') };
+}
+
+test('registration is durable, isolated, idempotent, and changes no viewing entries', (t) => {
+  const { db, dir, path } = setup(t);
+  assert.equal(existsSync(path), false);
+  assert.deepEqual(db.catalog(), []);
+  const count = movies.length;
+  db.sync({ entries: [{ id: movies[0].id, ...value, ...inspiration, revision: 0 }] });
+  const history = db.snapshot().entries;
+  const registered = db.registerCatalog([title()]);
+  assert.equal(registered.length, 1);
+  assert.deepEqual(db.snapshot().entries, history);
+  assert.equal(movies.length, count);
+  const raw = readFileSync(path, 'utf8');
+  db.registerCatalog([title()]);
+  assert.equal(readFileSync(path, 'utf8'), raw);
+  registered[0].title = 'External mutation';
+  const snapshot = db.snapshot();
+  snapshot.catalogAdditions[0].title = 'Another mutation';
+  snapshot.entries[movies[0].id].value.status = 'unmarked';
+  assert.equal(db.catalog()[0].title, title().title);
+  assert.deepEqual(library(dir).snapshot().entries, history);
+  assert.deepEqual(library(dir).catalog(), db.catalog());
+});
+
+test('known custom titles sync and survive restart without resetting original history', (t) => {
+  const { db, dir } = setup(t);
+  db.sync({ entries: [{ id: movies[0].id, ...value, revision: 0 }] });
+  const before = db.snapshot().entries[movies[0].id];
+  db.registerCatalog([title()]);
+  db.sync({ entries: [{ id: title().id, ...value, ...inspiration, revision: 0 }] });
+  const result = library(dir).snapshot();
+  assert.deepEqual(result.entries[movies[0].id], before);
+  assert.deepEqual(result.entries[title().id].value, { ...value, ...inspiration });
+  assert.deepEqual(result.catalogAdditions, db.catalog());
+});
+
+test('invalid registration and identity changes are atomic and retain exact saved bytes', (t) => {
+  const { db, path } = setup(t);
+  db.registerCatalog([title()]);
+  const raw = readFileSync(path, 'utf8');
+  const invalid = [
+    [{ ...title(), id: 'different-id' }],
+    [{ ...title(), title: 'Changed identity' }],
+    [{ ...title(), year: 2021 }],
+    [{ ...title(), type: 'series' }],
+    [title(2), { ...title(3), poster: 'javascript:alert(1)' }],
+    [title(2), title(2)],
+    [{ ...title(2), runtimeMinutes: 0 }],
+  ];
+  for (const entries of invalid) {
+    assert.throws(() => db.registerCatalog(entries));
+    assert.equal(readFileSync(path, 'utf8'), raw);
+  }
+  assert.throws(() => db.sync({ entries: [{ id: title(2).id, ...value, revision: 0 }] }));
+  assert.equal(readFileSync(path, 'utf8'), raw);
+});
+
+test('an old client omitting creative fields cannot erase them or cause a false no-op conflict', (t) => {
+  const { db } = setup(t);
+  const id = movies[0].id;
+  db.sync({ entries: [{ id, ...value, revision: 0 }] });
+  const first = db.snapshot().entries[id].revision;
+  db.sync({ entries: [{ id, ...value, ...inspiration, revision: first }] });
+  const current = db.snapshot();
+  db.sync({ entries: [{ id, ...value, revision: first }] });
+  assert.deepEqual(db.snapshot(), current);
+  assert.throws(() => db.sync({ entries: [{ id, ...value, status: 'possible', revision: first }] }), { status: 409 });
+  db.sync({ entries: [{ id, ...value, status: 'possible', revision: current.entries[id].revision }] });
+  assert.deepEqual(db.snapshot().entries[id].value, { ...value, ...inspiration, status: 'possible' });
+  const revision = db.snapshot().entries[id].revision;
+  db.sync({ entries: [{ id, ...value, inspo: false, inspoNote: '', inspoTags: [], revision }] });
+  assert.equal(db.snapshot().entries[id].value.inspo, false);
+  assert.equal(db.snapshot().entries[id].value.inspoNote, '');
+});
+
+test('a multi-title revision conflict commits none of the requested changes', (t) => {
+  const { db, path } = setup(t);
+  db.sync({ entries: [{ id: movies[0].id, ...value, revision: 0 }] });
+  const raw = readFileSync(path, 'utf8');
+  assert.throws(() => db.sync({ entries: [
+    { id: movies[1].id, ...value, revision: 0 },
+    { id: movies[0].id, ...value, status: 'unwatched', revision: 0 },
+  ] }), { status: 409 });
+  assert.equal(readFileSync(path, 'utf8'), raw);
+});
+
+test('old libraries load without a migration write and malformed custom metadata is retained untouched', (t) => {
+  const { dir, path } = setup(t);
+  const old = JSON.stringify({ version: 1, revision: 1, entries: { [movies[0].id]: { value, revision: 1 } }, progress: {}, appliedUpdates: [] }, null, 2);
+  writeFileSync(path, old);
+  assert.deepEqual(library(dir).snapshot().entries[movies[0].id].value, value);
+  assert.equal(readFileSync(path, 'utf8'), old);
+  const invalid = JSON.stringify({ ...JSON.parse(old), catalogAdditions: [{ ...title(), imdbId: 'invalid' }] });
+  writeFileSync(path, invalid);
+  assert.throws(() => library(dir), /Existing data retained/);
+  assert.equal(readFileSync(path, 'utf8'), invalid);
+});
+
+test('a backup with custom catalog and Inspiration is preserved byte-exact before import', (t) => {
+  const { db, dir } = setup(t);
+  const raw = JSON.stringify({ schema: 'stefan-film-archive', version: 2,
+    catalogAdditions: [title()], appliedUpdates: ['synthetic-update'],
+    entries: [{ id: title().id, ...value, ...inspiration }],
+  }, null, 2);
+  const counts = db.importBackup(raw);
+  assert.equal(counts.watched, 1);
+  assert.equal(counts.watchlist, 1);
+  assert.deepEqual(db.snapshot().entries[title().id].value, { ...value, ...inspiration });
+  const backup = readdirSync(dir).find((name) => name.startsWith('before-import-'));
+  assert.equal(readFileSync(join(dir, backup), 'utf8'), raw);
+  assert.deepEqual(library(dir).catalog(), db.catalog());
+  assert.throws(() => db.importBackup(raw));
+});

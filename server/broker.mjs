@@ -266,11 +266,15 @@ export function broker(config, db, { fixtures, ttl = 45000, engineOptions = {} }
       return active;
     },
     async api(path, body, signal) {
+      if (path === 'catalog') {
+        if (body) db.registerCatalog(body.entries);
+        return { entries: db.catalog() };
+      }
       if (path === 'archive') return body ? db.sync(body) : db.snapshot();
       if (path === 'progress' && !body)
         return { items: db.items().map(({ timeline, key, ...publicEntry }) => publicEntry) };
       if (path === 'discover') {
-        const sources = list(await find(lookup(body), signal, true));
+        const sources = list(await find(lookup(body, db.catalog()), signal, true));
         return {
           sources,
           message: sources.length
@@ -284,7 +288,7 @@ export function broker(config, db, { fixtures, ttl = 45000, engineOptions = {} }
         opening = cancel;
         try {
           return await open(
-            lookup(body),
+            lookup(body, db.catalog()),
             body,
             AbortSignal.any([signal, cancel.signal, AbortSignal.timeout(90000)]),
           );
