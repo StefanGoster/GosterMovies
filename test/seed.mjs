@@ -3,9 +3,12 @@ import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // A synthetic moving pattern, two identifiable tones and a deliberately non-English first track.
-// No test media is read from or written to disk.
+// No real media is read. Only the subtitled clip passes through a temporary file.
 export async function sample({
   width = 1920,
   height = 1080,
@@ -54,6 +57,58 @@ export async function sample({
   proc.stdout.on('data', (chunk) => chunks.push(chunk));
   if ((await once(proc, 'close'))[0] !== 0) throw Error('fixture generation failed');
   return Buffer.concat(chunks);
+}
+
+// A clip with text subtitle tracks inside the file. Line i is on screen from
+// 4i + 1 to 4i + 3.5 seconds, except during the optional quiet stretch.
+// Matroska carries English SubRip ("Line i") and Spanish ASS ("Linea i").
+// MP4 carries the English text only, laid out like a finished release with
+// its index first. That needs a seekable output, so it passes through a
+// temporary file of generated content.
+export async function subtitled({
+  width = 1920,
+  height = 1080,
+  duration = 48,
+  container = 'matroska',
+  quiet = [0, 0],
+} = {}) {
+  const stamp = (t) => new Date(t * 1000).toISOString().slice(11, 23).replace('.', ',');
+  const lines = (word) => {
+    let srt = '';
+    for (let i = 0; 4 * i + 3.5 < duration; i++) {
+      const start = 4 * i + 1;
+      if (start >= quiet[0] && start < quiet[1]) continue;
+      srt += i + 1 + '\n' + stamp(start) + ' --> ' + stamp(start + 2.5) + '\n' + word + ' ' + i + '\n\n';
+    }
+    return srt;
+  };
+  const directory = mkdtempSync(join(tmpdir(), 'gm-subtitles-'));
+  try {
+    const english = join(directory, 'en.srt');
+    const spanish = join(directory, 'es.srt');
+    writeFileSync(english, lines('Line'));
+    writeFileSync(spanish, lines('Linea'));
+    const args = ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'testsrc2=size=' + width + 'x' + height + ':rate=24'];
+    args.push('-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-i', english, '-i', spanish);
+    args.push('-t', String(duration), '-map', '0:v', '-map', '1:a', '-map', '2:s');
+    args.push('-c:v', 'libx264', '-threads', '6', '-preset', 'ultrafast', '-g', '48', '-pix_fmt', 'yuv420p', '-crf', '30');
+    args.push('-c:a', 'aac', '-metadata:s:a:0', 'language=eng', '-metadata:s:s:0', 'language=eng');
+    if (container === 'mp4')
+      args.push('-c:s', 'mov_text', '-movflags', '+faststart');
+    else
+      args.push(
+        '-map', '3:s', '-c:s:0', 'srt', '-c:s:1', 'ass',
+        '-metadata:s:s:1', 'language=spa', '-metadata:s:s:1', 'title=Signs',
+        '-metadata', 'DURATION=' + new Date(duration * 1000).toISOString().slice(11, 23) + '000000',
+      );
+    const output = join(directory, 'clip');
+    args.push('-f', container, '-y', output);
+    const proc = spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
+    if ((await once(proc, 'close'))[0] !== 0) throw Error('fixture generation failed');
+    return readFileSync(output);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 // Reproduce a remux that lost its composition offsets: the same pictures in

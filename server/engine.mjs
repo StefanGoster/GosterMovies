@@ -10,6 +10,7 @@ const runtime = join(import.meta.dirname, '..', '.runtime');
 const sessions = join(runtime, 'engine-sessions');
 const loopback = '127.0.0.1';
 const MiB = 1024 ** 2;
+export const SHORTLIST = 6;
 const gstSettings = {
   MaxTasks: 1,
   SegmentSeconds: 4,
@@ -399,6 +400,7 @@ export class Engine {
   }
 
   // Check a short ranked list of *hashes only* in the same guarded process.
+  // File lists arrive slowly and unevenly on live swarms, so one launch races up to six.
   // No preloading or media reads. The broker validates each file list before
   // selection. A lower-ranked result gives better choices a brief head start.
   async openMany(entries, externalSignal, ready, accept, metadataMs = 8000) {
@@ -406,7 +408,7 @@ export class Engine {
     if (
       !Array.isArray(entries) ||
       entries.length < 2 ||
-      entries.length > 3 ||
+      entries.length > SHORTLIST ||
       !Number.isSafeInteger(metadataMs) ||
       metadataMs < 250 ||
       metadataMs > 60000 ||

@@ -11,8 +11,10 @@ import {
 } from './sources.mjs';
 import { autoDownloads, following, releaseWatched } from './auto-downloads.mjs';
 import { preparationRecord } from './prepare-resume.mjs';
-import { Engine } from './engine.mjs';
-import { prepare, startPrepared, chooseTransport, qualityFor, output, dispose, Unavailable } from './media.mjs';
+import { Engine, SHORTLIST } from './engine.mjs';
+import {
+  prepare, startPrepared, chooseTransport, qualityFor, output, dispose, Unavailable, cues, textTracks, CUE_WINDOW,
+} from './media.mjs';
 import { Conflict, progressKey } from './library.mjs';
 
 const token = () => randomBytes(24).toString('hex');
@@ -57,6 +59,18 @@ async function caption(s, index, res) {
   res.end(vtt);
 }
 
+async function cueWindow(s, index, start, res) {
+  const viewer = new AbortController();
+  res.once('close', () => viewer.abort());
+  try {
+    const rows = await cues(s, index, start, viewer.signal);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
+    res.end(JSON.stringify({ start, end: start + CUE_WINDOW, cues: rows }));
+  } catch (error) {
+    if (!res.headersSent) res.writeHead(error instanceof Unavailable ? 404 : 503).end();
+  }
+}
+
 function view(s, sources, position, revision) {
   const { session, key, quality, width, height, videoCodec, audio, selectedAudio, duration, cut, checkedAt } =
     s;
@@ -83,11 +97,20 @@ function view(s, sources, position, revision) {
     start: 0,
     url: base(s) + (s.direct ? (s.webm ? 'video.webm' : 'video.mp4') : 'index.m3u8'),
     mime: s.direct ? (s.webm ? 'video/webm' : 'video/mp4') : 'application/vnd.apple.mpegurl',
-    subtitles: s.captions.map(({ language, label }, i) => ({
-      language,
-      label,
-      url: base(s) + 'sub-' + i + '.vtt',
-    })),
+    subtitles: [
+      ...s.captions.map(({ language, label }, i) => ({
+        language,
+        label,
+        url: base(s) + 'sub-' + i + '.vtt',
+      })),
+      // Tracks inside the file are read a window at a time while it plays.
+      ...textTracks(s.probe).map(({ index, language, label }) => ({
+        language,
+        label,
+        cues: base(s) + 'cc-' + index + '-',
+        window: CUE_WINDOW,
+      })),
+    ],
   };
 }
 
@@ -151,6 +174,8 @@ export function prioritize(rows, req, health, resume, partial, limit, skipped = 
   const options = eligible.filter((c) => {
     if (req.key || !health.deferred(c, caps, history.get(c))) return true;
     if (req.deepCheck && health.retryable(c, caps, history.get(c))) return true;
+    // A timeout is weak evidence: the same swarm often answers minutes later.
+    if (req.revisit && ['METADATA', 'DELIVERY'].includes(history.get(c)?.code)) return true;
     skipped.add(c.transferKey || c.key);
     return false;
   });
@@ -436,8 +461,11 @@ export function broker(
   }
   const maxAttempts = clamp(config.playback?.attempts, 24, 1, 32);
   const budget = clamp(config.playback?.budgetMs, 150000, 5000, 300000);
-  const timeoutMs = clamp(config.playback?.attemptMs, 30000, 1000, 45000);
-  const metadataMs = clamp(config.playback?.metadataMs, 8000, 1000, 60000);
+  // Live swarms return under half of their file lists within eight seconds
+  // and about three quarters within twenty. A group stops at its first match,
+  // so the longer window only costs time when every member stays silent.
+  const timeoutMs = clamp(config.playback?.attemptMs, 45000, 1000, 45000);
+  const metadataMs = clamp(config.playback?.metadataMs, 20000, 1000, 60000);
   const custom = Boolean(config.playback?.metadataMs || config.playback?.attemptMs);
   const prepareBudget = clamp(config.playback?.budgetMs, 300000, 5000, 300000);
   const trace = (s, event, details = {}) =>
@@ -831,26 +859,34 @@ export function broker(
       return true;
     };
     const skipped = new Set();
-    const queue = () =>
-      prioritize(
-        rows.filter((c) =>
-          (!chain.checkOnly || (c.infoHash && c.quality === req.quality)) &&
-          !chain.transfers.has(c.transferKey) &&
-          !(chain.engineUnavailable && c.infoHash)
-        ),
-        {
-          ...req,
-          key: bridge ? undefined : req.key,
-          exclude: chain.excluded,
-          origins: chain.origins,
-          deepCheck: preparing,
-        },
-        health,
-        stamp ? resume : null,
-        partial,
-        chain.limit - chain.used,
-        skipped,
-      );
+    const queue = () => {
+      const order = (revisit) =>
+        prioritize(
+          rows.filter((c) =>
+            (!chain.checkOnly || (c.infoHash && c.quality === req.quality)) &&
+            !chain.transfers.has(c.transferKey) &&
+            !(chain.engineUnavailable && c.infoHash)
+          ),
+          {
+            ...req,
+            key: bridge ? undefined : req.key,
+            exclude: chain.excluded,
+            origins: chain.origins,
+            deepCheck: preparing,
+            revisit,
+          },
+          health,
+          stamp ? resume : null,
+          partial,
+          chain.limit - chain.used,
+          skipped,
+        );
+      const fresh = order(false);
+      // Someone is waiting on this Play. When every remaining source is only
+      // resting after a timeout, check those again instead of refusing.
+      if (fresh.length || !skipped.size || !automatic || preparing || chain.checkOnly) return fresh;
+      return order(true);
+    };
     let attempts = queue();
     // Keep the normal source list and skipped-source diagnostics, but isolate
     // the preferred release from the multi-source metadata race.
@@ -969,7 +1005,7 @@ export function broker(
       if (
         !secondPass && slow.size && !chain.engineUnavailable &&
         (!attempts.length || attempts[0]?.quality === '720p' ||
-          chain.limit - chain.used <= Math.min(3, slow.size) + 2 ||
+          chain.limit - chain.used <= Math.min(SHORTLIST, slow.size) + 2 ||
           chain.until - Date.now() < 65000)
       ) {
         secondPass = prioritize(
@@ -978,7 +1014,7 @@ export function broker(
           health,
           stamp ? resume : null,
           partial,
-          Math.min(3, chain.limit - chain.used),
+          Math.min(SHORTLIST, chain.limit - chain.used),
         );
         health.trace(traceId, 'recheck', { count: secondPass.length, remaining: chain.limit - chain.used });
       }
@@ -1051,16 +1087,7 @@ export function broker(
       );
       const deep = Boolean(c.infoHash && !custom && (delayed || preparing || reconnect || slowStart));
       s.deepCheck = deep;
-      // After two failed shortlists spend less time on unresponsive peers.
-      // Keep custom timeouts and the full allowance for known good copies.
-      const accelerate =
-        chain.used > 6 &&
-        !deep &&
-        !custom &&
-        !partial.has(c.key) &&
-        c.key !== resume?.key &&
-        !observed?.sustained;
-      const metadataWindow = deep ? (preparing ? 45000 : 40000) : accelerate ? 5000 : metadataMs;
+      const metadataWindow = deep ? (preparing ? 45000 : 40000) : metadataMs;
       // Only compare the file lists of a few magnets in one engine. Never
       // interrupt a cached or exact resume opportunity for a faster alternate.
       const batch = [c];
@@ -1074,14 +1101,15 @@ export function broker(
         typeof EngineClass.prototype.openMany === 'function'
       ) {
         for (const other of pendingRows) {
-          if (batch.length >= 3 || batch.length >= chain.limit - chain.used + 1 || !other.infoHash) break;
+          if (batch.length >= SHORTLIST || batch.length >= chain.limit - chain.used + 1 || !other.infoHash)
+            break;
           if ((c.quality === '720p') !== (other.quality === '720p')) break;
           if (fixtures?.has(other.infoHash) || batch.some((row) => row.infoHash === other.infoHash)) continue;
           batch.push(other);
         }
       }
       const grouped = batch.length > 1;
-      const windowMs = grouped || fastCheck || deep || accelerate ? metadataWindow : 30000;
+      const windowMs = grouped || fastCheck || deep ? metadataWindow : 30000;
       s.stage = (name) => {
         clearTimeout(stageTimer);
         const stageMs = Date.now() - stageStart;
@@ -1089,18 +1117,15 @@ export function broker(
         stage = name.toUpperCase();
         activity = { n: s.n, limit: chain.limit, stage: stages[name], skipped: skipped.size };
         trace(s, name, { stageMs });
-        if (automatic && !reuse && name === 'metadata' && !grouped && (fastCheck || accelerate))
+        if (automatic && !reuse && name === 'metadata' && !grouped && fastCheck)
           stageTimer = setTimeout(abort, metadataWindow);
         if (grouped && name === 'metadata') activity.stage = 'Checking ' + batch.length + ' file lists';
         if (deep && name === 'metadata') activity.stage = 'Giving slower sources time to connect';
         if (fastCheck && !deep && name === 'delivery' && c.infoHash)
-          stageTimer = setTimeout(
-            () => {
-              const state = s.cache?.status();
-              if (state && !state.networkBytes && !state.bytes) abort();
-            },
-            accelerate ? 6500 : 9500,
-          );
+          stageTimer = setTimeout(() => {
+            const state = s.cache?.status();
+            if (state && !state.networkBytes && !state.bytes) abort();
+          }, 9500);
       };
       const allowance = deep ? 100000 : req.key ? Math.max(35000, timeoutMs) : timeoutMs;
       const ms = Math.min(allowance, chain.until - Date.now());
@@ -1847,6 +1872,8 @@ export function broker(
       if (!s || s.session !== id) return res.writeHead(410).end();
       const sub = /^sub-(\d+)\.vtt$/.exec(name);
       if (sub) return caption(s, +sub[1], res);
+      const cc = /^cc-(\d{1,3})-(\d{1,6})\.json$/.exec(name);
+      if (cc) return cueWindow(s, +cc[1], +cc[2], res);
       s.lastMediaAt = Date.now();
       return output(s, name, req, res);
     },

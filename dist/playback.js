@@ -800,6 +800,7 @@
 
   function release(state, replacing = false, leaving = false) {
     closeAlert();
+    clearCues();
     if (dialog.open) $('padChoices')?.close();
     clearTimeout(state.timeout);
     clearTimeout(state.reconnect);
@@ -1090,6 +1091,7 @@
     on('resize', check);
     on('timeupdate', () => {
       timeline();
+      feedCues();
       if (!video.paused) {
         captureProgress(session);
         if (session.progress && !state.first) {
@@ -1135,6 +1137,12 @@
       if (session.paused) holdFrame(session);
     });
     on('seeking', () => {
+      // Lines for the old position are no longer the ones to wait for.
+      if (cc.busy) {
+        cc.abort.abort();
+        cc.busy = false;
+      }
+      cc.wait = 0;
       clearTimeout(session.seekTimeout);
       session.seekTimeout = setTimeout(() => {
         if (video.seeking && !video.paused) recover(state, 'STALL', 'waiting', 25000);
@@ -1370,9 +1378,17 @@
     audio.replaceChildren(...options);
     audio.value = session.selectedAudio;
     audio.disabled = audio.length < 2;
+    clearCues();
     captions.replaceChildren(new Option('Off', ''));
     for (const item of session.subtitles || [])
-      captions.add(new Option(item.label || item.language, item.url));
+      captions.add(new Option(item.label || item.language, item.url || item.cues));
+    // A new source or audio track reopens the stream. Keep the viewer's
+    // subtitle choice when the reopened file offers the same one.
+    const kept = state.subtitle && [...captions.options].find((option) => option.value && option.text === state.subtitle);
+    if (kept) {
+      captions.value = kept.value;
+      chooseSubtitle();
+    }
     seek.max = session.duration;
     $('playerDuration').textContent = clock(session.duration);
     $('playerInfo').textContent = describe([
@@ -1421,6 +1437,7 @@
       manual: manual ?? (choice.key && old?.manual),
       bridge: choice.bridge,
       language: choice.language || old?.language,
+      subtitle: old?.request.id === request.id ? old.subtitle : '',
       renewed: choice.renew,
       interruptions: choice.recover ? old?.interruptions || [] : [],
       mobile: navigator.maxTouchPoints > 0 || Boolean(window.ManagedMediaSource),
@@ -1644,12 +1661,85 @@
     };
     $('playerKeep').focus();
   }
+  // Subtitles stored inside the file arrive a short window at a time, close
+  // to the playback position, and are drawn by the browser's own captions.
+  const cc = { item: null, loaded: new Set(), seen: new Set(), failures: 0, busy: false, wait: 0 };
+  function clearCues() {
+    cc.abort?.abort();
+    cc.item = cc.abort = null;
+    cc.busy = false;
+    cc.failures = cc.wait = 0;
+    cc.loaded.clear();
+    cc.seen.clear();
+    if (!cc.track) return;
+    cc.track.mode = 'hidden';
+    for (const cue of [...(cc.track.cues || [])]) cc.track.removeCue(cue);
+    cc.track.mode = 'disabled';
+  }
+  async function feedCues() {
+    const state = current;
+    const item = cc.item;
+    if (!item || cc.busy || !state?.ready || !state.session?.subtitles.includes(item) || Date.now() < cc.wait)
+      return;
+    const size = item.window;
+    const at = video.currentTime;
+    const first = Math.floor(at / size);
+    // The window being watched, then the next one shortly before it starts.
+    const n = [first, first + 1].find(
+      (n) => !cc.loaded.has(n) && n * size < state.session.duration && (n === first || at >= n * size - 12),
+    );
+    if (n == null) return;
+    cc.busy = true;
+    const abort = (cc.abort = new AbortController());
+    try {
+      const response = await fetch(mediaURL(item.cues + n * size + '.json'), {
+        signal: abort.signal,
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error('Subtitles unavailable');
+      const body = await response.json();
+      if (cc.item !== item || abort.signal.aborted) return;
+      for (const [start, end, text] of body.cues) {
+        const key = start + '|' + end + '|' + text;
+        if (cc.seen.has(key)) continue;
+        cc.seen.add(key);
+        const cue = new VTTCue(start, end, text);
+        // Sit a little above the bottom edge, clear of the player controls.
+        cue.line = -Math.max(3, text.split('\n').length + 1);
+        cc.track.addCue(cue);
+      }
+      cc.loaded.add(n);
+      cc.failures = 0;
+    } catch (_) {
+      if (cc.item !== item || abort.signal.aborted) return;
+      if (++cc.failures >= 4) {
+        captions.value = '';
+        state.subtitle = '';
+        clearCues();
+        notice('These subtitles couldn’t load.');
+        return;
+      }
+      cc.wait = Date.now() + 4000;
+    } finally {
+      if (cc.abort === abort) cc.busy = false;
+    }
+    feedCues();
+  }
   async function chooseSubtitle() {
     const state = current;
     const url = captions.value;
-    const item = state.session.subtitles.find((subtitle) => subtitle.url === url);
+    const item = state.session.subtitles.find((subtitle) => (subtitle.url || subtitle.cues) === url);
     state.player.selectTextTrack(null);
+    clearCues();
+    state.subtitle = item ? captions.selectedOptions[0].text : '';
     if (!item) return;
+    if (item.cues) {
+      cc.track ||= video.addTextTrack('subtitles', 'CC', 'und');
+      cc.track.mode = 'showing';
+      cc.item = item;
+      feedCues();
+      return;
+    }
     try {
       item.track ||= await state.player.addTextTrackAsync(
         mediaURL(url),

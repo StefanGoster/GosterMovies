@@ -4,8 +4,9 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { analyze, prepare, dispose } from '../server/media.mjs';
-import { decodeOrderTimes, sample } from './seed.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { analyze, prepare, dispose, cues, textTracks, CUE_WINDOW, Unavailable } from '../server/media.mjs';
+import { decodeOrderTimes, sample, subtitled } from './seed.mjs';
 
 const media = {
   skip: process.platform !== 'win32' && process.env.GM_MEDIA_TEST !== '1' && 'Run on the Windows FFmpeg host',
@@ -280,3 +281,116 @@ for (const codec of ['hevc', 'h264'])
       assert.ok(among(continued, seeked));
     },
   );
+
+test('Only text subtitle tracks inside a file are offered, with plain labels', () => {
+  const sub = (index, codec_name, language, extra = {}) => ({
+    index, codec_type: 'subtitle', codec_name, tags: { language, ...extra.tags }, disposition: extra.disposition,
+  });
+  const probe = {
+    streams: [
+      { index: 0, codec_type: 'video', codec_name: 'h264' },
+      { index: 1, codec_type: 'audio', codec_name: 'aac', tags: { language: 'eng' } },
+      sub(2, 'subrip', 'eng', { tags: { title: 'English' } }),
+      sub(3, 'hdmv_pgs_subtitle', 'eng'),
+      sub(4, 'ass', 'spa', { disposition: { forced: 1 } }),
+      sub(5, 'dvd_subtitle', 'fra'),
+      sub(6, 'mov_text', 'eng', { disposition: { hearing_impaired: 1 }, tags: { title: '<b>Full</b>\u0007' } }),
+      sub(7, 'subrip', undefined),
+    ],
+  };
+  assert.deepEqual(textTracks(probe), [
+    { index: 2, language: 'eng', label: 'English' },
+    { index: 4, language: 'spa', label: 'Spanish · Forced' },
+    { index: 6, language: 'eng', label: 'English · b Full  b · SDH' },
+    { index: 7, language: 'und', label: 'Track 4' },
+  ]);
+  assert.deepEqual(textTracks({ streams: probe.streams.slice(0, 2) }), []);
+  assert.deepEqual(textTracks(undefined), []);
+});
+
+test(
+  'Subtitle lines are read one window at a time without reading on through a quiet stretch',
+  { ...media, timeout: 90_000 },
+  async (t) => {
+    // Lines up to 30 s, then silence to the end of a 100 s clip.
+    const video = await subtitled({ width: 1280, height: 720, duration: 100, quiet: [30, 100] });
+    let sent = 0;
+    const source = await serve(t, async (req, res) => {
+      const [start, end] = (req.headers.range || 'bytes=0-').slice(6).split('-');
+      const lo = Number(start),
+        hi = end ? Math.min(Number(end), video.length - 1) : video.length - 1;
+      res.writeHead(206, {
+        'Accept-Ranges': 'bytes',
+        'Content-Range': 'bytes ' + lo + '-' + hi + '/' + video.length,
+        'Content-Length': hi - lo + 1,
+      });
+      // Paced like a network source, so a reader that should stop is seen to stop.
+      for (let at = lo; at <= hi && !res.destroyed; at += 262144) {
+        const piece = video.subarray(at, Math.min(hi + 1, at + 262144));
+        sent += piece.length;
+        if (!res.write(piece)) await once(res, 'drain').catch(() => {});
+        await delay(4);
+      }
+      res.end();
+    });
+    const s = session(t);
+    await prepare(s, source, request);
+    const [english, spanish] = textTracks(s.probe);
+    assert.deepEqual([english.label, spanish.label], ['English', 'Spanish · Signs']);
+    const line = (word, i) => [4 * i + 1, 4 * i + 3.5, word + ' ' + i];
+
+    assert.deepEqual(await cues(s, english.index, 0), [0, 1, 2, 3, 4, 5, 6, 7].map((i) => line('Line', i)));
+    assert.deepEqual(await cues(s, spanish.index, 0), [0, 1, 2, 3, 4, 5, 6, 7].map((i) => line('Linea', i)));
+    // The next window repeats the last few seconds, then meets the silence.
+    sent = 0;
+    const second = await cues(s, english.index, CUE_WINDOW);
+    assert.deepEqual(second, [6, 7].map((i) => line('Line', i)));
+    await delay(150);
+    assert.ok(sent < video.length * 0.72, 'the reader went on to the end of the file: ' + sent + ' of ' + video.length);
+    assert.equal(s.workers.size, 0);
+    // A repeated request is answered from memory.
+    sent = 0;
+    assert.equal(await cues(s, english.index, CUE_WINDOW), second);
+    assert.equal(sent, 0);
+    assert.deepEqual(await cues(s, english.index, 90), []);
+
+    for (const [index, start] of [[s.videoIndex, 0], [english.index, 15], [english.index, -30], [english.index, 120], [99, 0]])
+      await assert.rejects(cues(s, index, start), Unavailable);
+    // A viewer who leaves stops the reader.
+    const gone = new AbortController();
+    const pending = cues(s, spanish.index, 60, gone.signal);
+    gone.abort();
+    await assert.rejects(pending);
+    await delay(100);
+    assert.equal(s.workers.size, 0);
+  },
+);
+
+test('MP4 text subtitles come out with the same times', { ...media, timeout: 60_000 }, async (t) => {
+  const video = await subtitled({ width: 1280, height: 720, duration: 40, container: 'mp4' });
+  const source = await serve(t, (req, res) => {
+    const [start, end] = (req.headers.range || 'bytes=0-').slice(6).split('-');
+    const lo = Number(start),
+      hi = end ? Math.min(Number(end), video.length - 1) : video.length - 1;
+    res.writeHead(206, {
+      'Accept-Ranges': 'bytes',
+      'Content-Range': 'bytes ' + lo + '-' + hi + '/' + video.length,
+      'Content-Length': hi - lo + 1,
+    });
+    res.end(video.subarray(lo, hi + 1));
+  });
+  const s = session(t);
+  await prepare(s, source, request);
+  assert.equal(s.direct, true);
+  const [track] = textTracks(s.probe);
+  assert.equal(track.label, 'English');
+  // The audio lead-in of an MP4 shifts its clock by a few hundredths.
+  const near = (rows, lines) => {
+    assert.deepEqual(rows.map((row) => row[2]), lines.map((i) => 'Line ' + i));
+    rows.forEach(([start, end], n) => {
+      assert.ok(Math.abs(start - (4 * lines[n] + 1)) < 0.05 && Math.abs(end - (4 * lines[n] + 3.5)) < 0.05);
+    });
+  };
+  near(await cues(s, track.index, 0), [0, 1, 2, 3, 4, 5, 6, 7]);
+  near(await cues(s, track.index, CUE_WINDOW), [5, 6, 7, 8, 9]);
+});

@@ -17,12 +17,13 @@ const media = { type: 'series', title: 'Example', year: 2020, season: 1, episode
 const accept = (_, files) => selectFile(media, {}, files);
 const ready = () => {};
 
-test('shortlist accepts only two or three distinct hashes and trusted tracker settings', async () => {
+test('shortlist accepts only two to six distinct hashes and trusted tracker settings', async () => {
   const one = { hash: 'a'.repeat(40) };
   const two = { hash: 'b'.repeat(40) };
   for (const inputs of [
     [one],
     [one, two, one, two],
+    Array.from({ length: 7 }, (_, i) => ({ hash: String(i).repeat(40) })),
     [one, { hash: one.hash.toUpperCase() }],
     [one, { hash: 'invalid' }],
     [one, { ...two, torrent: Buffer.alloc(4) }],
@@ -55,6 +56,20 @@ function closed(engine) {
   const sessions = readdirSync(join(runtime, 'engine-sessions'));
   assert.ok(!sessions.some((name) => name.startsWith(process.pid + '-')));
 }
+
+test('one Job checks six file lists and keeps the best ranked match', pc, async (t) => {
+  // Silent, wrong, wrong, silent, right, right: the fifth is the best match.
+  const { peers, entries, engine } = await setup(t, [null, 1, 1, null, 2, 2]);
+  const result = await engine.openMany(entries, undefined, ready, accept, 5000);
+  assert.equal(result.index, 4);
+  assert.deepEqual(result.pending, [0, 3, 5].filter((n) => !result.rejected.some((r) => r.index === n)));
+  assert.deepEqual(
+    result.rejected.filter((r) => r.code === 'FILE').map((r) => r.index).sort(),
+    [1, 2],
+  );
+  assert.ok(peers.every((peer) => !peer.stats().sent));
+  assert.ok(accept(4, result.files).id > 0);
+});
 
 test('one Job rejects the wrong episode and drops losing peers before any byte request', pc, async (t) => {
   const { peers, entries, engine } = await setup(t, [null, 1, 2]);

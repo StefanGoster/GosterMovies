@@ -33,7 +33,7 @@ function temp(t) {
   return directory;
 }
 
-test('Play makes only one longer pass and never rechecks confirmed file mismatches', async (t) => {
+test('Play makes one longer pass, revisits only timeouts next time and never rechecks a wrong file', async (t) => {
   const directory = temp(t);
   const calls = [];
   class Engine {
@@ -50,7 +50,7 @@ test('Play makes only one longer pass and never rechecks confirmed file mismatch
   const player = broker(config, db, { directory, cacheDirectory: join(directory, 'cache'), EngineClass: Engine });
   t.after(() => player.close());
   await assert.rejects(player.api('play', body), { code: 'METADATA' });
-  assert.deepEqual(calls, [[8000, 'a', 'b', 'c'], [40000, 'a', 'c']]);
+  assert.deepEqual(calls, [[20000, 'a', 'b', 'c'], [40000, 'a', 'c']]);
   assert.equal(player.busy, false);
   const h = new Health(directory);
   const failures = h.log.filter((r) => r.event === 'failed');
@@ -58,8 +58,59 @@ test('Play makes only one longer pass and never rechecks confirmed file mismatch
   assert.equal(failures.filter((r) => r.quickTimeout).length, 2);
   assert.equal(failures.filter((r) => r.deepCheck).length, 2);
   assert.equal(failures.filter((r) => r.code === 'FILE').length, 1);
-  await assert.rejects(player.api('play', body), { code: 'COOLING' });
-  assert.equal(calls.length, 2);
+  // A second Play is a person waiting, not a background check. It looks at
+  // the timed-out sources again and still leaves the wrong file alone.
+  await assert.rejects(player.api('play', body), { code: 'METADATA' });
+  assert.deepEqual(calls.slice(2), [[20000, 'a', 'c'], [40000, 'a', 'c']]);
+});
+
+test('Background checks keep skipping sources that are resting after a timeout', async (t) => {
+  const directory = temp(t);
+  const rows = await discover(media, config);
+  const h = new Health(directory);
+  for (const row of rows) h.observe({ ...row, caps: capabilities }, 'failure', { code: 'METADATA' });
+  const reloaded = new Health(directory);
+  assert.deepEqual(prioritize(rows, body, reloaded, null, new Set(), 3), []);
+  assert.equal(prioritize(rows, { ...body, revisit: true }, reloaded, null, new Set(), 3).length, 3);
+  const wrong = new Health(temp(t));
+  for (const row of rows) wrong.observe({ ...row, caps: capabilities }, 'failure', { code: 'FILE' });
+  assert.deepEqual(prioritize(rows, { ...body, revisit: true }, wrong, null, new Set(), 3), []);
+  const calls = [];
+  class Engine {
+    async open() { calls.push('open'); throw Error('unexpected'); }
+    async openMany() { calls.push('many'); throw Error('unexpected'); }
+    async stop() {}
+  }
+  const player = broker(config, db, { directory, cacheDirectory: join(directory, 'cache'), EngineClass: Engine });
+  t.after(() => player.close());
+  await assert.rejects(player.api('prepare', body), { code: 'COOLING' });
+  assert.deepEqual(calls, []);
+});
+
+test('One engine start checks up to six file lists before moving to the next group', async (t) => {
+  const directory = temp(t);
+  const letters = ['a', 'b', 'c', 'd', 'e', 'f', '1', '2'];
+  const wide = {
+    sources: letters.map((letter) => ({ id: film.id, label: '4k English', infoHash: letter.repeat(40) })),
+  };
+  const calls = [];
+  class Engine {
+    async openMany(rows, signal, ready, accept, ms) {
+      ready();
+      calls.push([ms, ...rows.map((r) => r.hash[0])]);
+      return { index: null, pending: [], rejected: rows.map((_, index) => ({ index, code: 'METADATA' })) };
+    }
+    async stop() {}
+  }
+  const player = broker(wide, db, { directory, cacheDirectory: join(directory, 'cache'), EngineClass: Engine });
+  t.after(() => player.close());
+  await assert.rejects(player.api('play', body), { code: 'METADATA' });
+  assert.deepEqual(calls[0], [20000, ...letters.slice(0, 6)]);
+  assert.deepEqual(calls[1], [20000, ...letters.slice(6)]);
+  // The single longer pass still follows, and no source is opened twice in it.
+  assert.equal(calls[2][0], 40000);
+  assert.equal(new Set(calls[2].slice(1)).size, calls[2].length - 1);
+  assert.ok(calls[2].length - 1 <= 6);
 });
 
 test('A verified slow file-list response earns a longer first check after restart', async (t) => {
@@ -67,7 +118,7 @@ test('A verified slow file-list response earns a longer first check after restar
   const [candidate] = await discover(media, config);
   const h = new Health(directory);
   const s = { ...candidate, caps: capabilities, file: { id: 1, length: 12 * MiB } };
-  h.observe(s, 'selection', { metadataMs: 11000 });
+  h.observe(s, 'selection', { metadataMs: 21000 });
   const calls = [];
   class Engine {
     async openMany(rows, signal, ready, accept, ms) {

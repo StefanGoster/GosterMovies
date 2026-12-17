@@ -104,6 +104,32 @@ function trackName(track) {
       .join(' · '),
   };
 }
+// Text subtitle tracks inside the playing file. Picture-based tracks from
+// discs cannot be turned into text and are left out.
+export const CUE_WINDOW = 30;
+const CUE_LEAD = 8;
+const textSubtitles = new Set(['subrip', 'ass', 'ssa', 'webvtt', 'mov_text', 'text']);
+export function textTracks(probe) {
+  return (probe?.streams || [])
+    .filter((t) => t.codec_type === 'subtitle' && textSubtitles.has(t.codec_name))
+    .slice(0, 12)
+    .map((t, i) => {
+      const lang = language(t);
+      let name = 'Track ' + (i + 1);
+      try {
+        if (lang !== 'und') name = languages.of(lang);
+      } catch {}
+      // A track title comes from whoever made the file. Show it as plain text.
+      const title = String(t.tags?.title ?? '').replace(/[^\p{L}\p{N} .,()&+'-]/gu, ' ').trim().slice(0, 40);
+      const label = [
+        name,
+        title && title.toLowerCase() !== name.toLowerCase() ? title : null,
+        t.disposition?.hearing_impaired && !/sdh|hearing/i.test(title) ? 'SDH' : null,
+        t.disposition?.forced && !/forced/i.test(title) ? 'Forced' : null,
+      ];
+      return { index: t.index, language: lang, label: label.filter(Boolean).join(' · ') };
+    });
+}
 export function analyze(probe, caps, quality, choice = {}) {
   const streams = probe.streams || [];
   const video = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
@@ -505,6 +531,95 @@ async function probe(url, session) {
     }
   }
   return result;
+}
+function cueRows(vtt, from, end) {
+  const clock = (stamp) => stamp.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+  const rows = [];
+  for (const block of vtt.replaceAll('\r', '').split(/\n{2,}/)) {
+    const lines = block.split('\n');
+    const at = lines.findIndex((line) => line.includes('-->'));
+    const time = at < 0 ? null : /^((?:\d+:)?\d\d:\d\d\.\d{3}) --> ((?:\d+:)?\d\d:\d\d\.\d{3})/.exec(lines[at]);
+    if (!time) continue;
+    const start = clock(time[1]);
+    const stop = Math.min(clock(time[2]), start + 30);
+    // The browser reads this as WebVTT cue text, so markup stays inert.
+    const text = lines.slice(at + 1).join('\n').replace(/\{\\[^}]*\}/g, '').trim().slice(0, 600);
+    if (!text || !(stop > start) || start >= end || stop <= from) continue;
+    rows.push([Math.round(start * 1000) / 1000, Math.round(stop * 1000) / 1000, text]);
+    if (rows.length >= 400) break;
+  }
+  return rows.sort((a, b) => a[0] - b[0]);
+}
+// A subtitle track is spread through the whole file. Read only the part
+// around the playback position: the same bytes playback needs anyway. FFmpeg
+// cannot tell when a sparse track has passed a time, so the copied video
+// packets are listed alongside and reading stops when they pass the window.
+export async function cues(s, index, start, signal) {
+  if (
+    !s.input ||
+    !textTracks(s.probe).some((t) => t.index === index) ||
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    start % CUE_WINDOW ||
+    !(start < s.duration)
+  )
+    throw new Unavailable('No such subtitles.');
+  const store = (s.cues ||= new Map());
+  const key = index + ':' + start;
+  if (store.has(key)) return store.get(key);
+  // The latest position wins. A viewer who seeks no longer needs the old one.
+  s.cueJob?.abort();
+  const job = (s.cueJob = new AbortController());
+  const stop = AbortSignal.any([s.signal, job.signal, AbortSignal.timeout(25000), ...(signal ? [signal] : [])]);
+  stop.throwIfAborted();
+  const from = Math.max(0, start - CUE_LEAD);
+  const end = start + CUE_WINDOW;
+  const child = spawn(
+    'ffmpeg',
+    [
+      '-nostdin', ...input, '-ss', String(from), '-copyts', '-start_at_zero', '-i', s.input,
+      '-map', '0:' + index, '-c:s', 'webvtt', '-flush_packets', '1', '-f', 'webvtt', 'pipe:1',
+      '-map', '0:' + s.videoIndex, '-c', 'copy', '-flush_packets', '1', '-f', 'framecrc', 'pipe:2',
+    ],
+    { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal: stop },
+  );
+  child.on('error', () => {});
+  s.workers.add(child);
+  child.once('close', () => {
+    s.workers.delete(child);
+    if (s.cueJob === job) s.cueJob = null;
+  });
+  const parts = [];
+  let size = 0,
+    passed = false,
+    unit = null,
+    rest = '';
+  child.stdout.on('data', (piece) => {
+    if ((size += piece.length) > MiB) child.kill();
+    else parts.push(piece);
+  });
+  child.stderr.on('data', (piece) => {
+    const lines = (rest + piece).split(/\r?\n/);
+    rest = lines.pop().slice(0, 400);
+    for (const line of lines) {
+      const base = /^#tb 0: (\d+)\/(\d+)$/.exec(line);
+      if (base) unit = base[1] / base[2];
+      const packet = unit && /^0,\s*(-?\d+),/.exec(line);
+      if (packet && packet[1] * unit >= end + 1.5 && !passed) {
+        passed = true;
+        child.kill();
+      }
+    }
+  });
+  const [code] = await once(child, 'close');
+  if ((!passed && code !== 0) || size > MiB) {
+    stop.throwIfAborted();
+    throw Error('Subtitle worker failed');
+  }
+  const rows = cueRows(Buffer.concat(parts).toString(), from, end);
+  if (store.size >= 240) store.delete(store.keys().next().value);
+  store.set(key, rows);
+  return rows;
 }
 function playlist(duration) {
   const lines = [
