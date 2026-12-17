@@ -13,6 +13,7 @@ export async function sample({
   tracks = ['fra', 'eng'],
   container = 'matroska',
   ac3 = true,
+  reordered = false,
 } = {}) {
   const args = [
     '-v',
@@ -28,22 +29,22 @@ export async function sample({
   );
   args.push('-t', String(duration), '-map', '0:v');
   tracks.forEach((_, i) => args.push('-map', String(i + 1) + ':a'));
-  args.push(
-    '-c:v',
-    'libx264',
-    '-threads',
-    '6',
-    '-preset',
-    'ultrafast',
-    '-g',
-    '48',
-    '-pix_fmt',
-    'yuv420p',
-    '-crf',
-    '30',
-    '-c:a',
-    ac3 ? 'ac3' : 'aac',
-  );
+  // The reordered variants use a B-pyramid and open GOPs, so a mid-stream
+  // start meets leading pictures like a typical x264 or x265 release.
+  if (reordered === 'hevc')
+    args.push(
+      '-c:v',
+      'libx265',
+      '-preset',
+      'ultrafast',
+      '-x265-params',
+      'log-level=error:keyint=48:min-keyint=48:bframes=4:b-pyramid=1:open-gop=1',
+      '-tag:v',
+      'hvc1',
+    );
+  else args.push('-c:v', 'libx264', '-threads', '6', '-preset', 'ultrafast', '-g', '48');
+  if (reordered === 'h264') args.push('-bf', '4', '-x264-params', 'b-pyramid=normal:open-gop=1');
+  args.push('-pix_fmt', 'yuv420p', '-crf', '30', '-c:a', ac3 ? 'ac3' : 'aac');
   tracks.forEach((lang, i) => args.push('-metadata:s:a:' + i, 'language=' + lang));
   if (container === 'mp4') args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof');
   else args.push('-metadata', 'DURATION=' + new Date(duration * 1000).toISOString().slice(11, 23) + '000000');
@@ -51,6 +52,20 @@ export async function sample({
   const proc = spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
   const chunks = [];
   proc.stdout.on('data', (chunk) => chunks.push(chunk));
+  if ((await once(proc, 'close'))[0] !== 0) throw Error('fixture generation failed');
+  return Buffer.concat(chunks);
+}
+
+// Reproduce a remux that lost its composition offsets: the same pictures in
+// the same order, each stamped with its decode time.
+export async function decodeOrderTimes(video) {
+  const args = ['-v', 'error', '-i', 'pipe:0', '-map', '0', '-c', 'copy', '-bsf:v', 'setts=pts=DTS'];
+  args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1');
+  const proc = spawn('ffmpeg', args, { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  const chunks = [];
+  proc.stdout.on('data', (chunk) => chunks.push(chunk));
+  proc.stdin.on('error', () => {});
+  proc.stdin.end(video);
   if ((await once(proc, 'close'))[0] !== 0) throw Error('fixture generation failed');
   return Buffer.concat(chunks);
 }

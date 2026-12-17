@@ -349,6 +349,6 @@ const journalFields = new Set(
     'fileIndex indexHint matches bytes width height peers swarmMbps connectMs firstByteMs mbps bitrate ' +
     'jitterMs runway buffer codec audio transport startMs dropped frames method matched elapsedMs workers ' +
     'remaining automatic recover cooldown excluded skipped batch pending userSeek reason transferCode range audioCodec ' +
-    'deepCheck quickTimeout metadataMs mediaError playerError'
+    'deepCheck quickTimeout metadataMs mediaError playerError timestamps'
   ).split(' '),
 );

@@ -132,6 +132,7 @@ function data(s) {
     quality: s.quality,
     audio: s.language,
     transport: s.repair ? 'avc' : s.quality ? mode(s) : undefined,
+    timestamps: s.rebuildPts ? 'rebuilt' : undefined,
   };
 }
 

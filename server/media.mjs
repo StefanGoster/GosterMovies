@@ -177,8 +177,13 @@ export function analyze(probe, caps, quality, choice = {}) {
     selected.channels > 0 &&
     selected.channels <= 6;
   const single = streams.filter((t) => t.codec_type === 'audio').length === 1;
+  // The browser would read the same decode-order timestamps from the file.
+  const rebuildPts = video.unorderedPts === true;
   const mp4 =
-    single && probe.format.format_name.includes('mp4') && (copyAudio || (nativeDolby && !choice.bridge));
+    !rebuildPts &&
+    single &&
+    probe.format.format_name.includes('mp4') &&
+    (copyAudio || (nativeDolby && !choice.bridge));
   const { range, stripDV } = picture(video, codec, caps, mp4);
   if (choice.picture && choice.picture !== 'auto') {
     const tag = { SDR: 'sdr', HDR10: 'hdr10', HLG: 'hlg', 'Dolby Vision': 'dv' }[range];
@@ -202,6 +207,7 @@ export function analyze(probe, caps, quality, choice = {}) {
     webm,
     range,
     stripDV,
+    rebuildPts,
     dolbyAudio: dolby[selected.codec_name],
     copyAudio,
   };
@@ -406,9 +412,80 @@ async function inspect(url, session, fields) {
   if ((await once(child, 'close'))[0] !== 0) throw new Unavailable('Could not inspect the media tracks.');
   return JSON.parse(Buffer.concat(parts));
 }
+// Rebuild presentation times from the picture order in the bitstream and
+// list the first packets as seconds. The filter adds a start-dependent delay,
+// so every caller measures the same packets that it is about to convert.
+const PACKETS = 48;
+function rebuilt(session, seek, index) {
+  const args = [
+    '-nostdin', ...input, ...seek, '-bsf:' + index, 'dts2pts', '-i', session.input,
+    '-map', '0:' + index, '-c', 'copy', '-frames:v', String(PACKETS), '-f', 'framecrc', '-',
+  ];
+  const child = run('ffmpeg', args, session);
+  const parts = [];
+  child.stdout.on('data', (piece) => parts.push(piece));
+  const rows = once(child, 'close').then(([code]) => {
+    if (code !== 0) throw Error('Timestamp worker failed');
+    const lines = Buffer.concat(parts).toString().split(/\r?\n/);
+    const base = /^#tb 0: (\d+)\/(\d+)$/.exec(lines.find((line) => line.startsWith('#tb 0:')) || '');
+    if (!base) throw Error('Timestamp worker failed');
+    const unit = base[1] / base[2];
+    return lines
+      .filter((line) => /^0,/.test(line))
+      .map((line) => line.split(',').map(Number))
+      .filter(([, dts, pts]) => Number.isFinite(dts) && Number.isFinite(pts))
+      .map(([, dts, pts]) => ({ dts: dts * unit, pts: pts * unit }));
+  });
+  rows.catch(() => {});
+  return { child, rows };
+}
+// Move the rebuilt times back so that the earliest picture is shown as soon
+// as it is decoded. A start at the beginning and a start after a seek then
+// agree on every picture, and sound stays aligned. Shift both clocks so a
+// later picture can never be presented before it is decoded.
+function timestampFilter(index, rows) {
+  const delay = rows.length ? Math.min(...rows.map((row) => row.pts - row.dts)) : 0;
+  const shift = delay > 0.0005 ? '-' + delay.toFixed(6) + '/TB' : '';
+  return ['-bsf:' + index, 'dts2pts' + (shift ? ',setts=pts=PTS' + shift + ':dts=DTS' + shift : '')];
+}
+// Some MP4 remuxes lose the composition offsets of a stream with reordered
+// pictures. Every picture then carries its decode time, and a browser shows
+// B-pictures out of order or drops them as late. Only the MP4 family is
+// checked: equal packet times prove the loss there, and other containers
+// would need a second read before the first frame of every title.
+async function unorderedPts(session, format, video) {
+  if (
+    !(video.has_b_frames > 0) ||
+    !['h264', 'hevc'].includes(video.codec_name) ||
+    !format?.format_name?.includes('mp4')
+  )
+    return false;
+  try {
+    const { packets } = await inspect(session.input, session, [
+      '-select_streams',
+      String(video.index),
+      '-read_intervals',
+      '%+#24',
+      '-show_entries',
+      'packet=pts,dts',
+    ]);
+    if (!(packets?.length >= 12) || !packets.every((p) => Number.isFinite(p.pts) && p.pts === p.dts))
+      return false;
+    // Equal times are correct for a stream that never reorders. Confirm that
+    // the pictures themselves are stored out of display order.
+    const rows = await rebuilt(session, [], video.index).rows;
+    return rows.some((row) => Math.abs(row.pts - row.dts - (rows[0].pts - rows[0].dts)) > 0.0005);
+  } catch {
+    // This check is optional. An older FFmpeg cannot rebuild the times, and
+    // a failed read here must not reject a file that the main probe accepted.
+    session.signal.throwIfAborted();
+    return false;
+  }
+}
 async function probe(url, session) {
   const result = await inspect(url, session, ['-show_streams', '-show_format']);
   const video = result.streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  if (video && (await unorderedPts(session, result.format, video))) video.unorderedPts = true;
   // Matroska can omit the transfer function at the container level even
   // when the HEVC pictures contain it. Inspect a bounded group of packets.
   if (video && /10/.test(video.pix_fmt) && !video.color_transfer) {
@@ -513,18 +590,42 @@ class Segments {
     this.reset();
     const s = this.s;
     const serial = (this.serial = randomBytes(12).toString('hex'));
-    const args = [
-      '-nostdin',
-      ...input,
-      // Retain the keyframe preroll on both tracks. Accurate input seek
-      // trims the re-encoded audio but keeps copied video, which can leave
-      // the first TS segment silent and trigger Shaka 3018 on long GOPs.
-      // In repair mode both tracks are re-encoded at the requested time.
+    this.next = n;
+    // Retain the keyframe preroll on both tracks. Accurate input seek
+    // trims the re-encoded audio but keeps copied video, which can leave
+    // the first TS segment silent and trigger Shaka 3018 on long GOPs.
+    // In repair mode both tracks are re-encoded at the requested time.
+    const seek = [
       ...(s.repair ? [] : ['-noaccurate_seek']),
       '-ss',
       String(n * SEG),
       '-copyts',
       '-start_at_zero',
+    ];
+    if (!s.rebuildPts) return this.convert(n, serial, seek, []);
+    // Measure this exact starting point first. The short worker holds the
+    // child slot so a repeated request waits instead of starting another.
+    const measure = rebuilt(s, seek, s.videoIndex);
+    this.child = measure.child;
+    measure.rows.then(
+      (rows) => {
+        if (this.child === measure.child)
+          this.convert(n, serial, seek, timestampFilter(s.videoIndex, rows));
+      },
+      () => {
+        if (this.child !== measure.child) return;
+        this.child = null;
+        if (!this.incoming.has(this.next)) this.pending?.reject(Error('Conversion failed'));
+      },
+    );
+  }
+  convert(n, serial, seek, timestamps) {
+    const s = this.s;
+    const args = [
+      '-nostdin',
+      ...input,
+      ...seek,
+      ...timestamps,
       '-i',
       s.input,
       '-map',
@@ -548,7 +649,6 @@ class Segments {
       s.input + '/' + serial + '/%d.ts',
     ];
     const child = (this.child = run('ffmpeg', args, s));
-    this.next = n;
     child.once('close', () => {
       if (this.child === child) {
         this.child = null;

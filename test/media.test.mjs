@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
-import { prepare, dispose } from '../server/media.mjs';
-import { sample } from './seed.mjs';
+import { spawn } from 'node:child_process';
+import { analyze, prepare, dispose } from '../server/media.mjs';
+import { decodeOrderTimes, sample } from './seed.mjs';
 
 const media = {
   skip: process.platform !== 'win32' && process.env.GM_MEDIA_TEST !== '1' && 'Run on the Windows FFmpeg host',
@@ -191,3 +192,91 @@ test(
     assert.equal(s.workers.size, 0);
   },
 );
+
+// Presentation times of the decoded pictures, in the order a player shows them.
+async function shown(bytes, format) {
+  const child = spawn(
+    'ffprobe',
+    ['-v', 'error', '-f', format, '-i', 'pipe:0', '-select_streams', 'v:0']
+      .concat('-show_entries', 'frame=pts_time', '-of', 'csv=p=0'),
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] },
+  );
+  const parts = [];
+  child.stdout.on('data', (piece) => parts.push(piece));
+  child.stdin.on('error', () => {});
+  child.stdin.end(bytes);
+  assert.equal((await once(child, 'close'))[0], 0);
+  const times = Buffer.concat(parts).toString().trim().split(/\r?\n/).map((line) => Number(line.split(',')[0]));
+  assert.ok(times.length > 24 && times.every(Number.isFinite));
+  return times;
+}
+const reversals = (times) => times.filter((time, i) => i && time < times[i - 1]).length;
+
+test('A file marked with decode-order times is never handed to the browser directly', () => {
+  const video = { index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080 };
+  const clip = {
+    format: { format_name: 'mov,mp4,m4a,3gp,3g2,mj2', duration: 90 },
+    streams: [
+      { ...video, pix_fmt: 'yuv420p', has_b_frames: 2 },
+      { index: 1, codec_type: 'audio', codec_name: 'aac', channels: 2 },
+    ],
+  };
+  const sound = analyze(clip, request.capabilities, 'auto');
+  assert.equal(sound.direct, true);
+  assert.equal(sound.rebuildPts, false);
+  clip.streams[0].unorderedPts = true;
+  const marked = analyze(clip, request.capabilities, 'auto');
+  assert.equal(marked.direct, false);
+  assert.equal(marked.rebuildPts, true);
+});
+
+for (const codec of ['hevc', 'h264'])
+  test(
+    'MP4 ' + codec + ' pictures stamped with decode times are detected and shown in order from any start',
+    { ...media, timeout: 90_000 },
+    async (t) => {
+      const options = { width: 1280, height: 720, duration: 14, tracks: ['eng'], container: 'mp4', ac3: false };
+      const sound = await sample({ ...options, reordered: codec });
+      const damaged = await decodeOrderTimes(sound);
+      const original = await shown(sound, 'mp4');
+      assert.equal(reversals(original), 0);
+      // The fixture must reproduce the defect, or the rest proves nothing.
+      assert.ok(reversals(await shown(damaged, 'mp4')) > original.length / 5);
+      const host = (video) =>
+        serve(t, (req, res) => {
+          const [start, end] = (req.headers.range || 'bytes=0-').slice(6).split('-');
+          const lo = Number(start),
+            hi = end ? Math.min(Number(end), video.length - 1) : video.length - 1;
+          const data = video.subarray(lo, hi + 1);
+          res.writeHead(206, {
+            'Accept-Ranges': 'bytes',
+            'Content-Range': 'bytes ' + lo + '-' + hi + '/' + video.length,
+            'Content-Length': data.length,
+          });
+          res.end(data);
+        });
+      const wanted = { quality: 'auto', capabilities: { [codec]: true } };
+      const control = session(t);
+      await prepare(control, await host(sound), wanted);
+      assert.equal(control.rebuildPts, false);
+      assert.equal(control.direct, true);
+
+      const s = session(t);
+      await prepare(s, await host(damaged), wanted);
+      assert.equal(s.rebuildPts, true);
+      assert.equal(s.direct, false);
+      const read = async (n) => shown(Buffer.concat((await s.segments.get(n)).parts), 'mpegts');
+      const seeked = await read(1); // A resume or seek starts FFmpeg mid-stream.
+      const first = await read(0);
+      const continued = await read(1);
+      for (const times of [seeked, first, continued]) assert.equal(reversals(times), 0);
+      // Every picture returns to the time it had before the damage.
+      assert.deepEqual(first, original.slice(0, first.length));
+      // A segment decoded alone skips the pictures that lead into its first
+      // keyframe, so compare the times and not the positions from here on.
+      const among = (times, all) => times.every((time) => all.some((other) => Math.abs(other - time) < 0.0005));
+      assert.ok(among(continued, original));
+      // A mid-stream start must agree, so sound stays aligned after a seek.
+      assert.ok(among(continued, seeked));
+    },
+  );

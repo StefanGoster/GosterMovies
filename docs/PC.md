@@ -41,7 +41,7 @@ The next episode button shows cache progress or **Ready**. The host can download
 
 ## Install another copy
 
-Use x64 Windows, Node.js 22.15 or newer, npm, and FFmpeg with FFprobe on PATH. The verified PC used Node 26.13.1, FFmpeg 8.1.1 and Chrome. In PowerShell from the checkout, run
+Use x64 Windows, Node.js 22.15 or newer, npm, and FFmpeg with FFprobe on PATH. The verified PC used Node 26.13.1, FFmpeg 8.1.1 and Chrome. Repairing MP4 files with decode-order timestamps needs an FFmpeg whose `dts2pts` filter handles H.264 and HEVC and accepts `-bsf` on input. An older build plays those files unchanged. In PowerShell from the checkout, run
 
 ```powershell
 npm.cmd ci --ignore-scripts
