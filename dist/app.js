@@ -32,6 +32,7 @@
     watchlist: ['FOR ANOTHER NIGHT', 'Your watchlist.', 'The films you’ve saved for later, including any you want to revisit.'],
     inspo: ['THE START OF SOMETHING', 'Saved for Inspo.', 'A colour, a frame, a feeling. Keep the stories that make you want to create.'],
     store: ['FRIDAY NIGHT, FOREVER', 'GOSTBUSTERS.', 'A video store caught somewhere around the year 2000.'],
+    vibe: ['VIBE', 'What’s your mood?', 'Choose a cloud to find your next movie.'],
     new: ['MORE OF YOUR KIND OF MYSTERY', 'New discoveries.', 'More mysteries, clever investigations, and adventures selected around your favourites, now including TV shows.']
   };
   const shelfHints = {
@@ -71,6 +72,8 @@
   let inspoDraftId = null;
   let inspoDraftDirty = false;
   let videoStore = null;
+  let vibe = null;
+  let catalogSearch = null;
   let pendingCatalog = [];
 
   function normalized(value) {
@@ -305,15 +308,15 @@
     return registered;
   }
 
-  async function takeHome(candidate, inspiration = false) {
+  async function takeHome(candidate, inspiration = false, fromStore = true) {
     try {
       if (!saved.canSave) throw new Error('Your changes are currently kept only in this tab. Export a backup before adding a title.');
-      if (!Number.isInteger(candidate.year) || candidate.year < 1990 || candidate.year > 2010) throw new Error('GOSTBUSTERS stocks releases from 1990 through 2010.');
+      if (fromStore && ((candidate.type || 'movie') !== 'movie' || !Number.isInteger(candidate.year) || candidate.year < 1990 || candidate.year > 2010)) throw new Error('GOSTBUSTERS stocks movies from 1990 through 2010.');
       let movie = ExtraCatalog?.match(candidate) || (candidate.id && byId.get(candidate.id));
       if (!movie) movie = registerCatalogEntries([candidate])[0];
       changeMovie(movie.id, inspiration ? { inspo: true } : { watchlist: true }, movie.title + (inspiration ? ' saved for Inspo.' : ' is coming home with you.'));
       if (!saved.canSave) return { success: false, message: 'This title is visible in this tab, but browser saving failed. Export a backup to keep it.' };
-      try { ExtraCatalog?.enqueue(Object.assign({}, movie, { imdbId: candidate.imdbId || movie.imdbId })); }
+      try { ExtraCatalog?.enqueue(Object.assign({}, movie, { imdbId: ExtraCatalog.imdbId(movie) || candidate.imdbId })); }
       catch (_) { toast('Saved to your library. PC preparation could not be queued; your backup still includes this title.'); }
       return { success: true, entry: movie, saved: true };
     } catch (error) {
@@ -329,6 +332,7 @@
     if (!videoStore) videoStore = window.GosterVideoStore.mount({
       container: target, catalog: movies, getState: () => state,
       getPoster: posterURL,
+      showExtras: catalogSearch?.details,
       logoUrl: 'brand-gostbusters.svg',
       onTakeHome: candidate => takeHome(candidate),
       onInspo: candidate => takeHome(candidate, true)
@@ -409,21 +413,11 @@
   }
 
   function personalOrdering() {
-    const themes = new Map(categories.map(category => [category.id, { total: 0, count: 0 }]));
-    for (const movie of movies) {
-      const entry = state[movie.id];
-      if (entry.status !== 'watched' || !entry.rating) continue;
-      const theme = themes.get(movie.category);
-      if (!theme) continue;
-      theme.total += entry.rating === 'liked' ? 1 : entry.rating === 'okay' ? 0.15 : -0.75;
-      theme.count++;
-    }
+    const affinity = Discovery.preferences(movies, state);
     const scores = new Map();
     for (const movie of movies) {
       const entry = state[movie.id];
-      const theme = themes.get(movie.category);
-      const affinity = theme?.count ? (theme.total / theme.count) * (theme.count / (theme.count + 2)) : 0;
-      let score = editorialBaseline.get(movie.id) + (curatedRank.get(movie.id) || 0) * 0.3 + affinity * 26;
+      let score = editorialBaseline.get(movie.id) + (curatedRank.get(movie.id) || 0) * 0.3 + affinity(movie);
       if (movie.type !== 'series' && movie.year >= 1990 && movie.year <= 2010) score += 4;
       if (entry.watchlist) score += 6;
       if (entry.status === 'watched') {
@@ -439,7 +433,7 @@
   function homeModel() {
     const scores = personalOrdering();
     const ordered = [...movies].sort((a, b) => scores.get(b.id) - scores.get(a.id) || a.title.localeCompare(b.title));
-    const discovery = ordered.filter(movie => ['unmarked', 'unwatched'].includes(state[movie.id].status) && state[movie.id].rating !== 'disliked' && !tonight.skipped.has(movie.id));
+    const discovery = ordered.filter(movie => Discovery.recommendable(state[movie.id]) && !tonight.skipped.has(movie.id));
     const films = discovery.filter(movie => movie.type !== 'series');
     const pool = (films.length ? films : discovery).slice(0, 24);
     const feature = pool.find(movie => movie.id === featuredId) || pool[0] || ordered[0];
@@ -448,7 +442,7 @@
       { id: 'continue', title: 'Continue Watching', description: 'Pick up where you left off.', films: (playback?.recent() || []).map(id => byId.get(id)).filter(Boolean) },
       { id: 'watchlist', title: 'Saved for later', description: 'Your shortlist, ready when you are.', films: ordered.filter(movie => state[movie.id].watchlist).slice(0, 16) },
       { id: 'tonight', title: 'Your next good story', description: 'Start here. These fit the worlds you keep coming back to.', films: discovery.filter(movie => movie.id !== feature?.id).slice(0, 10) },
-      { id: 'store-finds', title: 'Brought home', description: 'Your finds from GOSTBUSTERS.', films: discovery.filter(movie => movie.custom).slice(0, 12) },
+      { id: 'store-finds', title: 'Brought home', description: 'Your finds from search and GOSTBUSTERS.', films: discovery.filter(movie => movie.custom).slice(0, 12) },
       { id: 'symbols', title: 'Follow the symbols', description: 'Hidden worlds, ancient clues, and one more door to open.', films: discovery.filter(movie => !movie.custom && movie.category === 'symbols').slice(0, 12) },
       { id: 'people', title: 'Everyone has a tell', description: 'Sharp minds, careful lies, and the details that give them away.', films: discovery.filter(movie => readingPeople.has(movie.id)).slice(0, 12) },
       { id: 'atmosphere', title: 'Something feels off', description: 'Quiet places. Long shadows. Something beneath the surface.', films: discovery.filter(movie => !movie.custom && movie.category === 'atmospheric').slice(0, 12) },
@@ -602,7 +596,7 @@
   }
 
   function featureReason(movie) {
-    if (movie.custom) return (movie.genres || []).slice(0, 3).join(' · ') || 'A find from your video store.';
+    if (movie.custom) return (movie.genres || []).slice(0, 3).join(' · ') || 'Added to your library.';
     return ({ symbols: 'Hidden clues. Old secrets. A world worth getting lost in.', atmospheric: 'For that quiet-town, something-is-off feeling.', detectives: 'Sharp minds, small details, and a case to get pulled into.', twists: 'A story that keeps you questioning what you know.', conspiracies: 'Follow the thread. See how far the cover-up goes.', character: 'Come for the mystery. Stay for the people and the place.' })[movie.category] || 'A different world for the evening.';
   }
 
@@ -831,7 +825,7 @@
         || view.shelf === entry.status
         || (view.shelf === 'watchlist' && entry.watchlist)
         || (view.shelf === 'inspo' && entry.inspo)
-        || (view.shelf === 'new' && movie.added);
+        || (view.shelf === 'new' && movie.added && Discovery.recommendable(entry));
       return shelfMatch
         && (view.category === 'all' || (view.category === 'from-store' ? movie.custom : !movie.custom && view.category === movie.category))
         && (view.type === 'all' || view.type === (movie.type || 'movie'))
@@ -854,7 +848,7 @@
     const oldIndex = focusId ? visibleIds.indexOf(focusId) : -1;
     const counts = State.counts(state);
     counts.inspo = movies.filter(movie => state[movie.id].inspo).length;
-    counts.new = movies.filter(movie => movie.added).length;
+    counts.new = movies.filter(movie => movie.added && Discovery.recommendable(state[movie.id])).length;
     for (const node of document.querySelectorAll('[data-count]')) node.textContent = String(counts[node.dataset.count] || 0);
     for (const node of $('shelfNav').querySelectorAll('[data-shelf]')) {
       const active = node.dataset.shelf === view.shelf;
@@ -893,15 +887,30 @@
     for (const movie of movies) updateCard(movie);
     const home = view.shelf === 'home';
     const inStore = view.shelf === 'store';
+    const inVibe = view.shelf === 'vibe';
+    const searching = catalogSearch?.update(view);
     $('homeScreen').hidden = !home;
-    $('libraryScreen').hidden = home || inStore;
+    $('libraryScreen').hidden = home || inStore || inVibe;
+    $('vibeScreen').hidden = !inVibe;
     if ($('videoStoreScreen')) $('videoStoreScreen').hidden = !inStore;
     document.body.classList.toggle('home-view', home);
     document.body.classList.toggle('inspo-view', view.shelf === 'inspo');
     document.body.classList.toggle('store-view', inStore);
+    document.body.classList.toggle('vibe-view', inVibe);
+    if (!inVibe) vibe?.hide();
     if (!inStore) videoStore?.hide?.();
     if ($('tonightDialog')?.open) renderTonight();
     if (inStore) { renderVideoStore(); return; }
+    if (inVibe) {
+      vibe ??= window.GosterVibe.mount($('vibeScreen'), {
+        movies, getState: () => state, metadata: discoveryMetadata, openFilm, posterURL,
+        browse: () => $('shelfNav').querySelector('[data-shelf="all"]').click()
+      });
+      vibe.show();
+      if (activeFilm && $('filmDialog').open) updateFilmState();
+      if (announce) $('resultAnnouncement').textContent = 'VIBE. Choose a cloud to find a movie.';
+      return;
+    }
     if (home) {
       renderHome();
       if (activeFilm && $('filmDialog').open) updateFilmState();
@@ -954,7 +963,7 @@
     }
     const shownCounts = State.counts(Object.fromEntries(displayed.map(movie => [movie.id, state[movie.id]])));
     $('resultsCount').textContent = displayed.length + ' ' + (displayed.length === 1 ? 'title' : 'titles') + (view.shelf === 'all' ? ' · ' + shownCounts.watched + ' watched · ' + shownCounts.possible + ' possibly watched' : '');
-    $('emptyState').hidden = displayed.length > 0 || (grouped && !hasFilter);
+    $('emptyState').hidden = Boolean(searching) || displayed.length > 0 || (grouped && !hasFilter);
     if (!displayed.length) {
       $('emptyTitle').textContent = hasFilter ? 'No matching films.' : 'Nothing on this shelf yet.';
       $('emptyDescription').textContent = hasFilter
@@ -1073,9 +1082,9 @@
     inspoDraftDirty = false;
     ratingsRevealed = false;
     $('detailPoster').replaceChildren(poster(movie, true));
-    $('detailTheme').textContent = movie.custom ? (movie.genres || []).slice(0, 3).join(' · ') || 'From GOSTBUSTERS' : categoryMap.get(movie.category)?.name || '';
+    $('detailTheme').textContent = movie.custom ? (movie.genres || []).slice(0, 3).join(' · ') || 'Added to your library' : categoryMap.get(movie.category)?.name || '';
     $('filmTitle').textContent = movie.title;
-    $('detailMeta').textContent = [movie.year, movie.type === 'series' ? 'TV show' : runtimeText(movie) || 'Movie', ...(movie.cast || [])].join(' · ');
+    $('detailMeta').textContent = [movie.year, movie.type === 'series' ? 'TV show' : runtimeText(movie) || 'Movie', ...(catalogSearch?.details ? [] : movie.cast || [])].join(' · ');
     if ($('detailRecognition')) $('detailRecognition').open = state[id].status === 'possible' || ['possible', 'unmarked'].includes(view.shelf);
     let note = $('filmPersonalNote');
     if (!note) { note = el('p', 'personal-note'); note.id = 'filmPersonalNote'; $('detailMeta').after(note); }
@@ -1098,6 +1107,8 @@
     safeLink(runtimeSource, discoveryMetadata[id]?.runtimeSource);
     updateFilmState();
     openDialog($('filmDialog'));
+    catalogSearch?.details?.(movie, $('filmDialog'));
+    $('filmDialog').scrollTop = 0;
     if (playback && !keepSequence) $('detailPlay').focus({ preventScroll: true });
   }
 
@@ -1361,12 +1372,18 @@
         render({ retainFocus: true });
       }
     };
+    if (window.gmApi && ExtraCatalog) {
+      catalogSearch = window.GosterCatalogSearch?.mount({
+        openFilm, posterURL, getState: () => state,
+        save: (title, inspo) => takeHome(title, inspo, false)
+      });
+    }
     for (const category of categories) {
       const option = el('option', '', category.name);
       option.value = category.id;
       $('categoryFilter').append(option);
     }
-    const storeFilter = el('option', '', 'From the video store');
+    const storeFilter = el('option', '', 'Added to your library');
     storeFilter.value = 'from-store';
     $('categoryFilter').append(storeFilter);
     movies.forEach((movie, index) => {
@@ -1418,7 +1435,7 @@
     });
     $('filmSearch').addEventListener('input', event => {
       view.query = event.target.value;
-      if (['home', 'store'].includes(view.shelf) && view.query.trim()) view.shelf = 'all';
+      if (['home', 'store', 'vibe'].includes(view.shelf) && view.query.trim()) view.shelf = 'all';
       render({ announce: true });
     });
     $('filmSearch').addEventListener('keydown', event => {
@@ -1514,7 +1531,7 @@
       if (event.key === 'Escape') $('toolsMenu').open = false;
       const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
       if (event.key === '/' && !typing && !document.querySelector('dialog[open]')) { event.preventDefault(); $('filmSearch').focus(); }
-      if ($('filmDialog').open && !$('playerDialog')?.open && !document.body.classList.contains('tv-mode') && !typing && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      if ($('filmDialog').open && !document.querySelector('dialog[open]:not(#filmDialog)') && !document.body.classList.contains('tv-mode') && !typing && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
         event.preventDefault();
         moveFilm(event.key === 'ArrowLeft' ? -1 : 1);
       }

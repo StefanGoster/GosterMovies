@@ -229,3 +229,21 @@ html:has(#playerDialog[open]) { overflow: hidden; }
   #playerDialog.buffering #playerStatus::before { animation: none; }
   .player-layer { transition: none; }
 }
+#detailPlayback .prepare-option {display:flex;align-items:center;gap:.5rem;flex-basis:100%;text-transform:none;letter-spacing:0;font-size:.82rem}
+#detailPlayback .prepare-option input {width:1.1rem;height:1.1rem;padding:0;margin:0;cursor:pointer;accent-color:var(--accent,#ffc666)}
+#playerBuffer {color:#d2c8db;font-size:.8rem;font-variant-numeric:tabular-nums}
+#playerBuffer:empty{display:none}
+#playerDialog .player-message{flex-wrap:wrap}
+/* A sync conflict must remain reachable underneath the floating navigation. */
+#syncNotice:not([hidden]){position:relative;z-index:3;margin:clamp(5.5rem,10vh,9rem) auto 1rem;max-width:64rem;display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+#syncNotice span{flex:1 1 22rem}
+@media(max-width:760px){#syncNotice:not([hidden]){margin-top:8.25rem}}
+#padChoices{background:#17171e;color:#fff;max-height:75dvh;width:min(32rem,92vw);padding:0 1rem 1rem;border-radius:1rem;border:1px solid #ffffff33}
+#padChoices::backdrop{background:#030308bb}
+#padChoices header{position:sticky;top:0;background:#17171e;padding:1rem .3rem;display:flex;justify-content:space-between;align-items:center;z-index:1}
+#padChoices h2{font-size:1.25rem;margin:0}
+#padChoices button{font:inherit;border:0;background:#ffffff0e;color:inherit;border-radius:.55rem;padding:.75rem 1rem;text-align:left;scroll-margin-block:6rem 1rem}
+#padChoices>button{display:block;width:100%;margin:.46rem 0}
+#padChoices button[aria-pressed=true]{background:#513747}
+#padChoices button[aria-pressed=true]::before{content:'✓  '}
+#padChoices button:is(:hover,:focus-visible,.tv-focus){background:#ffda70;color:#161729;outline:2px solid white;outline-offset:2px}

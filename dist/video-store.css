@@ -274,7 +274,15 @@ body.tv-mode .store-shelf { margin-bottom: 1.3rem; padding: 0; border-bottom-wid
 body.tv-mode .store-shelf-title { margin: 0; font-size: .73rem; }
 body.tv-mode .store-shelf-range { font-size: .6rem; }
 body.tv-mode .store-cases { grid-template-columns: repeat(4,minmax(0,1fr)); gap: .9rem; padding: .8rem .6rem .6rem; }
-body.tv-mode .store-case { padding: 0; border: 0; }
+/* Reserve the fixed header, controller hints and title before sizing artwork.
+   Keep each row centered even on a wide or short monitor. */
+body.tv-mode .store-case {
+  padding: 0; border: 0; width: 100%; justify-self: center;
+  max-width: max(5.8rem, calc((100dvh - 14rem) * .6667));
+  transform: none; transition: none;
+}
+body.tv-mode .store-case:is(:hover,:focus-visible) { transform: none; }
+body.tv-mode .store-case.tv-focus { outline: .14rem solid #ffdf3c; outline-offset: .12rem; box-shadow: 0 0 0 .36rem #08234a; }
 body.tv-mode .store-case-jacket { padding: .18rem .22rem .3rem .4rem; border-left-width: .22rem; }
 body.tv-mode .store-case-label { padding: .45rem; min-height: 3.6rem; }
 body.tv-mode .store-case-title { font-size: .86rem; padding: 0; }

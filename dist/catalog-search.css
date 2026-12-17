@@ -1,0 +1,43 @@
+#catalogDiscovery{margin:0 0 1.4rem;padding-bottom:.5rem;border-bottom:1px solid var(--line2)}
+#catalogDiscovery h2{font-size:1.18em;letter-spacing:-.03em}
+.catalog-heading,.catalog-heading>div,.catalog-actions{display:flex;align-items:center;gap:.6em;flex-wrap:wrap}
+.catalog-heading{justify-content:space-between;margin-bottom:.25em}
+.catalog-caption,.catalog-card span{color:var(--muted);font-size:.86em}
+.catalog-page{background:var(--surface2);border:1px solid var(--line2);padding:.55em 1em;border-radius:999px;font-size:.9em;font-weight:600;min-height:2.4em}
+.catalog-page:hover,.catalog-page:focus-visible{background:#41444b}
+#catalogTakeHome{background:var(--text);color:var(--bg)}
+.catalog-rail{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(8em,10vw,11em);align-items:start;overflow-x:auto;gap:1em;margin:0 -.65em;padding:1em .65em;scroll-padding-inline:.65em;scrollbar-width:thin}
+.catalog-card{padding:0;border:0;background:none;text-align:left;display:grid;gap:.25em;overflow-wrap:anywhere;line-height:1.35;border-radius:.45em}
+.catalog-card:hover img{filter:brightness(1.16)}
+.catalog-card img,#catalogPreview img{display:block;aspect-ratio:2/3;width:100%;object-fit:cover;border-radius:.45em;background:var(--surface2);margin-bottom:.35em}
+.catalog-card strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.catalog-unavailable{opacity:.35}
+.title-extras{display:flex;gap:.6em 1em;align-items:center;flex-wrap:wrap;margin:1em 0}
+.title-trailer{display:inline-flex;align-items:center;text-decoration:none;color:var(--text);white-space:nowrap;flex:none}
+.title-cast{display:flex;flex-wrap:wrap;align-items:center;gap:.3em .75em}
+.actor-credit{border:0;background:transparent;padding:.18em 0;font-size:.91em;color:inherit;text-align:left;text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.23em}
+.actor-credit:hover{color:var(--amber)}
+.title-related{margin:1em 0 .4em;min-width:0}
+.title-related h3{font-size:1em;letter-spacing:-.02em}
+.title-related .catalog-rail{grid-auto-columns:clamp(6em,23%,9em);gap:.8em;font-size:.88em}
+.catalog-copy,.detail-body,.store-detail-body{min-width:0}
+#castFilms{width:min(56em,93vw);padding:1.4em;background:var(--surface);color:var(--text)}
+#castFilms h2{font-size:1.5em}
+.cast-result-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.8em,1fr));align-items:start;gap:1.1em;margin:1.3em 0}
+body.tv-mode #castFilms{font-size:clamp(20px,1.6vw,40px)}
+body.tv-mode .actor-credit{padding-block:.28em}
+.store-detail .title-extras,.store-detail .title-related{font-size:.84rem}
+.store-detail .catalog-card{color:inherit}
+.store-detail .catalog-card span{color:inherit;opacity:.8}
+#catalogPreview{width:min(51em,93vw);background:var(--surface);color:var(--text);padding:1.4em;overflow-y:auto}
+#catalogPreview>.catalog-page{display:block;margin:0 0 .8em auto}
+.catalog-details{display:grid;grid-template-columns:28% minmax(0,1fr);gap:1.5em;overflow-wrap:anywhere}
+.catalog-copy{display:grid;gap:.8em;align-content:center}
+.catalog-copy h2{font-size:1.75em;line-height:1.08;letter-spacing:-.035em}
+.catalog-actions{margin-top:.5em}
+body.tv-mode :is(#catalogDiscovery,#catalogPreview){font-size:clamp(20px,1.6vw,40px)}
+@media(max-width:650px){
+  .catalog-details{display:block}
+  .catalog-details>div:first-child{display:none}
+  .catalog-rail{grid-auto-columns:7.6em}
+}

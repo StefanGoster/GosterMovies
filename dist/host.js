@@ -10,7 +10,7 @@
       cache: 'no-store',
       body: body == null ? undefined : JSON.stringify(body),
       signal,
-      keepalive: path === 'stop' || path === 'heartbeat',
+      keepalive: ['stop','heartbeat','cancel'].includes(path),
     });
     if (response.status === 401) throw new Error('Reload GosterMovies to reconnect to the PC.');
     const result = await response.json();
@@ -18,6 +18,7 @@
       throw Object.assign(new Error(result.message || 'The PC could not complete this request.'), {
         status: response.status,
         sources: result.sources,
+        code:result.code,
         restartRequired: result.restartRequired,
         restartKey: result.restartKey,
       });
@@ -69,6 +70,7 @@
     const additions = window.GosterCatalog?.entries() || [];
     const catalog = await api('catalog', additions.length ? { entries: additions } : undefined,
       AbortSignal.timeout?.(12000));
+    window.GosterCatalog?.setIdentities?.(catalog.identities);
     hydrateCatalog(catalog.entries);
     const { state, appliedUpdates, canSave } = gmArchive.read();
     if (!canSave) return;
@@ -168,7 +170,7 @@
   heading.textContent = 'Playing from the PC';
   const instructions = document.createElement('p');
   instructions.textContent =
-    'Auto prefers supported 4K and keeps a 1080p minimum. Choose Source for alternatives or Audio to switch languages. Play sends the title ID and episode to the configured providers. Direct torrents expose your IP address to peers. Stop releases the temporary buffer.';
+    'Auto prefers supported 4K and keeps a 1080p minimum. Choose Source for alternatives or Audio to switch languages. Play sends the title ID and episode to the configured providers. Direct torrents expose your IP address to peers. Stop disconnects peers. The PC keeps verified video within a 30 GB limit. Use Prepare to fetch ahead, or Cache & updates to manage it.';
   playbackHelp.append(heading, instructions);
   help.after(playbackHelp);
   $('syncResolve').onclick = () => {

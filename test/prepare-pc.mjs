@@ -1,0 +1,210 @@
+/* Run with node test/prepare-pc.mjs on the Windows player host.
+   A private browser profile and a temporary PC library only see this synthetic stream. */
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { chromium } from 'playwright-core';
+import { startHost } from '../server/main.mjs';
+import { sample } from './seed.mjs';
+
+const video = await sample({ duration: 38 });
+const directory = mkdtempSync(join(tmpdir(), 'gm-prepare-ui-'));
+const movie = { id: 'insomnia-2002' };
+const episode = { id: 'breaking-bad-2008-series', season: 1, episode: 2 };
+const requests = [],
+  errors = [];
+let hold = true,
+  delay = 95,
+  host,
+  browser,
+  page;
+const source = createServer(async (req, res) => {
+  requests.push(req.url);
+  if (hold) return;
+  await wait(delay);
+  const [lo, hi] = req.headers.range.slice(6).split('-').map(Number);
+  res.writeHead(206, {
+    'Content-Length': hi - lo + 1,
+    'Accept-Ranges': 'bytes',
+    ETag: '"fixture-v1"',
+    'Content-Range': 'bytes ' + lo + '-' + hi + '/' + video.length,
+  });
+  res.end(video.subarray(lo, hi + 1));
+});
+const start = (config) =>
+  startHost({ port: 0, directory, config, testing: { cacheOptions: { blockBytes: 512 * 1024 } } });
+const cache = () => host.player.api('cache');
+const progress = () => page.evaluate(() => gmApi('progress'));
+const idle = () => until(() => !host.player.busy);
+async function until(check) {
+  const deadline = Date.now() + 12000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await wait(50);
+  }
+  assert.fail('The PC host did not finish the requested operation');
+}
+async function openPage() {
+  page = await browser.newPage({ viewport: { width: 1500, height: 930 } });
+  page.setDefaultTimeout(17000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/*', (r) =>
+    r
+      .request()
+      .url()
+      .startsWith(host.origin + '/')
+      ? r.continue()
+      : r.abort(),
+  );
+  await page.goto(host.origin);
+  await page.waitForFunction(() => window.gmSynced);
+}
+async function detail(title) {
+  await page.locator('#filmSearch').fill(title);
+  await page
+    .locator('[aria-label^="View ' + title + ' ("]:visible')
+    .first()
+    .click();
+  if (title === 'Breaking Bad') await page.locator('#playEpisode').fill('2');
+}
+async function settings() {
+  await page.locator('#toolsMenu>summary').click();
+  await page.locator('#pcSettings').click();
+  await page.waitForSelector('#pcSettingsDialog[open] select:enabled');
+}
+const job = '#pcSettingsDialog[open] .pc-job';
+const meter = () => page.locator(job + ' progress').evaluate((el) => el.value);
+try {
+  source.listen(0, '127.0.0.1');
+  await once(source, 'listening');
+  const origin = 'http://127.0.0.1:' + source.address().port;
+  host = await start({
+    localOrigins: [origin],
+    sources: [
+      { ...movie, label: 'Movie 1080p', url: origin + '/movie' },
+      { ...episode, episode: 1, label: 'Wrong episode 1080p', url: origin + '/other' },
+      { ...episode, label: 'Chosen episode 1080p', url: origin + '/chosen' },
+    ],
+  });
+  browser = await chromium.launch({
+    channel: 'chrome',
+    headless: true,
+    args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'],
+  });
+  await openPage();
+  const before = await page.evaluate(() => gmApi('archive'));
+  await detail('Insomnia');
+  assert.equal(requests.length, 0);
+  assert.equal(await page.locator('#prepareBackground').isChecked(), false);
+  await page.getByRole('button', { name: 'Prepare movie' }).click();
+  await until(() => requests.length);
+  await page.keyboard.press('Escape');
+  await idle();
+  await page.waitForSelector('#playerDialog', { state: 'hidden' });
+  assert.equal((await cache()).used, 0);
+  hold = false;
+  await page.locator('#detailPrepare').click();
+  await page.waitForSelector(job);
+  const initial = await meter();
+  await page.waitForFunction((n) => document.querySelector('.pc-job progress').value > n, initial);
+  assert.ok(initial > 0 && (await meter()) < video.length);
+  assert.match(await page.locator(job).innerText(), /Insomnia.*1080p/);
+  assert.equal(
+    await page
+      .locator('#pcSettingsDialog progress')
+      .first()
+      .evaluate((el) => el.max),
+    30_000_000_000,
+  );
+  await page.locator('#pcSettingsDialog select').selectOption('7');
+  await until(async () => (await cache()).retentionDays === 7);
+  await page.getByRole('button', { name: 'Cancel preparation' }).click();
+  await page.waitForSelector(job, { state: 'hidden' });
+  await idle();
+  const paused = await cache();
+  assert.ok(paused.used >= initial && paused.used < video.length && !paused.items[0].pinned);
+  assert.deepEqual(await progress(), { items: [] });
+  console.log('Movie preparation cancelled, verified bytes retained', paused.used);
+  await page.keyboard.press('Escape');
+  await page.locator('#detailPrepare').click();
+  await page.waitForSelector(job);
+  assert.equal((await cache()).preparation.background, false);
+  await page.reload();
+  await page.waitForFunction(() => window.gmSynced);
+  await idle();
+  const left = await cache();
+  assert.ok(!left.items[0].complete && !left.items[0].pinned && left.used >= paused.used);
+  await detail('Breaking Bad');
+  await page.locator('#prepareBackground').check();
+  await page.getByRole('button', { name: 'Prepare episode' }).click();
+  await page.waitForSelector(job);
+  assert.match(await page.locator(job).innerText(), /Preparing in background.*S1 E2/);
+  const here = (await cache()).used;
+  await page.close();
+  await until(async () => (await cache()).used > here);
+  assert.equal((await cache()).preparation.background, true);
+  await openPage();
+  await settings();
+  await page.waitForSelector(job);
+  delay = 3;
+  await idle();
+  await page.waitForSelector(job, { state: 'hidden' });
+  const prepared = await cache();
+  assert.equal(prepared.used, left.used + video.length);
+  assert.ok(prepared.used + prepared.reserved <= prepared.quota);
+  assert.ok(!requests.includes('/other'));
+  assert.deepEqual(await progress(), { items: [] });
+  assert.deepEqual((await page.evaluate(() => gmApi('archive'))).entries, before.entries);
+  console.log('Background preparation survived tab close; no progress or history changes', prepared.used);
+  await page.close();
+  await host.close();
+  hold = true;
+  const count = requests.length;
+  host = await start({});
+  await openPage();
+  await settings();
+  assert.equal(await page.locator('#pcSettingsDialog select').inputValue(), '7');
+  await page.locator('#pcSettingsDialog summary').click();
+  assert.match(
+    await page.locator('#pcSettingsDialog li').filter({ hasText: 'S1 E2' }).innerText(),
+    /Fully cached.*100%/,
+  );
+  await page.keyboard.press('Escape');
+  await detail('Breaking Bad');
+  await page.locator('#detailPlay').click();
+  await page.waitForFunction(() => {
+    const v = document.querySelector('#playerVideo');
+    return (
+      !v.paused &&
+      v.videoHeight === 1080 &&
+      v.currentTime > 1 &&
+      v.getVideoPlaybackQuality().totalVideoFrames >= 10
+    );
+  });
+  assert.equal(host.player.active.language, 'eng');
+  assert.equal(host.player.active.cache.status().networkBytes, 0);
+  await page.locator('#playerStop').click();
+  await idle();
+  const saved = await progress();
+  assert.equal(saved.items.length, 1);
+  assert.ok(saved.items[0].episode === 2 && saved.items[0].position > 0);
+  await page.keyboard.press('Escape');
+  await settings();
+  await page.getByRole('button', { name: 'Clear cache' }).click();
+  await page.getByRole('button', { name: 'Remove files' }).click();
+  await until(async () => (await cache()).used === 0);
+  assert.deepEqual(await progress(), saved);
+  assert.equal(requests.length, count);
+  assert.deepEqual(errors, []);
+  console.log('Offline 1080p English playback verified; cleared cache preserved episode progress');
+} finally {
+  await browser?.close();
+  await host?.close();
+  source.closeAllConnections();
+  source.close();
+  rmSync(directory, { recursive: true, force: true, maxRetries: 4 });
+}

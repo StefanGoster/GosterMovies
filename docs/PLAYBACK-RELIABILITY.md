@@ -1,6 +1,6 @@
 # PC playback reliability handoff
 
-**Status: implementation and real-PC verification required.** The reported error, “Source unavailable or episode ambiguous. Try another source.”, is not resolved by the interface redesign. Some real titles already play successfully; preserve that known-good behavior and use successful cases as regressions alongside failing cases. Investigate the actual failure before changing source ordering or increasing retries.
+**Acceptance requirements.** See [PC operation and tests](PC.md) for the feature branch implementation. The reported error, “Source unavailable or episode ambiguous. Try another source.”, is not resolved by the interface redesign. Some real titles already play successfully; preserve that known-good behavior and use successful cases as regressions alongside failing cases. Investigate the actual failure before changing source ordering or increasing retries.
 
 **Latest requirement: downloads are explicitly allowed.** The application should automatically fetch, prebuffer, resume, retain, and evict its own media cache within **30 GB (30,000,000,000 bytes)**. The user wants to leave and return without manually managing torrent files, downloads, or deletion. This persistent bounded disk-cache requirement supersedes the earlier RAM-only and delete-on-Stop preferences. It is a requested PC implementation change, not a claim that the current release already provides it.
 

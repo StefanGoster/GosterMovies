@@ -2,7 +2,8 @@ import http from 'node:http';
 import https from 'node:https';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -47,7 +48,7 @@ function trackName(track) {
     language: lang,
     label: [
       text,
-      track.tags?.title?.slice(0, 50),
+      track.tags?.title?.trim().toLowerCase() === text.toLowerCase() ? null : track.tags?.title?.slice(0, 50),
       track.codec_name?.toUpperCase(),
       track.channels ? track.channels + ' ch' : '',
     ]
@@ -103,7 +104,10 @@ export function analyze(probe, caps, quality, choice = {}) {
   const selected =
     choice.audio != null
       ? tracks.find((t) => t.index === choice.audio)
-      : tracks.find((t) => language(t) === choice.language) ||
+      : tracks.find(
+          (t) => language(t) === choice.language && !/commentary|descriptive/i.test(t.tags?.title || ''),
+        ) ||
+        tracks.find((t) => language(t) === choice.language) ||
         english.find((t) => !/commentary|descriptive/i.test(t.tags?.title || '')) ||
         english[0] ||
         tracks.find((t) => t.disposition?.default) ||
@@ -131,7 +135,7 @@ export function analyze(probe, caps, quality, choice = {}) {
 
 // Never give FFmpeg a URL, authorization header or filename from a provider.
 // This private, per-session gateway only reads the already selected byte stream.
-function upstream(source, range, signal) {
+function upstream(source, range, signal, timing) {
   return new Promise((resolve, reject) => {
     const url = new URL(source.url);
     const req = (url.protocol === 'https:' ? https : http).get(
@@ -152,16 +156,27 @@ function upstream(source, range, signal) {
         resolve(res);
       },
     );
+    if (timing)
+      req.once('socket', (socket) => {
+        if (socket.connecting)
+          socket.once(url.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
+            timing.connectMs = performance.now() - timing.start;
+          });
+      });
     req.on('error', reject);
     req.setTimeout(15000, () => req.destroy(Error('Media stalled')));
   });
 }
-async function copyBytes(source, req, res, signal, rate) {
+async function copyBytes(source, req, res, signal, rate, budget) {
   const range = req.headers.range;
   if (range && !/^bytes=\d*-\d*$/.test(range)) return res.writeHead(416).end();
+  if (budget && budget.remaining <= 0) return res.writeHead(416).end();
   const cancel = new AbortController();
-  res.once('close', () => cancel.abort());
-  const stream = await upstream(source, range, AbortSignal.any([signal, cancel.signal]));
+  res.once('close', () => {
+    if (!res.writableFinished) cancel.abort();
+  });
+  const active = AbortSignal.any([signal, cancel.signal]);
+  const stream = await upstream(source, range, active);
   const headers = {
     'Content-Type': rate ? 'video/mp4' : 'application/octet-stream',
     'Cache-Control': 'private, no-store',
@@ -174,46 +189,121 @@ async function copyBytes(source, req, res, signal, rate) {
     res.end();
     return;
   }
-  if (!rate) return pipeline(stream, res);
+  if (budget) {
+    // One allowance covers all demuxer seeks in this analysis, including
+    // parallel requests. Keep a reference until the last response is closed.
+    const bounded = new Transform({
+      transform(chunk, encoding, done) {
+        if (chunk.length > budget.remaining) {
+          budget.remaining = 0;
+          return done(Error('Analysis byte limit'));
+        }
+        budget.remaining -= chunk.length;
+        done(null, chunk);
+      },
+    });
+    return pipeline(stream, bounded, res, { signal: active });
+  }
+  if (!rate) return pipeline(stream, res, { signal: active });
   // Cap direct progressive reads to a short startup burst and playback speed.
   const start = Date.now();
   let bytes = 0;
   for await (const chunk of stream) {
     bytes += chunk.length;
     const wait = (bytes / rate - 12) * 1000 - (Date.now() - start);
-    if (wait > 0) await delay(wait, undefined, { signal: cancel.signal });
-    if (!res.write(chunk)) await once(res, 'drain', { signal: cancel.signal });
+    if (wait > 0) await delay(wait, undefined, { signal: active });
+    if (!res.write(chunk)) await once(res, 'drain', { signal: active });
   }
   res.end();
 }
 async function measure(source, signal) {
   const start = performance.now();
-  const stream = await upstream(source, 'bytes=0-4194303', signal);
-  const total = Number(stream.headers['content-range']?.split('/')[1]);
-  if (stream.statusCode !== 206 || !Number.isSafeInteger(total) || total <= 0) {
+  const timing = { start, connectMs: null };
+  const stream = await upstream(source, 'bytes=0-4194303', signal, timing);
+  const range = /^bytes 0-(\d+)\/(\d+)$/.exec(stream.headers['content-range']);
+  const total = Number(range?.[2]);
+  const target = Math.min(4 * MiB, total);
+  if (
+    stream.statusCode !== 206 ||
+    !Number.isSafeInteger(total) ||
+    total <= 0 ||
+    Number(range[1]) !== target - 1
+  ) {
     stream.destroy();
     throw new Unavailable('The source does not support seeking.');
   }
+  const hash = createHash('sha256').update(String(total) + ':');
+  const intervals = [];
   let bytes = 0,
+    firstByteMs,
+    last = start,
     warm,
     warmBytes;
   for await (const chunk of stream) {
+    const now = performance.now();
+    firstByteMs ??= now - start;
+    hash.update(chunk);
+    if (bytes + chunk.length > target) throw new Unavailable('The source returned an invalid byte range.');
+    if (Math.floor((bytes + chunk.length) / MiB) > Math.floor(bytes / MiB)) {
+      intervals.push(now - last);
+      last = now;
+    }
     bytes += chunk.length;
     if (!warm && bytes >= MiB) {
-      warm = performance.now();
+      warm = now;
       warmBytes = bytes;
     }
-    if (bytes >= 4 * MiB) break;
   }
-  if (bytes < Math.min(4 * MiB, total))
+  if (bytes !== target || !stream.complete)
     throw new Unavailable('The source stalled during the delivery check.');
   const end = performance.now();
   const startup = (bytes * 8) / (1000 * Math.max(1, end - start));
   const sustained =
     bytes > warmBytes ? ((bytes - warmBytes) * 8) / (1000 * Math.max(1, end - warm)) : startup;
-  return { total, mbps: Math.min(sustained, startup * 2) };
+  // Compare consecutive equal-sized delivery intervals after warm-up.
+  const jitterMs =
+    intervals.length < 3
+      ? null
+      : intervals.slice(2).reduce((sum, n, i) => sum + Math.abs(n - intervals[i + 1]), 0) /
+        (intervals.length - 2);
+  return {
+    total,
+    hash,
+    mbps: Math.min(sustained, startup * 2),
+    firstByteMs,
+    connectMs: timing.connectMs,
+    jitterMs,
+  };
+}
+
+// Additional evidence for resuming across two paths to the same release.
+// A sample is never a cache validator. Only validated representations can
+// share cached bytes. A failed optional tail read must not fail playback.
+async function sampleDigest({ hash, total }, s) {
+  if (total <= 4 * MiB) return hash.digest('hex');
+  const size = 64 * 1024;
+  const range = total - size + '-' + (total - 1);
+  const signal = AbortSignal.any([s.signal, AbortSignal.timeout(3000)]);
+  let stream;
+  try {
+    stream = await upstream({ url: s.input }, 'bytes=' + range, signal);
+    if (stream.statusCode !== 206 || stream.headers['content-range'] !== 'bytes ' + range + '/' + total)
+      return null;
+    let bytes = 0;
+    for await (const chunk of stream) {
+      if ((bytes += chunk.length) > size) return null;
+      hash.update(chunk);
+    }
+    return bytes === size && stream.complete ? hash.digest('hex') : null;
+  } catch {
+    s.signal.throwIfAborted();
+    return null;
+  } finally {
+    stream?.destroy();
+  }
 }
 function run(command, args, session) {
+  session.signal.throwIfAborted();
   const child = spawn(command, args, {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'ignore'],
@@ -276,6 +366,10 @@ class Segments {
     const args = [
       '-nostdin',
       ...input,
+      // Retain the keyframe preroll on both tracks. Accurate input seek
+      // trims the re-encoded audio but keeps copied video, which can leave
+      // the first TS segment silent and trigger Shaka 3018 on long GOPs.
+      '-noaccurate_seek',
       '-ss',
       String(n * SEG),
       '-copyts',
@@ -355,9 +449,10 @@ class Segments {
   }
 }
 export async function prepare(s, source, request) {
+  s.signal.throwIfAborted();
   const gateway = (s.gateway = http.createServer((req, res) => {
     if (req.url === s.path && req.method === 'GET') {
-      copyBytes(source, req, res, s.signal).catch(() => res.destroy());
+      copyBytes(source, req, res, s.signal, null, s.analysisBudget).catch(() => res.destroy());
       return;
     }
     const match =
@@ -370,33 +465,61 @@ export async function prepare(s, source, request) {
     res.writeHead(404).end();
   }));
   s.path = '/' + randomBytes(24).toString('hex');
-  gateway.listen(0, '127.0.0.1');
-  await once(gateway, 'listening');
+  gateway.listen({ port: 0, host: '127.0.0.1', signal: s.signal });
+  await once(gateway, 'listening', { signal: s.signal });
+  s.signal.throwIfAborted();
   s.input = 'http://127.0.0.1:' + gateway.address().port + s.path;
+  s.stage?.('delivery');
   const measured = await measure(source, s.signal);
+  // The cache gateway can replay hits at disk speed or release entire blocks
+  // at once. Use timings from the origin before probe seeks skew the sample.
+  const cached = s.cache?.status();
+  const origin = cached?.cacheable ? (cached.networkBytes > 0 ? cached : null) : measured;
+  for (const key of ['connectMs', 'firstByteMs', 'mbps', 'jitterMs']) s[key] = origin?.[key] ?? null;
+  s.stage?.('probe');
   s.probe = await probe(s.input, s);
+  s.signal.throwIfAborted();
+  s.stage?.('codec');
   const meta = analyze(s.probe, request.capabilities || {}, request.quality, request);
   const bitrate = (measured.total * 8) / meta.duration / 1e6;
-  const network = request.capabilities?.mbps || Infinity;
-  if (Math.min(measured.mbps, network) < bitrate * 1.12)
-    throw new Unavailable('Delivery is too slow for this source.');
   Object.assign(s, meta, {
     source,
     rate: measured.total / meta.duration,
-    mbps: measured.mbps,
     bytes: measured.total,
   });
+  const ready = s.cache?.status();
+  const runway = ready?.runway ?? (ready?.contiguous || 0) / s.rate;
+  const network = request.capabilities?.mbps || Infinity;
+  if (
+    !s.preparing &&
+    !ready?.complete &&
+    runway < 30 &&
+    Math.min(s.mbps ?? Infinity, network) < bitrate * 1.12
+  ) {
+    s.stage?.('delivery');
+    throw new Unavailable('Delivery is too slow for this source.');
+  }
+  if (s.preparing) return;
+  s.sample = await sampleDigest(measured, s);
   await chooseTransport(s, request);
 }
 export async function chooseTransport(s, request) {
+  s.signal.throwIfAborted();
+  s.stage?.('codec');
   s.segments?.reset();
   s.segments = null;
   s.native = null;
   Object.assign(s, analyze(s.probe, request.capabilities || {}, request.quality, request));
+  s.stage?.('transport');
   if (s.direct) return;
-  if (!request.bridge && s.engine && s.probe.format.format_name.includes('matroska')) {
+  // Native UHD HEVC with multichannel E-AC-3 lost its clock on real seeks
+  // even with 20s buffered. Copy video through the range gateway in this case.
+  const track = s.probe.streams.find((t) => t.index === s.selectedAudio);
+  const bridge = s.videoCodec === 'hevc' && s.quality === '4k' && track?.codec_name === 'eac3';
+  if (!bridge && !request.bridge && s.engine && s.probe.format.format_name.includes('matroska')) {
     try {
       const hls = await s.engine.hls(s.file.id, s.ordinal, s.signal);
+      s.signal.throwIfAborted();
       if (
         s.width === hls.width &&
         s.height === hls.height &&
@@ -450,5 +573,5 @@ export async function dispose(s) {
         worker.kill();
       }),
   );
-  await Promise.all([...closed, s.engine?.stop()]);
+  await Promise.all([...closed, s.engine?.stop(), s.cache?.close()]);
 }

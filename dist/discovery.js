@@ -121,7 +121,7 @@
     var cue = cleanCue(item.meta.cue);
     if (!cue && Array.isArray(movie.recognition)) cue = movie.recognition.map(cleanCue).find(Boolean) || '';
     var category = movie.custom ? (movie.genres || []).slice(0, 2).join(' · ') || 'From the video store' : categoryCopy[movie.category] || (formatOf(movie) === 'series' ? 'TV series' : 'Movie');
-    if (movie.custom) cue = 'A GOSTBUSTERS find';
+    if (movie.custom) cue = 'From your added titles';
     return {
       id: movie.id,
       role: role,
@@ -142,6 +142,66 @@
     return 'No titles match these choices. Try another mood or format.';
   }
 
+  function recommendable(entry) {
+    return ['unmarked', 'unwatched'].includes(entry.status ?? 'unmarked') &&
+      entry.rating !== 'disliked' && entry.watched !== true;
+  }
+
+  // A weak watched signal, stronger reactions and diminishing returns for
+  // repeated themes/performers. Nothing from the archive leaves the browser.
+  function preferences(movies, state) {
+    const signals = new Map();
+    function traits(movie) {
+      const names = (movie.cast || []).slice(0, 5).map(name => 'cast ' + name.toLowerCase());
+      return new Set([movie.category, ...names]);
+    }
+    for (const movie of movies) {
+      const entry = get(state, movie.id);
+      if (entry?.status !== 'watched') continue;
+      const weight = entry.rating === 'liked' ? 1 : entry.rating === 'disliked' ? -0.75 : entry.rating === 'okay' ? 0.15 : 0.1;
+      for (const key of traits(movie)) {
+        const signal = signals.get(key) || { count: 0, total: 0 };
+        signal.total += weight;
+        signal.count++;
+        signals.set(key, signal);
+      }
+    }
+    return function affinity(movie) {
+      let score = 0;
+      for (const key of traits(movie)) {
+        const signal = signals.get(key);
+        if (signal) score += (key === movie.category ? 26 : 6) * signal.total / (signal.count + 2);
+      }
+      return score;
+    };
+  }
+
+  function related(selected, movies, state, metadata) {
+    const terms = movie => new Set([
+      ...(movie.description || '').toLowerCase().match(/\p{L}{5,}/gu) || [],
+      ...(movie.recognition || []).map(cue => cue.toLowerCase())
+    ]);
+    const anchor = terms(selected);
+    const themes = new Set(moodsFor(selected, get(metadata, selected.id) || {}));
+    const cast = new Set(selected.cast || []);
+    const genres = new Set(selected.genres || []);
+    const scores = preferences(movies, state);
+    const candidates = [];
+    for (const movie of movies) {
+      if (movie.id === selected.id || !recommendable(get(state, movie.id) || {})) continue;
+      const common = (values, set) => Array.from(values || []).filter(value => set.has(value)).length;
+      const mood = common(moodsFor(movie, get(metadata, movie.id) || {}), themes);
+      const category = selected.category && movie.category === selected.category;
+      const genre = common(movie.genres, genres);
+      if (!mood && !category && !genre) continue;
+      const score = (category ? 6 : 0) + mood * 3 + genre * 2 + common(movie.cast, cast) * 2 +
+        Math.min(6, common(terms(movie), anchor)) + (formatOf(movie) === formatOf(selected) ? 1 : 0) +
+        1/(1+Math.abs(movie.year-selected.year)) + scores(movie)/12;
+      candidates.push({movie,score});
+    }
+    return candidates.sort(compareCandidates).slice(0,8).map(item => item.movie);
+  }
+
   /** choose({movies,state,scoreMap,metadata,mood,format,time,skipped}) is pure.
    * Excluded titles are never brought back to fill a slot. Fewer than three
    * matches produces fewer choices; an unmarked title stays unmarked.
@@ -159,7 +219,7 @@
       if (skipped.has(movie.id)) skippedCount++;
       var entry = get(input.state, movie.id) || {};
       var status = entry.status === undefined ? 'unmarked' : entry.status;
-      if (!['unmarked', 'unwatched'].includes(status) || entry.rating === 'disliked' || entry.watched === true) return;
+      if (!recommendable(entry)) return;
       var meta = get(input.metadata, movie.id) || {};
       var type = formatOf(movie);
       if (filters.format !== 'all' && type !== filters.format) return;
@@ -206,5 +266,5 @@
     };
   }
 
-  return {choose: choose, createSession: createSession};
+  return {choose, createSession, recommendable, preferences, related, moodsFor};
 });

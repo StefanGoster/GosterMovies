@@ -100,3 +100,25 @@ Thumbs.db
 *.mp4
 
 *.mkv
+*.m4v
+*.m2ts
+*.webm
+*.avi
+*.mov
+*.flac
+*.m3u8
+*.block
+*.glb
+*.blend
+*.blend1
+*.db
+*.sqlite*
+GosterMovies-Cache/
+GosterMovies-Backups/
+test-cache/
+source-health*.json
+timeline-v*.json
+firewall*.json
+config.json
+library.json
+**/update-backups/

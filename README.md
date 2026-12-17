@@ -7,6 +7,8 @@ The starting catalog contains **252 titles: 236 films and 16 series**, with stor
 ## Features
 
 - A cinematic **Home** with real landscape artwork, focused title details, and discovery shelves.
+- **VIBE** offers six interactive cloud moods, personalized film picks and a one-click route to title details. Select **Another pick** for more options.
+- **Surprise me** in the video store turns a time limit into a mystery rental. Browse directly on the 3D shelves or switch to the accessible grid. Open titles to find trailers, cast credits and similar films.
 - **Tonight** helps narrow a choice by mood and available time. Film time filters use verified runtimes; unknown durations stay out of timed results.
 - **GOSTBUSTERS** is a virtual video-rental store with real cover cases, movie aisles, and search. Its collection stays within **1990–2010**, with **1995–2005** first. A 3D room is available where WebGL works, with accessible cover shelves as a fallback.
 - **Take home** adds a discovered title's metadata to the library and saves it for later. **Save for Inspo** can add a title directly to inspiration. Neither action marks a title watched or starts a torrent.
@@ -28,7 +30,7 @@ See [PC setup and verification](docs/PC.md) for first installation, history tran
 
 When integrating this UI into an existing PC checkout, follow [UI handoff](docs/UI-HANDOFF.md). Preserve the working server, player, episodes, private library, and playback progress. The PC host registers new catalog metadata through its local authenticated API; a metadata addition is separate from pressing Play.
 
-Some titles play successfully while other sources still fail. The [PC playback reliability handoff](docs/PLAYBACK-RELIABILITY.md) covers diagnosis, automatic source recovery, learned health, larger catalog discovery, safe updates, and a read-only firewall audit. These are local-PC implementation and verification tasks; the interface release does not claim to resolve them.
+The PC version now includes bounded retries and private source history, **Prepare movie** and **Prepare episode**, a managed 30 GB cache, scene-aware resume, and an idle-only updater. Open **Cache & updates** from the library menu. External availability still varies. See [Windows setup and operation](docs/PC.md) and the [acceptance requirements](docs/PLAYBACK-RELIABILITY.md).
 
 ## Recommended TV setup and controls
 

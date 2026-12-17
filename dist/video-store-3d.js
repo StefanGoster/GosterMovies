@@ -8,7 +8,9 @@
   'use strict';
 
   const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
-  const MAX_CASES = 24;
+  // One bank has 3 rows of 8 reachable cases. A ten-bank aisle stays bounded.
+  const BANK = 24;
+  const MAX_CASES = BANK * 10;
   const MAX_IMAGE_LOADS = 3;
   const MAX_FRAME_PIXELS = 3200000;
   let threePromise;
@@ -62,6 +64,9 @@
     const slots = [];
     const imageJobs = [];
     const imageLoads = new Set();
+    const thumbnails = new Map();
+    let nearbyCovers;
+    let uploadTimer;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const coarsePointer = window.matchMedia('(pointer: coarse)');
     const scene = new THREE.Scene();
@@ -84,6 +89,7 @@
     scene.add(stock, selection);
 
     let destroyed = false;
+    let clerk;
     let active = true;
     let contextAvailable = true;
     let inViewport = true;
@@ -104,7 +110,7 @@
     let resizeObserver = null;
     let visibilityObserver = null;
 
-    scene.background = new THREE.Color('#b8c9d8');
+    scene.background = new THREE.Color('#313859');
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -133,9 +139,9 @@
     // between the side aisle and the wall uses the front cross-aisle.
     const views = [
       { label: 'Entrance', position: [1.2, 1.76, 7.55], target: [0.5, 1.6, -6.5] },
-      { label: 'New releases', position: [0, 1.72, -5.7], target: [-0.235, 1.515, -7.14] },
+      { label: 'New releases', position: [0, 1.33, -5.25], target: [0, 1.33, -7.14] },
       { label: 'Aisles', position: [3.55, 1.74, 2.8], target: [3.55, 1.34, -3.65] },
-      { label: 'Counter', position: [-0.15, 1.74, 3.0], target: [4.7, 1.38, 4.3] },
+      { label: 'Counter', position: [0.9, 1.68, 4.9], target: [4.7, 1.42, 5.27] },
     ];
     const viewButtons = views.map((view, index) => {
       const control = element('button', 'store-camera-button', view.label);
@@ -152,10 +158,99 @@
       const first = stage.closest('.store-room')?.querySelector('.store-case:not([disabled])');
       if (first) {
         first.focus({ preventScroll: true });
-        first.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'center' });
+        if (!document.body.classList.contains('tv-mode')) first.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'center' });
       }
     });
     controls.append(browse);
+    let bank = 0;
+    const pageButtons = ['prev', 'next'].map((direction, index) => {
+      const button = element('button', 'store-camera-button', index ? 'Next shelf ›' : '‹ Previous shelf');
+      button.type = 'button';
+      button.dataset.page = direction;
+      listen(button, 'click', () => {
+        const count = Math.ceil(selectedMovies.length / BANK);
+        if (count <= 1) return;
+        bank = (bank + (index ? 1 : -1) + count) % count;
+        stockBank();
+        if (viewIndex !== 1) move(1);
+      });
+      controls.append(button);
+      return button;
+    });
+    // Project native focus targets onto the actual cover planes. Pointer picking
+    // elsewhere in the room still uses the occluded raycaster below.
+    const shelfButtons = Array.from({ length: BANK }, (_, i) => {
+      const button = element('button', 'store-shelf-button');
+      button.type = 'button';
+      button.dataset.row = String(Math.floor(i / 8));
+      button.dataset.column = String(i % 8);
+      button.hidden = true;
+      Object.assign(button.style, {
+        position: 'absolute',
+        zIndex: '2',
+        border: '0',
+        background: 'transparent',
+        padding: '0',
+        transform: 'translate(-50%, -50%)',
+        cursor: 'pointer',
+      });
+      const focus = () => {
+        finishTransition();
+        const slot = bankSlots[i];
+        const movie = selectedMovies[bank * BANK + i];
+        if (movie) highlight({ slot, movie, placementIndex: -1 - i });
+        invalidate();
+      };
+      listen(button, 'focus', focus);
+      listen(button, 'pointerenter', () => {
+        if (!transition) focus();
+      });
+      listen(button, 'blur', unhighlight);
+      listen(button, 'pointerleave', unhighlight);
+      listen(button, 'click', () => {
+        const movie = selectedMovies[bank * BANK + i];
+        if (movie) options.onSelect?.(movie);
+      });
+      shell.append(button);
+      return button;
+    });
+    const bankSlots = [];
+
+    function layoutShelf() {
+      const count = Math.ceil(selectedMovies.length / BANK);
+      const browsing = viewIndex === 1 && count > 0;
+      pageButtons.forEach((button) => {
+        button.hidden = count < 2 || !contextAvailable;
+      });
+      heading.firstElementChild.textContent = browsing ? 'SHELF ' + (bank + 1) + ' OF ' + count : 'WELCOME IN';
+      heading.lastElementChild.textContent = browsing
+        ? bank * BANK +
+          1 +
+          '–' +
+          Math.min((bank + 1) * BANK, selectedMovies.length) +
+          ' of ' +
+          selectedMovies.length +
+          ' titles'
+        : 'Inside GOSTBUSTERS.';
+      caption.textContent = browsing ? 'Pick a cover or turn to the next shelf.' : 'Pick a cover to see the movie.';
+      const view = views[1];
+      // Leave the lower edge clear for the larger TV camera controls.
+      const distance = Math.max(1.12, 1.59 / camera.aspect) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      view.position[2] = -7.147 + distance;
+      const height = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const width = height * camera.aspect;
+      shelfButtons.forEach((button, i) => {
+        const slot = bankSlots[i],
+          movie = selectedMovies[bank * BANK + i];
+        button.hidden = !browsing || !movie || !slot || !contextAvailable;
+        if (button.hidden) return;
+        button.setAttribute('aria-label', movie.title + ' · ' + movie.year);
+        button.style.left = 50 + (100 * slot.x) / width + '%';
+        button.style.top = 50 - (100 * (slot.y - view.target[1])) / height + '%';
+        button.style.width = (100 * slot.w) / width + '%';
+        button.style.height = (100 * slot.h) / height + '%';
+      });
+    }
     shell.append(canvas, hud, tooltip, controls, status);
     stage.append(shell);
 
@@ -294,8 +389,352 @@
       scene.add(mesh);
     }
 
-    function addCase(x, y, z, w, h, ry, title, depth = 0.065) {
-      slots.push({ x, y, z, w, h, ry, title: ((title % MAX_CASES) + MAX_CASES) % MAX_CASES, depth });
+    function addCase(x, y, z, w, h, ry, title, depth = 0.065, focusIndex = null) {
+      const slot = { x, y, z, w, h, ry, title, depth, focusIndex };
+      slots.push(slot);
+      if (focusIndex !== null) bankSlots[focusIndex] = slot;
+    }
+
+    // A corner shop after a shower. The sky, shop windows and rain streaks
+    // are painted once. Lamps, curbs, awnings and cars have physical depth.
+    function buildPlaza({ steel, pale, yellow, black, shadowMaterial }) {
+      let seed = 1999;
+      const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+      const side = -Math.PI / 2,
+        front = Math.PI;
+      const dark = basic(null, { color: '#202338' });
+      const gold = basic(null, { color: '#ffe2a2' });
+      const rose = basic(null, { color: '#ff6750' });
+      const concrete = basic(null, { color: '#827581' });
+      const trim = basic(null, { color: '#363447' });
+      const sky = basic(
+        texture(2048, 512, (ctx, w, h) => {
+          const gradient = ctx.createLinearGradient(0, 0, 0, h);
+          gradient.addColorStop(0, '#112349');
+          gradient.addColorStop(0.57, '#514f85');
+          gradient.addColorStop(0.8, '#c97682');
+          gradient.addColorStop(0.95, '#ffa365');
+          ctx.fillStyle = gradient;
+          ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 240; i++) {
+            ctx.fillStyle = 'rgba(255,223,205,' + random() * 0.45 + ')';
+            ctx.fillRect(random() * w, random() * h * 0.7, 1.8, 1.8);
+          }
+          for (let layer = 0; layer < 3; layer++) {
+            ctx.fillStyle = ['#82546c', '#574461', '#333349'][layer];
+            for (let x = 0; x < w; x += 2) {
+              const edge =
+                384 + layer * 35 + Math.cos(x * 0.013 + layer) * 10 + Math.sin(x * 0.042) * 5 + random() * 12;
+              ctx.fillRect(x, edge, 2, h - edge);
+            }
+          }
+          for (let i = 0; i < 220; i++) {
+            const x = random() * w,
+              top = 425 - random() * 81;
+            ctx.fillStyle = '#24283e';
+            for (let j = 0; j < 4; j++) {
+              const y = top + j * 14,
+                spread = 8 + 4 * j;
+              ctx.beginPath();
+              ctx.moveTo(x, y);
+              ctx.lineTo(x + spread, y + 37);
+              ctx.lineTo(x - spread, y + 37);
+              ctx.fill();
+            }
+          }
+        }),
+      );
+      sheet(6, 8.8, 38, 77, 21, sky, front);
+      sheet(36, 8.8, 6, 67, 21, sky, side);
+      const lamps = [
+        [-4, 15.1],
+        [5.9, 16.4],
+        [15.7, 11.2],
+        [9.6, 22.5],
+        [14.8, 0],
+      ];
+      const shops = [
+        [2, 26, front, 'PIZZA PALACE', '#ff5c50', '#ffdfa0'],
+        [10.5, 26, front, 'STAR RECORDS', '#60e7ff', '#ffe7cd'],
+        [19, 26, front, 'ONE HOUR PHOTO', '#ff9480', '#ffe6aa'],
+        [24, 12, side, 'BAY DINER', '#ff6c8c', '#ffd891'],
+        [24, 3.5, side, 'BOOKS', '#68f4dd', '#ffe6a8'],
+      ];
+      const asphalt = texture(1536, 1280, (ctx, w, h) => {
+        // Ground UVs span x=-20..28, z=-8..32. Align painted reflections with each lamp.
+        const road = ctx.createLinearGradient(0, 0, 0, h);
+        road.addColorStop(0, '#13162a');
+        road.addColorStop(0.44, '#383951');
+        road.addColorStop(0.83, '#14182c');
+        ctx.fillStyle = road;
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#c2b28c93';
+        for (let i = -5; i <= 6; i++) {
+          const x = (20 + i * 3.1) * 32;
+          ctx.fillRect(x, 18.1 * 32, 2.5, 149);
+          ctx.fillRect(x, 27.4 * 32, 2.5, 149);
+        }
+        for (let i = -3; i <= 3; i++) ctx.fillRect(962, (8 + i * 3.1) * 32, 145, 3);
+        function streak(x, z, color, width, length) {
+          ctx.save();
+          ctx.translate((20 + x) * 32, (8 + z) * 32);
+          ctx.rotate(-Math.atan2(x, z - 3));
+          ctx.scale(width, length);
+          const light = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+          light.addColorStop(0, color + '82');
+          light.addColorStop(1, color + '00');
+          ctx.fillStyle = light;
+          ctx.fillRect(-1, -1, 2, 2);
+          ctx.restore();
+          for (let i = 0; i < 1350; i++) {
+            const t = random(),
+              dx = (random() - random()) * width * 1.3;
+            const px = (20 + x * (1 - t * 0.57)) * 32 + dx,
+              py = (8 + z - (z - 3) * t * 0.57) * 32 - (dx * x) / (Math.abs(z - 3) < 1 ? 1 : z - 3);
+            ctx.globalAlpha = (1 - t) * random() * 0.68;
+            ctx.fillStyle = color;
+            ctx.fillRect(px, py, random() * 10 + 1, random() * 2.2 + 0.7);
+          }
+          ctx.globalAlpha = 1;
+        }
+        shops.forEach(([x, z, , , color]) => streak(x, z, color, 69, 224));
+        lamps.forEach(([x, z]) => streak(x, z, '#ffbd70', 32, 144));
+        for (const x of [3.93, 5.07]) streak(x, 10.62, '#ffc880', 10, 58);
+        for (let i = 0; i < 48000; i++) {
+          ctx.fillStyle = i % 2 ? '#03062239' : '#eed9ff11';
+          ctx.fillRect(random() * w, random() * h, 2 + random() * 10, random() * 2);
+        }
+      });
+      sheet(4, -0.108, 12, 48, 40, basic(asphalt), 0, side);
+      box(0, -0.07, 9.05, 16, 0.13, 1.8, concrete);
+      box(8.8, -0.07, 2.1, 1.75, 0.13, 15.7, concrete);
+      for (let x = -7.8; x < 8; x += 1.72) box(x, -0.002, 9.05, 0.012, 0.006, 1.8, trim);
+      box(0, -0.059, 9.975, 16, 0.105, 0.04, yellow);
+      for (const x of [-6.8, -1.6, 1.6, 6.8]) {
+        box(x, 0.39, 9.4, 0.15, 0.9, 0.15, yellow);
+        box(x, 0.74, 9.4, 0.16, 0.08, 0.16, black);
+      }
+      // Layer window frames, a back-lit interior and projecting storefront signs.
+      shops.forEach(([x, z, angle, name, color, light], index) => {
+        const place = (u, y, d, w, h, t, mat) =>
+          box(
+            x + u * Math.cos(angle) + d * Math.sin(angle),
+            y,
+            z - u * Math.sin(angle) + d * Math.cos(angle),
+            w,
+            h,
+            t,
+            mat,
+            angle,
+          );
+        const height = index % 2 ? 4.15 : 4.55;
+        place(0, height / 2, -1.5, 8.4, height, 3, dark);
+        place(0, 2.83, 0.31, 8.5, 0.25, 0.94, trim);
+        place(0, 2.69, 0.68, 8.42, 0.045, 0.09, gold);
+        place(0, 0.02, 0.46, 8.45, 0.18, 1.65, concrete);
+        place(0, height, 0.04, 8.48, 0.12, 0.55, trim);
+        for (let j = -4; j <= 4; j += 2) place(j, 1.45, 0.25, 0.15, 2.78, 0.18, trim);
+        const windowMap = texture(768, 416, (ctx, w, h) => {
+          ctx.fillStyle = '#282339';
+          ctx.fillRect(0, 0, w, h);
+          const interior = ctx.createLinearGradient(0, 0, 0, h);
+          interior.addColorStop(0, '#261e2e');
+          interior.addColorStop(0.54, light);
+          interior.addColorStop(0.99, '#7e4e4c');
+          ctx.fillStyle = interior;
+          ctx.fillRect(0, 174, w, 214);
+          ctx.fillStyle = '#fff5dc';
+          for (let j = 0; j < 6; j++) ctx.fillRect(23 + 127 * j, 193, 82, 6);
+          for (let j = 0; j < 50; j++) {
+            ctx.fillStyle = ['#83514c', '#361e35', '#ae654b', '#584958'][j % 4];
+            const x = random() * w,
+              y = 268 + random() * 90;
+            ctx.fillRect(x, y, 7 + random() * 47, 390 - y);
+          }
+          for (let j = 0; j < 4; j++) {
+            ctx.fillStyle = '#231e33';
+            ctx.fillRect(j * 192 + 98, 174, 6, 219);
+            ctx.fillStyle = '#ffddc543';
+            ctx.fillRect(j * 192 + 8, 175, 48, 211);
+          }
+          ctx.fillStyle = '#353044';
+          ctx.fillRect(0, 156, w, 12);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = '900 76px Arial';
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 28;
+          ctx.fillStyle = color;
+          for (let j = 0; j < 3; j++) ctx.fillText(name, w / 2, 89, w * 0.91);
+          ctx.shadowBlur = 6;
+          ctx.strokeStyle = light;
+          ctx.lineWidth = 2;
+          ctx.strokeText(name, w / 2, 89, w * 0.91);
+        });
+        sheet(
+          x + 0.04 * Math.sin(angle),
+          height / 2,
+          z + 0.04 * Math.cos(angle),
+          8.26,
+          height,
+          basic(windowMap),
+          angle,
+        );
+      });
+      const glow = basic(
+        texture(128, 128, (ctx) => {
+          const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+          g.addColorStop(0, '#fff4cb');
+          g.addColorStop(0.12, '#ffc07dad');
+          g.addColorStop(0.37, '#ffb05a38');
+          g.addColorStop(1, '#ff8b3700');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, 128, 128);
+        }),
+        { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false },
+      );
+      lamps.forEach(([x, z]) => {
+        box(x, 2.26, z, 0.105, 4.7, 0.105, dark);
+        box(x, 0.37, z, 0.34, 0.93, 0.34, trim);
+        box(x, 4.55, z - 0.34, 0.25, 0.16, 0.88, dark);
+        box(x, 4.43, z - 0.63, 0.48, 0.105, 0.53, gold);
+        sheet(x, 4.36, z - 0.7, 3.5, 3.5, glow, Math.atan2(-x, 5 - z));
+      });
+
+      // Three-quarter profiles and tinted windows evoke the boxy family sedans
+      // of the era. Wheels are instanced, and headlights have no live shadows.
+      const wheels = [],
+        hubs = [];
+      const wheel = own(new THREE.CylinderGeometry(0.32, 0.32, 0.19, 16));
+      wheel.rotateX(Math.PI / 2);
+      const carBody = new THREE.Shape();
+      carBody.moveTo(-2.16, 0.27);
+      for (const [u, y] of [
+        [-2.14, 0.72],
+        [-1.15, 0.9],
+        [-0.5, 1.39],
+        [0.82, 1.4],
+        [1.45, 0.94],
+        [2.15, 0.85],
+        [2.17, 0.27],
+      ])
+        carBody.lineTo(u, y);
+      carBody.closePath();
+      const sedan = own(
+        new THREE.ExtrudeGeometry(carBody, { depth: 1.64, bevelThickness: 0.052, bevelSize: 0.05, bevelSegments: 2 }),
+      );
+      sedan.translate(0, 0, -0.82);
+      const windscreen = basic(
+        texture(256, 96, (ctx, w, h) => {
+          const g = ctx.createLinearGradient(0, 0, 24, h);
+          g.addColorStop(0, '#8881a0');
+          g.addColorStop(0.55, '#313350');
+          g.addColorStop(1, '#161a31');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(0, 96);
+          ctx.lineTo(70, 0);
+          ctx.lineTo(188, 0);
+          ctx.lineTo(256, 96);
+          ctx.fill();
+          ctx.fillStyle = '#212033';
+          ctx.fillRect(123, 0, 9, h);
+          ctx.fillStyle = '#ffd7816a';
+          ctx.fillRect(74, 4, 103, 4);
+        }),
+        { alphaTest: 0.4 },
+      );
+      const windshield = basic(
+        texture(256, 128, (ctx, w, h) => {
+          const g = ctx.createLinearGradient(0, 0, 30, h);
+          g.addColorStop(0, '#8581a2');
+          g.addColorStop(0.27, '#514966');
+          g.addColorStop(0.85, '#27263f');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#191f34';
+          ctx.fillRect(0, 110, w, 18);
+          ctx.fillRect(124, 0, 8, 18);
+          ctx.fillRect(104, 17, 47, 9);
+          ctx.fillStyle = '#ffe5bb46';
+          ctx.fillRect(12, 8, 74, 2);
+          ctx.fillStyle = '#d7eaff0c';
+          ctx.beginPath();
+          ctx.moveTo(91, 0);
+          ctx.lineTo(144, 0);
+          ctx.lineTo(215, 128);
+          ctx.lineTo(135, 128);
+          ctx.fill();
+          ctx.fillStyle = '#161a2f';
+          for (const x of [54, 169]) {
+            ctx.save();
+            ctx.translate(x, 110);
+            ctx.rotate(-0.1);
+            ctx.fillRect(-42, -2, 89, 4);
+            ctx.restore();
+          }
+        }),
+      );
+      const cars = [
+        [4.49, 12.75, 1.52, '#a94542'],
+        [-4.6, 12.95, 1.51, '#ced1cc'],
+        [12.35, 4.5, 0.11, '#526581'],
+        [12.6, -1.52, 3.08, '#983f42'],
+        [1.44, 21.7, -1.55, '#3c6882'],
+        [7.58, 21.8, 1.6, '#c8aa75'],
+        [13.92, 21.55, 1.47, '#42757c'],
+        [18.6, 12.6, 0.14, '#988fa4'],
+      ];
+      for (const [x, z, angle, color] of cars) {
+        const c = Math.cos(angle),
+          s = Math.sin(angle);
+        const at = (u, y, d) => [x + c * u + s * d, y - 0.108, z - s * u + c * d];
+        const car = new THREE.Mesh(sedan, material(color, 0.36, { metalness: 0.18 }));
+        car.position.set(...at(0, 0, 0));
+        car.rotation.y = angle;
+        scene.add(car);
+        sheet(x, -0.101, z, 6, 3.2, shadowMaterial, 0, side).rotation.z = angle;
+        for (const sign of [-1, 1]) {
+          sheet(...at(0.2, 1.15, 0.882 * sign), 2.47, 0.46, windscreen, angle + (sign > 0 ? 0 : Math.PI));
+          box(...at(0, 0.5, 0.88 * sign), 3.9, 0.065, 0.025, dark, angle);
+          box(...at(0.1, 0.8, 0.88 * sign), 0.18, 0.047, 0.03, steel, angle);
+          box(...at(0.93, 1.01, 0.94 * sign), 0.23, 0.1, 0.2, trim, angle);
+          for (const end of [-1, 1]) {
+            const m = new THREE.Matrix4().makeRotationY(angle);
+            m.setPosition(...at(end * 1.35, 0.32, 0.83 * sign));
+            wheels.push(m);
+            const hub = new THREE.Matrix4().makeRotationY(angle).scale(new THREE.Vector3(0.58, 0.58, 0.11));
+            hub.setPosition(...at(end * 1.35, 0.32, 0.934 * sign));
+            hubs.push(hub);
+            for (let lug = 0; lug < 5; lug++) {
+              const a = (lug * 2 * Math.PI) / 5;
+              box(
+                ...at(end * 1.35 + 0.105 * Math.cos(a), 0.32 + 0.105 * Math.sin(a), 0.949 * sign),
+                0.04,
+                0.04,
+                0.015,
+                dark,
+                angle,
+              );
+            }
+            box(...at(end * 2.19, 0.69, sign * 0.57), 0.08, 0.16, 0.43, end === 1 ? gold : rose, angle);
+          }
+          box(...at(sign * 2.18, 0.4, 0), 0.14, 0.16, 1.69, trim, angle);
+          box(...at(sign * 2.25, 0.47, 0), 0.03, 0.15, 0.35, pale, angle);
+          box(...at(sign * 2.19, 0.68, 0), 0.06, 0.14, 0.58, dark, angle);
+          const glass = sheet(...at(0.17 + sign * 1.055, 1.24, 0), 1.53, 0.75, windshield, angle - sign * side);
+          glass.rotation.order = 'YXZ';
+          glass.rotation.x = -0.88;
+        }
+      }
+      for (const [batch, mat] of [
+        [wheels, dark],
+        [hubs, steel],
+      ]) {
+        const mesh = own(new THREE.InstancedMesh(wheel, mat, batch.length));
+        batch.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+        scene.add(mesh);
+      }
     }
 
     function buildRoom() {
@@ -311,7 +750,7 @@
       const white = material('#efefe7', 0.75);
       const fluorescent = own(new THREE.MeshBasicMaterial({ color: '#fffdef', toneMapped: false }));
       const glass = own(new THREE.MeshBasicMaterial({
-        color: '#c8e1ef', transparent: true, opacity: 0.13, depthWrite: false,
+        color: '#92a9d2', transparent: true, opacity: 0.065, depthWrite: false,
         side: THREE.DoubleSide, toneMapped: false,
       }));
 
@@ -337,7 +776,7 @@
       sheet(0, 0, 0.15, 15.6, 16.2, material('#ffffff', 1, { map: carpet }), 0, -Math.PI / 2);
 
       // Low suspended tile ceiling and a flush fluorescent grid are the room's
-      // dominant light source. No point lights, dynamic shadows or bloom pass.
+      // dominant light source. No dynamic shadows or bloom pass.
       const ceilingMap = texture(256, 256, (ctx, w, h) => {
         ctx.fillStyle = '#e4e4da'; ctx.fillRect(0, 0, w, h);
         ctx.fillStyle = '#bbc0bb'; ctx.fillRect(0, 0, w, 4); ctx.fillRect(0, 0, 4, h);
@@ -356,15 +795,19 @@
         box(x, 3.26, z, 1.62, 0.018, 0.59, fluorescent);
         for (const d of [-0.17, 0.17]) box(x, 3.248, z + d, 1.64, 0.015, 0.014, pale);
       }
-      scene.add(new THREE.HemisphereLight('#fffdf1', '#8794ac', 2.0));
-      const overhead = new THREE.DirectionalLight('#fff9e6', 1.3);
+      scene.add(new THREE.HemisphereLight('#fff5dd', '#8a87a1', 1.88));
+      const overhead = new THREE.DirectionalLight('#fff1cf', 1.48);
       overhead.position.set(-1, 7, 1); scene.add(overhead);
-      const daylight = new THREE.DirectionalLight('#d6e9ff', 0.65);
+      const daylight = new THREE.DirectionalLight('#ffdabc', 0.68);
       daylight.position.set(-2, 3, 10); scene.add(daylight);
 
       box(0, 1.65, -7.83, 15.7, 3.3, 0.16, wall, 0, true);
       box(-7.83, 1.65, 0.16, 0.16, 3.3, 16.15, wall, 0, true);
-      box(7.83, 1.65, 0.16, 0.16, 3.3, 16.15, wall, 0, true);
+      box(7.83, 1.65, -2.10, 0.16, 3.3, 11.64, wall, 0, true);
+      box(7.83, 3.05, 5.9, 0.16, .54, 4.42, cream, 0, true);
+      box(7.83, .36, 5.9, .16,.72,4.42,navy,0,true);
+      for (const z of [3.77, 5.94, 8.09]) box(7.82,1.75,z,.14,2.16,.072,steel);
+      sheet(7.82,1.75,5.92,4.3,2.1,glass,-Math.PI/2);
       box(0, 0.16, -7.72, 15.5, 0.32, 0.06, navy);
       box(-7.72, 0.16, 0, 0.06, 0.32, 15.6, navy);
       box(7.72, 0.16, 0, 0.06, 0.32, 15.6, navy);
@@ -380,7 +823,7 @@
       plaque('COMEDY  /  DRAMA  /  THRILLERS', 7.615, 2.58, -1.6, 10.0, 0.28, -Math.PI / 2);
       ticket(0, 2.91, -7.56, 3.7, 0.70);
 
-      // Six rear bays, four rows, repeated rental copies. At the sides the same
+      // Six rear bays, four rows. At the sides the same
       // slat-and-wire construction continues around the perimeter.
       for (let bay = 0; bay < 6; bay++) {
         const cx = -5.75 + bay * 2.3;
@@ -395,8 +838,10 @@
           box(cx, y - 0.012, -7.04, 2.22, 0.043, 0.022, blue);
           for (let column = 0; column < 6; column++) {
             const globalColumn = bay * 6 + column;
+            const focusIndex = row > 0 && globalColumn >= 14 && globalColumn < 22
+              ? (3 - row) * 8 + globalColumn - 14 : null;
             addCase(cx - 0.91 + column * 0.365, y + 0.245, -7.18, 0.313, 0.455, 0,
-              Math.floor(globalColumn / 3) + (row % 2) * 12);
+              24 + (3 - row) * 36 + globalColumn, 0.065, focusIndex);
           }
         }
       }
@@ -414,7 +859,7 @@
           box(side * 7.04, y - 0.012, cz, 0.022, 0.043, 3.34, blue);
           for (let column = 0; column < 9; column++) {
             addCase(side * 7.18, y + 0.245, cz - 1.47 + column * 0.3675,
-              0.313, 0.455, angle, row * 8 + Math.floor(column / 2) + bay * 4 + (side > 0 ? 6 : 0));
+              0.313, 0.455, angle, 36 * bay + row * 9 + column + (side > 0 ? 108 : 0));
           }
         }
       }
@@ -449,7 +894,7 @@
             for (let column = 0; column < 24; column++) {
               addCase(cx + side * 0.445, y + 0.193, cz - 2.94 + column * 0.256,
                 0.232, 0.344, side > 0 ? Math.PI / 2 : -Math.PI / 2,
-                Math.floor(column / 3) + row * 8 + index * 3 + (side > 0 ? 0 : 12), 0.054);
+                column + row * 29 + index * 41 + (side > 0 ? 0 : 73), 0.054);
             }
           }
         }
@@ -461,7 +906,7 @@
             box(cx, y + 0.038, z + end * 0.13, 1.08, 0.03, 0.018, steel);
             for (let column = 0; column < 3; column++) {
               addCase(cx - 0.342 + column * 0.342, y + 0.193, z + end * 0.02,
-                0.232, 0.344, end > 0 ? 0 : Math.PI, index * 6 + row * 3 + column, 0.054);
+                0.232, 0.344, end > 0 ? 0 : Math.PI, index * 12 + row * 3 + column, 0.054);
             }
           }
         }
@@ -495,43 +940,116 @@
       plaque('PICK UP YOUR NIGHT', 5.0, 2.58, 7.70, 3.2, 0.30, Math.PI, true);
 
       // Beige CRT, keyboard, scanner and neatly stacked tapes.
-      counterBox(5.5, 1.22, 5.23, 0.63, 0.08, 0.53, pale);
-      counterBox(5.5, 1.54, 5.16, 0.68, 0.56, 0.63, cream);
-      counterBox(5.5, 1.55, 5.486, 0.58, 0.43, 0.03, black);
+      const tilt = -0.94;
+      const register = (u, y, d) => [
+        5.45 + Math.cos(tilt) * u + Math.sin(tilt) * d,
+        y,
+        4.14 - Math.sin(tilt) * u + Math.cos(tilt) * d,
+      ];
+      const part = (u, y, d, w, h, t, mat) => box(...register(u, y, d), w, h, t, mat, tilt);
+      part(0, 1.22, 0, 0.63, 0.08, 0.53, pale);
+      part(0, 1.54, 0, 0.68, 0.56, 0.63, cream);
+      part(0, 1.55, 0.326, 0.58, 0.43, 0.03, black);
+      part(0.24, 1.296, 0.32, 0.035, 0.012, 0.009, yellow);
+      for (let k = 0; k < 8; k++) part(-0.341, 1.71, 0.17 - k * 0.043, 0.008, 0.089, 0.013, rack);
       const screenMap = texture(512, 384, (ctx, w, h) => {
-        ctx.fillStyle = '#102a22'; ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#a4cc9c'; ctx.font = 'bold 27px monospace';
+        ctx.fillStyle = '#102a22';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#a4cc9c';
+        ctx.font = 'bold 27px monospace';
         ctx.fillText('GOSTBUSTERS VIDEO', 30, 53);
         ctx.font = '23px monospace';
-        ['MEMBER SERVICES', '', 'HAVE A GREAT NIGHT.', '', 'READY  _'].forEach((line, i) => ctx.fillText(line, 30, 115 + i * 43));
+        ['MEMBER SERVICES', '', 'HAVE A GREAT NIGHT.', '', 'READY  _'].forEach((line, i) =>
+          ctx.fillText(line, 30, 115 + i * 43),
+        );
         ctx.fillStyle = '#05171155';
         for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
       });
-      counterSheet(5.5, 1.55, 5.506, 0.54, 0.39, basic(screenMap));
-      counterBox(5.5, 1.203, 5.69, 0.68, 0.04, 0.23, pale);
-      for (let row = 0; row < 3; row++) for (let k = 0; k < 11; k++) {
-        counterBox(5.205 + k * 0.059, 1.23, 5.615 + row * 0.059, 0.045, 0.014, 0.042, cream);
-      }
-      counterBox(4.77, 1.225, 5.6, 0.2, 0.11, 0.3, black, -0.25);
-      counterBox(4.77, 1.29, 5.6, 0.13, 0.02, 0.11, pale, -0.25);
+      sheet(...register(0, 1.55, 0.345), 0.54, 0.39, basic(screenMap), tilt);
+      part(0, 1.203, 0.536, 0.68, 0.04, 0.23, pale);
+      for (let row = 0; row < 3; row++)
+        for (let k = 0; k < 11; k++) {
+          part(-0.295 + k * 0.059, 1.23, 0.465 + row * 0.059, 0.045, 0.014, 0.042, cream);
+        }
+      counterBox(4.47, 1.225, 5.6, 0.2, 0.11, 0.3, black, -0.25);
+      counterBox(4.47, 1.29, 5.6, 0.13, 0.02, 0.11, pale, -0.25);
       for (let i = 0; i < 4; i++) {
         counterBox(6.23, 1.225 + i * 0.061, 5.38, 0.23, 0.055, 0.38, black, 0.045 - i * 0.025);
         counterBox(6.23, 1.257 + i * 0.061, 5.38, 0.13, 0.005, 0.15, cream, 0.045 - i * 0.025);
       }
       counterBox(6.52, 1.28, 5.63, 0.18, 0.2, 0.13, blue);
-      counterPlaque('BE KIND. REWIND.', 6.52, 1.29, 5.70, 0.17, 0.11);
+      counterPlaque('BE KIND. REWIND.', 6.52, 1.29, 5.7, 0.17, 0.11);
 
-      // Small concession rack at the service desk, stocked with generic snacks.
-      counterBox(2.73, 0.57, 4.57, 0.50, 1.14, 0.54, navy, 0, true);
-      const snackColors = [
-        material('#c84d3d', 0.8), material('#ecd07a', 0.8), material('#dce0c1', 0.8),
+      // Directional sign, customer-facing tape return and movie-night candy.
+      const angle = -1.02;
+      box(4.3, 2.56, 4.35, 2.28, 0.47, 0.095, blue, angle);
+      plaque('CHECKOUT', 4.3 + 0.055 * Math.sin(angle), 2.56, 4.35 + 0.055 * Math.cos(angle), 2.16, 0.39, angle, true);
+      for (const d of [-0.86, 0.86])
+        box(4.3 + d * Math.cos(angle), 3.04, 4.35 - d * Math.sin(angle), 0.015, 0.52, 0.015, steel);
+      box(2.975, 0.56, 4.39, 0.04, 0.96, 0.87, navy);
+      box(2.94, 0.68, 4.39, 0.05, 0.13, 0.68, black);
+      box(2.91, 0.59, 4.39, 0.12, 0.033, 0.72, steel);
+      plaque('RETURNS', 2.938, 0.87, 4.39, 0.77, 0.15, -Math.PI / 2);
+      plaque('BE KIND. REWIND.', 2.938, 0.36, 4.39, 0.72, 0.15, -Math.PI / 2, true);
+
+      sheet(2.66, 0.008, 3.49, 1.04, 1.66, shadowMaterial, 0, -Math.PI / 2);
+      box(2.76, 0.58, 3.49, 0.44, 1.16, 0.84, navy, 0, true);
+      const snacks = [
+        ['POPS!', '#d23f33'],
+        ['TWISTS', '#872d51'],
+        ['CRUNCH', '#e2a72a'],
+        ['MINTS', '#009590'],
       ];
-      for (let row = 0; row < 3; row++) {
-        counterBox(2.73, 0.27 + row * 0.31, 4.60, 0.60, 0.035, 0.65, steel);
-        for (let i = 0; i < 3; i++) counterBox(2.54 + i * 0.19, 0.40 + row * 0.31, 4.77, 0.15, 0.22, 0.09, snackColors[(i + row) % 3]);
+      const wrappers = snacks.map(([name, color]) =>
+        basic(
+          texture(128, 160, (ctx, w, h) => {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, w, h);
+            ctx.fillStyle = '#fff498';
+            ctx.fillRect(0, 6, w, 5);
+            ctx.fillRect(0, h - 12, w, 5);
+            ctx.fillStyle = '#772e33';
+            for (let j = 0; j < 14; j++) {
+              ctx.fillStyle = ['#fff481', '#ffe7c0', '#b45039'][j % 3];
+              ctx.beginPath();
+              ctx.arc(18 + ((j * 31) % 94), 98 + ((j * 17) % 34), 9, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.translate(64, 62);
+            ctx.rotate(-0.14);
+            ctx.textAlign = 'center';
+            ctx.font = 'italic 900 41px Arial';
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = '#512541';
+            ctx.strokeText(name, 0, 0, 116);
+            ctx.fillStyle = '#ffffec';
+            ctx.fillText(name, 0, 0, 116);
+          }),
+        ),
+      );
+      for (let row = 0; row < 4; row++) {
+        const y = 0.17 + row * 0.25;
+        box(2.63, y, 3.49, 0.43, 0.025, 0.9, rack);
+        box(2.415, y + 0.02, 3.49, 0.015, 0.057, 0.9, blue);
+        for (let i = 0; i < 5; i++) {
+          const z = 3.16 + i * 0.165;
+          box(2.54, y + 0.127, z, 0.175, 0.202, 0.15, black);
+          sheet(2.446, y + 0.127, z, 0.153, 0.21, wrappers[(row + Math.floor(i / 3)) % wrappers.length], -Math.PI / 2);
+        }
       }
-      counterPlaque('MOVIE NIGHT', 2.73, 1.27, 4.88, 0.66, 0.19, 0, true);
-      counterBox(2.73, 1.28, 4.80, 0.70, 0.24, 0.055, blue);
+      box(2.67, 1.275, 3.49, 0.08, 0.22, 0.92, blue);
+      plaque('MOVIE NIGHT', 2.625, 1.275, 3.49, 0.87, 0.16, -Math.PI / 2);
+      plaque('CANDY', 2.73, 0.74, 3.92, 0.38, 0.24, 0, true);
+      // A small fan of laminated membership cards and the white receipt roll.
+      for (let j = 0; j < 4; j++) {
+        const rotation = -0.23 + 0.13 * j;
+        box(3.46 + j * 0.041, 1.186 + j * 0.008, 4.58, 0.195, 0.006, 0.12, j % 2 ? yellow : blue, rotation);
+        box(3.46 + j * 0.041, 1.19 + j * 0.008, 4.605, 0.18, 0.002, 0.022, cream, rotation);
+      }
+      box(3.49, 1.264, 4.18, 0.29, 0.164, 0.26, pale);
+      box(3.49, 1.348, 4.18, 0.23, 0.01, 0.035, black);
+      box(3.49, 1.411, 4.18, 0.148, 0.12, 0.006, white);
+      for (let j = 0; j < 7; j++) box(3.49, 1.45 - j * 0.014, 4.184, 0.1 - (j % 3) * 0.016, 0.004, 0.002, rack);
 
       const clockMap = texture(256, 256, (ctx, w, h) => {
         ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#efeee2';
@@ -544,10 +1062,9 @@
         ctx.restore();
       });
       const clock = new THREE.Mesh(own(new THREE.CircleGeometry(0.25, 40)), basic(clockMap, { transparent: true }));
-      clock.position.set(7.72, 2.7, 4.5); clock.rotation.y = -Math.PI / 2; scene.add(clock);
+      clock.position.set(7.6, 2.77, 3.63); clock.rotation.y = -Math.PI / 2; scene.add(clock);
 
-      // Glass front, aluminum mullions, a real door, pavement and a quiet strip
-      // of outside sky make the counter view feel connected to a real street.
+      // Glass front, aluminum mullions and the center-entry double doors.
       box(0, 3.15, 8.13, 15.65, 0.32, 0.18, cream, 0, true);
       box(0, 0.08, 8.13, 15.65, 0.16, 0.18, pale);
       for (const x of [-7.72, -5.15, -2.58, -0.85, 0.85, 2.58, 5.15, 7.72]) {
@@ -560,20 +1077,7 @@
       box(0, 1.52, 8.1, 0.04, 2.98, 0.09, steel);
       plaque('OPEN', -0.42, 1.92, 8.015, 0.48, 0.21, Math.PI, true);
       plaque('THANKS. SEE YOU SOON.', -4.0, 2.63, 8.015, 3.8, 0.28, Math.PI, true);
-      const skyMap = texture(512, 256, (ctx, w, h) => {
-        const gradient = ctx.createLinearGradient(0, 0, 0, h);
-        gradient.addColorStop(0, '#94b6d0'); gradient.addColorStop(0.72, '#d5dee0'); gradient.addColorStop(1, '#bac1bb');
-        ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#5f6e69';
-        for (let i = 0; i < 14; i++) ctx.fillRect(i * 41 - 10, h - 15 - (i % 4) * 5, 48, 40);
-      });
-      sheet(0, 5.0, 19.8, 38, 12, basic(skyMap), Math.PI);
-      const asphalt = material('#77818b', 1);
-      const sidewalk = material('#c3c4bb', 1);
-      box(0, -0.07, 9.05, 16, 0.13, 1.8, sidewalk);
-      box(0, -0.17, 14.0, 33, 0.13, 8.2, asphalt);
-      for (const x of [-6.4, -3.2, 0, 3.2, 6.4]) box(x, -0.095, 13.2, 0.075, 0.012, 3.9, white);
-      for (const x of [-6.8, 6.8]) box(x, 0.39, 9.4, 0.15, 0.9, 0.15, yellow);
+      buildPlaza({steel, pale, yellow, black, shadowMaterial});
       const matMap = label('GOSTBUSTERS', 1024, 256, '#173963', '#d6b64e', 'MAKE IT A MOVIE NIGHT');
       sheet(0, 0.009, 7.12, 2.75, 1.3, basic(matMap), 0, -Math.PI / 2);
 
@@ -591,6 +1095,9 @@
     }
 
     function stopImages() {
+      clearTimeout(uploadTimer);
+      uploadTimer = null;
+      nearbyCovers = null;
       imageJobs.length = 0;
       for (const image of imageLoads) {
         image.onload = image.onerror = null;
@@ -617,7 +1124,15 @@
     function drawFallback(ctx, movie, x, y, w, h) {
       ctx.save();
       ctx.translate(x, y);
-      ctx.fillStyle = '#193e6b'; ctx.fillRect(0, 0, w, h);
+      const ink = ['#123a59', '#45253c', '#7d332a', '#285853', '#311658', '#966126', '#41445c'];
+      const seed = [...movie.title].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
+      const shade = ctx.createLinearGradient(0, 0, w, h);
+      shade.addColorStop(0, ink[seed % ink.length]);
+      shade.addColorStop(0.75, '#10162b');
+      shade.addColorStop(1, ink[(seed >>> 5) % ink.length]);
+      ctx.fillStyle = shade; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fff2c615';
+      ctx.beginPath(); ctx.arc(w * 0.78, h * 0.48, w * 0.57, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#efd05b'; ctx.fillRect(0, 0, w, h * 0.075);
       ctx.fillStyle = '#15366a'; ctx.font = '900 ' + Math.round(w * 0.065) + 'px Arial';
       ctx.fillText('GOSTBUSTERS', w * 0.08, h * 0.052, w * 0.84);
@@ -640,8 +1155,8 @@
       ctx.restore();
     }
 
-    function pumpImages(currentRevision, cellW, cellH) {
-      if (destroyed || currentRevision !== revision) return;
+    function pumpImages(currentRevision) {
+      if (destroyed || !active || !inViewport || document.hidden || currentRevision !== revision) return;
       while (imageLoads.size < MAX_IMAGE_LOADS && imageJobs.length) {
         const job = imageJobs.shift();
         const image = new Image();
@@ -652,19 +1167,31 @@
           imageLoads.delete(image);
           image.onload = image.onerror = null;
           image.removeAttribute('src');
-          if (!destroyed && currentRevision === revision) pumpImages(currentRevision, cellW, cellH);
+          if (!destroyed && currentRevision === revision) pumpImages(currentRevision);
         };
         image.onload = () => {
           if (!destroyed && currentRevision === revision && atlasContext && image.naturalWidth && image.naturalHeight) {
             try {
-              const x = (job.index % 6) * cellW;
-              const y = Math.floor(job.index / 6) * cellH;
+              const [x,y,cellW,cellH] = job.rect;
               const scale = Math.min((cellW - 4) / image.naturalWidth, (cellH - 4) / image.naturalHeight);
               const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
               atlasContext.fillStyle = '#162c45'; atlasContext.fillRect(x, y, cellW, cellH);
               atlasContext.drawImage(image, x + (cellW - w) / 2, y + (cellH - h) / 2, w, h);
-              atlasDirty = true;
-              invalidate();
+              // Bounded CPU-side thumbnails keep previous jackets on adjacent
+              // shelves when turning a page. Full poster images are released.
+              if (!thumbnails.has(job.url)) {
+                const thumb = document.createElement('canvas');
+                thumb.width=84; thumb.height=126;
+                thumb.getContext('2d').drawImage(atlas.image,x,y,cellW,cellH,0,0,84,126);
+                if (thumbnails.size >= MAX_CASES) thumbnails.delete(thumbnails.keys().next().value);
+                thumbnails.set(job.url,thumb);
+              }
+              // Amortize full atlas uploads across batches of completed requests.
+              uploadTimer ??= setTimeout(() => {
+                uploadTimer = null;
+                atlasDirty = true;
+                invalidate();
+              }, job.index < BANK ? 68 : 220);
             } catch (_) { /* A provider that blocks CORS keeps its printed title case. */ }
           }
           finish();
@@ -682,40 +1209,90 @@
       ).join('|');
       if (signature === stockSignature) return;
       stockSignature = signature;
+      const sameShelf = next.length && selectedMovies[0]?.id === next[0].id;
+      if (!sameShelf || bank * BANK >= next.length) bank = 0;
+      selectedMovies = next;
+      stockBank();
+    }
+
+    function stockBank() {
       revision++;
       const currentRevision = revision;
       unhighlight();
       disposeDynamic();
-      selectedMovies = next;
-      if (!next.length) { invalidate(); return; }
+      layoutShelf();
+      const start = bank * BANK;
+      const next = selectedMovies.slice(start).concat(selectedMovies.slice(0, start));
+      if (!next.length) {
+        invalidate();
+        return;
+      }
 
-      // One bounded atlas and one cover mesh serve all repeated copies. Images
-      // are decoded three at a time, painted into the atlas, then released.
-      const cellW = Math.max(32, Math.min(320, Math.floor(renderer.capabilities.maxTextureSize / 12) * 2));
+      // One atlas. Full-sized covers for the active bank, smaller printed jackets
+      // for the rest. Paging never requests 240 images or retains old atlases.
+      const cellW = Math.min(252, Math.floor(renderer.capabilities.maxTextureSize / 72) * 6);
       const cellH = cellW * 1.5;
-      atlas = texture(cellW * 6, cellH * 4, (ctx) => {
-        atlasContext = ctx;
-        ctx.fillStyle = '#183759'; ctx.fillRect(0, 0, cellW * 6, cellH * 4);
-        next.forEach((movie, index) => drawFallback(ctx, movie,
-          (index % 6) * cellW, Math.floor(index / 6) * cellH, cellW, cellH));
-      }, true);
-      placements = slots.filter(slot => slot.title < next.length);
+      const at = (i) =>
+        i < BANK
+          ? [(i % 6) * cellW, Math.floor(i / 6) * cellH, cellW, cellH]
+          : [
+              (((i - BANK) % 18) * cellW) / 3,
+              cellH * 4 + (Math.floor((i - BANK) / 18) * cellH) / 3,
+              cellW / 3,
+              cellH / 3,
+            ];
+      const atlasWidth = cellW * 6,
+        atlasHeight = cellH * (next.length > BANK ? 8 : 4);
+      atlas = texture(
+        atlasWidth,
+        atlasHeight,
+        (ctx) => {
+          atlasContext = ctx;
+          ctx.fillStyle = '#183759';
+          ctx.fillRect(0, 0, atlasWidth, atlasHeight);
+          next.forEach((movie, index) => {
+            const thumb = thumbnails.get(poster(movie));
+            if (thumb) ctx.drawImage(thumb, ...at(index));
+            else drawFallback(ctx, movie, ...at(index));
+          });
+        },
+        true,
+      );
+      placements = slots.filter((slot) =>
+        slot.focusIndex !== null
+          ? start + slot.focusIndex < next.length
+          : next.length >= BANK || slot.title % BANK < next.length,
+      );
       const bodies = own(new THREE.InstancedMesh(cube, caseBodyMaterial, placements.length), true);
-      const positions = [], normals = [], uv = [], indices = [];
+      const positions = [],
+        normals = [],
+        uv = [],
+        indices = [];
       placements.forEach((slot, index) => {
         transform.position.set(slot.x, slot.y, slot.z);
         transform.rotation.set(0, slot.ry, 0);
         transform.scale.set(slot.w, slot.h, slot.depth);
         transform.updateMatrix();
         bodies.setMatrixAt(index, transform.matrix);
-        const sin = Math.sin(slot.ry), cos = Math.cos(slot.ry);
-        const fw = slot.w * 0.945, fh = slot.h * 0.948, offset = slot.depth / 2 + 0.001;
-        const cellX = slot.title % 6, cellY = Math.floor(slot.title / 6);
-        const u0 = (cellX * cellW + 2) / (cellW * 6);
-        const u1 = ((cellX + 1) * cellW - 2) / (cellW * 6);
-        const v0 = 1 - ((cellY + 1) * cellH - 2) / (cellH * 4);
-        const v1 = 1 - (cellY * cellH + 2) / (cellH * 4);
-        [[-fw / 2, -fh / 2], [fw / 2, -fh / 2], [fw / 2, fh / 2], [-fw / 2, fh / 2]].forEach(([x, y]) => {
+        const sin = Math.sin(slot.ry),
+          cos = Math.cos(slot.ry);
+        const fw = slot.w * 0.945,
+          fh = slot.h * 0.948,
+          offset = slot.depth / 2 + 0.001;
+        const cell = slot.focusIndex ?? slot.title % next.length;
+        slot.cell = cell;
+        slot.movie = next[cell];
+        const [cx, cy, cw, ch] = at(cell);
+        const u0 = (cx + 2) / atlasWidth,
+          u1 = (cx + cw - 2) / atlasWidth;
+        const v0 = 1 - (cy + ch - 2) / atlasHeight,
+          v1 = 1 - (cy + 2) / atlasHeight;
+        [
+          [-fw / 2, -fh / 2],
+          [fw / 2, -fh / 2],
+          [fw / 2, fh / 2],
+          [-fw / 2, fh / 2],
+        ].forEach(([x, y]) => {
           positions.push(slot.x + cos * x + sin * offset, slot.y + y, slot.z - sin * x + cos * offset);
           normals.push(sin, 0, cos);
         });
@@ -724,24 +1301,67 @@
         indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
       });
       bodies.instanceMatrix.needsUpdate = true;
-      bodies.computeBoundingBox(); bodies.computeBoundingSphere();
+      bodies.computeBoundingBox();
+      bodies.computeBoundingSphere();
       stock.add(bodies);
       const geometry = own(new THREE.BufferGeometry(), true);
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
       geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geometry.setIndex(indices);
-      geometry.computeBoundingBox(); geometry.computeBoundingSphere();
-      coverMesh = new THREE.Mesh(geometry, own(new THREE.MeshBasicMaterial({
-        map: atlas, color: '#f4f1e9', toneMapped: false,
-      }), true));
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+      coverMesh = new THREE.Mesh(
+        geometry,
+        own(
+          new THREE.MeshBasicMaterial({
+            map: atlas,
+            color: '#f4f1e9',
+            toneMapped: false,
+          }),
+          true,
+        ),
+      );
       coverMesh.name = 'GOSTBUSTERS real movie covers';
       stock.add(coverMesh);
-      next.forEach((movie, index) => {
-        const url = poster(movie);
-        if (url) imageJobs.push({ index, url });
-      });
-      pumpImages(currentRevision, cellW, cellH);
+      const queued = new Set();
+      const enqueue = (index) => {
+        if (queued.has(index)) return;
+        queued.add(index);
+        const url = poster(next[index]);
+        if (url && (index < BANK || !thumbnails.has(url))) imageJobs.push({ index, url, rect: at(index) });
+      };
+      for (let i = 0; i < Math.min(BANK, next.length - start); i++) enqueue(i);
+      nearbyCovers = () => {
+        // Only ask for surrounding art visible in the chosen view. Priority
+        // scales with projected size, so the nearby racks fill in first.
+        if (!navigator.connection?.saveData) {
+          const view = views[viewIndex],
+            probe = camera.clone();
+          probe.position.set(...view.position);
+          probe.lookAt(...view.target);
+          probe.updateMatrixWorld();
+          const point = new THREE.Vector3();
+          const ranking = new Map();
+          for (const slot of placements) {
+            if (slot.cell < BANK) continue;
+            const dx = probe.position.x - slot.x,
+              dz = probe.position.z - slot.z;
+            const facing = dx * Math.sin(slot.ry) + dz * Math.cos(slot.ry);
+            if (facing <= 0) continue;
+            point.set(slot.x, slot.y, slot.z).project(probe);
+            if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || point.z > 1 || point.z < 0) continue;
+            const size = (slot.w * slot.h * facing) / Math.hypot(dx, dz) ** 3;
+            ranking.set(slot.cell, Math.max(size, ranking.get(slot.cell) || 0));
+          }
+          [...ranking]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 48)
+            .forEach(([index]) => enqueue(index));
+        }
+        pumpImages(currentRevision);
+      };
+      nearbyCovers();
       scene.updateMatrixWorld(true);
       invalidate();
     }
@@ -801,6 +1421,12 @@
       camera.aspect = width / height;
       camera.fov = width < 640 ? 70 : 61;
       camera.updateProjectionMatrix();
+      layoutShelf();
+      if (viewIndex === 1) {
+        finishTransition();
+        camera.position.set(...views[1].position);
+        camera.lookAt(target);
+      }
       invalidate();
     }
 
@@ -828,6 +1454,8 @@
       next = ((Math.trunc(next) % views.length) + views.length) % views.length;
       const view = views[next];
       viewIndex = next;
+      nearbyCovers?.();
+      layoutShelf();
       unhighlight();
       const destination = new THREE.Vector3(...view.position);
       const destinationTarget = new THREE.Vector3(...view.target);
@@ -867,7 +1495,7 @@
       }
       const placementIndex = Math.floor(hit.faceIndex / 2);
       const slot = placements[placementIndex];
-      const movie = slot && selectedMovies[slot.title];
+      const movie = slot?.movie;
       return movie ? { placementIndex, slot, movie } : null;
     }
 
@@ -915,9 +1543,11 @@
       for (const remove of listeners) remove();
       listeners.length = 0;
       for (const resource of resources) resource.dispose();
+      clerk?.userData.dispose?.();
       resources.clear(); dynamicResources.clear();
       batches.clear(); occluders.length = 0; slots.length = 0;
       placements = []; selectedMovies = []; coverMesh = null;
+      thumbnails.clear();
       atlasContext = null; atlas = null;
       scene.clear();
       renderer.dispose();
@@ -945,7 +1575,7 @@
     listen(canvas, 'pointercancel', () => { pointerDown = null; });
     listen(document, 'visibilitychange', () => {
       if (document.hidden) { finishTransition(); cancelAnimationFrame(frame); frame = 0; }
-      else invalidate();
+      else { pumpImages(revision); invalidate(); }
     });
     listen(reducedMotion, 'change', () => {
       if (reducedMotion.matches) { finishTransition(); invalidate(); }
@@ -953,6 +1583,7 @@
     listen(canvas, 'webglcontextlost', event => {
       event.preventDefault();
       contextAvailable = false;
+      layoutShelf();
       finishTransition(); unhighlight();
       cancelAnimationFrame(frame); frame = 0;
       shell.classList.add('is-unavailable');
@@ -962,6 +1593,7 @@
     });
     listen(canvas, 'webglcontextrestored', () => {
       contextAvailable = true;
+      layoutShelf();
       shell.classList.remove('is-unavailable');
       heading.lastElementChild.textContent = 'Inside GOSTBUSTERS.';
       caption.textContent = 'Pick a cover to see the movie.';
@@ -972,6 +1604,20 @@
 
     try {
       buildRoom();
+      // Optional private character. A missing local asset must not prevent store access.
+      if (window.gmApi && location.hostname === '127.0.0.1' && window.gmClerk?.load) {
+        Promise.resolve().then(() => window.gmClerk.load(THREE)).then(group => {
+          if (!group) return;
+          if (destroyed) { group.userData.dispose?.(); return; }
+          clerk = group;
+          group.position.set(4.2, 0, 3.04);
+          group.rotation.y = -1.09;
+          const rim = new THREE.PointLight('#ffd18c', 4.5, 2.25);
+          rim.position.set(5.08, 2.3, 2.61);
+          scene.add(group, rim);
+          invalidate();
+        }).catch(() => {});
+      }
       camera.position.set(...views[0].position);
       target.set(...views[0].target);
       camera.lookAt(target);
@@ -983,7 +1629,7 @@
         visibilityObserver = new IntersectionObserver(entries => {
           inViewport = entries[0]?.isIntersecting !== false;
           if (!inViewport) { finishTransition(); cancelAnimationFrame(frame); frame = 0; }
-          else invalidate();
+          else { pumpImages(revision); invalidate(); }
         }, { rootMargin: '80px' });
         visibilityObserver.observe(stage);
       }
@@ -1004,7 +1650,7 @@
         if (!active) {
           finishTransition(); unhighlight();
           cancelAnimationFrame(frame); frame = 0;
-        } else { resize(); invalidate(); }
+        } else { resize(); pumpImages(revision); invalidate(); }
       },
       destroy,
     };

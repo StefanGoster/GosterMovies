@@ -1,6 +1,6 @@
 # GosterMovies on a Windows PC
 
-Double-click **GosterMovies.cmd** to start or reuse the local host and open [GosterMovies](http://127.0.0.1:8080/). The PC must be awake. The launcher starts a background Node process on demand. It does not install a Windows service. After a restart, use the launcher again.
+Open **GosterMovies** from Windows Start or visit [the PC host](http://127.0.0.1:8080/). To install the per-user launcher and start the host automatically at sign-in, run `./tools/install-shortcuts.ps1 -StartAtSignIn` in PowerShell after installation with Chrome and the dev dependencies available. It generates the icon from the existing brand mark and compiles a small Windows launcher. The host runs while the PC is awake and starts no torrents on sign-in. Remove the background shortcut from the user's Startup folder to opt out. **GosterMovies.cmd** is still available.
 
 ## Watch
 
@@ -9,7 +9,7 @@ Double-click **GosterMovies.cmd** to start or reuse the local host and open [Gos
 - Use **Source** to switch. Checked options include the latest check time. The player can retry a failed native stream through FFmpeg and try alternate sources. It asks before restarting a different or uncertain edition. A title with no eligible source remains unavailable.
 - English is the initial preference when present. **Audio** changes the actual selected track. Resume remembers the selected language for that title or episode. Matching UTF-8 WebVTT and SRT sidecars up to 1 MiB are available on demand. Embedded and image-based subtitles are outside this version.
 - Seek on the timeline, use **J / K / L** to go back, pause or go forward, and use **Stop** to release the stream. Continue Watching requires elapsed playback. The four manual viewing states remain independent.
-- Direct peer connections expose your address and the requested torrent hash to other participants. Only use media you have permission to access. Source queries send the requested IMDb ID and episode to configured providers when you press Play. Browsing and list sync do not initiate discovery.
+- Direct peer connections expose your address and the requested torrent hash to other participants. Only use media you have permission to access. Source queries send the requested IMDb ID and episode to configured providers when you press Play or Prepare. Browsing and list sync do not initiate discovery.
 
 ## Install another copy
 
@@ -46,15 +46,31 @@ Each `addons` entry needs a name and an HTTPS `baseUrl`. Direct media URLs from 
 
 The PC grants a session cookie on local launch and limits the app to 127.0.0.1 by default. This assumes a trusted PC. Other local users and applications can visit the local site. Optional second-device access uses a `tls` object in the private config with `host` (certificate hostname), `bind` (private interface address), numeric `port`, absolute `cert` and `key` file paths and a random `password` of at least 24 characters. Use a certificate trusted by the device and sign in as `goster`. Keep the engine port private. Never expose that port or the PC library to the internet.
 
+### Prepare, resume and recover
+
+**Prepare movie** or **Prepare episode** fetches the selected file. The background checkbox allows a job to continue for up to four hours after closing the tab while the host is awake. Otherwise the tab renews a short lease. Starting another preparation or pressing Play stops the old preparation. The **Cache & updates** menu shows selected-file progress, pending reservations, estimated wait when measured, retention and cancellation. **Clear cache** skips pinned files. Change retention from the default 30 days or keep until space is needed. Preparation never writes watch history.
+
+The host keeps up to **30,000,000,000 bytes** of media under `%USERPROFILE%\GosterMovies-Cache`, with a 2 GiB disk reserve. A single writer accounts for unfinished blocks before committing them. It prunes expired files and evicts unpinned, completed and older entries first under pressure. An oversize release can only be partially prepared. A partial cache still needs the source. Progress, selections, notes and identity live separately in the private archive. Browser buffer seconds and cache bytes are different measurements. A large cache cannot guarantee playback without stalls.
+
+TorrServer's piece cache remains in RAM. This build retains verified ranges of the selected file separately because the engine's temporary piece lifecycle does not provide the required restart and global quota contract. File identity includes the verified torrent and selected file or an exact HTTP resource with a strong ETag. Reads check block digests. HTTP streams without validators can play without resumable caching. Complete files can be played with the source offline. Native streaming mirrors a bounded window. FFmpeg and progressive paths use the range cache directly.
+
+The default automatic chain allows five distinct checks within 95 seconds, with 20 seconds per automatic source. The optional private config object `playback` accepts `attempts` (1–8), `attemptMs` (1000–45000) and `budgetMs` (5000–180000). Manual single-source opens have more startup time within the total limit. Source lists expire in two minutes or sooner on failure. Health and stage traces are bounded private files. Ranking uses observed startup, delivery relative to bitrate, previous starts, stalls, available peer data, device support and cache availability. A quality hint or seed count never certifies a release. Stop or Back cancels recovery. After retries, choose **Source** to force a fresh check of a specific release.
+
+**Continue Watching** prefers the previous exact episode and release. Track numbers are resolved again when changing files. A matching torrent/file identity or corroborated byte samples can avoid decoding. Length plus head and tail digests are sampled evidence, not a whole-file checksum. For other releases, local FFmpeg checks several recent visual anchors within a bounded region and rejects weak or ambiguous matches. Private compact hashes and scene-specific mappings are separate from the catalog. No frame images or audio clips are stored. Older progress may have no anchors. **Keep my place** leaves progress untouched. **Use approximate time** or **Start over** requires a choice. Progress changes only after playback.
+
+### PC application updates
+
+Use **Cache & updates → Check for updates**. The local host also checks the trusted repository at launch and every six hours. **Update and restart** waits for an idle player. Automatic application is an explicit preference. Only a verified descendant on upstream main can advance this build. A feature branch ahead of main stays installed. Diverged work needs integration. The updater stages and tests an immutable commit, checks dependencies and pinned engines, validates compatibility on a copy, takes a private snapshot, checks restarted assets and rolls back on failure. Avoid editing the checkout mid-update. Local changes block replacement. This is independent of refreshing a provider.
+
 ### Buffering and cleanup
 
 One session owns one torrent engine. The guard sets a **512 MiB engine job limit** separate from a **96 MiB torrent piece cache**. In-flight pieces may briefly exceed the piece target. The browser, Node and FFmpeg have their own memory usage. TorrServer starts with disk storage, preload and uploading disabled. Its admin API uses fresh credentials on loopback. A local process knowing the engine port and torrent hash may still read the upstream stream. The browser gets only short-lived broker routes.
 
 Compatible single-track MP4 streams support direct range requests. Multi-track Matroska can use native HLS. The FFmpeg path copies video, preserves compatible AAC and converts incompatible audio to stereo AAC. FFmpeg pushes transport segments into an in-memory HTTP endpoint with backpressure and a 96 MiB per-segment limit. The fallback uses nominal six-second segments, so long or irregular keyframe intervals can affect seeking. There is no video transcoding profile.
 
-Media responses use `no-store`. Stop, failure or a lost heartbeat for 45 seconds releases the session. The player also stops after a long pause. Windows closes the engine job on broker exit. Startup removes abandoned engine session directories. The `.runtime` folder retains executables and GStreamer libraries. Preferences and progress remain private. No movie directory is created. These application settings do not control Windows paging.
+Media responses use `no-store`. Stop, failure or a lost heartbeat for 45 seconds releases the session. The player also stops after a long pause. Windows closes the engine job on broker exit. Startup removes abandoned engine session directories. The `.runtime` folder retains executables and GStreamer libraries. Preferences and progress remain private. The separate managed cache survives ordinary stops. These application settings do not control Windows paging.
 
-## PC baseline verification on December 16, 2026
+## Historical PC baseline before persistent caching
 
 The results in this section came with the working PC implementation at commit `ed5c4ca95a0755637fd2c75da451f4ad237eba09`. They describe that Windows baseline; the later interface merge still needs the final local checks in [UI-HANDOFF.md](UI-HANDOFF.md).
 
@@ -86,4 +102,4 @@ The cloud browser had WebGL disabled, so the accessible store shelves were check
 
 The final source pass ran `npm test`: **52 tests, 47 passed, 0 failed, 5 expected platform-dependent skips**. Host integration checks include the added store stylesheet, original brand SVG routes, and the correct SVG MIME type. The eight focused store checks include exact era boundaries and restoring a selected case after the shelves are re-rendered. Preview checks exercised compact desktop and TV presentation, the 1990–1994 shelf, title details, Take home, receipt confirmation, and keyboard focus returning to the saved case. The primary action's dark-blue background and readable cream text were checked after the final cascade fix. Verified full title metadata retains an already-resolved canonical ID and its curated year/description.
 
-Actual GPU rendering and a physical controller still need the PC acceptance pass; the cloud preview has WebGL disabled. The source-health/failover work, safe updater, explicit preparation, and managed **30 GB persistent disk cache** are requested follow-up implementation work in [PLAYBACK-RELIABILITY.md](PLAYBACK-RELIABILITY.md), not features validated by this interface test run. The earlier Windows and integrated-interface results remain separate checkpoints above.
+The [reliability requirements](PLAYBACK-RELIABILITY.md) supersede the old removal-on-Stop behavior. Use `npm test`, `npm run test:pc`, `npm run test:sync`, `npm run test:prepare`, `npm run test:pad` and `npm run test:discovery` for isolated regressions. Install Chrome, FFmpeg, Node dependencies and the Windows engine first. These tests do not establish current third-party availability.

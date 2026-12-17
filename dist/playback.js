@@ -45,6 +45,7 @@
 
   function details(movie, refreshOnly = false) {
     const series = movie.type === 'series';
+    $('detailPrepare').textContent = series ? 'Prepare episode' : 'Prepare movie';
     const saved = recent.get(movie.id);
     if (!refreshOnly) editedEpisode = false;
     if (!editedEpisode) {
@@ -148,6 +149,7 @@
   }
 
   function confirmation(visible) {
+    $('playerApproximate').hidden = true;
     dialog.classList.toggle('confirming', visible);
     dialog.querySelector('.player-controls').inert = visible;
   }
@@ -211,6 +213,78 @@
     wake();
   }
 
+  function secondsAhead() {
+    for (let i = 0; i < video.buffered.length; i++)
+      if (video.currentTime >= video.buffered.start(i) && video.currentTime <= video.buffered.end(i))
+        return Math.max(0, video.buffered.end(i) - video.currentTime);
+    return 0;
+  }
+  function report(state, event, code) {
+    if (state !== current || !state.session) return;
+    const q = video.getVideoPlaybackQuality();
+    const payload = {
+      session: state.session.session,
+      event,
+      code,
+      frames: q.totalVideoFrames,
+      dropped: q.droppedVideoFrames,
+      startMs: Math.round(performance.now() - state.started),
+      buffer: secondsAhead(),
+    };
+    return api('event', payload).catch(() => {});
+  }
+  function canvas(w, h) {
+    const node = document.createElement('canvas');
+    node.width = w;
+    node.height = h;
+    const context = node.getContext('2d', { willReadFrequently: true });
+    context.imageSmoothingQuality = 'high';
+    return context;
+  }
+  function captureAnchor(s) {
+    if (s.noCapture || video.paused || video.ended || video.seeking) return;
+    const t = s.progress;
+    if (t < s.lastCapture || t > s.lastCapture + 3) s.frames = [];
+    if (t >= s.lastCapture && t - s.lastCapture < 1.5) return;
+    try {
+      s.lastCapture = t;
+      const mid = (s.mid ??= canvas(64, 48)),
+        tiny = (s.tiny ??= canvas(16, 12));
+      mid.drawImage(video, 0, 0, 64, 48);
+      tiny.drawImage(mid.canvas, 0, 0, 16, 12);
+      const pixels = tiny.getImageData(0, 0, 16, 12).data;
+      const v = [];
+      for (let i = 0; i < pixels.length; i += 4)
+        v.push(Math.round(0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]));
+      s.frames.push({ t, v });
+      if (s.frames.length > 8) s.frames.shift();
+    } catch {
+      s.noCapture = true;
+    }
+  }
+  let preparing;
+  function leavePreparation() {
+    if (!preparing) return;
+    clearInterval(preparing.timer);
+    if (!preparing.background) api('cancel', { request: preparing.request }).catch(() => {});
+    preparing = null;
+  }
+  function monitor(state) {
+    let polling = false;
+    state.poll = setInterval(async () => {
+      if (polling || current !== state || state.session) return;
+      polling = true;
+      try {
+        const task = await api('activity', null, state.controller.signal);
+        if (current === state && !state.session && task.stage)
+          status.textContent =
+            (task.n ? 'Source ' + task.n + ' of ' + task.limit + ' · ' : '') + task.stage + '…';
+      } catch {
+      } finally {
+        polling = false;
+      }
+    }, 800);
+  }
   // Serialize saves per session so each revision acknowledges a single playhead update.
   function beat(session) {
     session.pending = session.pending
@@ -218,9 +292,17 @@
         const body = { session: session.session };
         const position = session.progress;
         if (position > 0 && position !== session.saved && !session.conflict) {
-          Object.assign(body, { position, revision: session.revision });
+          Object.assign(body, { position, revision: session.revision, frames: session.frames });
         }
         const result = await api('heartbeat', body);
+        if (current?.session === session && current.ready) {
+          const t = result.buffer;
+          $('playerBuffer').textContent = describe([
+            Math.floor(secondsAhead()) + 's buffered',
+            t?.cacheable ? Math.floor(t.bytes / 1e6) + ' MB cached' : '',
+            t?.warning,
+          ]);
+        }
         session.failures = 0;
         if (body.position) {
           session.saved = position;
@@ -247,17 +329,27 @@
 
   function release(state, replacing = false, leaving = false) {
     clearTimeout(state.timeout);
+    clearInterval(state.poll);
     state.controller.abort();
     const session = state.session;
-    if (!session) return cleanup;
+    if (!session) {
+      if (state.opening)
+        cleanup = Promise.all([cleanup, api('cancel', { request: state.id }).catch(() => {})]);
+      return cleanup;
+    }
     clearInterval(session.timer);
+    clearInterval(session.watchdog);
     if (state.ready && !video.paused && !video.ended) captureProgress(session);
     video.pause();
     const player = state.player;
     // Submit the final keepalive before page teardown. A subsequent .then may never run.
     const final = { session: session.session };
     if (session.progress && !session.conflict)
-      Object.assign(final, { position: session.progress, revision: session.revision });
+      Object.assign(final, {
+        position: session.progress,
+        revision: session.revision,
+        frames: session.frames,
+      });
     cleanup = Promise.all([
       player?.destroy().catch(() => {}),
       (leaving
@@ -294,19 +386,32 @@
 
   function recover(state, message) {
     if (state !== current || !state.session) return;
+    if (state.recovering) return;
+    state.recovering = true;
+    const code = /stall/i.test(message)
+      ? 'STALL'
+      : /decode|browser/i.test(message)
+        ? 'DECODE'
+        : /quality/i.test(message)
+          ? 'QUALITY'
+          : 'LOAD';
+    const event = report(state, 'failure', code);
+    state.session.pending = Promise.all([state.session.pending, event]);
+    if (state.session.remaining <= 0 && !state.sustained) return fail(state, message);
     if (state.session.transport === 'native' && !state.bridge) {
       return start(state.request, {
         key: state.session.key,
         audio: state.session.selectedAudio,
         bridge: true,
+        recover: true,
         exclude: state.exclude,
       });
     }
     const exclude = [...state.exclude, state.session.key];
-    if (exclude.length >= 3) return fail(state, message);
+
     const remaining = state.sources.filter((item) => !item.manual && !exclude.includes(item.key));
     if (!remaining.length) return fail(state, message);
-    start(state.request, { exclude });
+    start(state.request, { exclude, recover: true });
   }
 
   // A seek or a paused video never creates progress. Record only time actually played.
@@ -320,6 +425,7 @@
         video.currentTime <= played.end(i) + 0.1
       ) {
         session.progress = Math.min(video.currentTime, session.duration);
+        captureAnchor(session);
         break;
       }
     }
@@ -343,9 +449,35 @@
     on('resize', check);
     on('timeupdate', () => {
       timeline();
-      if (!video.paused) captureProgress(session);
+      if (!video.paused) {
+        captureProgress(session);
+        if (session.progress && !state.first) {
+          state.first = performance.now();
+          report(state, 'first');
+        }
+        if (
+          !state.sustained &&
+          state.first &&
+          performance.now() - state.first > 8000 &&
+          video.played.length &&
+          Array.from(
+            { length: video.played.length },
+            (_, i) => video.played.end(i) - video.played.start(i),
+          ).some((d) => d >= 6)
+        ) {
+          state.sustained = true;
+          report(state, 'sustained');
+        }
+      }
+    });
+    on('seeking', () => {
+      session.frames = [];
+      session.lastCapture = undefined;
+      report(state, 'seek');
     });
     on('waiting', () => {
+      if (video.paused) return;
+      if (state.first && !video.seeking) report(state, 'stall');
       status.textContent = 'Buffering…';
       clearTimeout(state.timeout);
       state.timeout = setTimeout(() => recover(state, 'The stream stalled. Choose another source.'), 25000);
@@ -373,6 +505,20 @@
       dialog.close();
     });
     on('error', () => recover(state, 'This browser couldn’t play that source.'));
+    // MSE can lose the playback clock while reporting a full buffer and no
+    // waiting event. Do not restart on a deliberate pause or a hidden tab.
+    let tick = performance.now(),
+      lastFrame = -1;
+    session.watchdog = setInterval(() => {
+      const now = performance.now();
+      const frames = video.getVideoPlaybackQuality().totalVideoFrames;
+      if (!state.ready || video.paused || video.ended || document.hidden || frames !== lastFrame) {
+        tick = now;
+        lastFrame = frames;
+      } else if (now - tick > 16000 && now - state.started > 20000) {
+        recover(state, secondsAhead() > 4 ? 'The browser decoder stopped.' : 'The stream stalled.');
+      }
+    }, 1500);
     session.timer = setInterval(() => {
       if (!session.sending) {
         session.sending = true;
@@ -432,6 +578,7 @@
     track(state);
     await player.load(mediaURL(session.url), session.position || 0, session.mime);
     check();
+    report(state, 'loaded');
     sourceList(state);
     const options = session.audio.map(
       (item, i) => new Option(item.label || item.language || 'Track ' + (i + 1), item.id),
@@ -462,6 +609,8 @@
     const previous = old?.session?.session;
     if (previous && old.bridge && old.session.key === choice.key) choice.bridge = true;
     const state = {
+      id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
+      started: performance.now(),
       request,
       controller: new AbortController(),
       sources: old?.sources || [],
@@ -476,7 +625,11 @@
     }
     if (state.language && choice.audio === undefined) choice.language = state.language;
     const position =
-      previous && !choice.restart ? (old.ready ? video.currentTime : old.session.position) : undefined;
+      previous && !choice.restart
+        ? choice.audio != null && !choice.recover && old.ready && !video.seeking
+          ? video.currentTime
+          : old.session.progress
+        : undefined;
     const signal = state.controller.signal;
     if (old) release(old, true);
     if (!dialog.open) dialog.showModal();
@@ -485,6 +638,7 @@
       : state.exclude.length
         ? 'Trying another source…'
         : 'Checking sources…';
+    $('playerBuffer').textContent = '';
     quality.value = request.quality;
     source.replaceChildren();
     $('playerInfo').textContent = describe([
@@ -496,37 +650,51 @@
     try {
       const [shaka, caps] = await Promise.all([shakaLibrary(), capabilities(), cleanup]);
       signal.throwIfAborted();
-      const body = { ...request, capabilities: caps };
-      if (!previous || renewed || request.quality !== old.request.quality) {
-        const result = await api('discover', body, signal);
-        signal.throwIfAborted();
-        state.sources = result.sources;
-        if (!state.sources.length)
-          throw new Error(
-            result.message || 'No matching source for this title and quality. Check your source settings.',
-          );
-      }
-      status.textContent = 'Checking the video and audio…';
-      const session = await api('play', { ...body, ...choice, position, previous }, signal);
+      const body = { ...request, capabilities: caps, request: state.id };
+      state.opening = true;
+      monitor(state);
+      const session = await api(
+        choice.preparing ? 'prepare' : 'play',
+        { ...body, ...choice, position, previous },
+        signal,
+      );
+      state.opening = false;
+      clearInterval(state.poll);
       if (signal.aborted) return api('stop', { session: session.session }).catch(() => {});
+      if (choice.preparing) {
+        current = null;
+        dialog.close();
+        leavePreparation();
+        preparing = { ...session, request: state.id };
+        if (!session.background)
+          preparing.timer = setInterval(() => {
+            api('heartbeat', { session: session.session }).catch(() => {
+              if (preparing?.session === session.session) leavePreparation();
+            });
+          }, 12000);
+        window.gmSettings.open();
+        return;
+      }
+      state.exclude = session.excluded || [];
       state.sources = session.sources || state.sources;
-      state.session = Object.assign(session, { pending: Promise.resolve(), failures: 0 });
+      state.session = Object.assign(session, { pending: Promise.resolve(), failures: 0, frames: [] });
       await attach(state, shaka);
     } catch (error) {
+      state.opening = false;
       if (previous && !state.session) api('stop', { session: previous }).catch(() => {});
       if (state !== current || signal.aborted) return;
       if (state.session) return recover(state, 'The player could not load this source. Try another.');
       if (error.sources) state.sources = error.sources;
-      state.restartRequired = error.restartRequired;
+
       fail(state, error.message || 'Couldn’t reach the PC. Check the host and retry.');
       if (error.restartRequired && error.restartKey) {
         source.value = error.restartKey;
-        chooseSource();
+        askTimeline(state, error.restartKey);
       }
     }
   }
 
-  function play(movie, custom = false) {
+  function play(movie, custom = false, prepare = false) {
     if (dialog.open) return;
     const saved = recent.get(movie.id);
     const request = {
@@ -540,42 +708,31 @@
       request.episode = custom ? +episode.value : saved?.episode || 1;
     }
     $('playerTitle').textContent = movie.title;
-    start(request);
+    start(request, prepare ? { preparing: true, background: $('prepareBackground').checked } : {});
   }
 
   function chooseSource() {
-    const state = current;
     const key = source.value || undefined;
-    const old = state.session;
-    const selected = state.sources.find((item) => item.key === key);
-    const saved = recent.get(state.request.id);
-    const cut = old?.cut || (saved && sameEpisode(saved, state.request) ? saved.cut : null);
-    if (
-      selected &&
-      (state.restartRequired || (cut && cut !== selected.cut) || selected.manual || (old && !cut))
-    ) {
-      const wasPlaying = !video.paused;
-      video.pause();
-      confirmation(true);
-      status.textContent = selected.label + ' may have a different cut. Start it from the beginning?';
-      $('playerRetry').hidden = $('playerKeep').hidden = false;
-      $('playerRetry').textContent = 'Start over';
-      $('playerRetry').onclick = () => start(state.request, { key, restart: true });
-      $('playerKeep').textContent = old ? 'Keep watching' : 'Cancel';
-      $('playerKeep').onclick = () => {
-        confirmation(false);
-        $('playerRetry').hidden = $('playerKeep').hidden = true;
-        status.textContent = old ? '' : 'Choose a source.';
-        source.value = old?.key || '';
-        source.focus();
-        if (wasPlaying) toggle();
-      };
-      $('playerKeep').focus();
-      return;
-    }
-    start(state.request, { key });
+    start(current.request, { key });
   }
-
+  function askTimeline(state, key) {
+    const label = state.sources.find((item) => item.key === key)?.label || 'This source';
+    confirmation(true);
+    status.textContent = label + ' · We couldn’t match your last scene. Your saved position is safe.';
+    $('playerRetry').hidden = $('playerKeep').hidden = $('playerApproximate').hidden = false;
+    $('playerRetry').textContent = 'Start over';
+    $('playerRetry').onclick = () => start(state.request, { key, restart: true });
+    $('playerApproximate').onclick = () => start(state.request, { key, approximate: true });
+    $('playerKeep').textContent = 'Keep my place';
+    $('playerKeep').onclick = () => {
+      confirmation(false);
+      $('playerRetry').hidden = $('playerKeep').hidden = true;
+      status.textContent = 'Choose another source or close the player.';
+      source.value = '';
+      source.focus();
+    };
+    $('playerKeep').focus();
+  }
   async function chooseSubtitle() {
     const state = current;
     const url = captions.value;
@@ -612,12 +769,17 @@
       if (!dialog.open) refresh();
     });
     window.addEventListener('pagehide', (event) => {
+      leavePreparation();
       stop(event);
       if (dialog.open) dialog.close();
     });
     $('detailPlay').onclick = () => {
       if (detailMovie.type === 'series' && (!season.reportValidity() || !episode.reportValidity())) return;
       play(detailMovie, true);
+    };
+    $('detailPrepare').onclick = () => {
+      if (detailMovie.type === 'series' && (!season.reportValidity() || !episode.reportValidity())) return;
+      play(detailMovie, true, true);
     };
     season.oninput = episode.oninput = () => {
       editedEpisode = true;

@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { createUpdater } from './updates.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
@@ -8,6 +10,7 @@ import { resolve, join } from 'node:path';
 import { broker } from './broker.mjs';
 import { library } from './library.mjs';
 import { cleanupEngines } from './engine.mjs';
+import { createSearch, searchCatalog } from './discovery.mjs';
 import { fetchArtwork } from './artwork.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -22,7 +25,19 @@ const allowed = new Set([
   'styles.css',
   'playback.js',
   'playback.css',
+  'pc-settings.css',
+  'title-extras.js',
+  'clerk.js',
+  'pad-choices.js',
+  'vibe-sky.js',
+  'vibe.js',
+  'vibe.css',
+  'lucky.js',
+  'lucky.css',
+  'pc-settings.js',
   'host.js',
+  'catalog-search.js',
+  'catalog-search.css',
   'catalog.js',
   'discovery.js',
   'discovery-data.js',
@@ -54,7 +69,24 @@ export async function startHost({ directory = join(root, '.private'), port = 808
   config ??= existsSync(settings) ? JSON.parse(readFileSync(settings, 'utf8')) : {};
   await cleanupEngines();
   const db = library(directory);
-  const player = broker(config, db, testing);
+  const catalogSearch = testing?.catalogFetch
+    ? createSearch({ fetchImpl: testing.catalogFetch })
+    : searchCatalog;
+  const local = !testing && port === 8080 && directory === join(root, '.private');
+  const player = broker(config, db, {
+    directory,
+    cacheDirectory: local ? join(homedir(), 'GosterMovies-Cache') : join(directory, 'test-cache'),
+    ...testing,
+  });
+  const updates = createUpdater({
+    directory,
+    enabled: local,
+    busy: () => player.busy,
+    shutdown: async () => {
+      await close();
+      process.exit(0);
+    },
+  });
   const key = randomBytes(32).toString('hex');
   const servers = [];
   async function listen(tls) {
@@ -75,13 +107,14 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     const cookie = 'gm_session=' + key;
     let origin, hostname;
     server.on('request', async (req, res) => {
+      res.setHeader('X-GosterMovies-Build', updates.installed);
       res.setHeader('Cache-Control', 'no-store, private');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; img-src 'self' data: https:; script-src 'self' https://cdn.jsdelivr.net/npm/three@0.180.0/build/; style-src 'self' 'unsafe-inline'; media-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: https://v3-cinemeta.strem.io",
+        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src https://www.youtube-nocookie.com/embed/; img-src 'self' data: https:; script-src 'self' https://cdn.jsdelivr.net/npm/three@0.180.0/build/; style-src 'self' 'unsafe-inline'; media-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: https://v3-cinemeta.strem.io",
       );
       const fail = (code) => res.writeHead(code).end();
       try {
@@ -117,6 +150,12 @@ export async function startHost({ directory = join(root, '.private'), port = 808
             cookie + '; HttpOnly; SameSite=Strict; Path=/' + (remote ? '; Secure' : ''),
           );
         } else if (!authenticated) return fail(401);
+        if (name === 'clerk.glb' && req.method === 'GET' && !remote && !url.search) {
+          const file = join(root, '.runtime', 'clerk.glb');
+          if (!existsSync(file)) return fail(404);
+          res.setHeader('Content-Type', 'model/gltf-binary');
+          return res.end(readFileSync(file));
+        }
         if (allowed.has(name) && req.method === 'GET') {
           const file =
             name === 'vendor/shaka.js'
@@ -124,11 +163,19 @@ export async function startHost({ directory = join(root, '.private'), port = 808
               : join(root, 'dist', name);
           let data = readFileSync(file);
           if (name === 'index.html')
-            data = data.toString().replace('src="host.js"', 'data-pc-host src="host.js"');
+            data = data
+              .toString()
+              .replace('<head>', '<head><meta name="goster-build" content="' + updates.installed + '">')
+              .replace('src="host.js"', 'data-pc-host src="host.js"');
           res.setHeader(
             'Content-Type',
-            (name.endsWith('.html') ? 'text/html' : name.endsWith('.js') ? 'text/javascript' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/css') +
-              '; charset=utf-8',
+            (name.endsWith('.html')
+              ? 'text/html'
+              : name.endsWith('.js')
+                ? 'text/javascript'
+                : name.endsWith('.svg')
+                  ? 'image/svg+xml'
+                  : 'text/css') + '; charset=utf-8',
           );
           return res.end(data);
         }
@@ -137,7 +184,9 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           if (!image || url.search || url.hash || req.url !== '/' + name) return fail(404);
           if (req.method !== 'GET') return fail(405);
           const abort = new AbortController();
-          const disconnected = () => { if (!res.writableFinished) abort.abort(); };
+          const disconnected = () => {
+            if (!res.writableFinished) abort.abort();
+          };
           res.once('close', disconnected);
           try {
             const artwork = await fetchArtwork(image[1], {
@@ -163,16 +212,26 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           )
             return fail(403);
           const path = name.slice(4);
-          if (req.method === 'GET' && !['archive', 'progress', 'catalog'].includes(path)) return fail(405);
+          if (
+            req.method === 'GET' &&
+            !['archive', 'progress', 'catalog', 'cache', 'updates', 'activity'].includes(path)
+          )
+            return fail(405);
           const abort = new AbortController();
           res.once('close', () => {
             if (!res.writableFinished) abort.abort();
           });
-          const result = await player.api(
-            path,
-            req.method === 'GET' ? undefined : await json(req),
-            abort.signal,
-          );
+          const body = req.method === 'GET' ? undefined : await json(req);
+          if (remote && path === 'updates') return fail(403);
+          if (updates.switching && body) return fail(503);
+          const result =
+            path === 'updates'
+              ? body
+                ? await updates.command(body)
+                : updates.status()
+              : path === 'search'
+                ? await catalogSearch(body, abort.signal)
+                : await player.api(path, body, abort.signal);
           if (abort.signal.aborted && result.session) await player.api('stop', { session: result.session });
           res.setHeader('Content-Type', 'application/json');
           return res.end(JSON.stringify(result));
@@ -189,6 +248,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         const { restartRequired, restartKey, sources } = error;
         res.end(
           JSON.stringify({
+            code: status === 422 && typeof error.code === 'string' ? error.code : undefined,
             message: status === 400 ? 'Request failed. Check your selection and try again.' : error.message,
             restartRequired,
             restartKey,
@@ -211,6 +271,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       srv.close();
       srv.closeAllConnections();
     }
+    updates.close();
     await player.close();
   }
   try {

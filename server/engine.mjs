@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -150,6 +150,17 @@ export class Engine {
   }
 
   async #start(signal) {
+    const file = this.#gst ? 'TorrServer-gst-windows-amd64.exe' : 'TorrServer-windows-amd64.exe';
+    const digest = createHash('sha256')
+      .update(await readFile(join(runtime, file)))
+      .digest('hex');
+    if (
+      digest !==
+      (this.#gst
+        ? '608998b91c8e726987ea799d8b943c8c0a2092a83ee7674e5a2484b1a9e2ae82'
+        : 'aaedd084184a25356f2c2b8aaaff411a3106f63919c8ff3203dd4b52a12b3d74')
+    )
+      throw Error('Unexpected engine binary');
     await cleanupEngines();
     const port = await freePort();
     signal.throwIfAborted();
@@ -218,7 +229,7 @@ export class Engine {
     throw Error('TorrServer timed out starting');
   }
 
-  async open({ hash, torrent }, externalSignal) {
+  async open({ hash, torrent }, externalSignal, ready = () => {}) {
     if (this.#starting || this.#closing) throw Error('Engine has already been used');
     const signal = AbortSignal.any([
       this.#controller.signal,
@@ -234,6 +245,7 @@ export class Engine {
       } else link = magnet(hash, this.#trackers, this.#local);
       this.#starting = this.#start(signal);
       await this.#starting;
+      ready();
       let result;
       if (torrent) {
         const body = new FormData();
@@ -285,8 +297,8 @@ export class Engine {
       memoryMiB: this.#budget,
       loadedBytes: s.loaded_size || 0,
       downloaded: s.bytes_read_data || 0,
-      speed: s.download_speed || 0,
-      peers: s.active_peers || 0,
+      speed: s.download_speed ?? null,
+      peers: s.active_peers ?? null,
     };
   }
 

@@ -1,0 +1,363 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
+import { MediaCache, CACHE_QUOTA } from '../server/cache.mjs';
+import { existsSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { sample, seed } from './seed.mjs';
+import { Engine } from '../server/engine.mjs';
+
+function dir(t) {
+  const root = mkdtempSync(join(tmpdir(), 'gm-media-'));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  return root;
+}
+async function fixture(t, settings = {}) {
+  const root = dir(t);
+  const state = { data: Buffer.from('0123456789abcdef'), etag: '"contentA"', requests: [], delay: 0 };
+  const srv = http.createServer(async (req, res) => {
+    const [start, end] = req.headers.range.slice(6).split('-').map(Number);
+    state.requests.push([start, end, req.headers['if-match']]);
+    if (state.delay) await wait(state.delay);
+    if (state.etag) res.setHeader('ETag', state.etag);
+    if (req.headers['if-match'] && req.headers['if-match'] !== state.etag) return res.writeHead(412).end();
+    if (state.redirect) return res.writeHead(302, { location: 'http://127.0.0.1:1/' }).end();
+    const bytes = state.data.subarray(start, end + 1);
+    res.writeHead(206, {
+      'Content-Range': 'bytes ' + (state.wrongRange ? 0 : start) + '-' + end + '/' + state.data.length,
+      'Content-Length': bytes.length,
+      'Accept-Ranges': 'bytes',
+    });
+    res.end(bytes);
+  });
+  srv.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  t.after(() => {
+    srv.closeAllConnections();
+    srv.close();
+  });
+  const media = { id: 'series', season: 1, episode: 2, imdb: 'tt0000001' };
+  const source = { url: 'http://127.0.0.1:' + srv.address().port + '/fixture?private=example' };
+  const args = { media, source, candidate: { key: 'one', cut: '', url: source.url } };
+  function make(opts = settings) {
+    const cache = new MediaCache(root, { quotaBytes: 64, blockBytes: 4, reserveBytes: 0, ...opts });
+    t.after(() => cache.close());
+    return cache;
+  }
+  return { root, state, media, args, make, cache: make() };
+}
+async function get(lease, start, end) {
+  const r = await fetch(lease.source.url, { headers: { Range: 'bytes=' + start + '-' + end } });
+  assert.equal(r.status, 206);
+  return Buffer.from(await r.arrayBuffer());
+}
+function blocks(root) {
+  return readdirSync(root)
+    .filter((n) => n.endsWith('.block'))
+    .map((n) => join(root, n));
+}
+
+test('30 GB ownership, unrelated files, second writer, closed cache and unsafe roots', (t) => {
+  const d = dir(t);
+  const cache = new MediaCache(d);
+  assert.equal(cache.status().quota, 30_000_000_000);
+  assert.equal(CACHE_QUOTA, cache.status().quota);
+  const busy = new MediaCache(d);
+  assert.equal(busy.active, false);
+  writeFileSync(join(d, 'not-owned.part'), 'must survive');
+  cache.clear();
+  assert.equal(readFileSync(join(d, 'not-owned.part'), 'utf8'), 'must survive');
+  const foreign = dir(t);
+  writeFileSync(join(foreign, 'private.json'), 'private');
+  const refused = new MediaCache(foreign);
+  assert.equal(refused.active, false);
+  refused.clear();
+  assert.deepEqual(readdirSync(foreign), ['private.json']);
+  return Promise.all([busy.close(), cache.close(), refused.close()]);
+});
+
+test('HTTP strong identity, playback from a partial, restart, resume, offline, and no stored URL', async (t) => {
+  const { cache, root, make, args, state, media } = await fixture(t);
+  const first = await cache.open(args);
+  first.describe({ duration: 8, quality: '1080p', transport: 'direct' });
+  assert.deepEqual(await get(first, 1, 4), state.data.subarray(1, 5));
+  assert.equal(first.status().bytes, 8);
+  assert.equal(first.status().runway, 4);
+  assert.equal(first.status().complete, false);
+  assert.deepEqual(cache.candidates(media), []);
+  await first.close();
+  await cache.close();
+  const next = make();
+  assert.equal(next.status().used, 8);
+  const resumed = await next.open(args);
+  assert.equal(resumed.identity, first.identity);
+  assert.deepEqual(await get(resumed, 0, 5), state.data.subarray(0, 6));
+  assert.equal(resumed.status().networkBytes, 0);
+  await resumed.prepare();
+  assert.deepEqual(
+    state.requests.filter((r) => r[2]),
+    [
+      [0, 3, state.etag],
+      [4, 7, state.etag],
+      [8, 11, state.etag],
+      [12, 15, state.etag],
+    ],
+  );
+  assert.equal(resumed.status().complete, true);
+  await resumed.close();
+  await next.close();
+  for (const name of readdirSync(root).filter((n) => n.endsWith('.json')))
+    assert.doesNotMatch(readFileSync(join(root, name), 'utf8'), /127\.0\.0\.1|private=example|contentA/);
+  const offline = make();
+  const [candidate] = offline.candidates(media);
+  assert.equal(candidate.key, args.candidate.key);
+  assert.deepEqual(offline.candidates({ ...media, episode: 3 }), []);
+  const before = state.requests.length;
+  const local = await offline.open({ media, candidate });
+  assert.deepEqual(await get(local, 0, 15), state.data);
+  assert.equal(state.requests.length, before);
+  await local.close();
+  assert.equal(offline.clear().used, 0);
+});
+
+test('A changed ETag, redirect or content-range cannot splice releases. A weak validator streams only.', async (t) => {
+  const { cache, args, state } = await fixture(t);
+  const first = await cache.open(args);
+  await get(first, 0, 3);
+  state.etag = '"contentB"';
+  state.data = Buffer.alloc(16, 97);
+  await assert.rejects(first.prepare(), { code: 'CACHE_IDENTITY' });
+  await first.close();
+  const second = await cache.open(args);
+  assert.notEqual(second.identity, first.identity);
+  assert.deepEqual(await get(second, 0, 3), Buffer.alloc(4, 97));
+  state.wrongRange = true;
+  await assert.rejects(second.prepare(), { code: 'CACHE_RANGE' });
+  state.wrongRange = false;
+  state.redirect = true;
+  await assert.rejects(second.prepare(), { code: 'CACHE_RANGE' });
+  await second.close();
+  state.redirect = false;
+  state.etag = 'W/"contentB"';
+  const weak = await cache.open(args);
+  assert.equal(weak.source.url, args.source.url);
+  assert.equal(weak.identity, null);
+  assert.equal(weak.status().cacheable, false);
+  await assert.rejects(weak.prepare(), { code: 'CACHE_VALIDATOR' });
+});
+
+test('TorrServer identity binds hash, chosen file index, path, size, title and episode', async (t) => {
+  const { cache, args, state } = await fixture(t);
+  const torrent = {
+    ...args,
+    file: { id: 2, path: 'test/S01E02.mkv', length: 16 },
+    candidate: { key: 'abc', infoHash: 'a'.repeat(40) },
+  };
+  const a = await cache.open(torrent);
+  await get(a, 0, 3);
+  await a.close();
+  assert.equal(state.requests.length, 1);
+  for (const patch of [
+    { file: { ...torrent.file, id: 3 } },
+    { file: { ...torrent.file, path: 'test/Other.S01E02.mkv' } },
+    { file: { ...torrent.file, length: 17 } },
+    { candidate: { ...torrent.candidate, infoHash: 'f'.repeat(40) } },
+    { media: { ...args.media, episode: 3 } },
+    { media: { ...args.media, id: 'another' } },
+  ]) {
+    const b = await cache.open({ ...torrent, ...patch });
+    assert.notEqual(b.identity, a.identity);
+    assert.equal(b.status().bytes, 0);
+    await b.close();
+  }
+  const c = await cache.open(torrent);
+  assert.deepEqual(await get(c, 0, 3), state.data.subarray(0, 4));
+  assert.equal(state.requests.length, 1);
+});
+
+test('Quota is global, concurrent requests reserve space, overflow is partial, Clear respects pins', async (t) => {
+  const { cache, root, args, state } = await fixture(t, { quotaBytes: 8 });
+  const first = await cache.open(args);
+  const second = await cache.open({ ...args, media: { ...args.media, episode: 3 } });
+  const reads = await Promise.all([get(first, 0, 3), get(first, 4, 7), get(second, 0, 3), get(second, 4, 7)]);
+  assert.deepEqual(reads[0], state.data.subarray(0, 4));
+  assert.equal(cache.status().used, 8);
+  assert.equal(cache.status().reserved, 0);
+  assert.ok(blocks(root).reduce((n, path) => n + statSync(path).size, 0) <= 8);
+  assert.equal(cache.clear().used, 8);
+  assert.match(cache.status().warning, /protected/);
+  assert.equal((await first.prepare()).complete, false);
+  assert.match(first.status().warning, /partially/);
+  await first.close();
+  await second.close();
+  assert.equal(cache.clear().used, 0);
+  const large = await cache.open(args);
+  large.describe({ duration: 8, quality: '4k' });
+  const partial = await large.prepare(4);
+  assert.equal(partial.complete, false);
+  assert.equal(partial.bytes, 8);
+  assert.equal(partial.contiguous, 0);
+  assert.equal(partial.runway, 4);
+});
+test('Completed titles evicted before unfinished, age setting persists, low space preserves streaming', async (t) => {
+  let free = 100;
+  const { cache, args, state, make } = await fixture(t, {
+    quotaBytes: 8,
+    reserveBytes: 10,
+    freeBytes: () => free,
+  });
+  for (const episode of [1, 2, 3]) {
+    const lease = await cache.open({ ...args, media: { ...args.media, episode } });
+    lease.describe({ duration: 8, quality: '1080p' });
+    lease.progress(episode === 2 ? 8 : 3);
+    await get(lease, 0, 3);
+    await lease.close();
+  }
+  assert.deepEqual(
+    cache
+      .status()
+      .items.map((r) => r.episode)
+      .sort(),
+    [1, 3],
+  );
+  free = 11;
+  const s = await cache.open(args);
+  assert.deepEqual(await get(s, 4, 7), state.data.subarray(4, 8));
+  assert.equal(s.status().bytes, 0);
+  assert.match(s.status().warning, /Low disk/);
+  await s.close();
+  cache.retention(7);
+  await cache.close();
+  const again = make();
+  assert.equal(again.status().retentionDays, 7);
+  assert.throws(() => again.retention(-1));
+});
+test('Interrupted staging and stale lock reclaimed; bad block digest re-fetched before playback', async (t) => {
+  const { cache, root, args, state, make } = await fixture(t);
+  const s = await cache.open(args);
+  await get(s, 0, 3);
+  await s.close();
+  await cache.close();
+  const [path] = blocks(root);
+  writeFileSync(path, 'FAIL');
+  writeFileSync(path + '.part', 'crash');
+  const { owner } = JSON.parse(readFileSync(join(root, '.goster-cache-v1')));
+  writeFileSync(join(root, owner + '-writer'), JSON.stringify({ pid: 2_000_000_000 }));
+  const next = make();
+  assert.equal(next.active, true);
+  assert.equal(next.status().used, 4);
+  assert.deepEqual(
+    readdirSync(root).filter((n) => n.endsWith('.part')),
+    [],
+  );
+  const resumed = await next.open(args);
+  assert.deepEqual(await get(resumed, 0, 3), state.data.subarray(0, 4));
+  assert.equal(resumed.status().networkBytes, 4);
+});
+test('Prepare cancellation releases pins and reservations while retaining previous verified blocks', async (t) => {
+  const { cache, args, state } = await fixture(t);
+  const abort = new AbortController();
+  const lease = await cache.open({ ...args, signal: abort.signal });
+  await get(lease, 0, 3);
+  state.delay = 200;
+  const preparing = lease.prepare();
+  await assert.rejects(lease.prepare(), { code: 'CACHE_BUSY' });
+  await wait(20);
+  abort.abort();
+  await assert.rejects(preparing);
+  await lease.close();
+  assert.equal(cache.status().used, 4);
+  assert.equal(cache.status().reserved, 0);
+  assert.equal(cache.status().items[0].pinned, false);
+  const count = state.requests.length;
+  await wait(250);
+  assert.equal(state.requests.length, count);
+});
+
+test(
+  'Windows real magnet → partial → close → full Prepare → offline decode without peers',
+  {
+    skip: process.platform !== 'win32' || !existsSync(new URL('../.runtime/EngineJob.exe', import.meta.url)),
+    timeout: 60000,
+  },
+  async (t) => {
+    const root = dir(t);
+    const buffer = await sample({ duration: 12 });
+    const seedPeer = await seed(
+      {
+        'Series.S01E01.1080p.mkv': Buffer.alloc(32 * 1024 ** 2),
+        'Series.S01E02.1080p.mkv': buffer,
+      },
+      { metadata: true },
+    );
+    const engine = new Engine({ localOnly: true, trackers: [seedPeer.announce] });
+    const media = { id: 'series', season: 1, episode: 2 };
+    const candidate = { key: 'two', infoHash: seedPeer.hash };
+    let cache = new MediaCache(root);
+    try {
+      const files = await engine.open({ hash: seedPeer.hash });
+      const file = files.find((f) => f.name.includes('S01E02'));
+      const source = engine.stream(file.id);
+      const first = await cache.open({ media, candidate, file, source });
+      await get(first, 0, 131071);
+      assert.ok(first.status().bytes > 0 && first.status().bytes < file.length);
+      await cache.close();
+      cache = new MediaCache(root);
+      const second = await cache.open({ media, candidate, file, source });
+      const format = await promisify(execFile)(
+        'ffprobe',
+        ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'json', second.source.url],
+        { windowsHide: true, timeout: 12000 },
+      );
+      assert.equal(JSON.parse(format.stdout).streams[0].height, 1080);
+      second.describe({ quality: '1080p', duration: 12 });
+      const status = await second.prepare();
+      assert.equal(status.complete, true);
+      assert.equal(status.bytes, buffer.length);
+      assert.equal(cache.status().used, buffer.length);
+      assert.ok(seedPeer.stats().sent < seedPeer.stats().total);
+    } finally {
+      await cache.close();
+      await engine.stop();
+      seedPeer.close();
+    }
+    const offline = new MediaCache(root);
+    try {
+      const [candidate] = offline.candidates(media);
+      const local = await offline.open({ media, candidate });
+      await promisify(execFile)(
+        'ffmpeg',
+        [
+          '-v',
+          'error',
+          '-nostdin',
+          '-ss',
+          '6',
+          '-i',
+          local.source.url,
+          '-t',
+          '1',
+          '-map',
+          '0:v:0',
+          '-map',
+          '0:a:1',
+          '-f',
+          'null',
+          '-',
+        ],
+        { windowsHide: true, timeout: 12000 },
+      );
+      assert.equal(local.status().networkBytes, 0);
+      assert.ok(local.status().hitBytes > 0);
+      assert.equal(seedPeer.stats().connections, 0);
+    } finally {
+      await offline.close();
+    }
+  },
+);

@@ -9,16 +9,24 @@
   var consumer = null;
   var flushing = false;
   var base = root.FILM_CATALOG || {movies:[]};
+  var identities = new Map();
   var metadata = root.GOSTER_DISCOVERY_DATA || (root.GOSTER_DISCOVERY_DATA = {});
   var types = ['movie','series'];
   var categories = ['atmospheric','symbols','detectives','twists','conspiracies','character'];
   function text(value, max) { return typeof value === 'string' ? value.trim().slice(0,max) : ''; }
-  function normal(value) { return text(value,250).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+  function normal(value) { return text(value,250).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim(); }
   function url(value) {
     try { var parsed = new URL(value); return parsed.protocol === 'https:' && !parsed.username && !parsed.password ? parsed.href : ''; }
     catch (_) { return ''; }
   }
+  function setIdentities(values) {
+    if (!values || typeof values !== 'object') return;
+    for (var movie of base.movies) {
+      if (!movie.custom && /^tt\d{7,10}$/.test(values[movie.id])) identities.set(movie.id, values[movie.id]);
+    }
+  }
   function imdb(movie) {
+    if (identities.has(movie.id)) return identities.get(movie.id);
     if (/^tt\d{5,12}$/.test(movie.imdbId || '')) return movie.imdbId;
     var source = (metadata[movie.id] || {}).backdropSource || movie.source || '';
     var match = source.match(/\b(tt\d{5,12})\b/);
@@ -26,7 +34,12 @@
   }
   function match(movie) {
     var external = imdb(movie);
-    return base.movies.find(function (item) { return (movie.id && item.id === movie.id) || (external && imdb(item) === external) || (normal(item.title) === normal(movie.title) && item.year === movie.year && (item.type || 'movie') === (movie.type || 'movie')); }) || null;
+    var title = normal(movie.title);
+    var sameType = function(item) { return (item.type || 'movie') === (movie.type || 'movie'); };
+    return (movie.id && base.movies.find(item => item.id === movie.id))
+      || (external && base.movies.find(item => sameType(item) && imdb(item) === external))
+      || (title && base.movies.find(item => sameType(item) && item.year === movie.year && normal(item.title) === title))
+      || null;
   }
   function validate(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The title details could not be verified.');
@@ -123,7 +136,7 @@
   }
   try {added=parse(root.localStorage.getItem(key));added.forEach(attach);}catch(error){problem=error.message||'Saved catalog additions are unavailable; existing data has been kept.';}
   try {pending=readQueue();}catch(_){/* Preserve an unreadable queue; enqueue will report it. */}
-  root.GosterCatalog={key:key,queueKey:queueKey,validate:validate,match:match,imdbId:imdb,addMany:addMany,refresh:refresh,
+  root.GosterCatalog={key:key,queueKey:queueKey,validate:validate,match:match,imdbId:imdb,setIdentities:setIdentities,addMany:addMany,refresh:refresh,
     add:function(value){var existing=match(value);return existing||addMany([value])[0];},
     entries:function(){return added.map(function(item){return JSON.parse(JSON.stringify(item));});},warning:function(){return problem;},enqueue:enqueue};
   root.GosterMoviesLibraryBridge={

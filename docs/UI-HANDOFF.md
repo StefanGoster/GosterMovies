@@ -10,13 +10,42 @@ Fetch the published integration commit, inspect the local worktree, and merge de
 
 Retain the script order in `dist/index.html`, including the catalog, discovery, artwork, store, host, and playback modules. Continue using the PC launcher and backend; the Python static preview does not replace them. [PC setup](PC.md) remains the source for installation, source configuration, playback limitations, and host tests.
 
-The current automatic-source failures have a separate [playback reliability handoff](PLAYBACK-RELIABILITY.md) for the local PC branch. The visual release does not claim to fix those failures.
+See the [playback reliability requirements](PLAYBACK-RELIABILITY.md) and [PC setup](PC.md) for media selection, preparation, cache and resume behavior. Browsing a title, viewing a trailer, adding a title, and saving Inspo must never open a playback session.
+
+## PC search, cast and trailers
+
+Load `title-extras.js` and `catalog-search.js` after the host and before `app.js`. Keep `catalog-search.css` after the shared and store styles. The PC host enables these features through `window.gmApi`. The static preview still supports local library browsing.
+
+The main search displays local results immediately. From Home or the full library, a two-character query also searches [Cinemeta](https://v3-cinemeta.strem.io/manifest.json) after a short pause. The media type filter works online. Reaction, category and personal shelf searches stay local. The store has its own era-filtered search. Online results show metadata only. Availability and actual resolution are checked on Play or Prepare.
+
+Use authenticated `POST /api/search` with one of the following request shapes.
+
+| Body | Response |
+| --- | --- |
+| `{query, type, page}` | `items`, `nextPage` and `partial` for a merged movie and series search. Pages start at zero and hold up to ten items. |
+| `{imdbId, type}` | A verified `item` with title metadata. `type` must be `movie` or `series`. |
+| `{imdbId, type, trailer: true}` | The same metadata plus a checked YouTube video ID or `null`. |
+| `{actor, type, page}` | Selected credits with a matching cast name. The result may be partial or empty. |
+
+Cinemeta returns a bounded result list for a search. The server merges it by IMDb identity and title, year and format, then pages that snapshot. It holds up to 96 short-lived metadata responses in memory and limits concurrent requests. Search results expire after ten minutes and title details after one hour. The catalog API shares public IMDb mappings so an alternate name or shifted release year can still resolve to the original curated title. The title's original description and personal history stay attached to that identity.
+
+Selecting a title can send its public IMDb ID to Cinemeta. Cinemeta’s trailer IDs are checked with [YouTube oEmbed](https://www.youtube.com/oembed) before offering **Watch trailer**. The link opens YouTube outside the application when selected. **Find trailer** opens a labelled title-and-year search if verification fails. The host never renders remote player HTML. Actor buttons show local credits followed by matching online credits. Cast matching uses a normalized name, so namesakes can overlap and minor roles can be absent. **Similar vibe** uses local themes, genre, cast, story terms and viewing preferences. Personal notes, reactions and watched state stay out of provider queries.
+
+## VIBE
+
+The **VIBE** navigation item opens a full-screen Three.js sky. Each of six clouds is a native button, with a CSS fallback if WebGL or the renderer dependency is unavailable. Keep `vibe-sky.js` before `vibe.js`, and both before `app.js`. The sky tracks actual button positions when switching between the desktop, TV and mobile layouts. It pauses behind modal dialogs and when the page or VIBE view is hidden.
+
+Choose **Lost worlds**, **Rainy noir**, **Mind games**, **After midnight**, **Undercover** or **Human nature**. The movie picker favors the user's liked themes, shared performers, watchlist and explicitly unwatched films. Watched, possibly watched and disliked films are excluded. **Another pick** stays in the current mood, while **Surprise me** switches to another available cloud. **Open movie** opens the normal title details. All recommendation state stays local. The temporary set of previous picks resets after the pool is exhausted or the browser reloads.
+
+For a TV controller, move Down from the navigation bar to enter the mood grid. Select a cloud, then move Down past the lower row to reach the movie controls. Back from movie details restores focus. The same on-screen keyboard used for searches also edits the Inspo note from the title view. Selecting **Save note** applies the edit. Back cancels it without sending the note to search.
 
 ## Store presentation and year shelves
 
 Load `video-store.css` after the shared stylesheet. It owns the shop-specific ticket header, cream search counter, yellow category strips, gray rack lips, case sleeves, and confirmation receipt. The new brand SVGs are original application artwork; movie covers remain remote runtime images. `logoUrl: 'brand-gostbusters.svg'` is an optional same-origin mount setting with accessible text fallback.
 
-Desktop uses compact controls for a nearby monitor; explicit `html.tv-mode` / `body.tv-mode` retain larger viewing-distance controls. Keep camera controls, semantic case buttons, keyboard/controller focus, and the non-WebGL shelf fallback usable. The 3D scene keeps its existing asynchronous `mount`, `update`, `move`, `setActive`, and `destroy` contract.
+PC desktop starts compact on high-resolution monitors. A connected gamepad can activate TV mode when there is no saved preference. The explicit display setting wins, including after reload. Keep `html.tv-mode` and `body.tv-mode` aligned. The 3D scene keeps its asynchronous `mount`, `update`, `move`, `setActive`, and `destroy` contract.
+
+Left and Right follow the camera controls in display order, including **Browse the cases**. In **New releases**, Up enters a three-row shelf of selectable covers. **Previous shelf** and **Next shelf** page through up to 240 distinct titles from the current selection. The accessible case grid remains available without WebGL. TV navigation advances one whole row at a time and reserves space for the fixed header and controller hints. Back from details restores the selected case. **Surprise me** uses local tastes and a runtime filter, with no archive changes from drawing a ticket.
 
 Year shelves are session-only filters: All years, 1995–2005, 1990–1994, and 2006–2010. They apply to local titles, remote search, and discovery requests without writing viewing history. The default still spans 1990–2010 and orders the 1995–2005 group first. A receipt appears only after the existing successful persistence callback; it confirms the saved selection and does not imply PC acknowledgement, media availability, a payment, or playback progress.
 
@@ -76,6 +105,12 @@ Playback progress remains a separate store with revisions. An empty public seed 
 - Retest Play, episode choice, actual audio selection, seeking, Continue Watching, Stop, TV navigation, and the PC's 3D graphics after merging.
 
 UI preview checks do not replace local engine, physical-controller, TV-browser, or GPU verification. See the current test appendix in [PC.md](PC.md).
+
+## Windows discovery checks
+
+Run `node --test test/discovery-search.test.mjs` for bounded metadata handling, cancellation, identity preservation, trailer and credit validation, recommendations and vertical case movement. Run `node test/discovery-pc.mjs` with Chrome and ffmpeg installed for an isolated, repeatable trip through search, trailer and cast controls, Take home, Inspo, reload, Watchlist, Play and Stop. This test supplies synthetic metadata and a generated 1080p sample over loopback and discards its temporary library.
+
+On Windows, headed Chrome rendered the store using hardware WebGL 2 on a 4K display at 150% scaling. The check covered camera movement, remote covers, pointer selection, and whole-case framing across three TV rows. A separate Chrome run used live Cinemeta metadata and verified movie and series trailer links, actor results, related titles, synthetic Continue Watching, added-title persistence and backup restoration. Pointer input exercised all six VIBE moods. Physical controller input was observed during the first navigation pass. Scripted standard gamepad input verified the corrected navigation, direct shelf selection, return to the same case, two distinct pages of 24 cases, the Surprise me ticket and runtime filter, VIBE navigation and opening the selected film, and saving and cancelling an Inspo note. A full post-change physical controller pass is still useful.
 
 ## Final pass on the Windows PC
 

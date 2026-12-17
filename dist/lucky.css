@@ -1,0 +1,135 @@
+.store-counter .lucky-draw {
+  color: #fff6cb;
+  background: #103b74;
+  border: 2px solid #efb844;
+  padding: 0.65rem 1.2rem;
+  border-radius: 6px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 2px #092344;
+}
+.store-counter:has(.lucky-draw) .store-counter-note {
+  display: none;
+}
+dialog.lucky-ticket {
+  padding: 0;
+  background: #fff4d2;
+  color: #132e56;
+  border: 0;
+  width: min(92vw, 29rem);
+  border-radius: 7px;
+  box-shadow: 0 24px 80px #030e21aa;
+  isolation: isolate;
+}
+dialog.lucky-ticket::backdrop {
+  background: #06132cd9;
+}
+.lucky-ticket header {
+  padding: 1rem 1.3rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #103b74;
+  color: #ffcf49;
+  border-bottom: 0.26rem solid #e9ac25;
+  letter-spacing: 0.055em;
+}
+.lucky-ticket header b {
+  font-weight: 900;
+  transform: rotate(-3deg);
+}
+.lucky-ticket header span,
+.lucky-ticket [role='status'] {
+  font:
+    700 0.84rem/1.45 Consolas,
+    monospace;
+}
+.lucky-ticket section {
+  padding: 1.4rem;
+}
+.lucky-ticket h2 {
+  font-size: 1.65rem;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  margin: 0;
+}
+.lucky-ticket p {
+  font-size: 0.95rem;
+  line-height: 1.4;
+  margin: 0.6rem 0 1rem;
+}
+.lucky-ticket label {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  justify-content: space-between;
+  font-size: 0.92rem;
+  font-weight: bold;
+}
+.lucky-ticket select,
+.lucky-ticket button {
+  background: #fff9e8;
+  color: inherit;
+  font-weight: 700;
+  line-height: 1.2;
+  font-size: 0.87rem;
+  border: 1px solid #21416866;
+  border-radius: 0.32rem;
+  padding: 0.7rem 0.8rem;
+}
+.lucky-ticket [role='status'] {
+  padding: 1.05rem 5rem 1.05rem 0;
+  border-block: 2px dashed #223c633b;
+  margin: 1.2rem 0;
+  display: grid;
+  gap: 0.3rem;
+  min-height: 7rem;
+}
+.lucky-ticket strong {
+  font-size: 1.12rem;
+}
+.lucky-ticket small {
+  font-size: 0.84rem;
+  font-weight: 400;
+}
+.lucky-ticket .lucky-stamp {
+  position: absolute;
+  right: 1.25rem;
+  transform: translateY(-6.5rem) rotate(11deg);
+  font:
+    900 0.85rem/1.1 Consolas,
+    monospace;
+  border: 3px double #9c4033;
+  color: #9c4033;
+  padding: 0.4rem;
+  pointer-events: none;
+}
+.lucky-ticket footer {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.lucky-ticket footer button:first-child {
+  background: #123b72;
+  color: white;
+}
+.lucky-ticket button:disabled {
+  opacity: 0.55;
+}
+.lucky-ticket :focus-visible,
+.lucky-draw:focus-visible {
+  outline: 3px solid #c2540a;
+  outline-offset: 3px;
+}
+@media (max-width: 720px) {
+  .store-counter:has(.lucky-draw) {
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+  .store-counter:has(.lucky-draw) .store-controls {
+    flex-basis: 100%;
+  }
+  .lucky-draw {
+    width: 100%;
+  }
+}

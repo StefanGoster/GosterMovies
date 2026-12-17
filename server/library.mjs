@@ -15,7 +15,7 @@ const categories = ['atmospheric', 'symbols', 'detectives', 'twists', 'conspirac
 const optionalFields = ['note', 'inspo', 'inspoNote', 'inspoTags'];
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const plain = (value) => value && typeof value === 'object' && !Array.isArray(value);
-const normal = (value) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const normal = (value) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const sameTitle = (a, b) => normal(a.title) === normal(b.title) && a.year === b.year && (a.type || 'movie') === (b.type || 'movie');
 
 function text(value, max, required = false) {
@@ -222,6 +222,8 @@ export function library(directory) {
         cut: session.cut,
         key: session.key,
         timeline: session.timeline,
+        identity: session.identity, sample:session.sample,
+        fileIndex:session.file?.id??session.cache?.status().fileIndex,
         language: session.language,
         position: Math.min(position, session.duration),
         duration: session.duration,

@@ -27,13 +27,15 @@ export function lookup({ id, season, episode, type, year, imdb } = {}, catalog =
   // Added titles come only from the private library's validated catalog.
   // Request-supplied names, IDs and years cannot create a playable identity.
   const added = catalog.find((entry) => entry.id === id);
-  const media = titles.get(id) || (added && {
-    id: added.id,
-    title: added.title,
-    year: added.year,
-    type: added.type,
-    imdb: added.imdbId,
-  });
+  const media =
+    titles.get(id) ||
+    (added && {
+      id: added.id,
+      title: added.title,
+      year: added.year,
+      type: added.type,
+      imdb: added.imdbId,
+    });
   if (
     !media ||
     !/^tt\d{7,10}$/.test(media.imdb) ||
@@ -169,7 +171,10 @@ export function selectFile(media, candidate, files) {
       (!candidate.fileName || candidate.fileName === path.split(/[\\/]/).pop())
     );
   });
-  if (matchesFound.length !== 1) throw Error('Cannot identify one exact title, episode and edition.');
+  if (matchesFound.length !== 1)
+    throw Object.assign(Error('Cannot identify one exact title, episode and edition.'), {
+      matches: matchesFound.length,
+    });
   return matchesFound[0];
 }
 
@@ -290,7 +295,15 @@ function candidate(media, stream, config, addon, index) {
     .digest('hex');
   // Only a discovery order. The broker checks actual dimensions, codecs and
   // delivery before playing, including for 4K/remux and English claims.
-  const seeded = /(?:👤|seeders?:?)\s*[1-9]\d*/i.test(text);
+  const hintCount = /(?:👤|seeders?:?)\s*(\d{1,8})/i.exec(text);
+  const seedHint = hintCount ? Number(hintCount[1]) : null;
+  const codecHint = /\b(hevc|h ?265|x265)\b/.test(tags) ? 'hevc' : /\bav1\b/.test(tags) ? 'av1' : null;
+  const hdrHint = /\b(hdr|hdr10|dolby vision|dovi|dv)\b/.test(tags);
+  const transferKey = createHash('sha256')
+    .update(
+      JSON.stringify([media.imdb, media.season, media.episode, item.infoHash ?? item.url, item.fileName]),
+    )
+    .digest('hex');
   const score =
     (quality === '4k' ? 35 : quality ? 15 : 0) +
     (disc ? 4 : 0) +
@@ -298,11 +311,25 @@ function candidate(media, stream, config, addon, index) {
     (addon ? 0 : 5) +
     (item.url ? 1 : 0) +
     (exact ? 3 : 0) +
-    (seeded ? 1 : 0);
-  return { ...item, provider, label: label.slice(0, 100), key, quality, cut, manual, score };
+    (seedHint === null ? 0 : Math.min(12, 2 * Math.log2(seedHint + 1)) - (seedHint === 0 ? 5 : 0));
+  return {
+    ...item,
+    provider,
+    providers: [provider],
+    seedHint,
+    codecHint,
+    hdrHint,
+    transferKey,
+    label: label.slice(0, 100),
+    key,
+    quality,
+    cut,
+    manual,
+    score,
+  };
 }
 
-async function streams(media, addon, signal) {
+async function streams(media, addon, signal, report) {
   const url = webURL(addon?.baseUrl);
   if (!publicHTTPS(url) || url.search || (addon.name && typeof addon.name !== 'string')) return [];
   const video = media.type === 'movie' ? media.imdb : [media.imdb, media.season, media.episode].join(':');
@@ -314,8 +341,10 @@ async function streams(media, addon, signal) {
     headers: { Accept: 'application/json' },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
+  report.http = response.status;
   const limit = 512 * 1024;
   if (!response.ok || Number(response.headers.get('content-length')) > limit) {
+    report.failure = response.ok ? 'SIZE' : 'HTTP';
     await response.body?.cancel();
     return [];
   }
@@ -323,27 +352,62 @@ async function streams(media, addon, signal) {
   const chunks = [];
   for await (const chunk of response.body) {
     length += chunk.byteLength;
-    if (length > limit) return [];
+    if (length > limit) {
+      report.failure = 'SIZE';
+      return [];
+    }
     chunks.push(chunk);
   }
   const list = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.streams;
-  return Array.isArray(list) ? list.slice(0, 100) : [];
+  if (!Array.isArray(list)) {
+    report.failure = 'SCHEMA';
+    return [];
+  }
+  report.received = list.length;
+  return list.slice(0, 250);
 }
 
-export async function discover(media, config = {}, signal) {
+export async function discover(media, config = {}, signal, trace = () => {}) {
   signal?.throwIfAborted();
   const addons = Array.isArray(config.addons) ? config.addons.slice(0, 8) : [];
   const local = Array.isArray(config.sources) ? config.sources : [];
   const groups = await Promise.all(
     addons.map(async (addon) => {
-      const rows = await streams(media, addon, signal).catch(() => []);
-      return rows.map((row, i) => candidate(media, row, config, addon, i));
+      const start = Date.now();
+      const report = { provider: String(addon?.name || 'Provider').slice(0, 35) };
+      const rows = await streams(media, addon, signal, report).catch((e) => {
+        report.failure = signal?.aborted
+          ? 'CANCEL'
+          : e.name === 'TimeoutError'
+            ? 'TIMEOUT'
+            : e.name === 'SyntaxError'
+              ? 'SCHEMA'
+              : 'NETWORK';
+        return [];
+      });
+      const normalized = rows.map((row, i) => candidate(media, row, config, addon, i)).filter(Boolean);
+      trace({
+        ...report,
+        ms: Date.now() - start,
+        accepted: normalized.length,
+        rejected: rows.length - normalized.length,
+      });
+      return normalized;
     }),
   );
   signal?.throwIfAborted();
   const found = new Map();
   for (const row of [...local.map((s, i) => candidate(media, s, config, null, i)), ...groups.flat()]) {
-    if (row && !found.has(row.key)) found.set(row.key, row);
+    if (!row) continue;
+    const existing = found.get(row.transferKey);
+    if (!existing) {
+      found.set(row.transferKey, row);
+      continue;
+    }
+    if (!existing.providers.includes(row.provider)) existing.providers.push(row.provider);
+    if (existing.cut !== row.cut && row.cut) existing.manual = true;
+    existing.score = Math.max(existing.score, row.score);
+    if (row.seedHint != null) existing.seedHint = Math.max(existing.seedHint || 0, row.seedHint);
   }
   return [...found.values()].sort((a, b) => Number(a.manual) - Number(b.manual) || b.score - a.score);
 }

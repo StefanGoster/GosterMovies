@@ -1,0 +1,482 @@
+/*
+ * MatriX.152's DiskPiece.Release() unlinks the piece, its CacheSize is a
+ * per-torrent setting, and RemoveCacheOnDrop does not provide global ownership,
+ * quota or selected-file restart validation. Keep TorrServer in verified-reader
+ * mode and retain only the byte ranges of the selected file in this directory.
+ * https://github.com/YouROK/TorrServer/tree/MatriX.152/server/torr/storage/torrstor
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statfsSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { CacheLease, validateOrigin, directOnly } from './cache-stream.mjs';
+
+export const CACHE_QUOTA = 30_000_000_000;
+const BLOCK = 2 * 1024 ** 2;
+const FLOOR = 2 * 1024 ** 3;
+const DAY = 86_400_000;
+const sha = (data) => createHash('sha256').update(data).digest('hex');
+const fingerprint = (data) => sha(JSON.stringify(data));
+const validSize = (n) => Number.isSafeInteger(n) && n > 0;
+const resource = (media) => [media.id, media.season ?? null, media.episode ?? null, media.imdb ?? null];
+const idFor = (rec) => fingerprint([resource(rec), rec.reference, rec.fileIndex, rec.total, rec.block]);
+const safe = (path) => {
+  const st = lstatSync(path);
+  if (!st.isFile() || st.nlink !== 1) throw Error('Unsafe cache file');
+  return st;
+};
+function json(path) {
+  if (safe(path).size > 8192) throw Error('Invalid cache record');
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+function record(meta) {
+  return { meta, chunks: new Map(), pins: 0, bytes: 0, preparing: false, writing: new Set() };
+}
+function isComplete(r) {
+  return r.bytes === r.meta.total;
+}
+function overview(r) {
+  const { id, season, episode, key, quality, cut, total, updatedAt, block, fileIndex } = r.meta;
+  let contiguous = 0;
+  for (let n = 0; r.chunks.has(n); n++) contiguous += r.chunks.get(n).size;
+  return {
+    id,
+    season,
+    episode,
+    key,
+    quality,
+    cut,
+    bytes: r.bytes,
+    total,
+    complete: isComplete(r),
+    pinned: r.pins > 0,
+    preparing: r.preparing,
+    contiguous,
+    updatedAt,
+    fileIndex,
+  };
+}
+function remove(path) {
+  try {
+    safe(path);
+    unlinkSync(path);
+    return true;
+  } catch (error) {
+    return error.code === 'ENOENT';
+  }
+}
+function atomic(path, data) {
+  const tmp = path + '.part';
+  writeFileSync(tmp, JSON.stringify(data), { flag: 'wx', mode: 0o600 });
+  try {
+    if (existsSync(path)) safe(path);
+    renameSync(tmp, path);
+  } catch (error) {
+    remove(tmp);
+    throw error;
+  }
+}
+function enabledDays(days) {
+  return Number.isInteger(days) && days >= 0 && days <= 365;
+}
+function validMeta(meta, id) {
+  return (
+    meta?.version === 1 &&
+    id === idFor(meta) &&
+    meta.identity === id &&
+    /^[0-9a-f]{64}$/.test(meta.reference) &&
+    typeof meta.id === 'string' &&
+    typeof meta.key === 'string' &&
+    typeof meta.cut === 'string' &&
+    validSize(meta.total) &&
+    validSize(meta.block) &&
+    meta.block <= BLOCK &&
+    Number.isFinite(meta.updatedAt)
+  );
+}
+
+export class MediaCache {
+  constructor(
+    directory,
+    { quotaBytes = CACHE_QUOTA, reserveBytes = FLOOR, blockBytes = BLOCK, freeBytes } = {},
+  ) {
+    if (
+      !validSize(quotaBytes) ||
+      quotaBytes > CACHE_QUOTA ||
+      !validSize(blockBytes) ||
+      blockBytes > BLOCK ||
+      !Number.isSafeInteger(reserveBytes) ||
+      reserveBytes < 0
+    )
+      throw RangeError('Invalid managed cache budget');
+    this.directory = resolve(directory);
+    this.quota = quotaBytes;
+    this.floor = reserveBytes;
+    this.block = Math.min(blockBytes, quotaBytes);
+    this.freeBytes =
+      freeBytes ??
+      (() => {
+        const st = statfsSync(this.directory);
+        return st.bavail * st.bsize;
+      });
+    this.used = this.reserved = 0;
+    this.retentionDays = 30;
+    this.records = new Map();
+    this.leases = new Set();
+    this.warning = '';
+    this.active = true;
+    try {
+      this.claim();
+      this.recover();
+      this.prune();
+      this.timer = setInterval(() => this.prune(), 3600_000).unref();
+    } catch {
+      this.active = false;
+      this.warning = 'Media cache unavailable or in use. Streaming without saving.';
+    }
+  }
+
+  // Never adopt an existing nonempty unrelated folder. Only touch files carrying
+  // our random ownership prefix. No recursive cleanup or user-controlled paths.
+  claim() {
+    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+    if (!lstatSync(this.directory).isDirectory()) throw Error('Invalid cache root');
+    const mark = join(this.directory, '.goster-cache-v1');
+    if (!existsSync(mark)) {
+      if (readdirSync(this.directory).length) throw Error('Occupied cache root');
+      writeFileSync(mark, JSON.stringify({ owner: randomBytes(12).toString('hex') }), {
+        flag: 'wx',
+        mode: 0o600,
+      });
+    }
+    const { owner } = json(mark);
+    if (!/^[a-f0-9]{24}$/.test(owner)) throw Error('Invalid owner');
+    this.prefix = owner + '-';
+    const lock = this.path('writer');
+    if (existsSync(lock)) {
+      const { pid } = json(lock);
+      if (!validSize(pid)) throw Error('Invalid writer');
+      try {
+        process.kill(pid, 0);
+        throw Error('Live cache writer');
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+      }
+      if (!remove(lock)) throw Error('Busy writer');
+    }
+    writeFileSync(lock, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 });
+    this.writer = lock;
+  }
+  path(name) {
+    return join(this.directory, this.prefix + name);
+  }
+  recover() {
+    const owned = readdirSync(this.directory)
+      .filter((n) => n.startsWith(this.prefix))
+      .map((n) => n.slice(this.prefix.length));
+    const prefs = this.path('preferences.json');
+    if (existsSync(prefs)) {
+      try {
+        const { days } = json(prefs);
+        if (enabledDays(days)) this.retentionDays = days;
+      } catch {
+        this.warning = 'Unreadable cache settings. Using 30 days.';
+      }
+    }
+    for (const name of owned) {
+      const match = /^([0-9a-f]{64})\.json$/.exec(name);
+      if (!match) continue;
+      try {
+        const meta = json(this.path(name));
+        if (validMeta(meta, match[1])) this.records.set(match[1], record(meta));
+        else remove(this.path(name));
+      } catch {
+        remove(this.path(name));
+      }
+    }
+    for (const name of owned) {
+      const path = this.path(name);
+      if (/^(?:preferences|[0-9a-f]{64})\.json\.part$/.test(name)) {
+        remove(path);
+        continue;
+      }
+      const match = /^([0-9a-f]{64})-(\d+)-([0-9a-f]{64})\.block(\.part)?$/.exec(name);
+      if (!match) continue;
+      const [, id, number, digest, staging] = match;
+      const n = Number(number);
+      const r = this.records.get(id);
+      const size = safe(path).size;
+      if (
+        staging ||
+        !r ||
+        !validSize(size) ||
+        !Number.isSafeInteger(n) ||
+        r.chunks.has(n) ||
+        size !== this.length(r, n)
+      ) {
+        if (!remove(path)) {
+          this.used += size;
+          this.warning = 'An abandoned cache block remains reserved.';
+        }
+        continue;
+      }
+      this.used += size;
+      r.chunks.set(n, { path, size, digest });
+      r.bytes += size;
+    }
+    // Hash each block before it is served. A cold launch should not read 30 GB.
+    this.room(0);
+  }
+  length(r, n) {
+    return Math.min(r.meta.block, r.meta.total - r.meta.block * n);
+  }
+  free() {
+    try {
+      const n = this.freeBytes();
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    } catch {
+      return 0;
+    }
+  }
+  status() {
+    const freeSpace = this.free();
+    const available = Math.max(0, Math.min(this.quota - this.used, freeSpace - this.floor) - this.reserved);
+    const items = [...this.records.values()]
+      .filter((r) => r.bytes || r.pins)
+      .map(overview)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    return {
+      used: this.used,
+      quota: this.quota,
+      available: this.active ? available : 0,
+      reserved: this.reserved,
+      freeSpace,
+      retentionDays: this.retentionDays,
+      warning: this.warning,
+      items,
+    };
+  }
+  retention(days) {
+    if (!enabledDays(days)) throw Error('Choose a retention of 0 to 365 days.');
+    if (this.active) {
+      atomic(this.path('preferences.json'), { days });
+      this.retentionDays = days;
+      this.prune();
+    }
+    return this.status();
+  }
+  prune() {
+    if (!this.active) return;
+    const oldest = Date.now() - this.retentionDays * DAY;
+    for (const r of this.records.values()) {
+      if (!r.bytes || (this.retentionDays && r.meta.updatedAt < oldest)) this.evict(r);
+    }
+  }
+  drop(r, n) {
+    const item = r.chunks.get(n);
+    if (!item || !remove(item.path)) return false;
+    this.used -= item.size;
+    r.bytes -= item.size;
+    r.chunks.delete(n);
+    return true;
+  }
+  evict(r) {
+    if (r.pins || r.writing.size) return false;
+    for (const n of r.chunks.keys()) this.drop(r, n);
+    if (r.bytes || !remove(this.path(r.meta.identity + '.json'))) {
+      this.warning = 'An unavailable cache file remains reserved.';
+      return false;
+    }
+    this.records.delete(r.meta.identity);
+    return true;
+  }
+  clear() {
+    if (this.active) {
+      this.warning = '';
+      for (const r of this.records.values()) this.evict(r);
+      if ([...this.records.values()].some((r) => r.pins))
+        this.warning = 'Playing or preparing media is protected.';
+    }
+    return this.status();
+  }
+  room(bytes) {
+    // All decisions and reservations occur in one JS turn. Other ongoing writes
+    // keep their entire reservation until their atomic rename or failed cleanup.
+    const need = () => this.used + this.reserved + bytes > this.quota;
+    if (need()) {
+      const victims = [...this.records.values()]
+        .filter((r) => !r.pins && !r.writing.size)
+        .sort(
+          (a, b) => Number(b.meta.finished) - Number(a.meta.finished) || a.meta.updatedAt - b.meta.updatedAt,
+        );
+      for (const r of victims) {
+        this.evict(r);
+        if (!need()) break;
+      }
+    }
+    if (need()) return 'Storage limit reached. The active file is protected and only partially cached.';
+    if (this.free() < this.floor + this.reserved + bytes) return 'Low disk space. Caching is paused.';
+    return '';
+  }
+  warn(r, message) {
+    r.warning = this.warning = message;
+  }
+  save(r) {
+    r.meta.updatedAt = Date.now();
+    try {
+      atomic(this.path(r.meta.identity + '.json'), r.meta);
+    } catch {
+      this.warn(r, 'Cache index could not be saved.');
+    }
+  }
+  async read(r, n) {
+    const item = r.chunks.get(n);
+    if (!item) return;
+    try {
+      if (safe(item.path).size === item.size) {
+        const data = await readFile(item.path);
+        if (data.length === item.size && sha(data) === item.digest) return data;
+      }
+    } catch {}
+    if (r.chunks.get(n) === item) this.drop(r, n);
+    this.warn(r, 'A damaged block needs to be fetched again.');
+  }
+  async store(r, n, data, signal) {
+    if (r.chunks.has(n) || r.writing.has(n) || data.length !== this.length(r, n)) return;
+    const size = data.length;
+    const warning = this.room(size);
+    if (warning) {
+      this.warn(r, warning);
+      return;
+    }
+    const digest = sha(data);
+    const path = this.path(r.meta.identity + '-' + n + '-' + digest + '.block');
+    const staging = path + '.part';
+    this.reserved += size;
+    r.writing.add(n);
+    try {
+      await writeFile(staging, data, { flag: 'wx', mode: 0o600, signal, flush: true });
+      signal.throwIfAborted();
+      if (this.free() < this.floor + this.reserved - size) throw Error('Low disk space');
+      if (existsSync(path)) throw Error('Busy block');
+      renameSync(staging, path);
+      r.chunks.set(n, { path, size, digest });
+      r.bytes += size;
+      this.used += size;
+    } catch (error) {
+      if (error.code !== 'EEXIST' && !remove(staging)) this.used += size;
+      signal.throwIfAborted();
+      this.warn(r, 'Cache write failed. Check available disk space.');
+    } finally {
+      this.reserved -= size;
+      r.writing.delete(n);
+    }
+  }
+
+  candidates(media) {
+    if (!this.active) return [];
+    return [...this.records.values()]
+      .filter(
+        (r) =>
+          isComplete(r) && r.meta.quality && fingerprint(resource(r.meta)) === fingerprint(resource(media)),
+      )
+      .map(({ meta: m }) => ({
+        key: m.key,
+        quality: m.quality,
+        label: 'On this PC · ' + m.quality,
+        provider: 'Cache',
+        cut: m.cut,
+        manual: m.manual,
+        cacheId: m.identity,
+        score: 500,
+      }));
+  }
+  async open({ media, candidate, file, source, signal = new AbortController().signal }) {
+    signal.throwIfAborted();
+    let r, validator;
+    const bypass = (warning) => directOnly(source, warning);
+    if (!this.active) return bypass(this.warning);
+    if (candidate.cacheId) {
+      r = this.records.get(candidate.cacheId);
+      if (
+        !r ||
+        r.meta.key !== candidate.key ||
+        !isComplete(r) ||
+        fingerprint(resource(r.meta)) !== fingerprint(resource(media))
+      )
+        throw Error('Cached source expired');
+      source = null;
+    } else {
+      let reference, total;
+      if (candidate.infoHash) {
+        if (
+          !/^[a-f0-9]{40}$/i.test(candidate.infoHash) ||
+          !validSize(file?.length) ||
+          !validSize(file.id) ||
+          typeof file.path !== 'string'
+        )
+          throw Error('Unknown torrent file identity');
+        total = file.length;
+        reference = fingerprint(['torrent', candidate.infoHash.toLowerCase(), file.id, file.path, total]);
+      } else {
+        const origin = await validateOrigin(source, signal);
+        if (!origin) return bypass('This HTTP source has no strong validator. Streaming without saving.');
+        ({ total, validator } = origin);
+        reference = fingerprint(['http', source.url, validator, total]);
+      }
+      signal.throwIfAborted();
+      const meta = {
+        version: 1,
+        id: media.id,
+        season: media.season,
+        episode: media.episode,
+        imdb: media.imdb,
+        reference,
+        total,
+        fileIndex: file?.id ?? null,
+        block: this.block,
+        key: candidate.key,
+        quality: null,
+        cut: candidate.cut || '',
+        manual: !!candidate.manual,
+        updatedAt: Date.now(),
+        finished: false,
+      };
+      meta.identity = idFor(meta);
+      r = this.records.get(meta.identity);
+      if (!r) {
+        r = record(meta);
+        this.records.set(meta.identity, r);
+      }
+    }
+    if (this.leases.size >= 4) throw Error('Too many active cache readers');
+    r.pins++;
+    this.save(r);
+    const lease = new CacheLease(this, r, source, validator, signal);
+    this.leases.add(lease);
+    try {
+      await lease.listen();
+      return lease;
+    } catch (error) {
+      await lease.close();
+      throw error;
+    }
+  }
+  async close() {
+    this.active = false;
+    clearInterval(this.timer);
+    await Promise.all([...this.leases].map((lease) => lease.close()));
+    if (this.writer) remove(this.writer);
+    this.writer = null;
+  }
+}

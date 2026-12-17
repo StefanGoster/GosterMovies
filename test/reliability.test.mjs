@@ -1,0 +1,420 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { setTimeout as wait } from 'node:timers/promises';
+import { startHost } from '../server/main.mjs';
+import { prioritize } from '../server/broker.mjs';
+import { Timelines } from '../server/resume.mjs';
+import { Health } from '../server/health.mjs';
+import { sample } from './seed.mjs';
+
+const episode = { id: 'breaking-bad-2008-series', season: 1, episode: 2 };
+const caps = { h264: true };
+const request = { ...episode, capabilities: caps, quality: 'auto' };
+const hostTest = {
+  skip: process.platform !== 'win32' && process.env.GM_MEDIA_TEST !== '1' && 'Run on the Windows FFmpeg host',
+  timeout: 40_000,
+};
+
+function temp(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'gm-reliability-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 3 }));
+  return directory;
+}
+async function launch(t, directory, config, testing = {}) {
+  const host = await startHost({ directory, port: 0, config, testing });
+  t.after(() => host.close());
+  const page = await fetch(host.origin);
+  const cookie = page.headers.get('set-cookie').split(';')[0];
+  await page.arrayBuffer();
+  async function api(path, body, expected = 200) {
+    const response = await fetch(host.origin + '/api/' + path, {
+      headers: {
+        Cookie: cookie,
+        Origin: host.origin,
+        'X-GosterMovies': '1',
+        'Content-Type': 'application/json',
+      },
+      method: body ? 'POST' : 'GET',
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = await response.json();
+    assert.equal(response.status, expected, path + ': ' + data.message);
+    return data;
+  }
+  async function read(path) {
+    const response = await fetch(host.origin + path, {
+      headers: { Cookie: cookie },
+      signal: AbortSignal.timeout(12000),
+    });
+    assert.equal(response.status, 200);
+    return Buffer.from(await response.arrayBuffer());
+  }
+  return { host, api, read };
+}
+let fixture;
+async function source(t, paths) {
+  const video = await (fixture ??= sample({ duration: 36 }));
+  const state = { delay: 0, requests: [], offline: false };
+  const server = createServer(async (req, res) => {
+    const path = req.url.split('?')[0];
+    state.requests.push(path);
+    if (state.offline || path === '/gone') return res.writeHead(404).end();
+    if (state.delay) await wait(state.delay);
+    const body = path === '/bad' ? Buffer.alloc(256) : video;
+    const [start, end] = (req.headers.range || 'bytes=0-').slice(6).split('-');
+    const lo = Number(start),
+      hi = end ? Math.min(Number(end), body.length - 1) : body.length - 1;
+    if (path === '/stall' && hi > 0) return;
+    if (lo >= body.length) return res.writeHead(416).end();
+    res.writeHead(206, {
+      'Accept-Ranges': 'bytes',
+      'Content-Length': hi - lo + 1,
+      'Content-Range': 'bytes ' + lo + '-' + hi + '/' + body.length,
+      ETag: '"v1"',
+    });
+    if (path === '/edition' && hi === body.length - 1) {
+      const changed = Buffer.from(body.subarray(lo, hi + 1));
+      changed[changed.length - 1] ^= 1;
+      res.end(changed);
+    } else res.end(body.subarray(lo, hi + 1));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const config = {
+    localOrigins: [base],
+    playback: { attemptMs: 2200, budgetMs: 12000 },
+    sources: paths.map((path, i) => ({
+      ...episode,
+      label: (i === 0 ? 'BluRay English ' : '') + '1080p ' + i,
+      url: base + path + '?opaque=synthetic',
+    })),
+  };
+  return { config, video, state };
+}
+async function until(fn, timeout = 8000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const value = await fn();
+    if (value) return value;
+    await wait(25);
+  }
+  assert.fail('Timed out waiting for the host to reach a stable state');
+}
+
+test(
+  'A stalled first transfer is retired once. A distinct 1080p source plays and resumes after Stop',
+  hostTest,
+  async (t) => {
+    const directory = temp(t);
+    const { config, state } = await source(t, ['/stall', '/stall', '/ok']);
+    const { host, api, read } = await launch(t, directory, config);
+    const before = await api('archive');
+    const play = await api('play', request);
+    assert.equal(play.sources.length, 2);
+    assert.equal(play.excluded.length, 1);
+    assert.notEqual(play.key, play.excluded[0]);
+    assert.equal(play.height, 1080);
+    assert.equal(play.selectedAudio, 2);
+    assert.equal(play.transport, 'bridge');
+    assert.match((await read(play.url)).toString(), /#EXTM3U/);
+    assert.ok((await read(play.url.replace('index.m3u8', '0.ts'))).length > 4096);
+    const { session } = play;
+    for (const event of ['first', 'first', 'seek', 'sustained'])
+      await api('event', { session, event, startMs: 1250, buffer: 8 });
+    const running = host.player.active;
+    await api('stop', { session, position: 4, revision: play.revision });
+    assert.equal(host.player.busy, false);
+    assert.equal(running.workers.size, 0);
+    assert.equal(running.gateway.listening, false);
+    const checks = new Health(directory);
+    assert.equal(checks.get(play.excluded[0], caps).code, 'DELIVERY');
+    assert.equal(checks.get(play.key, caps).starts, 1);
+    assert.equal(checks.get(play.key, caps).sustained, 1);
+    assert.equal(checks.log.filter((r) => r.event === 'attempt').length, 2);
+    assert.doesNotMatch(JSON.stringify(checks), /opaque=synthetic|127\.0\.0\.1/);
+    const requests = state.requests.filter((p) => p === '/stall').length;
+    const continued = await api('play', request);
+    assert.equal(continued.position, 4);
+    assert.equal(continued.resume, 'exact');
+    assert.equal(state.requests.filter((p) => p === '/stall').length, requests);
+    await api('stop', { session: continued.session });
+    const { items } = await api('progress');
+    assert.equal(items.length, 1);
+    assert.equal(items[0].episode, 2);
+    assert.equal(items[0].position, 4);
+    assert.ok(!('sample' in items[0]) && !('identity' in items[0]));
+    assert.deepEqual((await api('archive')).entries, before.entries);
+  },
+);
+
+test(
+  'All transfers fail with distinct stages. No episode progress or archive edits are recorded',
+  hostTest,
+  async (t) => {
+    const directory = temp(t);
+    const { config } = await source(t, ['/gone', '/bad']);
+    const { host, api } = await launch(t, directory, config);
+    const before = await api('archive');
+    const failed = await api('play', request, 422);
+    assert.equal(failed.code, 'PROBE');
+    assert.equal(host.player.busy, false);
+    const checks = new Health(directory);
+    const failures = checks.log.filter((r) => r.event === 'failed');
+    assert.deepEqual(
+      failures.map((r) => r.code),
+      ['DELIVERY', 'PROBE'],
+    );
+    assert.ok(failures.every((r) => r.workers === 0));
+    const missing = await api('play', { ...request, episode: 3 }, 422);
+    assert.equal(missing.code, 'EMPTY');
+    const conflict = await api('play', { ...request, imdb: 'tt0000001' }, 422);
+    assert.equal(conflict.code, 'IDENTITY');
+    assert.deepEqual(await api('progress'), { items: [] });
+    assert.deepEqual(await api('archive'), before);
+  },
+);
+
+test(
+  'Cancellation during torrent metadata releases the peer session before any next attempt',
+  { timeout: 10000 },
+  async (t) => {
+    const directory = temp(t);
+    const started = Promise.withResolvers();
+    let opened = 0,
+      stopped = 0;
+    class WaitingEngine {
+      async open(input, signal, stage) {
+        opened++;
+        stage();
+        started.resolve();
+        await once(signal, 'abort');
+        signal.throwIfAborted();
+      }
+      async stop() {
+        stopped++;
+      }
+    }
+    const config = {
+      sources: ['1', '2'].map((n) => ({ ...episode, label: '1080p', infoHash: n.repeat(40) })),
+    };
+    const { host, api } = await launch(t, directory, config, { EngineClass: WaitingEngine });
+    const opening = api('play', { ...request, request: 'one' }, 422);
+    await started.promise;
+    assert.match((await api('activity')).stage, /file list/i);
+    await api('cancel', { request: 'unrelated' });
+    assert.equal(stopped, 0);
+    await api('cancel', { request: 'one' });
+    assert.equal((await opening).code, 'CANCEL');
+    assert.equal(host.player.busy, false);
+    assert.equal(stopped, 1);
+    assert.equal(opened, 1);
+    assert.deepEqual(new Health(directory).rows, {});
+    assert.deepEqual(await api('progress'), { items: [] });
+  },
+);
+
+test(
+  'Cancel Prepare, restart the host twice, and seek the exact episode offline without losing progress',
+  hostTest,
+  async (t) => {
+    const directory = temp(t);
+    const { config, video, state } = await source(t, ['/cached']);
+    const testing = { cacheOptions: { blockBytes: 512 * 1024, quotaBytes: video.length + 1 } };
+    config.playback.attemptMs = 10000;
+    state.delay = 22;
+    const first = await launch(t, directory, config, testing);
+    await first.api('prepare', { ...request, request: 'buffer-first' });
+    const filling = await first.api('cache');
+    assert.equal(filling.preparation.episode, 2);
+    assert.ok(filling.items[0].pinned);
+    assert.ok(filling.used > 0 && filling.used < video.length);
+    const pinned = await first.api('cache', { action: 'clear' });
+    assert.ok(pinned.used >= filling.used);
+    assert.match(pinned.warning, /protected/);
+    const stopped = await first.api('cache', { action: 'cancel' });
+    assert.equal(stopped.preparation, null);
+    assert.equal(stopped.reserved, 0);
+    assert.ok(!stopped.items[0].pinned);
+    assert.ok(stopped.used > 0 && stopped.used < video.length);
+    assert.equal(first.host.player.busy, false);
+    assert.deepEqual(await first.api('progress'), { items: [] });
+    await first.host.close();
+    state.delay = 0;
+    const second = await launch(t, directory, config, testing);
+    assert.equal((await second.api('cache')).used, stopped.used);
+    await second.api('prepare', { ...request, request: 'buffer-next' });
+    await until(() => !second.host.player.busy);
+    const complete = await second.api('cache');
+    assert.equal(complete.used, video.length);
+    assert.equal(complete.items[0].complete, true);
+    assert.equal(complete.available, 1);
+    const played = await second.api('play', request);
+    await second.api('stop', { session: played.session, revision: played.revision, position: 16 });
+    await second.host.close();
+    state.offline = true;
+    const count = state.requests.length;
+    const third = await launch(t, directory, {}, testing);
+    const local = await third.api('play', request);
+    assert.equal(local.key, played.key);
+    assert.equal(local.position, 16);
+    assert.equal(local.resume, 'exact');
+    assert.equal(third.host.player.active.cache.status().networkBytes, 0);
+    assert.ok((await third.read(local.url.replace('index.m3u8', '2.ts'))).length > 4096);
+    await third.api('stop', { session: local.session });
+    assert.equal(state.requests.length, count);
+    const saved = await third.api('progress');
+    assert.equal(saved.items[0].position, 16);
+    assert.equal((await third.api('cache', { action: 'clear' })).used, 0);
+    assert.deepEqual(await third.api('progress'), saved);
+  },
+);
+
+test('Unknowns, cooldowns, recovery, profile isolation, expiry, and bounded history', (t) => {
+  const directory = temp(t);
+  let now = Date.now();
+  const session = { key: 'candidate', caps };
+  const health = new Health(directory, () => now);
+  assert.equal(health.rank(session, caps), 0);
+  for (const code of ['CANCEL', 'CACHE', 'ENGINE', 'CONVERT']) health.observe(session, 'failure', { code });
+  assert.equal(health.get(session.key, caps), null);
+  health.observe(session, 'failure', { code: 'DELIVERY' });
+  assert.ok(health.get(session.key, caps).cooldown > now);
+  assert.ok(health.rank(session, caps) < 0);
+  assert.equal(health.get(session.key, { ...caps, hevc: true }), null);
+  const candidate = { key: session.key, quality: '1080p', score: 1 };
+  assert.deepEqual(prioritize([candidate], request, health, null, new Set(), 4), []);
+  assert.equal(
+    prioritize([candidate], { ...request, key: session.key }, health, null, new Set(), 4).length,
+    1,
+  );
+  now = health.get(session.key, caps).cooldown + 1;
+  assert.equal(health.rank(session, caps), 0);
+  health.observe(session, 'probe', { mbps: 12, bitrate: 8, jitterMs: 30, runway: 7 });
+  health.observe(session, 'first', { startMs: 1200 });
+  health.observe(session, 'sustained');
+  const loaded = new Health(directory, () => now);
+  assert.equal(loaded.get(session.key, caps).failures, 0);
+  assert.equal(loaded.get(session.key, caps).samples, 2);
+  assert.ok(loaded.rank(session, caps) > 0);
+  const slow = { key: 'slow', caps };
+  loaded.observe(slow, 'probe', { mbps: 6, bitrate: 8 });
+  assert.ok(loaded.rank(slow, caps) < loaded.rank(session, caps));
+  now += 15 * 86400000;
+  assert.equal(loaded.get(session.key, caps), null);
+  const memory = new Health();
+  for (let i = 0; i < 510; i++) {
+    memory.observe({ key: 's' + i, caps }, 'probe');
+    memory.trace('attempt', 'probe', { i });
+  }
+  assert.equal(Object.keys(memory.rows).length, 500);
+  assert.equal(memory.log.length, 300);
+});
+
+test('Cross-release matching stores only a local scene mapping and never crosses an episode boundary', async (t) => {
+  const directory = temp(t);
+  const stamp = 32;
+  const old = { media: episode, key: 'one', identity: 'from', duration: 300 };
+  const target = { ...old, key: 'two', identity: 'to', signal: new AbortController().signal, stage() {} };
+  let calls = 0;
+  const timelines = new Timelines(directory, async (s, points, at) => {
+    calls++;
+    assert.equal(points.length, 8);
+    assert.equal(at, stamp);
+    return { position: at + 5, offset: 5, matched: 8, elapsedMs: 75 };
+  });
+  assert.deepEqual(await timelines.resolve(old, { ...old }, stamp), { position: stamp, method: 'exact' });
+  assert.equal(await timelines.resolve(old, target, stamp), null);
+  assert.equal(await timelines.resolve(old, target, stamp, { approximate: true, key: 'unrelated' }), null);
+  assert.equal(
+    (await timelines.resolve(old, target, stamp, { approximate: true, key: 'two' })).method,
+    'explicit',
+  );
+  const legacy = { ...old, identity: undefined, fileIndex: 2 };
+  assert.equal((await timelines.resolve(legacy, { ...old, file: { id: 2 } }, stamp)).method, 'exact');
+  assert.equal(await timelines.resolve(legacy, { ...old, file: { id: 3 } }, stamp), null);
+  const offline = { ...old, cache: { status: () => ({ fileIndex: 2 }) } };
+  assert.equal((await timelines.resolve(legacy, offline, stamp)).method, 'exact');
+  assert.equal(await timelines.resolve({ ...legacy, fileIndex: 3 }, offline, stamp), null);
+  let seed = 3911;
+  const frames = Array.from({ length: 8 }, (_, i) => ({
+    t: stamp - 11 + i * 1.5,
+    v: Array.from({ length: 192 }, () => (seed = Math.imul(seed, 1664525) + 1013904223) >>> 24),
+  }));
+  timelines.record(old, stamp, frames);
+  const wrong = { ...target, media: { ...episode, episode: 3 } };
+  assert.equal(await timelines.resolve(old, wrong, stamp), null);
+  assert.equal(calls, 0);
+  const scene = await timelines.resolve(old, target, stamp);
+  assert.equal(scene.method, 'scene');
+  assert.equal(scene.position, stamp + 4);
+  assert.equal(calls, 1);
+  const persisted = readFileSync(join(directory, 'timeline-v1.json'), 'utf8');
+  assert.doesNotMatch(persisted, /"v":|frame|source|http:/);
+  const loaded = new Timelines(directory, () => assert.fail('Verified mappings should not restart analysis'));
+  assert.deepEqual(await loaded.resolve(old, target, stamp), { method: 'mapped', position: stamp + 4 });
+  assert.deepEqual(await loaded.resolve(target, old, stamp + 5), { method: 'mapped', position: stamp - 1 });
+  assert.equal(await loaded.resolve(old, target, stamp + 60), null);
+  assert.equal(await loaded.resolve(old, wrong, stamp), null);
+  const uncertain = new Timelines(directory, async () => null);
+  assert.equal(await uncertain.resolve(old, { ...target, identity: 'uncertain' }, stamp), null);
+  assert.equal(uncertain.data.pairs.length, 2);
+});
+
+test(
+  'A same-length alternate with changed bytes preserves the previous resume until a choice is made',
+  hostTest,
+  async (t) => {
+    const { config } = await source(t, ['/good', '/edition']);
+    const { api, host } = await launch(t, temp(t), config);
+    const current = await api('play', request);
+    const alternate = current.sources.find((c) => c.key !== current.key);
+    await api('stop', { session: current.session, position: 14, revision: current.revision });
+    const before = await api('progress');
+    const uncertain = await api('play', { ...request, key: alternate.key }, 422);
+    assert.equal(uncertain.code, 'TIMELINE');
+    assert.equal(uncertain.restartKey, alternate.key);
+    assert.equal(host.player.busy, false);
+    assert.deepEqual(await api('progress'), before);
+    const explicit = await api('play', { ...request, key: alternate.key, approximate: true });
+    assert.equal(explicit.position, 14);
+    assert.equal(explicit.resume, 'explicit');
+    await api('stop', { session: explicit.session });
+    assert.deepEqual(await api('progress'), before);
+  },
+);
+
+test(
+  'A failed browser load gets a distinct candidate and a finite shared retry budget',
+  hostTest,
+  async (t) => {
+    const { config, state } = await source(t, ['/one', '/two', '/three']);
+    config.playback.attempts = 2;
+    const { api, host } = await launch(t, temp(t), config);
+    const current = await api('play', request);
+    const first = host.player.active;
+    await api('event', { session: current.session, event: 'failure', code: 'LOAD' });
+    const next = await api('play', { ...request, previous: current.session, recover: true });
+    assert.notEqual(next.key, current.key);
+    assert.deepEqual(next.excluded, [current.key]);
+    assert.equal(next.remaining, 0);
+    assert.equal(first.workers.size, 0);
+    assert.equal(first.gateway.listening, false);
+    await api('event', { session: next.session, event: 'failure', code: 'LOAD' });
+    const failed = await api('play', { ...request, previous: next.session, recover: true }, 422);
+    assert.equal(failed.code, 'LIMIT');
+    assert.ok(!state.requests.includes('/three'));
+    assert.equal(host.player.busy, false);
+    assert.deepEqual(await api('progress'), { items: [] });
+  },
+);

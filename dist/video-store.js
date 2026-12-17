@@ -29,7 +29,7 @@
   }
 
   function titleKey(value) {
-    return text(value, 250).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return text(value, 250).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   }
 
   function eligible(movie) {
@@ -104,7 +104,7 @@
   function movieKey(movie) { return (movie.type || 'movie') + ':' + titleKey(movie.title || movie.name) + ':' + movie.year; }
 
   function inferredIMDb(movie) {
-    const explicit = movie.imdbId || (/^imdb-(tt\d{7,10})$/.exec(movie.id || '') || [])[1];
+    const explicit = global.GosterCatalog?.imdbId(movie) || movie.imdbId || (/^imdb-(tt\d{7,10})$/.exec(movie.id || '') || [])[1];
     if (/^tt\d{7,10}$/.test(explicit || '')) return explicit;
     const meta = (global.GOSTER_DISCOVERY_DATA || {})[movie.id] || {};
     const match = /\/meta\/movie\/(tt\d{7,10})\.json$/.exec(meta.backdropSource || '');
@@ -155,7 +155,7 @@
       const result = known ? Object.assign({}, movie, known) : Object.assign({}, movie);
       result.type = result.type || 'movie';
       result.name = result.title;
-      result.imdbId = result.imdbId || movie.imdbId || inferredIMDb(result);
+      result.imdbId = (known && inferredIMDb(known)) || result.imdbId || inferredIMDb(result);
       const facts = (global.GOSTER_DISCOVERY_DATA || {})[result.id] || {};
       if (!result.runtimeMinutes && facts.runtimeMinutes) { result.runtimeMinutes = facts.runtimeMinutes; result.runtimeSource = facts.runtimeSource; }
       if (!result.background && facts.backdrop) { result.background = facts.backdrop; result.backdrop = facts.backdrop; }
@@ -186,11 +186,14 @@
     }
     function sorted(values, allEras) {
       const seen = new Set();
+      const seenIds = new Set();
+      const saved = state();
       const unique = values.map(canonical).filter(movie => {
-        if (!eligible(movie) || (!allEras && !inEra(movie, selectedEra)) || !https(movie.poster) || seen.has(movieKey(movie))) return false;
+        if (!allEras && !searchMode && aisle === 'discover' && saved[movie.id]?.status === 'watched') return false;
+        if (!eligible(movie) || (!allEras && !inEra(movie, selectedEra)) || !https(movie.poster) || seen.has(movieKey(movie)) || seenIds.has(movie.imdbId || movie.id)) return false;
+        seenIds.add(movie.imdbId || movie.id);
         seen.add(movieKey(movie)); return true;
       });
-      const saved = state();
       return unique.sort((a, b) => {
         const coreA = a.year >= ERA.coreFirst && a.year <= ERA.coreLast ? 0 : 1;
         const coreB = b.year >= ERA.coreFirst && b.year <= ERA.coreLast ? 0 : 1;
@@ -234,6 +237,7 @@
     controls.append(label, input, searchButton);
     const counterNote = el('p', 'store-counter-note', 'A familiar cover. A great night in.');
     counter.append(controls, counterNote);
+    global.GmLucky?.mount({ counter, options: () => sorted([...catalog, ...remotePool], true), state, open: openDetail });
     const filters = el('div', 'store-filter-board');
     const aisles = el('nav', 'store-aisles'); aisles.setAttribute('aria-label', 'Video store aisles');
     const aisleButtons = new Map();
@@ -295,6 +299,7 @@
         const data = await response.json();
         if (!data || typeof data !== 'object') throw new Error('The catalog returned an invalid response.');
         cache.set(url, { time: Date.now(), data });
+        if (cache.size > 48) cache.delete(cache.keys().next().value);
         return data;
       } finally { clearTimeout(timeout); if (signal) signal.removeEventListener('abort', abort); }
     }
@@ -311,7 +316,9 @@
     function beginBrowse(message) { if (browseController) browseController.abort(); browseController = new AbortController(); const version = ++browseVersion; setBusy(true, message); return { version, signal: browseController.signal }; }
 
     function updateScene() {
-      sceneMovies = rows.slice(0, Math.min(shown, 24)).map(movie => Object.assign({}, movie, { poster: poster(movie) }));
+      // The room pages independent banks of cases. The accessible grid still
+      // creates only the visible shelf buttons, deferring additional images.
+      sceneMovies = rows.slice(0, 240).map(movie => Object.assign({}, movie, { poster: poster(movie) }));
       if (!visible || destroyed || sceneFailed) return;
       if (scene) { try { scene.update(sceneMovies); if (scene.setActive) scene.setActive(true); } catch (_) { sceneFailed = true; stage.hidden = true; } return; }
       if (scenePromise || !global.GosterStoreScene || typeof global.GosterStoreScene.mount !== 'function') return;
@@ -439,7 +446,7 @@
       detailMeta.textContent = bits.join(' · ');
       detailDescription.textContent = selected.description || 'A story summary is not available for this title yet.';
       detailCast.textContent = Array.isArray(selected.cast) && selected.cast.length ? selected.cast.slice(0, 5).join(' · ') : '';
-      detailCast.hidden = !detailCast.textContent;
+      detailCast.hidden = Boolean(options.showExtras) || !detailCast.textContent;
       const image = poster(selected); detailPoster.hidden = !image; if (image) detailPoster.src = image;
       const sourceURL = https(selected.source || selected.descriptionSource); source.hidden = !sourceURL; if (sourceURL) source.href = sourceURL;
       takeHome.textContent = isHome(selected) ? 'In your library' : 'Take home';
@@ -463,6 +470,8 @@
       openerIndex = Array.from(shelves.querySelectorAll('.store-case')).indexOf(opener);
       paintDetail(movie, 'Checking the title details…');
       if (!dialog.open) { if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', ''); }
+      options.showExtras?.(selected, dialog, title => openDetail(title, opener));
+      dialog.scrollTop = 0;
       close.focus();
       try {
         let candidate = canonical(movie);
