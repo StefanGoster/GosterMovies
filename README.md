@@ -28,6 +28,8 @@ See [PC setup and verification](docs/PC.md) for first installation, history tran
 
 When integrating this UI into an existing PC checkout, follow [UI handoff](docs/UI-HANDOFF.md). Preserve the working server, player, episodes, private library, and playback progress. The PC host registers new catalog metadata through its local authenticated API; a metadata addition is separate from pressing Play.
 
+Some titles play successfully while other sources still fail. The [PC playback reliability handoff](docs/PLAYBACK-RELIABILITY.md) covers diagnosis, automatic source recovery, learned health, larger catalog discovery, safe updates, and a read-only firewall audit. These are local-PC implementation and verification tasks; the interface release does not claim to resolve them.
+
 ## Recommended TV setup and controls
 
 Turn **TV Mode on**, enter **full screen**, and choose **For You**. Use a compatible browser and a controller with standard gamepad mapping.

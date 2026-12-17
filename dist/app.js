@@ -7,6 +7,7 @@
   const State = window.FilmArchiveState;
   const Store = window.FilmArchiveStore;
   const playback = window.GosterPlayback;
+  let linkedTitle = new URLSearchParams(window.location.hash.slice(1)).get('title');
   const byId = new Map(movies.map(movie => [movie.id, movie]));
   const categoryMap = new Map(categories.map(category => [category.id, category]));
   const discoveryMetadata = window.GOSTER_DISCOVERY_DATA || {};
@@ -328,6 +329,7 @@
     if (!videoStore) videoStore = window.GosterVideoStore.mount({
       container: target, catalog: movies, getState: () => state,
       getPoster: posterURL,
+      logoUrl: 'brand-gostbusters.svg',
       onTakeHome: candidate => takeHome(candidate),
       onInspo: candidate => takeHome(candidate, true)
     });
@@ -1083,6 +1085,9 @@
     $('detailCues').replaceChildren(...(movie.recognition || []).map(cue => el('span', '', cue)));
     $('detailRatings').replaceChildren(...ratingButtons(movie, true));
     $('detailPrimewire').href = primewireURL(movie);
+    $('detailPrimewire').classList.replace('primary', 'secondary');
+    $('detailPCLaunch').hidden = Boolean(playback);
+    $('detailPCLink').href = 'http://127.0.0.1:8080/' + (movie.custom ? '' : '#title=' + encodeURIComponent(movie.id));
     playback?.details(movie);
     safeLink($('filmSource'), movie.descriptionSource || movie.source);
     safeLink($('posterSource'), window.GosterArtwork?.source?.(movie) || movie.posterSource || movie.source);
@@ -1094,6 +1099,13 @@
     updateFilmState();
     openDialog($('filmDialog'));
     if (playback && !keepSequence) $('detailPlay').focus({ preventScroll: true });
+  }
+
+  function openLinkedTitle() {
+    if (!linkedTitle || !byId.has(linkedTitle)) return;
+    const id = linkedTitle;
+    linkedTitle = null;
+    openFilm(id);
   }
 
   function updateFilmState() {
@@ -1341,6 +1353,7 @@
         const result = registerCatalogEntries(entries);
         homeRenderKey = '';
         render({ retainFocus: true });
+        openLinkedTitle();
         return result;
       },
       replace(next, metadata) {
@@ -1527,6 +1540,11 @@
       }
     }, 60000);
     render();
+    openLinkedTitle();
+    window.addEventListener('hashchange', () => {
+      linkedTitle = new URLSearchParams(window.location.hash.slice(1)).get('title');
+      openLinkedTitle();
+    });
     playback?.init(() => {
       homeRenderKey = '';
       if (view.shelf === 'home') renderHome();

@@ -4,7 +4,13 @@
   const BASE = 'https://v3-cinemeta.strem.io';
   const ERA = { first: 1990, last: 2010, coreFirst: 1995, coreLast: 2005 };
   const YEARS = [2000, 1999, 2001, 1998, 2002, 1997, 2003, 1996, 2004, 1995, 2005, 1994, 2006, 1993, 2007, 1992, 2008, 1991, 2009, 1990, 2010];
-  const AISLES = [['for-you', 'For You'], ['mystery', 'Mystery'], ['adventure', 'Adventure'], ['crime', 'Crime'], ['discover', 'New to your shelves']];
+  const AISLES = [['for-you', 'Staff picks'], ['mystery', 'Mystery'], ['adventure', 'Adventure'], ['crime', 'Crime'], ['discover', 'Find more films']];
+  const ERA_SHELVES = [
+    { id: 'all', label: 'All years', first: 1990, last: 2010 },
+    { id: 'core', label: '1995–2005', first: 1995, last: 2005 },
+    { id: 'early', label: '1990–1994', first: 1990, last: 1994 },
+    { id: 'late', label: '2006–2010', first: 2006, last: 2010 }
+  ];
   const ADVENTURE_IDS = new Set(['national-treasure-2004', 'national-treasure-book-of-secrets-2007', 'the-mummy-1999', 'the-mummy-returns-2001', 'sahara-2005', 'the-mask-of-zorro-1998', 'the-legend-of-zorro-2005', 'lara-croft-tomb-raider-2001', 'lara-croft-tomb-raider-the-cradle-of-life-2003', 'indiana-jones-and-the-kingdom-of-the-crystal-skull-2008']);
   const STAFF_IDS = ['the-prestige-2006', 'national-treasure-2004', 'the-mummy-1999', 'the-game-1997', 'sneakers-1992', 'memento-2000', 'zodiac-2007', 'the-ninth-gate-1999', 'the-illusionist-2006', 'the-usual-suspects-1995', 'a-simple-plan-1998', 'red-rock-west-1993'];
   const instances = new WeakMap();
@@ -28,6 +34,21 @@
 
   function eligible(movie) {
     return movie && (movie.type || 'movie') === 'movie' && Number.isInteger(movie.year) && movie.year >= ERA.first && movie.year <= ERA.last;
+  }
+
+  function inEra(movie, selectedEra) {
+    const shelf = ERA_SHELVES.find(item => item.id === selectedEra);
+    return Boolean(eligible(movie) && shelf && movie.year >= shelf.first && movie.year <= shelf.last);
+  }
+
+  function returnFocusTarget(opener, storeId, index, cases, fallback) {
+    const usable = node => node && node.isConnected && !node.disabled && !node.hidden && typeof node.focus === 'function';
+    if (usable(opener)) return opener;
+    const available = Array.from(cases || []).filter(usable);
+    const replacement = available.find(node => node.dataset && node.dataset.storeId === storeId);
+    if (replacement) return replacement;
+    if (available.length) return available[Math.min(Math.max(Number.isInteger(index) ? index : 0, 0), available.length - 1)];
+    return usable(fallback) ? fallback : null;
   }
 
   function runtime(value) {
@@ -99,10 +120,11 @@
     let catalog = [];
     let byId = new Map(), byIMDb = new Map(), byTitle = new Map();
     let visible = false, destroyed = false, scene = null, scenePromise = null, sceneFailed = false;
-    let sceneMovies = [], rows = [], shown = 24, aisle = 'for-you', searchMode = false, query = '';
+    let sceneMovies = [], rows = [], shown = 24, aisle = 'for-you', searchMode = false, query = '', selectedEra = 'all';
+    let receipt = null;
     let browseVersion = 0, browseController = null, detailController = null, detailVersion = 0;
     let remoteCursor = 0, remotePool = [], manifest = null, busy = false;
-    let selected = null, opener = null, pendingSave = false, detailLoading = false, selectionBlocked = false;
+    let selected = null, opener = null, openerStoreId = null, openerIndex = 0, pendingSave = false, detailLoading = false, selectionBlocked = false;
     const confirmed = new Set();
     const unconfirmed = new Set();
     const confirmedInspo = new Set();
@@ -162,10 +184,10 @@
       if (value === 'mystery') return ['atmospheric', 'symbols', 'detectives', 'twists', 'conspiracies'].includes(movie.category);
       return movie.category === 'detectives' || /\b(crime|heist|criminal|gangster|police|detective|murder)\b/i.test(movie.description || '');
     }
-    function sorted(values) {
+    function sorted(values, allEras) {
       const seen = new Set();
       const unique = values.map(canonical).filter(movie => {
-        if (!eligible(movie) || !https(movie.poster) || seen.has(movieKey(movie))) return false;
+        if (!eligible(movie) || (!allEras && !inEra(movie, selectedEra)) || !https(movie.poster) || seen.has(movieKey(movie))) return false;
         seen.add(movieKey(movie)); return true;
       });
       const saved = state();
@@ -184,16 +206,50 @@
     const root = el('section', 'video-store');
     root.setAttribute('aria-label', 'GOSTBUSTERS video store');
     const header = el('header', 'store-header');
-    header.append(el('p', 'store-eyebrow', 'MAKE IT A MOVIE NIGHT'), el('h1', 'store-title', 'GOSTBUSTERS'), el('p', 'store-tagline', 'Friday night never left.'), el('p', 'store-era', '1990–2010 · The 1995–2005 shelf comes first'));
+    const brand = el('div', 'store-brand');
+    const heading = el('h1', 'store-title', 'GOSTBUSTERS');
+    brand.append(heading, el('span', 'store-brand-subtitle', 'VIDEO CLUB'));
+    if (typeof options.logoUrl === 'string') {
+      try {
+        const base = new URL(doc.baseURI);
+        const url = new URL(options.logoUrl, base);
+        if (['https:', 'http:'].includes(url.protocol) && url.origin === base.origin && !url.username && !url.password) {
+          const logo = el('img', 'store-brand-image'); logo.alt = ''; logo.hidden = true; logo.decoding = 'async';
+          logo.addEventListener('load', () => { logo.hidden = false; brand.classList.add('has-logo'); });
+          logo.addEventListener('error', () => { logo.hidden = true; brand.classList.remove('has-logo'); });
+          logo.src = url.href; brand.prepend(logo);
+        }
+      } catch (_) { /* The original ticket lettering remains available. */ }
+    }
+    const welcome = el('div', 'store-welcome');
+    welcome.append(el('p', 'store-eyebrow', 'YOUR FRIDAY-NIGHT TRADITION'), el('p', 'store-tagline', 'Friday night never left.'), el('p', 'store-era', 'Pick up a case. Read the back. Take it home.'));
+    const placard = el('div', 'store-entry-placard');
+    placard.append(el('span', '', 'THE GOOD YEARS'), el('strong', '', '1990—2010'), el('small', '', '1995–2005 comes first'));
+    header.append(brand, welcome, placard);
+    const counter = el('div', 'store-counter');
     const controls = el('form', 'store-controls');
     const label = el('label', 'sr-only', 'Search the video store'); label.htmlFor = 'storeSearch';
-    const input = el('input', 'store-search'); input.id = 'storeSearch'; input.type = 'search'; input.maxLength = 120; input.placeholder = 'Find a film from back then…'; input.autocomplete = 'off';
+    const input = el('input', 'store-search'); input.id = 'storeSearch'; input.type = 'search'; input.maxLength = 120; input.placeholder = 'What are we watching tonight?'; input.autocomplete = 'off';
     const searchButton = button('Search', 'store-search-button'); searchButton.id = 'storeSearchButton'; searchButton.type = 'submit';
     controls.append(label, input, searchButton);
+    const counterNote = el('p', 'store-counter-note', 'A familiar cover. A great night in.');
+    counter.append(controls, counterNote);
+    const filters = el('div', 'store-filter-board');
     const aisles = el('nav', 'store-aisles'); aisles.setAttribute('aria-label', 'Video store aisles');
     const aisleButtons = new Map();
     AISLES.forEach(([value, name]) => { const node = button(name, 'store-aisle', () => chooseAisle(value)); node.dataset.storeAisle = value; node.setAttribute('aria-pressed', String(value === aisle)); aisleButtons.set(value, node); aisles.append(node); });
+    const eras = el('nav', 'store-year-shelves'); eras.setAttribute('aria-label', 'Choose a year shelf');
+    const eraButtons = new Map();
+    ERA_SHELVES.forEach(item => {
+      const node = button(item.label, 'store-year', () => chooseEra(item.id));
+      node.dataset.storeEra = item.id; node.setAttribute('aria-pressed', String(item.id === selectedEra));
+      eraButtons.set(item.id, node); eras.append(node);
+    });
+    filters.append(aisles, eras);
+    const shelfInfo = el('div', 'store-floor-header');
     const status = el('p', 'store-status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+    const caseCount = el('span', 'store-case-count'); caseCount.setAttribute('aria-hidden', 'true');
+    shelfInfo.append(status, caseCount);
     const room = el('div', 'store-room');
     const stage = el('div', 'store-scene-stage'); stage.setAttribute('aria-label', 'Explore the video store shelves');
     const shelves = el('div', 'store-shelves');
@@ -201,12 +257,14 @@
     const more = button('Browse another shelf', 'store-load-more', () => loadMore());
     const discoverMore = button('Find more films from this era', 'store-discover-more', () => discover());
     const footer = el('div', 'store-footer'); footer.append(more, discoverMore);
-    root.append(header, controls, aisles, status, room, footer); container.append(root);
+    root.append(header, counter, filters, shelfInfo, room, footer); container.append(root);
 
     const dialog = el('dialog', 'dialog store-detail'); dialog.id = 'storeFilmDialog'; dialog.setAttribute('aria-labelledby', 'storeFilmTitle');
     const close = button('Close', 'store-detail-close', () => closeDetail()); close.setAttribute('aria-label', 'Close film details');
     const layout = el('div', 'store-detail-layout');
     const detailPoster = el('img', 'store-detail-poster'); detailPoster.alt = ''; detailPoster.decoding = 'async';
+    const detailSleeve = el('div', 'store-detail-sleeve');
+    detailSleeve.append(el('span', 'store-detail-format', 'GOSTBUSTERS · MOVIE NIGHT'), detailPoster);
     const body = el('div', 'store-detail-body');
     const detailTitle = el('h2'); detailTitle.id = 'storeFilmTitle';
     const detailMeta = el('p', 'store-detail-meta');
@@ -217,8 +275,12 @@
     const inspo = button('Save for Inspo', 'button secondary store-inspo', () => saveInspo());
     const source = el('a', 'store-source', 'Title source'); source.target = '_blank'; source.rel = 'noopener noreferrer';
     const detailStatus = el('p', 'store-detail-status'); detailStatus.setAttribute('role', 'status'); detailStatus.setAttribute('aria-live', 'polite');
-    actions.append(takeHome, inspo); body.append(el('p', 'store-detail-eyebrow', 'TONIGHT’S PICK'), detailTitle, detailMeta, detailDescription, detailCast, actions, source, detailStatus);
-    layout.append(detailPoster, body); dialog.append(close, layout); doc.body.append(dialog);
+    const receiptCard = el('div', 'store-receipt'); receiptCard.hidden = true;
+    const receiptTitle = el('strong', 'store-receipt-title');
+    const receiptText = el('span', 'store-receipt-text');
+    receiptCard.append(el('span', 'store-receipt-label', 'GOSTBUSTERS · YOUR PICK'), receiptTitle, receiptText, button('Back to the shelves', 'store-receipt-back', () => closeDetail()));
+    actions.append(takeHome, inspo); body.append(el('p', 'store-detail-eyebrow', 'READ THE BACK'), detailTitle, detailMeta, detailDescription, detailCast, actions, detailStatus, receiptCard, source);
+    layout.append(detailSleeve, body); dialog.append(close, layout); doc.body.append(dialog);
 
     async function json(url, signal) {
       const stored = cache.get(url);
@@ -265,29 +327,40 @@
       const focusedId = doc.activeElement && shelves.contains(doc.activeElement) ? doc.activeElement.dataset.storeId : null;
       shelves.replaceChildren();
       aisleButtons.forEach((node, value) => node.setAttribute('aria-pressed', String(!searchMode && value === aisle)));
+      eraButtons.forEach((node, value) => node.setAttribute('aria-pressed', String(value === selectedEra)));
+      root.dataset.era = selectedEra;
+      caseCount.textContent = rows.length + (rows.length === 1 ? ' case on this shelf' : ' cases on these shelves');
       const selectedRows = rows.slice(0, shown);
       for (let index = 0; index < selectedRows.length; index += 8) {
         const shelf = el('section', 'store-shelf');
-        const heading = searchMode ? (index ? 'Another good find' : 'Search results') : aisle === 'discover' ? (index ? 'Keep browsing' : 'New to your shelves') : index ? 'One more aisle' : AISLES.find(item => item[0] === aisle)[1];
-        shelf.append(el('h3', 'store-shelf-title', heading));
+        const heading = searchMode ? 'Your search' : aisle === 'discover' ? 'From the back catalogue' : AISLES.find(item => item[0] === aisle)[1];
+        const shelfLabel = el('div', 'store-shelf-heading');
+        const range = String(index + 1).padStart(2, '0') + '—' + String(Math.min(index + 8, selectedRows.length)).padStart(2, '0');
+        shelfLabel.append(el('h3', 'store-shelf-title', heading), el('span', 'store-shelf-range', range));
+        shelf.append(shelfLabel);
         const cases = el('div', 'store-cases');
         selectedRows.slice(index, index + 8).forEach(movie => {
           const card = button('', 'store-case', () => openDetail(movie, card));
           card.dataset.storeId = movie.id; card.setAttribute('aria-label', movie.title + ', ' + movie.year + ', view details');
+          const jacket = el('span', 'store-case-jacket');
+          const format = el('span', 'store-case-format', 'MOVIE'); format.setAttribute('aria-hidden', 'true');
           const image = el('img', 'store-cover'); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.referrerPolicy = 'no-referrer';
           const url = poster(movie); if (url) image.src = url;
           image.addEventListener('error', () => { image.hidden = true; card.classList.add('store-cover-missing'); }, { once: true });
-          card.append(image, el('span', 'store-case-title', movie.title), el('span', 'store-case-meta', String(movie.year)));
+          jacket.append(format, image);
+          const label = el('span', 'store-case-label');
+          label.append(el('span', 'store-case-title', movie.title), el('span', 'store-case-meta', String(movie.year)));
+          card.append(jacket, label);
           const entry = state()[movie.id];
           const badge = isHome(movie) ? 'Taken home' : entry && entry.status === 'watched' ? 'Watched' : entry && entry.status === 'possible' ? 'Possibly watched' : '';
-          if (badge) card.append(el('span', 'store-library-badge', badge));
+          if (badge) jacket.append(el('span', 'store-library-badge', badge));
           cases.append(card);
         });
         shelf.append(cases); shelves.append(shelf);
       }
-      if (!selectedRows.length && !busy) shelves.append(el('p', 'store-empty', searchMode ? 'No films from 1990–2010 matched that search. Try another title.' : 'This shelf is empty. Try another aisle or find more films from the era.'));
-      more.hidden = rows.length <= shown && (searchMode || remoteCursor >= YEARS.length || aisle !== 'discover');
-      discoverMore.hidden = searchMode || remoteCursor >= YEARS.length;
+      if (!selectedRows.length && !busy) shelves.append(el('p', 'store-empty', searchMode ? 'No matching films on this year shelf. Try All years or another title.' : 'This shelf is empty. Try another aisle or find more films from these years.'));
+      more.hidden = rows.length <= shown && (searchMode || remoteCursor >= activeYears().length || aisle !== 'discover');
+      discoverMore.hidden = searchMode || remoteCursor >= activeYears().length;
       if (focusedId) {
         const replacement = Array.from(shelves.querySelectorAll('.store-case')).find(node => node.dataset.storeId === focusedId);
         if (replacement) replacement.focus({ preventScroll: true });
@@ -296,6 +369,17 @@
     }
 
     function localRows() { return catalog.filter(movie => eligible(movie) && genreMatch(movie, aisle)); }
+    function activeYears() { return YEARS.filter(year => inEra({ type: 'movie', year }, selectedEra)); }
+    function eraLabel() { const value = ERA_SHELVES.find(item => item.id === selectedEra); return value.first + '–' + value.last; }
+    function chooseEra(value) {
+      if (!ERA_SHELVES.some(item => item.id === value) || value === selectedEra) return;
+      selectedEra = value; remoteCursor = 0; shown = 24;
+      if (browseController) browseController.abort(); ++browseVersion; setBusy(false);
+      if (searchMode && input.value.trim()) { search(); return; }
+      rows = sorted((aisle === 'discover' ? [] : localRows()).concat(remotePool.filter(movie => genreMatch(movie, aisle))));
+      status.textContent = 'Browsing ' + eraLabel() + '. Pick a case that takes you back.';
+      render(); if (aisle === 'discover' && !rows.length) discover();
+    }
     function chooseAisle(value) {
       aisle = value; searchMode = false; query = ''; input.value = ''; shown = 24;
       if (browseController) browseController.abort(); ++browseVersion; setBusy(false);
@@ -305,18 +389,18 @@
     }
 
     async function discover() {
-      const request = beginBrowse('Checking another shelf from 1990–2010…');
+      const request = beginBrowse('Checking another shelf from ' + eraLabel() + '…');
       const genre = aisle;
       try {
         const info = await getManifest(request.signal);
         const yearCatalog = info.catalogs.find(value => value.type === 'movie' && value.id === 'year' && supported(value, 'genre'));
         if (!yearCatalog) throw new Error('This catalog does not offer the requested era.');
         const allowedYears = new Set((yearCatalog.genres || ((yearCatalog.extra || []).find(extra => extra.name === 'genre') || {}).options || []).map(String));
-        const years = YEARS.slice(remoteCursor, remoteCursor + 2).filter(year => allowedYears.has(String(year)));
-        if (!years.length) { status.textContent = 'You have reached the end of this era’s shelves.'; remoteCursor = YEARS.length; return; }
+        const years = activeYears().slice(remoteCursor, remoteCursor + 2).filter(year => allowedYears.has(String(year)));
+        if (!years.length) { status.textContent = 'You have reached the end of this era’s shelves.'; remoteCursor = activeYears().length; return; }
         const results = await Promise.all(years.map(year => json(catalogURL(yearCatalog, { genre: year }), request.signal)));
         if (destroyed || request.version !== browseVersion) return;
-        remoteCursor += 2; remotePool = sorted(remotePool.concat(...results.map(metas)));
+        remoteCursor += 2; remotePool = sorted(remotePool.concat(...results.map(metas)), true);
         searchMode = false;
         if (genre === 'for-you') aisle = 'discover';
         rows = sorted((aisle === 'discover' ? [] : localRows()).concat(remotePool.filter(movie => genreMatch(movie, aisle))));
@@ -341,7 +425,7 @@
         const results = await json(catalogURL(searchCatalog, { search: value }), request.signal);
         if (destroyed || request.version !== browseVersion) return;
         rows = sorted(local.concat(metas(results)));
-        status.textContent = rows.length + (rows.length === 1 ? ' film' : ' films') + ' from 1990–2010 found for “' + value + '”.';
+        status.textContent = rows.length + (rows.length === 1 ? ' film' : ' films') + ' from ' + eraLabel() + ' found for “' + value + '”.';
       } catch (error) {
         if (!destroyed && request.version === browseVersion) status.textContent = rows.length ? 'Showing matches from your curated collection. Online search is unavailable right now.' : error.name === 'AbortError' ? 'Search took too long. Please try again.' : text(error.message, 200);
       } finally { if (!destroyed && request.version === browseVersion) { setBusy(false); render(); } }
@@ -364,11 +448,19 @@
       inspo.textContent = isInspo(selected) ? 'Saved for Inspo' : 'Save for Inspo';
       inspo.disabled = pendingSave || detailLoading || selectionBlocked || isInspo(selected) || !eligible(selected);
       detailStatus.textContent = message || (isHome(selected) ? 'Saved for your next movie night.' : 'Adds the title to your library and saves it for later.');
+      const savedReceipt = receipt && receipt.key === movieKey(selected);
+      receiptCard.hidden = !savedReceipt;
+      if (savedReceipt) {
+        receiptTitle.textContent = selected.title;
+        receiptText.textContent = receipt.kind === 'inspo' ? 'Saved for Inspo. Make it part of your next idea.' : 'Taken home. Saved for your next movie night.';
+      }
     }
     async function openDetail(movie, sourceNode) {
       if (destroyed || !eligible(movie)) return;
       if (detailController) detailController.abort(); detailController = new AbortController();
-      const version = ++detailVersion; opener = sourceNode || doc.activeElement; pendingSave = false; detailLoading = true; selectionBlocked = false;
+      const version = ++detailVersion; opener = sourceNode || doc.activeElement; pendingSave = false; detailLoading = true; selectionBlocked = false; receipt = null;
+      openerStoreId = opener && opener.dataset && opener.dataset.storeId || movie.id;
+      openerIndex = Array.from(shelves.querySelectorAll('.store-case')).indexOf(opener);
       paintDetail(movie, 'Checking the title details…');
       if (!dialog.open) { if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', ''); }
       close.focus();
@@ -390,7 +482,7 @@
             const error = new Error('This title could not be confirmed within the store’s 1990–2010 collection.');
             error.blockTitle = true; throw error;
           }
-          candidate = canonical(full);
+          candidate = canonical(Object.assign({}, full, { id: candidate.id }));
         }
         if (!destroyed && version === detailVersion && dialog.open) { detailLoading = false; paintDetail(candidate); }
       } catch (error) {
@@ -402,7 +494,12 @@
     }
     function closeDetail() {
       if (detailController) detailController.abort(); ++detailVersion;
-      if (dialog.open && typeof dialog.close === 'function') dialog.close(); else dialog.removeAttribute('open');
+      if (dialog.open && typeof dialog.close === 'function') dialog.close(); else { dialog.removeAttribute('open'); restoreDetailFocus(); }
+    }
+    function restoreDetailFocus() {
+      if (!visible || destroyed) return;
+      const target = returnFocusTarget(opener, selected && selected.id || openerStoreId, openerIndex, shelves.querySelectorAll('.store-case'), input);
+      if (target) target.focus({ preventScroll: true });
     }
     async function saveSelected() {
       if (!selected || pendingSave || detailLoading || selectionBlocked || !eligible(selected) || typeof options.onTakeHome !== 'function') return;
@@ -416,6 +513,7 @@
         setCatalog(catalog.filter(item => item.id !== entry.id).concat(entry));
         unconfirmed.delete(movieKey(movie));
         confirmed.add(entry.id); if (movie.imdbId) confirmed.add(movie.imdbId);
+        receipt = { key: movieKey(Object.assign({}, movie, entry)), kind: 'home' };
         if (!destroyed && version === detailVersion && dialog.open) { pendingSave = false; paintDetail(Object.assign({}, movie, entry), 'In your library. Ready for your next movie night.'); }
         render();
       } catch (error) {
@@ -433,6 +531,7 @@
         const entry = result.entry;
         setCatalog(catalog.filter(item => item.id !== entry.id).concat(entry));
         unconfirmedInspo.delete(movieKey(movie)); confirmedInspo.add(entry.id); if (movie.imdbId) confirmedInspo.add(movie.imdbId);
+        receipt = { key: movieKey(Object.assign({}, movie, entry)), kind: 'inspo' };
         if (!destroyed && version === detailVersion && dialog.open) { pendingSave = false; paintDetail(Object.assign({}, movie, entry), 'Saved for Inspo. Add a note or tags in your Inspo collection.'); }
         render();
       } catch (error) {
@@ -440,7 +539,7 @@
       } finally { if (version === detailVersion) pendingSave = false; }
     }
     controls.addEventListener('submit', event => { event.preventDefault(); search(); });
-    dialog.addEventListener('close', () => { if (detailController) detailController.abort(); ++detailVersion; if (visible && opener && opener.isConnected && typeof opener.focus === 'function') opener.focus({ preventScroll: true }); });
+    dialog.addEventListener('close', () => { if (detailController) detailController.abort(); ++detailVersion; restoreDetailFocus(); });
     detailPoster.addEventListener('error', () => { detailPoster.hidden = true; });
 
     const api = {
@@ -471,5 +570,5 @@
 
   const publicAPI = { mount };
   global.GosterVideoStore = publicAPI;
-  if (typeof module !== 'undefined' && module.exports) module.exports = { mount, normalize, eligible, runtime, catalogURL, titleKey, ERA };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { mount, normalize, eligible, inEra, returnFocusTarget, runtime, catalogURL, titleKey, ERA, ERA_SHELVES };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -10,6 +10,18 @@ Fetch the published integration commit, inspect the local worktree, and merge de
 
 Retain the script order in `dist/index.html`, including the catalog, discovery, artwork, store, host, and playback modules. Continue using the PC launcher and backend; the Python static preview does not replace them. [PC setup](PC.md) remains the source for installation, source configuration, playback limitations, and host tests.
 
+The current automatic-source failures have a separate [playback reliability handoff](PLAYBACK-RELIABILITY.md) for the local PC branch. The visual release does not claim to fix those failures.
+
+## Store presentation and year shelves
+
+Load `video-store.css` after the shared stylesheet. It owns the shop-specific ticket header, cream search counter, yellow category strips, gray rack lips, case sleeves, and confirmation receipt. The new brand SVGs are original application artwork; movie covers remain remote runtime images. `logoUrl: 'brand-gostbusters.svg'` is an optional same-origin mount setting with accessible text fallback.
+
+Desktop uses compact controls for a nearby monitor; explicit `html.tv-mode` / `body.tv-mode` retain larger viewing-distance controls. Keep camera controls, semantic case buttons, keyboard/controller focus, and the non-WebGL shelf fallback usable. The 3D scene keeps its existing asynchronous `mount`, `update`, `move`, `setActive`, and `destroy` contract.
+
+Year shelves are session-only filters: All years, 1995–2005, 1990–1994, and 2006–2010. They apply to local titles, remote search, and discovery requests without writing viewing history. The default still spans 1990–2010 and orders the 1995–2005 group first. A receipt appears only after the existing successful persistence callback; it confirms the saved selection and does not imply PC acknowledgement, media availability, a payment, or playback progress.
+
+Visual reference material includes the original store photographs in [Billboard / Retail Merchandiser, January 11, 2003, page 42](https://www.worldradiohistory.com/Archive-All-Music/Billboard/00s/2003/BB-2003-01-11.pdf#page=42), the interior photograph in a [2010 property listing, page 3](https://www.clarkisenhour.com/wp-content/uploads/Blockbuster-3-8-10.pdf#page=3), and the [dated 2007 rental-rack photograph by calaggie](https://www.flickr.com/photos/calaggie/1374646521/). These guide room proportions, shelf density, lighting, and signage; no reference photographs are bundled in the app.
+
 ## Store-to-library contract
 
 `GosterVideoStore.mount({container, catalog, getState, getPoster, onTakeHome, onInspo})` returns `show()`, `hide()`, `refresh(catalog)`, `focusSearch()`, and `destroy()`. The optional 3D scene is mounted asynchronously. Semantic buttons and a title dialog remain usable when WebGL is unavailable.

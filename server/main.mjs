@@ -30,6 +30,10 @@ const allowed = new Set([
   'video-store.js',
   'video-store-3d.js',
   'cinema.js',
+  'video-store.css',
+  'brand-goster.svg',
+  'brand-gostbusters.svg',
+  'brand-mark.svg',
   'vendor/shaka.js',
 ]);
 const digest = (s) => createHash('sha256').update(s).digest();
@@ -123,7 +127,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
             data = data.toString().replace('src="host.js"', 'data-pc-host src="host.js"');
           res.setHeader(
             'Content-Type',
-            (name.endsWith('.html') ? 'text/html' : name.endsWith('.js') ? 'text/javascript' : 'text/css') +
+            (name.endsWith('.html') ? 'text/html' : name.endsWith('.js') ? 'text/javascript' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/css') +
               '; charset=utf-8',
           );
           return res.end(data);

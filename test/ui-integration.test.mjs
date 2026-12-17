@@ -14,14 +14,14 @@ test('redesigned PC assets, store registration, history and identity lookup work
   const cookie = page.headers.get('set-cookie').split(';')[0];
   const html = await page.text();
   assert.ok(html.includes('data-pc-host src="host.js"'));
-  for (const id of ['playerDialog', 'tonightDialog', 'videoStoreScreen', 'detailInspo', 'syncNotice'])
+  for (const id of ['playerDialog', 'tonightDialog', 'videoStoreScreen', 'detailInspo', 'detailPCLaunch', 'detailPCLink', 'syncNotice'])
     assert.ok(html.includes('id="' + id + '"'), 'Missing PC/UI control: ' + id);
-  const assets = [...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"#]+\.(?:js|css))"/g)].map((m) => m[1]);
-  assert.ok(assets.includes('catalog.js') && assets.includes('video-store-3d.js'));
+  const assets = [...new Set([...html.matchAll(/<(?:script|link|img)\b[^>]*(?:src|href)="([^"#]+\.(?:js|css|svg))"/g)].map((m) => m[1]).concat('brand-gostbusters.svg'))];
+  assert.ok(assets.includes('catalog.js') && assets.includes('video-store-3d.js') && assets.includes('video-store.css'));
   const responses = await Promise.all(assets.map(async (name) => [name, await fetch(host.origin + '/' + name, { headers: { cookie } })]));
   for (const [name, response] of responses) {
     assert.equal(response.status, 200, 'PC host must serve ' + name);
-    assert.match(response.headers.get('content-type'), /text\/(?:javascript|css)/);
+    assert.match(response.headers.get('content-type'), name.endsWith('.svg') ? /image\/svg\+xml/ : /text\/(?:javascript|css)/);
     await response.arrayBuffer();
   }
   const call = async (path, body) => {

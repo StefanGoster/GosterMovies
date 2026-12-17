@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { normalize, eligible, runtime, catalogURL, titleKey } = require('../dist/video-store.js');
+const { normalize, eligible, inEra, returnFocusTarget, runtime, catalogURL, titleKey } = require('../dist/video-store.js');
 const candidate = (overrides = {}) => ({
   id: 'tt1234567', type: 'movie', name: 'Synthetic Movie', releaseInfo: '2000',
   poster: 'https://example.com/poster.jpg', ...overrides,
@@ -19,6 +19,34 @@ test('store accepts only known movie years from 1990 through 2010', () => {
   assert.equal(normalize(candidate({ releaseInfo: '' })), null);
   assert.equal(Boolean(eligible(normalize(candidate({ type: 'series' })))), false);
   assert.equal(Boolean(eligible({ type: 'movie', year: '2000' })), false);
+});
+
+test('year shelves keep their exact boundaries and never admit unknown or out-of-era titles', () => {
+  const movie = (year) => ({ type: 'movie', year });
+  for (const [shelf, first, last] of [['all', 1990, 2010], ['early', 1990, 1994], ['core', 1995, 2005], ['late', 2006, 2010]]) {
+    assert.equal(inEra(movie(first), shelf), true);
+    assert.equal(inEra(movie(last), shelf), true);
+    assert.equal(inEra(movie(first - 1), shelf), false);
+    assert.equal(inEra(movie(last + 1), shelf), false);
+    assert.equal(inEra({ type: 'series', year: first }, shelf), false);
+    assert.equal(inEra({ type: 'movie' }, shelf), false);
+  }
+  assert.equal(inEra(movie(2000), 'unknown-shelf'), false);
+});
+
+test('closing a saved case restores its replacement button after shelf rendering', () => {
+  const node = (id, overrides = {}) => ({ isConnected: true, disabled: false, hidden: false, dataset: { storeId: id }, focus() {}, ...overrides });
+  const detached = node('saved-title', { isConnected: false });
+  const first = node('first-title');
+  const replacement = node('saved-title');
+  const last = node('last-title');
+  const search = node('search');
+  assert.equal(returnFocusTarget(detached, 'saved-title', 0, [first, replacement, last], search), replacement);
+  assert.equal(returnFocusTarget(detached, 'removed-title', 2, [first, last], search), last);
+  assert.equal(returnFocusTarget(detached, 'removed-title', 0, [], search), search);
+  assert.equal(returnFocusTarget(detached, 'saved-title', 0, [node('saved-title', { disabled: true }), first], search), first);
+  const sceneControl = node('camera-control');
+  assert.equal(returnFocusTarget(sceneControl, 'saved-title', 0, [replacement], search), sceneControl);
 });
 
 test('remote metadata produces a canonical identity and sourced detail facts', () => {
