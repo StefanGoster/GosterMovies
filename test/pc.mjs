@@ -51,6 +51,9 @@ const config = {
       url: local + '/gone' + i,
     })),
     { ...movie, label: 'Mislabelled 1080p BluRay', url: local + '/small' },
+    { id: 'se7en-1995', label: '1080p RUS', url: local + '/rus' },
+    { id: 'se7en-1995', label: 'Fallback 720p English', url: local + '/hd' },
+    { id: 'fight-club-1999', label: 'Fallback 720p English', url: local + '/hd' },
     { ...movie, label: 'Other 1080p', url: local + '/mp4' },
     { ...movie, label: 'Mirror 1080p', url: local + '/mirror' },
   ],
@@ -218,7 +221,7 @@ try {
   await stopped();
   console.log('Resume and closed sockets verified');
   await page.keyboard.press('Escape');
-  media.set('/small', await sample({ duration: 10, width: 1280, height: 720 }));
+  media.set('/small', await sample({ duration: 10, width: 854, height: 480 }));
   media.set('/mp4', await sample({ duration: 18, container: 'mp4', tracks: ['spa'], ac3: false }));
   media.set('/mirror', media.get('/mp4'));
   // Simulate a client with a stale list. The broker still has a valid
@@ -280,7 +283,25 @@ try {
   });
   await playing(8);
   await stopped();
-  console.log('1080p minimum, direct playback, missing English and UHD verified.');
+  await page.keyboard.press('Escape');
+  media.set(
+    '/hd',
+    await sample({ duration: 20, width: 1280, height: 720, tracks: ['rus', 'eng'], ac3: false }),
+  );
+  await play('Fight Club');
+  await playing(1);
+  assert.equal((await state()).height, 720);
+  assert.equal(host.player.active.language, 'eng');
+  assert.equal(await page.locator('#playerResolution').textContent(), '720p');
+  await stopped();
+  await page.keyboard.press('Escape');
+  media.set('/rus', await sample({ duration: 20, tracks: ['fra', 'rus'], ac3: false }));
+  await play('Se7en');
+  await playing(1);
+  assert.equal((await state()).height, 1080);
+  assert.equal(host.player.active.language, 'rus');
+  await stopped();
+  console.log('720p English fallback, Russian on 1080p without English, direct playback and UHD verified.');
 } catch (error) {
   if (page) console.error(await state().catch(() => {}));
   throw error;

@@ -10,7 +10,8 @@ import { startHost } from '../server/main.mjs';
 import { prioritize } from '../server/broker.mjs';
 import { Timelines } from '../server/resume.mjs';
 import { Health } from '../server/health.mjs';
-import { sample } from './seed.mjs';
+import { library } from '../server/library.mjs';
+import { sample, seed } from './seed.mjs';
 
 const episode = { id: 'breaking-bad-2008-series', season: 1, episode: 2 };
 const caps = { h264: true };
@@ -473,5 +474,124 @@ test(
     assert.equal(old.gateway.listening, false);
     assert.equal(next.excluded.length, 1);
     await api('stop', { session: next.session });
+  },
+);
+
+test(
+  'A refresh and host restart skip the same unavailable transfer even after display/label changes',
+  hostTest,
+  async (t) => {
+    const directory = temp(t);
+    const { config, state } = await source(t, ['/gone', '/good']);
+    const first = await launch(t, directory, config);
+    const played = await first.api('play', request);
+    const key = played.excluded[0];
+    assert.ok(key);
+    const count = state.requests.filter((p) => p === '/gone').length;
+    await first.api('stop', { session: played.session });
+    await first.host.close();
+    const second = await launch(t, directory, config);
+    const hdr = { ...request, capabilities: { ...caps, hdr: true } };
+    const next = await second.api('play', hdr);
+    assert.equal(next.skipped, 1);
+    const failed = next.sources.find((s) => s.key === key);
+    assert.match(failed.status, /Skipped/);
+    assert.ok(failed.checkedAt > 0);
+    assert.equal(state.requests.filter((p) => p === '/gone').length, count);
+    await second.api('stop', { session: next.session });
+    await second.api('play', { ...hdr, key }, 422);
+    assert.ok(state.requests.filter((p) => p === '/gone').length > count);
+  },
+);
+
+test('Recent failures outlast a search, follow aliases, respect device boundaries and allow verified recovery', (t) => {
+  const directory = temp(t);
+  let now = Date.now();
+  const s = { key: 'first', transferKey: 'file', caps };
+  const alias = { ...s, key: 'second' };
+  const other = { ...caps, hevc: true };
+  const before = new Health(directory, () => now);
+  before.observe(s, 'failure', { code: 'METADATA' });
+  const row = before.get(s.key, caps);
+  // A short cooldown from a previous version must be upgraded on reload.
+  row.cooldown = now + 20000;
+  delete row.checkedAt;
+  before.save();
+  now += 151000;
+  const loaded = new Health(directory, () => now);
+  assert.ok(loaded.deferred(alias, other));
+  assert.ok(!loaded.deferred({ ...s, cacheId: 'complete' }, caps));
+  assert.ok(!loaded.deferred({ key: 'unrelated', transferKey: 'other-episode' }, caps));
+  loaded.observe({ ...alias, caps: other }, 'probe', { quality: '1080p' });
+  assert.ok(!loaded.deferred(s, caps));
+  loaded.observe(s, 'failure', { code: 'CODEC' });
+  assert.ok(!loaded.deferred(alias, other));
+  assert.ok(loaded.deferred({ ...alias, cacheId: 'complete' }, caps));
+  now += 86400001;
+  assert.ok(!loaded.deferred(alias, caps));
+});
+
+test(
+  'A legacy save offers the first verified alternative and never writes an unconfirmed position',
+  hostTest,
+  async (t) => {
+    const directory = temp(t);
+    library(directory).remember(episode, { key: 'retired', file: { id: 2 }, duration: 36 }, 14, 0);
+    const { config, state } = await source(t, ['/good', '/edition', '/unused']);
+    const { api, host } = await launch(t, directory, config);
+    const before = await api('progress');
+    const warning = await api('play', request, 422);
+    assert.equal(warning.code, 'TIMELINE');
+    assert.equal(warning.unverifiedResume, true);
+    assert.equal(warning.resumePosition, 14);
+    assert.ok(warning.restartKey);
+    assert.deepEqual([...new Set(state.requests)], ['/good']);
+    assert.equal(host.player.busy, false);
+    assert.deepEqual(await api('progress'), before);
+    assert.equal(new Health(directory).deferred({ key: warning.restartKey }, caps), false);
+    const choice = await api('play', { ...request, approximate: true, key: warning.restartKey });
+    assert.equal(choice.position, 14);
+    assert.equal(choice.resume, 'explicit');
+    await api('stop', { session: choice.session });
+    assert.deepEqual(await api('progress'), before);
+  },
+);
+
+test(
+  'Auto races file lists in one job, rejects the wrong episode and delivers only the winner',
+  hostTest,
+  async (t) => {
+    const directory = temp(t);
+    const movie = await (fixture ??= sample({ duration: 36 }));
+    const peers = [];
+    t.after(() => peers.forEach((p) => p.close()));
+    for (const n of [0, 1, 2])
+      peers.push(
+        await seed(
+          { ['Breaking.Bad.S01E0' + (n || 2) + '.1080p.mkv']: n === 2 ? movie : Buffer.alloc(2 ** 20, n) },
+          { metadata: n > 0 },
+        ),
+      );
+    const config = {
+      sources: peers.map((peer) => ({ ...episode, label: '1080p English', infoHash: peer.hash })),
+      playback: { attempts: 3 },
+    };
+    const { api, host } = await launch(t, directory, config, {
+      fixtures: new Map(),
+      engineOptions: { trackers: peers.map((p) => p.announce) },
+    });
+    const play = await api('play', request);
+    const stats = new Health(directory);
+    assert.equal(play.key, play.sources[2].key);
+    assert.equal(play.quality, '1080p');
+    assert.equal(play.selectedAudio, 2);
+    assert.deepEqual(play.excluded, [play.sources[1].key]);
+    assert.equal(play.remaining, 1);
+    assert.equal(stats.log.filter((r) => r.event === 'engine-ready').length, 1);
+    assert.equal(stats.get(play.sources[0].key, caps), null);
+    assert.equal(stats.get(play.sources[1].key, caps).code, 'FILE');
+    assert.equal(peers[0].stats().sent + peers[1].stats().sent, 0);
+    await api('stop', { session: play.session });
+    assert.ok(!host.player.busy);
   },
 );

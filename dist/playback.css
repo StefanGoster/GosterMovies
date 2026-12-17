@@ -124,7 +124,7 @@ html:has(#playerDialog[open]) { overflow: hidden; }
 }
 #playerDialog.ready { background: black; }
 #playerDialog :is(input,button,select) { scroll-margin-block: .35rem; }
-#playerVideo {
+#playerVideo, #playerStill {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -132,8 +132,9 @@ html:has(#playerDialog[open]) { overflow: hidden; }
   object-fit: contain;
   visibility: hidden;
 }
-.ready #playerVideo { visibility: visible; }
-.confirming #playerVideo { filter: brightness(.3); pointer-events: none; }
+.ready #playerVideo, .ready #playerStill { visibility: visible; }
+#playerStill { pointer-events: none; }
+.confirming :is(#playerVideo,#playerStill) { filter: brightness(.3); pointer-events: none; }
 .confirming .player-controls { opacity: .3; }
 .player-layer {
   position: relative;
@@ -185,6 +186,7 @@ html:has(#playerDialog[open]) { overflow: hidden; }
   margin: 1rem .25rem 0;
   pointer-events: auto;
 }
+#playerTracker { display: block; margin: .6rem auto 0; padding-inline: .6rem; }
 #playerDialog.buffering #playerStatus::before {
   content: '';
   display: block;

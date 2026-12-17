@@ -3,7 +3,19 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const DAY = 86400000;
+// Long enough to cover the entire automatic search, including a refresh.
+// Only failures independent of the decoder follow a change of display.
+const portable = new Set(['METADATA', 'DELIVERY', 'FILE', 'BELOW_FLOOR']);
+const offlineBypass = new Set(['METADATA', 'DELIVERY', 'SLOW', 'STALL']);
+function retryAt(r) {
+  if (!r.code || !r.failures) return 0;
+  const delay = ['FILE', 'CODEC', 'AUDIO', 'BELOW_FLOOR'].includes(r.code)
+    ? DAY
+    : Math.min(60 * 60000, 10 * 60000 * 2 ** Math.min(3, r.failures - 1));
+  return (r.checkedAt ?? r.at) + delay;
+}
 export const messages = {
+  COOLING: 'All matching sources recently failed. Auto will recheck later. Pick a source to try it now.',
   IDENTITY: 'Check the title, season and episode.',
   PROVIDER: 'The source services did not respond. Try again shortly.',
   EMPTY: 'No eligible sources were returned for this title or episode.',
@@ -14,7 +26,7 @@ export const messages = {
   DELIVERY: 'This source stopped delivering data.',
   SLOW: 'Delivery is too slow for live playback. Prepare this title first.',
   PROBE: 'The video and audio tracks could not be read.',
-  BELOW_FLOOR: 'The video is below the 1080p minimum.',
+  BELOW_FLOOR: 'The video is below the 720p minimum.',
   QUALITY: 'No source met your selected resolution.',
   CODEC: 'This browser cannot decode the available format.',
   AUDIO: 'The requested audio track is unavailable.',
@@ -93,6 +105,19 @@ export class Health {
         .sort((a, b) => b[1].at - a[1].at)
         .slice(0, 500),
     );
+    // Existing v1 rows have only the release key and a much shorter cooldown.
+    // Rebuild a bounded secondary index so aliases never require a full scan per candidate.
+    this.index = new Map();
+    for (const [id, row] of Object.entries(this.rows)) {
+      const [key, device] = id.split(':');
+      if (row.code && row.cooldown) row.cooldown = Math.max(row.cooldown, retryAt(row));
+      for (const tag of [key, row.transferKey]) {
+        if (!tag) continue;
+        const group = this.index.get(tag) ?? [];
+        group.push({ row, device });
+        this.index.set(tag, group);
+      }
+    }
     this.log = this.log.filter((r) => this.now() - r.at < 7 * DAY).slice(-300);
   }
   save() {
@@ -131,6 +156,37 @@ export class Health {
     const r = this.rows[key + ':' + profile(caps)];
     return r && this.now() - r.at < 14 * DAY ? r : null;
   }
+  lookup(c, caps) {
+    const device = profile(caps);
+    let latest;
+    for (const tag of [c.key, c.transferKey]) {
+      for (const { row, device: seen } of this.index.get(tag) ?? []) {
+        if (this.now() - row.at >= 14 * DAY) continue;
+        if (device !== seen && !portable.has(row.code)) continue;
+        if (!latest || (row.checkedAt ?? row.at) > (latest.checkedAt ?? latest.at)) latest = row;
+      }
+    }
+    return latest;
+  }
+  deferred(c, caps, item = this.lookup(c, caps)) {
+    return item?.cooldown > this.now() && !(c.cacheId && offlineBypass.has(item.code));
+  }
+  check(c, caps) {
+    const r = this.lookup(c, caps);
+    if (!r || (c.cacheId && offlineBypass.has(r.code))) return {};
+    const checkedAt = r.checkedAt ?? r.at;
+    if (r.code)
+      return {
+        checkedAt,
+        status: (this.deferred(c, caps, r) ? 'Skipped · ' : 'Last check · ') + messages[r.code],
+      };
+    return {
+      checkedAt,
+      status: r.sustained ? 'Played' : 'Checked',
+      quality: r.quality ?? c.quality,
+      videoCodec: r.codec,
+    };
+  }
   observe(s, event, values = {}) {
     const code = values.code;
     if (
@@ -157,6 +213,22 @@ export class Health {
       failures: 0,
     });
     r.at = this.now();
+    if (s.transferKey) r.transferKey = s.transferKey;
+    if (event === 'probe' || event === 'failure' || event === 'first' || event === 'sustained')
+      r.checkedAt = r.at;
+    if (event === 'probe' || event === 'first' || event === 'sustained') {
+      // Clear a failed route only after the corresponding milestone succeeds.
+      for (const tag of [s.key, s.transferKey]) {
+        for (const { row, device } of this.index.get(tag) ?? []) {
+          if (!row.code || (device !== profile(s.caps) && !portable.has(row.code))) continue;
+          if (event === 'probe' && ['LOAD', 'STALL', 'DECODE'].includes(row.code)) continue;
+          if (event === 'first' && row.code === 'STALL') continue;
+          row.cooldown = 0;
+          row.failures = 0;
+          row.code = null;
+        }
+      }
+    }
     if (event === 'probe' || event === 'failure') r.samples++;
     if (event === 'first') {
       r.starts++;
@@ -172,11 +244,7 @@ export class Health {
     if (event === 'failure') {
       r.code = code;
       r.failures++;
-      r.cooldown =
-        r.at +
-        (['FILE', 'CODEC', 'AUDIO', 'BELOW_FLOOR'].includes(code)
-          ? DAY
-          : Math.min(30 * 60000, 20000 * 2 ** Math.min(8, r.failures - 1)));
+      r.cooldown = retryAt(r);
     }
     for (const k of [
       'mbps',
@@ -196,20 +264,41 @@ export class Health {
       'audio',
       'provider',
       'fileIndex',
+      'indexer',
+      'hasEnglish',
+      'hasRussian',
     ]) {
       if (values[k] != null) r[k] = values[k];
     }
     this.save();
   }
-  rank(candidate, caps) {
-    const r = this.get(candidate.key, caps);
+  originScores(caps) {
+    // Transfer history dominates. Use only a small, decaying tie-breaker
+    // across different releases from the same index on this device.
+    const device = profile(caps);
+    const counts = new Map();
+    for (const [id, row] of Object.entries(this.rows)) {
+      if (!id.endsWith(':' + device) || this.now() - row.at >= 14 * DAY) continue;
+      const name = row.indexer || row.provider;
+      if (!name || name === 'Cache') continue;
+      const weight = Math.exp(-(this.now() - row.at) / (2 * DAY));
+      const sample = counts.get(name) ?? { success: 0, failed: 0 };
+      if (row.code) sample.failed += weight;
+      else if (row.sustained) sample.success += weight;
+      counts.set(name, sample);
+    }
+    return new Map(
+      Array.from(counts, ([name, r]) => [name, (12 * (r.success - r.failed)) / (3 + r.success + r.failed)]),
+    );
+  }
+  rank(candidate, caps, r = this.lookup(candidate, caps)) {
     if (!r) return 0;
-    if (r.cooldown > this.now()) return -600;
+    if (this.deferred(candidate, caps, r)) return -600;
     const fresh = Math.exp(-(this.now() - r.at) / (2 * DAY));
     const rate = r.bitrate > 0 && r.mbps > 0 ? r.mbps / r.bitrate : null;
     return (
       fresh *
-      ((r.sustained ? 36 : r.starts ? 12 : 0) +
+      ((r.code ? 0 : r.sustained ? 100 : r.starts ? 55 : r.quality && r.codec ? 32 : 0) +
         (rate === null ? 0 : rate < 1.12 ? -80 : Math.min(rate * 3, 12)) +
         Math.min(6, (r.buffer ?? r.runway ?? 0) / 4) -
         Math.min(18, (r.startMs ?? r.firstByteMs ?? 0) / 1000) -
@@ -221,13 +310,23 @@ export class Health {
   }
 }
 
-const knownServices = new Set(['Torrentio', 'Pipe', 'Comet', 'Meteor', 'Host', 'Commons', 'Cache']);
+const knownServices = new Set([
+  'Torrentio',
+  'Pipe',
+  'Comet',
+  'Meteor',
+  'TorrentsDB',
+  'RuTor',
+  'Host',
+  'Commons',
+  'Cache',
+]);
 const journalFields = new Set(
   (
     'n limit ms totalMs stageMs stage code failure timedOut retryable engineReason recoveredFrom variant ' +
     'provider indexer http received accepted rejected duplicates count cached hint seedHint mode quality ' +
     'fileIndex indexHint matches bytes width height peers swarmMbps connectMs firstByteMs mbps bitrate ' +
     'jitterMs runway buffer codec audio transport startMs dropped frames method matched elapsedMs workers ' +
-    'remaining automatic recover cooldown excluded reason transferCode range audioCodec'
+    'remaining automatic recover cooldown excluded skipped batch pending userSeek reason transferCode range audioCodec'
   ).split(' '),
 );

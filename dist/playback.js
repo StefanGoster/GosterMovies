@@ -24,6 +24,10 @@
   };
   const episodeLabel = (item) => (item.season != null ? 'S' + item.season + ' E' + item.episode : '');
   const describe = (parts) => parts.filter(Boolean).join(' · ');
+  const skipped = (n) =>
+    Number.isSafeInteger(n) && n > 0
+      ? 'Auto skipped ' + n + ' recently failed source' + (n === 1 ? '' : 's')
+      : '';
   const sameEpisode = (a, b) => a.season == null || (a.season === b.season && a.episode === b.episode);
   const recent = new Map();
   let repaint, detailMovie, editedEpisode, library, current, hideTimer, free;
@@ -323,6 +327,7 @@
   function dimensions(width, height) {
     if ((width >= 3840 && height >= 1440) || (width >= 2880 && height >= 2160)) return '4k';
     if ((width >= 1920 && height >= 720) || (width >= 1440 && height >= 1080)) return '1080p';
+    if ((width >= 1280 && height >= 500) || (width >= 960 && height >= 720)) return '720p';
     return null;
   }
 
@@ -352,6 +357,7 @@
   function confirmation(visible) {
     $('playerApproximate').hidden = true;
     $('playerReset').hidden = true;
+    $('playerTracker').hidden = true;
     if (free) free.hidden = true;
     dialog.classList.toggle('confirming', visible);
     dialog.querySelector('.player-controls').inert = visible;
@@ -373,10 +379,19 @@
     const automatic = new Option('Automatic', '');
     source.add(automatic);
     const active = state.session;
+    const today = new Date().toDateString();
     for (const item of state.sources) {
       const selected = active?.key === item.key;
       const stamp = selected ? active.checkedAt : item.checkedAt;
-      const when = stamp && new Date(stamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const checked = new Date(stamp);
+      const when =
+        stamp &&
+        Number.isFinite(checked.getTime()) &&
+        checked.toLocaleString([], {
+          ...(checked.toDateString() !== today && { month: 'short', day: 'numeric' }),
+          hour: '2-digit',
+          minute: '2-digit',
+        });
       const tier = selected ? active.quality : item.quality;
       const details = [
         tier === '4k' ? '4K' : tier,
@@ -417,7 +432,9 @@
       .querySelector('use')
       .setAttribute('href', video.paused ? '#i-play' : '#i-pause');
     $('playerToggle').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
-    wake();
+    // A new 'playing' event can be a clock recovery between two chunks.
+    // Keep the overlay hidden until real input, pause, or initial playback.
+    if (video.paused || !dialog.classList.contains('idle')) wake();
   }
 
   function secondsAhead() {
@@ -431,6 +448,7 @@
     const q = video.getVideoPlaybackQuality();
     const payload = {
       session: state.session.session,
+      userSeek: event === 'seek' ? Boolean(state.userSeek) : undefined,
       event,
       code,
       frames: q.totalVideoFrames,
@@ -502,18 +520,54 @@
       try {
         const task = await api('activity', null, state.controller.signal);
         if (current === state && state.opening && task.stage)
-          status.textContent = describe([task.n && 'Source ' + task.n, task.stage]) + '…';
+          status.textContent =
+            describe([
+              state.manual ? 'Selected source' : skipped(task.skipped) || 'Auto',
+              !state.manual && task.n && 'Source ' + task.n,
+              task.stage,
+            ]) + '…';
       } catch {
       } finally {
         polling = false;
       }
     }, 800);
   }
+  // Keep one bounded, memory-only copy of the displayed frame through
+  // tab suspension. A browser may discard the underlying video surface.
+  function discardStill(session) {
+    if (!session.still) return;
+    session.still.remove();
+    session.still.width = session.still.height = 0;
+    session.still = null;
+  }
+  function holdFrame(session) {
+    if (
+      !video.paused ||
+      video.seeking ||
+      video.ended ||
+      !video.videoWidth ||
+      video.readyState < 2 ||
+      session.still
+    )
+      return;
+    const scale = Math.min(1, 1920 / video.videoWidth, 1080 / video.videoHeight);
+    const frame = document.createElement('canvas');
+    frame.width = Math.max(1, Math.round(video.videoWidth * scale));
+    frame.height = Math.max(1, Math.round(video.videoHeight * scale));
+    frame.id = 'playerStill';
+    frame.setAttribute('aria-hidden', 'true');
+    try {
+      frame.getContext('2d').drawImage(video, 0, 0, frame.width, frame.height);
+      session.still = frame;
+      video.after(frame);
+    } catch {} // The video itself remains visible if capture is unavailable.
+  }
+
   // Serialize saves per session so each revision acknowledges a single playhead update.
   function beat(session) {
     session.pending = session.pending
       .then(async () => {
-        const body = { session: session.session };
+        const body = { session: session.session, paused: Boolean(session.paused), hidden: document.hidden };
         const position = session.progress;
         if (position > 0 && position !== session.saved && !session.conflict) {
           Object.assign(body, { position, revision: session.revision, frames: session.frames });
@@ -540,12 +594,28 @@
         if (error.status === 409 || /revision|conflict|newer/i.test(error.message)) {
           session.conflict = true;
           notice('Another device has newer progress. Your position here won’t replace it.');
+        } else if (session.paused) {
+          // Don't replace the video element or autoplay on a background timer.
+          // If the host actually went away, reopen only on an explicit Play.
+          session.failures++;
         } else if (++session.failures >= 2) {
           if (current.renewed) fail(current, 'The PC connection was lost. Please reconnect and retry.');
           else start(current.request, { recover: true, renew: true });
         } else notice('Connection interrupted. Retrying…');
       });
     return session.pending;
+  }
+
+  // Submit the final keepalive before page teardown. A subsequent .then may never run.
+  function stopNow(session) {
+    const final = { session: session.session };
+    if (session.progress && session.progress !== session.saved && !session.conflict)
+      Object.assign(final, {
+        position: session.progress,
+        revision: session.revision,
+        frames: session.frames,
+      });
+    return api('stop', final).catch(() => {});
   }
 
   function release(state, replacing = false, leaving = false) {
@@ -558,27 +628,23 @@
     if (!session) {
       if (state.opening)
         cleanup = Promise.all([cleanup, api('cancel', { request: state.id }).catch(() => {})]);
+      // During a switch, the previous session remains active until the
+      // replacement opens. On refresh its async error handler may never run.
+      if (state.previous) {
+        cleanup = Promise.all([cleanup, stopNow(state.previous)]);
+        state.previous = null;
+      }
       return cleanup;
     }
     clearInterval(session.timer);
     clearInterval(session.watchdog);
+    discardStill(session);
     if (state.ready && !video.paused && !video.ended) captureProgress(session);
     video.pause();
     const player = state.player;
-    // Submit the final keepalive before page teardown. A subsequent .then may never run.
-    const final = { session: session.session };
-    if (session.progress && !session.conflict)
-      Object.assign(final, {
-        position: session.progress,
-        revision: session.revision,
-        frames: session.frames,
-      });
     cleanup = Promise.all([
       player?.destroy().catch(() => {}),
-      (leaving
-        ? api('stop', final)
-        : beat(session).then(() => (replacing ? null : api('stop', { session: session.session })))
-      ).catch(() => {}),
+      leaving ? stopNow(session) : beat(session).then(() => (replacing ? null : stopNow(session))),
     ]);
     return cleanup;
   }
@@ -624,6 +690,10 @@
 
   function recover(state, code) {
     if (state !== current || !state.session) return;
+    if (state.session.paused) {
+      state.session.deferredRecovery = code;
+      return;
+    }
     if (state.recovering) return;
     state.recovering = true;
     const event = report(state, 'failure', code);
@@ -697,10 +767,22 @@
         }
       }
     });
+    const visibility = () => {
+      if (state !== current || !state.ready) return;
+      if (session.paused) holdFrame(session);
+      beat(session);
+    };
+    document.addEventListener('visibilitychange', visibility, { signal: state.controller.signal });
+    document.addEventListener('freeze', visibility, { signal: state.controller.signal });
+    on('seeked', () => {
+      if (session.paused) holdFrame(session);
+    });
     on('seeking', () => {
+      discardStill(session);
       session.frames = [];
       session.lastCapture = undefined;
       report(state, 'seek');
+      state.userSeek = false;
     });
     on('waiting', () => {
       if (video.paused) return;
@@ -710,21 +792,25 @@
       state.timeout = setTimeout(() => recover(state, 'STALL'), 25000);
     });
     on('playing', () => {
+      if (video.paused) return;
+      discardStill(session);
+      if (session.paused) {
+        session.paused = false;
+        beat(session);
+      }
       clearTimeout(state.timeout);
       status.textContent = '';
       syncToggle();
     });
     on('pause', () => {
       syncToggle();
-      if (state.ready && !video.ended) {
+      if (state.ready && !video.ended && video.paused) {
         captureProgress(session);
         clearTimeout(state.timeout);
-        state.timeout = setTimeout(
-          () => fail(state, 'Paused for five minutes. Start again to resume.'),
-          300000,
-        );
+        session.paused = true;
+        holdFrame(session);
+        beat(session);
       }
-      if (!video.ended && session.progress) beat(session);
     });
     on('ended', () => {
       if (session.progress) session.progress = session.duration;
@@ -762,6 +848,14 @@
     if (!video.paused) return video.pause();
     state.held = false;
     closeAlert();
+    const session = state.session;
+    if (session.paused && (session.deferredRecovery || session.failures)) {
+      await beat(session);
+      if (current !== state || !session.paused) return;
+      session.paused = false;
+      if (session.failures) return start(state.request, { key: session.key, renew: true });
+      if (session.deferredRecovery) return recover(state, session.deferredRecovery);
+    }
     try {
       await video.play();
     } catch (error) {
@@ -800,7 +894,13 @@
         recover(state, 'LOAD');
       }
     });
-    status.textContent = 'Buffering…';
+    for (const [event, name] of [
+      ['gapjumped', 'gap'],
+      ['stalldetected', 'clock-stall'],
+    ]) {
+      player.addEventListener(event, () => report(state, name));
+    }
+    status.textContent = describe([skipped(session.skipped), 'Buffering…']);
     state.timeout = setTimeout(() => recover(state, 'LOAD'), 35000);
     const retryParameters = { maxAttempts: 2, timeout: 18000, stallTimeout: 9000 };
     player.configure({
@@ -809,11 +909,21 @@
       streaming: {
         bufferingGoal: 16,
         rebufferingGoal: 2,
-        bufferBehind: 8,
+        // Evicting inside the active GOP can remove up to its next keyframe.
+        // Keep two long keyframe intervals behind the playhead on the bridge.
+        bufferBehind: session.transport === 'bridge' ? 24 : 8,
         processSrcEqualMetadata: false,
         retryParameters,
       },
-      manifest: { retryParameters },
+      manifest: {
+        retryParameters,
+        // FFmpeg copies video and cuts at real keyframes. On this route
+        // EXTINF is a seek estimate. Re-anchoring every segment to that
+        // estimate creates gaps or overlaps even when media PTS is continuous.
+        ...(session.transport === 'bridge' && {
+          hls: { sequenceMode: false, ignoreManifestTimestampsInSegmentsMode: true },
+        }),
+      },
     });
     await player.attach(video, false);
     check();
@@ -842,8 +952,10 @@
       session.dynamicRange && session.dynamicRange !== 'SDR' && session.dynamicRange,
       session.audioOutput,
       session.cut,
+      skipped(session.skipped),
     ]);
-    $('playerResolution').textContent = dimensions(session.width, session.height) === '4k' ? '4K' : '1080p';
+    const resolution = dimensions(session.width, session.height);
+    $('playerResolution').textContent = resolution === '4k' ? '4K' : resolution;
     state.ready = true;
     controls(true);
     timeline();
@@ -851,10 +963,9 @@
     if (state.held || (optedIn() && document.hidden)) {
       state.held = true;
       clearTimeout(state.timeout);
-      state.timeout = setTimeout(
-        () => fail(state, 'Paused for five minutes. Start again to resume.'),
-        300000,
-      );
+      session.paused = true;
+      holdFrame(session);
+      beat(session);
       status.textContent = 'Ready. Press Play to start.';
       syncToggle();
       showReady('Ready to watch. Return and press Play to start.');
@@ -871,6 +982,7 @@
       id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
       started: performance.now(),
       request,
+      previous: old?.session,
       controller: new AbortController(),
       sources: old?.sources || [],
       manual: manual ?? (choice.key && old?.manual),
@@ -907,7 +1019,7 @@
     $('playerInfo').textContent = describe([
       request.preparing && 'Preparing',
       episodeLabel(request),
-      activeFilters ? 'Filters · ' + activeFilters : 'Auto · 1080p or better',
+      activeFilters ? 'Filters · ' + activeFilters : 'Auto · 4K or 1080p preferred · 720p fallback',
     ]);
     controls(false, true);
     $('playerStop').focus();
@@ -925,6 +1037,7 @@
       state.opening = false;
       clearInterval(state.poll);
       if (signal.aborted) return api('stop', { session: session.session }).catch(() => {});
+      state.previous = null;
       if (request.preparing) {
         current = null;
         dialog.close();
@@ -948,7 +1061,6 @@
       await attach(state, shaka);
     } catch (error) {
       state.opening = false;
-      if (previous && !state.session) api('stop', { session: previous }).catch(() => {});
       if (state !== current || signal.aborted) return;
       if (state.session) return recover(state, 'LOAD');
       if (error.sources) state.sources = error.sources;
@@ -956,7 +1068,30 @@
       fail(state, error.message || 'Couldn’t reach the PC. Check the host and retry.');
       if (error.restartRequired && error.restartKey) {
         source.value = error.restartKey;
-        askTimeline(state, error.restartKey);
+        askTimeline(state, error);
+      } else if (
+        (!choice.key || choice.recover) &&
+        [
+          'EMPTY',
+          'COOLING',
+          'LIMIT',
+          'PROVIDER',
+          'METADATA',
+          'FILE',
+          'DELIVERY',
+          'SLOW',
+          'PROBE',
+          'BELOW_FLOOR',
+          'QUALITY',
+          'CODEC',
+          'AUDIO',
+          'FILTER',
+          'LOAD',
+          'DECODE',
+          'STALL',
+        ].includes(error.code)
+      ) {
+        $('playerTracker').hidden = false;
       }
     }
   }
@@ -985,10 +1120,19 @@
     const key = source.value || undefined;
     start(current.request, { key, manual: Boolean(key) });
   }
-  function askTimeline(state, key) {
+  function askTimeline(state, { restartKey: key, unverifiedResume, resumePosition }) {
     const label = state.sources.find((item) => item.key === key)?.label || 'This source';
+    const savedAt =
+      Number.isFinite(resumePosition) && resumePosition > 0 ? ' at ' + clock(resumePosition) : '';
     confirmation(true);
-    status.textContent = label + ' · We couldn’t match your last scene. Your saved position is safe.';
+    status.textContent =
+      label +
+      ' · ' +
+      (unverifiedResume
+        ? 'This release is verified. Your older save' +
+          savedAt +
+          ' has no scene reference, so we can’t confirm the same scene.'
+        : 'We couldn’t match your last scene. Your saved position' + savedAt + ' is safe.');
     $('playerRetry').hidden = $('playerKeep').hidden = $('playerApproximate').hidden = false;
     $('playerRetry').textContent = 'Start over';
     $('playerRetry').onclick = () => start(state.request, { key, restart: true });
@@ -997,7 +1141,7 @@
     $('playerKeep').onclick = () => {
       confirmation(false);
       source.value = '';
-      retry(state, 'Your position is saved. Retry to check for a matching version.');
+      retry(state, 'Your position' + savedAt + ' is saved. Retry to check for a matching version.');
     };
     $('playerKeep').focus();
   }
@@ -1026,6 +1170,7 @@
 
   function skip(seconds) {
     if (current?.ready && !dialog.classList.contains('confirming')) {
+      current.userSeek = true;
       video.currentTime = Math.max(0, Math.min(video.currentTime + seconds, +seek.max));
     }
   }
@@ -1041,8 +1186,24 @@
     );
     if (free) {
       free.hidden = true;
-      dialog.querySelector('.player-message').append(free);
+      $('playerTracker').before(free);
     }
+    // Only a deliberate click creates an external link. Provider data
+    // never determines the destination or adds parameters.
+    $('playerTracker').onclick = () => {
+      if (!current || $('playerTracker').hidden || !dialog.open) return;
+      const { season, year } = current.request;
+      const url = new URL('https://rutracker.org/forum/tracker.php');
+      url.searchParams.set(
+        'nm',
+        [$('playerTitle').textContent, season == null ? year : 'сезон ' + season].join(' ').trim(),
+      );
+      const link = document.createElement('a');
+      link.href = url.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.click();
+    };
     refresh();
     window.addEventListener('focus', () => {
       if (!dialog.open) refresh();
@@ -1088,6 +1249,7 @@
       $('playerTime').textContent = clock(+seek.value);
     };
     seek.onchange = () => {
+      if (current) current.userSeek = true;
       video.currentTime = +seek.value;
     };
     $('playerVolume').oninput = (event) => {

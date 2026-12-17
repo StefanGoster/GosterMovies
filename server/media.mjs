@@ -31,6 +31,7 @@ export class Unavailable extends Error {
 export function qualityFor(w, h) {
   if ((w >= 3840 && h >= 1440) || (w >= 2880 && h >= 2160)) return '4k';
   if ((w >= 1920 && h >= 720) || (w >= 1440 && h >= 1080)) return '1080p';
+  if ((w >= 1280 && h >= 500) || (w >= 960 && h >= 720)) return '720p';
   return null;
 }
 function language(track) {
@@ -149,15 +150,19 @@ export function analyze(probe, caps, quality, choice = {}) {
   });
   if (tracks.length && !eligible.length) throw fault('FILTER');
   const english = eligible.filter((t) => /^en(g)?(-|$)/i.test(language(t)));
+  const russian = eligible.filter((t) => /^ru(s)?(-|$)/i.test(language(t)));
+  const main = (t) =>
+    !/commentary|descriptive|комментар|тифлоком/i.test(t.tags?.title || '') && !t.disposition?.comment;
   const selected =
     choice.audio != null
       ? eligible.find((t) => t.index === choice.audio)
-      : eligible.find(
-          (t) => language(t) === choice.language && !/commentary|descriptive/i.test(t.tags?.title || ''),
-        ) ||
-        eligible.find((t) => language(t) === choice.language) ||
-        english.find((t) => !/commentary|descriptive/i.test(t.tags?.title || '')) ||
+      : eligible.find((t) => language(t) === choice.language && main(t)) ||
+        english.find(main) ||
+        russian.find(main) ||
+        eligible.find((t) => t.disposition?.default && main(t)) ||
+        eligible.find(main) ||
         english[0] ||
+        russian[0] ||
         eligible.find((t) => t.disposition?.default) ||
         eligible[0];
   if (!selected) throw new Unavailable('No supported audio track is available.');

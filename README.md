@@ -24,7 +24,7 @@ The starting catalog contains **252 titles: 236 films and 16 series**, with stor
 
 ## Play on the PC
 
-On an installed PC, double-click **GosterMovies.cmd** to open [GosterMovies](http://127.0.0.1:8080/). Select a title and press **Play**. For a series, check the season and episode in its details. Auto prefers compatible 4K and requires at least 1080p. The player offers available audio tracks, matching text subtitles and alternate sources.
+On an installed PC, double-click **GosterMovies.cmd** to open [GosterMovies](http://127.0.0.1:8080/). Select a title and press **Play**. For a series, check the season and episode in its details. Auto prefers compatible 4K, then 1080p, with 720p as a fallback. Audio defaults to English when available, followed by Russian. The player offers available audio tracks, matching text subtitles and alternate sources.
 
 See [PC setup and verification](docs/PC.md) for first installation, history transfer, source configuration and test coverage. Use sources you have permission to stream. Direct BitTorrent connects to peers and exposes your network address to the swarm.
 

@@ -241,3 +241,99 @@ test('An eligible early batch starts before a delayed directory, consumes its la
   assert.equal(player.busy, false);
   assert.ok(new Health(dir).log.find((r) => r.event === 'early-results').ms < 2500);
 });
+test('Quality preferences include HD fallback and rank proven English playback above untested labels', () => {
+  const health = new Health();
+  const options = [
+    { key: 'tested', quality: '1080p', provider: 'Second', indexer: 'RuTracker', russian: true, score: 15 },
+    ...Array.from({ length: 20 }, (_, i) => ({ key: String(i), quality: '4k', provider: 'Main', score: 35 })),
+    {
+      key: 'rich',
+      quality: '4k',
+      provider: 'Main',
+      english: true,
+      russian: true,
+      hdrHint: true,
+      audioHints: ['eac3'],
+      disc: true,
+      score: 35,
+    },
+    { key: 'hd', quality: '720p', provider: 'Main', english: true, score: 0 },
+  ];
+  const rank = (quality = 'auto') =>
+    prioritize(options, { capabilities: caps, quality }, health, null, new Set(), 16);
+  assert.equal(rank()[0].key, 'rich');
+  assert.equal(rank()[2].key, 'tested');
+  assert.equal(rank().at(-1).key, 'hd');
+  assert.equal(
+    prioritize(
+      [{ ...options.at(-1), score: 500, cacheId: 'full' }, options[0]],
+      { capabilities: caps, quality: 'auto' },
+      health,
+      null,
+      new Set(),
+      16,
+    )[0].quality,
+    '1080p',
+  );
+  assert.deepEqual(
+    rank('720p').map((x) => x.key),
+    ['hd'],
+  );
+  assert.ok(rank('1080p').every((x) => x.quality === '1080p'));
+  const s = { ...options[0], caps };
+  health.observe(s, 'probe', {
+    indexer: s.indexer,
+    hasEnglish: true,
+    mbps: 42,
+    bitrate: 6,
+    quality: '1080p',
+    codec: 'h264',
+  });
+  health.observe(s, 'first', { startMs: 500 });
+  health.observe(s, 'sustained', { buffer: 20 });
+  assert.equal(rank()[0].key, 'tested');
+  health.observe(s, 'failure', { code: 'STALL' });
+  assert.ok(!rank().some((x) => x.key === s.key));
+});
+
+test('A single movie keyword lookup supplements exhausted indexes and duplicates never replay', async (t) => {
+  const dir = temporary(t);
+  let searches = 0;
+  const calls = [];
+  const mock = t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url.origin, 'https://rutor.info');
+    assert.equal(url.pathname, '/search/Insomnia%202002');
+    searches++;
+    const listing = (h) =>
+      '<tr class="gai"><td><a href="magnet:?xt=urn:btih:' +
+      h.repeat(40) +
+      '"><img alt="S"></a><a href="/torrent/13/test">Бессонница / Insomnia (2002) BDRip 1080p | Rus, Eng</a></td></tr>';
+    return new Response(listing('a') + listing('c'), { headers: { 'content-type': 'text/html' } });
+  });
+  class TestEngine {
+    async open({ hash }, signal, ready) {
+      ready();
+      calls.push(hash[0]);
+      return [{ path: 'Wrong.2000.mkv', id: 1 }];
+    }
+    async stop() {}
+  }
+  const player = broker(
+    {
+      rutor: true,
+      sources: ['a', 'b'].map((n) => ({ id: movie.id, label: '1080p', infoHash: n.repeat(40) })),
+    },
+    { catalog: () => [], progress: () => null },
+    { directory: dir, cacheDirectory: join(dir, 'cache'), EngineClass: TestEngine },
+  );
+  t.after(() => player.close());
+  const body = { id: movie.id, quality: 'auto' };
+  await player.api('discover', body);
+  assert.equal(mock.mock.callCount(), 0);
+  await assert.rejects(player.api('play', body), { code: 'FILE' });
+  assert.equal(searches, 1);
+  assert.deepEqual(calls, ['a', 'b', 'c']);
+  const failed = new Health(dir).log.filter((e) => e.event === 'failed');
+  assert.equal(failed[2].indexer, 'RuTor');
+  assert.equal(player.busy, false);
+});

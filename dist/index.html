@@ -87,7 +87,7 @@
   <button id="detailPlay" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Play</span></button>
   <label hidden>Season<input id="playSeason" type="number" min="0" max="999" step="1" value="1" required></label>
   <label hidden>Episode<input id="playEpisode" type="number" min="1" max="9999" step="1" value="1" required></label>
-  <label>Quality<select id="playQuality"><option value="auto">Auto</option><option value="1080p">1080p</option><option value="4k">4K</option></select></label>
+  <label>Quality<select id="playQuality"><option value="auto">Auto</option><option value="1080p">1080p</option><option value="4k">4K</option><option value="720p">720p</option></select></label>
   <button id="detailPrepare" class="button secondary">Prepare movie</button>
   <details id="playFilters">
     <summary id="playFilterToggle">Source filters<span id="playFilterSummary" aria-live="polite">Auto</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
@@ -137,6 +137,7 @@
     <button id="playerReset" class="button secondary" hidden>Clear filters &amp; retry</button>
     <button id="playerApproximate" class="button secondary" hidden>Use approximate time</button>
     <button id="playerKeep" class="button secondary" hidden>Keep watching</button>
+    <button id="playerTracker" type="button" class="text-button" title="Search in a new browser tab" hidden>Search RuTracker ↗</button>
   </div>
   <div class="player-controls player-layer">
     <p id="playerNotice" role="status" hidden></p>
@@ -155,7 +156,7 @@
       </div>
       <label hidden>Audio<select id="playerAudio"></select></label>
       <label hidden>Subtitles<select id="playerSubtitles"></select></label>
-      <label>Quality<select id="playerQuality"><option value="auto">Auto</option><option value="1080p">1080p</option><option value="4k">4K</option></select></label>
+      <label>Quality<select id="playerQuality"><option value="auto">Auto</option><option value="1080p">1080p</option><option value="4k">4K</option><option value="720p">720p</option></select></label>
       <label hidden>Source<select id="playerSource"></select></label>
       <button id="playerFullscreen" aria-label="Full screen"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg></button>
     </div>

@@ -135,7 +135,7 @@ export class CacheLease {
     const { meta } = this.record;
     if (this.signal.aborted) return;
     if (Number.isFinite(duration) && duration > 0) meta.duration = duration;
-    if (['1080p', '4k'].includes(quality)) meta.quality = quality;
+    if (['720p', '1080p', '4k'].includes(quality)) meta.quality = quality;
     this.native = transport === 'native';
     this.cache.save(this.record);
   }

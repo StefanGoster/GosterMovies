@@ -246,13 +246,15 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         if (res.headersSent) return res.destroy();
         const status = [409, 422].includes(error.status) ? error.status : 400;
         res.writeHead(status, { 'Content-Type': 'application/json' });
-        const { restartRequired, restartKey, sources } = error;
+        const { restartRequired, restartKey, unverifiedResume, resumePosition, sources } = error;
         res.end(
           JSON.stringify({
             code: status === 422 && typeof error.code === 'string' ? error.code : undefined,
             message: status === 400 ? 'Request failed. Check your selection and try again.' : error.message,
             restartRequired,
             restartKey,
+            unverifiedResume,
+            resumePosition,
             sources,
           }),
         );

@@ -100,12 +100,27 @@ try {
   await detail('Insomnia');
   assert.equal(requests.length, 0);
   assert.equal(await page.locator('#prepareBackground').isChecked(), false);
+  await page.route('**/api/activity', (route) => route.fulfill({
+    json: { n: 1, skipped: 4, stage: 'Measuring delivery' },
+  }), { times: 1 });
   await page.getByRole('button', { name: 'Prepare movie' }).click();
   await until(() => requests.length);
+  await page.waitForFunction(() =>
+    /Auto skipped 4 recently failed sources.*Source 1.*Measuring delivery/.test(document.querySelector('#playerStatus').textContent),
+  );
   await page.keyboard.press('Escape');
   await idle();
   await page.waitForSelector('#playerDialog', { state: 'hidden' });
   assert.equal((await cache()).used, 0);
+  const blocked = requests.length;
+  await page.click('#detailPlay');
+  await until(() => requests.length > blocked);
+  await page.reload();
+  await page.waitForFunction(() => window.gmSynced);
+  await idle();
+  assert.deepEqual(await progress(), { items: [] });
+  await detail('Insomnia');
+  console.log('Auto skip cue and reload cancellation passed');
   hold = false;
   await page.locator('#detailPrepare').click();
   await page.waitForSelector(job);
@@ -250,12 +265,21 @@ try {
   });
   assert.equal(host.player.active.language, 'eng');
   assert.equal(host.player.active.cache.status().networkBytes, 0);
-  await page.locator('#playerStop').click();
+  // Refresh while the old player is released but its replacement is still
+  // detecting formats. Cleanup cannot depend on a later promise callback.
+  await page.evaluate(() => {
+    navigator.mediaCapabilities.decodingInfo = () => new Promise(() => {});
+    const quality = document.querySelector('#playerQuality');
+    quality.value = '1080p';
+    quality.dispatchEvent(new Event('change'));
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.gmSynced);
   await idle();
   const saved = await progress();
   assert.equal(saved.items.length, 1);
   assert.ok(saved.items[0].episode === 2 && saved.items[0].position > 0);
-  await page.keyboard.press('Escape');
+  console.log('Refresh during a quality change released the old session and preserved progress');
   await settings();
   await page.getByRole('button', { name: 'Clear cache' }).click();
   await page.getByRole('button', { name: 'Remove files' }).click();

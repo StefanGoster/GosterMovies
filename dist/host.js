@@ -10,7 +10,7 @@
       cache: 'no-store',
       body: body == null ? undefined : JSON.stringify(body),
       signal,
-      keepalive: ['stop','heartbeat','cancel'].includes(path),
+      keepalive: ['stop', 'heartbeat', 'cancel'].includes(path) || (path === 'event' && body?.event === 'failure'),
     });
     if (response.status === 401) throw new Error('Reload GosterMovies to reconnect to the PC.');
     const result = await response.json();
@@ -21,6 +21,8 @@
         code:result.code,
         restartRequired: result.restartRequired,
         restartKey: result.restartKey,
+        unverifiedResume: result.unverifiedResume,
+        resumePosition: result.resumePosition,
       });
     return result;
   });
@@ -170,7 +172,7 @@
   heading.textContent = 'Playing from the PC';
   const instructions = document.createElement('p');
   instructions.textContent =
-    'Auto prefers supported 4K and keeps a 1080p minimum. Choose Source for alternatives or Audio to switch languages. Play sends the title ID and episode to the configured providers. Direct torrents expose your IP address to peers. Stop disconnects peers. The PC keeps verified video within a 30 GB limit. Use Prepare to fetch ahead, or Cache & updates to manage it.';
+    'Auto prefers supported 4K and 1080p, with 720p as a fallback. Choose a specific quality to require it. Choose Source for alternatives or Audio to switch languages. Play and Prepare send the title ID and episode to the configured providers. The free preset can also search RuTor by movie title and year after failed checks. Direct torrents expose your IP address to peers. Stop disconnects peers. The PC keeps verified video within a 30 GB limit. Use Prepare to fetch ahead, or Cache & updates to manage it.';
   playbackHelp.append(heading, instructions);
   help.after(playbackHelp);
   $('syncResolve').onclick = () => {

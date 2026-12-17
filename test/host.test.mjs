@@ -45,7 +45,7 @@ test('backup is byte-exact before import, revisions do not erase newer records',
 });
 test('actual image, device, HDR and audio govern eligibility', () => {
   assert.equal(qualityFor(1920, 800), '1080p');
-  assert.equal(qualityFor(1280, 720), null);
+  assert.equal(qualityFor(1280, 720), '720p');
   assert.equal(qualityFor(3840, 1600), '4k');
   const video = {
     codec_type: 'video',
@@ -81,6 +81,15 @@ test('actual image, device, HDR and audio govern eligibility', () => {
   assert.equal(analyze(input, caps, '1080p').selectedAudio, 1);
   video.width = 1280;
   video.height = 720;
+  assert.equal(analyze(input, caps, 'auto').quality, '720p');
+  assert.throws(() => analyze(input, caps, '1080p'));
+  input.streams.push(track(3, 'rus'));
+  assert.equal(analyze(input, caps, 'auto').selectedAudio, 3);
+  input.streams.push(track(4, 'eng'));
+  assert.equal(analyze(input, caps, 'auto').selectedAudio, 4);
+  assert.equal(analyze(input, caps, 'auto', { language: 'rus' }).selectedAudio, 3);
+  video.width = 854;
+  video.height = 480;
   assert.throws(() => analyze(input, caps, 'auto'));
 });
 test('private origin isolation and no arbitrary media or file access', async (t) => {

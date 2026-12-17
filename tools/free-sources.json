@@ -1,5 +1,6 @@
 {
   "commons": true,
+  "rutor": true,
   "addons": [
     {
       "name": "Torrentio",
@@ -16,6 +17,10 @@
     {
       "name": "Meteor",
       "baseUrl": "https://meteorfortheweebs.midnightignite.me/stremio/manifest.json"
+    },
+    {
+      "name": "TorrentsDB",
+      "baseUrl": "https://torrentsdb.com/manifest.json"
     }
   ],
   "trackers": [

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
+import { rutorStreams } from './rutor.mjs';
 import { movies } from './library.mjs';
 import ids from './ids.json' with { type: 'json' };
 
@@ -256,6 +257,7 @@ function hint(text) {
   const tags = words(text);
   if (/\b(?:2160p?|4k|uhd)\b/.test(tags)) return '4k';
   if (/\b1080p?\b/.test(tags)) return '1080p';
+  if (/\b720p?\b/.test(tags)) return '720p';
   return null;
 }
 
@@ -328,9 +330,11 @@ function candidate(media, stream, config, addon, index) {
   }
   const quality = hint(text);
   const tags = words(text);
-  if (addon && !quality && /\b(?:360|480|576|720)p\b/.test(tags)) return;
+  if (addon && !quality && /\b(?:360|480|576)p\b/.test(tags)) return;
   const disc = /\b(?:remux|blu ?ray|bdremux)\b/.test(tags);
-  const english = /\b(?:eng|english|multi|dual audio|ruseng|engrus)\b/.test(tags) || /🇬🇧|🇺🇸/.test(text);
+  const english = /\b(?:eng|english|ruseng|engrus)\b/.test(tags) || /🇬🇧|🇺🇸|английск/iu.test(text);
+  const russian = /\b(?:rus|russian|ruseng|engrus)\b/.test(tags) || /🇷🇺|русск/iu.test(text);
+  const multi = /\b(?:multi|dual audio)\b/.test(tags);
   const indexer = /\brutracker\b/i.test(text) ? 'RuTracker' : /\brutor\b/i.test(text) ? 'RuTor' : null;
   const cut = !addon && typeof stream.cut === 'string' ? words(stream.cut).slice(0, 60) : edition(text);
   const manual =
@@ -378,6 +382,9 @@ function candidate(media, stream, config, addon, index) {
     providers: [provider],
     indexer,
     english,
+    russian,
+    multi,
+    disc,
     seedHint,
     codecHint,
     hdrHint,
@@ -538,6 +545,20 @@ export async function discover(media, config = {}, signal, trace = () => {}, onB
   return merge(host, groups);
 }
 
+// This opt-in movie search is requested once, only when Auto has run out
+// of choices or multiple candidates have failed. Reuse the normal checks.
+export async function fallbackMovies(media, signal, trace) {
+  const started = Date.now();
+  const addon = { name: 'RuTor' };
+  const report = { provider: addon.name };
+  const found = await rutorStreams(media, signal, report);
+  const rows = found.map((item, i) => candidate(media, item, {}, addon, i)).filter(Boolean);
+  trace({ ...report, ms: Date.now() - started, accepted: rows.length, rejected: found.length - rows.length });
+  return rows;
+}
+export function combineMovies(rows, extra) {
+  return merge(rows, [extra]);
+}
 function merge(host, groups) {
   const found = new Map();
   for (const row of [...host, ...groups.flat()]) {
@@ -552,6 +573,10 @@ function merge(host, groups) {
     existing.localTitle ||= row.localTitle;
     existing.yearless ||= row.yearless;
     existing.english ||= row.english;
+    existing.russian ||= row.russian;
+    existing.multi ||= row.multi;
+    existing.disc ||= row.disc;
+    existing.quality ||= row.quality;
     existing.hdrHint ||= row.hdrHint;
     existing.dvHint ||= row.dvHint;
     existing.audioHints = [...new Set([...existing.audioHints, ...row.audioHints])];
@@ -561,6 +586,7 @@ function merge(host, groups) {
     if (row.seedHint != null) existing.seedHint = Math.max(existing.seedHint || 0, row.seedHint);
   }
   const rows = [...found.values()];
-  for (const row of rows) if (row.indexer) row.label += ' · ' + row.indexer;
+  for (const row of rows)
+    if (row.indexer && !row.label.includes(row.indexer)) row.label += ' · ' + row.indexer;
   return rows.sort((a, b) => Number(a.manual) - Number(b.manual) || b.score - a.score);
 }

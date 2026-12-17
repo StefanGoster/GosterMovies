@@ -128,6 +128,7 @@ test('Stremio uses exact series requests and returns ranked, redacted, unique ca
         { infoHash: 'c'.repeat(40), title: "Director's Cut 4K" },
         { infoHash: 'd'.repeat(40), title: 'Breaking.Bad.S01E03.2160p.mkv' },
         { infoHash: 'e'.repeat(40), name: '720p' },
+        { infoHash: '0'.repeat(40), name: '480p' },
         { infoHash: 'f'.repeat(40), fileIdx: -1 },
         { infoHash: 'not-a-hash' },
         { infoHash: hash, url: 'https://host.example' },
@@ -140,15 +141,16 @@ test('Stremio uses exact series requests and returns ranked, redacted, unique ca
   const [url, options] = fetch.mock.calls[0].arguments;
   assert.equal(url.href, 'https://addon.example/mine/stream/series/tt0903747:1:2.json');
   assert.equal(options.redirect, 'error');
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 4);
   assert.equal(rows[0].provider, 'Archive');
   assert.equal(rows[0].quality, '4k');
   assert.doesNotMatch(rows[0].label, /secretUrl|other\.example/);
   assert.ok(!('sources' in rows[0]));
   assert.equal(rows[1].fileIdx, 0);
-  assert.equal(rows[2].manual, true);
-  assert.equal(rows[2].cut, 'directors cut');
-  assert.equal(new Set(rows.map((row) => row.key)).size, 3);
+  assert.equal(rows[2].quality, '720p');
+  assert.equal(rows[3].manual, true);
+  assert.equal(rows[3].cut, 'directors cut');
+  assert.equal(new Set(rows.map((row) => row.key)).size, 4);
 });
 
 test('direct addon URLs need independently matched media and an explicit exact HTTPS host', async (t) => {

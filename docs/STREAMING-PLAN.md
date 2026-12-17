@@ -49,7 +49,8 @@ The PC tests exercise memory-backed playback, cache turnover, session files, idl
 
 | Selection | Required behavior |
 | --- | --- |
-| **Auto** | Maintain a 1080p minimum; prefer verified 4K Blu-ray or 4K remux sources when available and supported by the device, network, and host. |
+| **Auto** | Prefer supported 4K Blu-ray or remux, then 1080p. Use 720p only as a fallback. |
+| **720p** | Require 720p explicitly. |
 | **1080p** | Choose a compatible 1080p source/output explicitly. |
 | **4K** | Require a compatible 4K source/output; report unavailable rather than silently reducing resolution. |
 
@@ -57,7 +58,7 @@ Apply the floor to actual playback, including conversion output and adaptive ren
 
 Within those constraints, prioritize local buffered availability, a healthy connection, English or multiple audio tracks, browser compatibility, and reliable source metadata. Show alternative sources with their last checked availability and relevant format details. Reported peer counts or an indexer's cached result do not establish current mirror health; check actual startup and sustained delivery.
 
-Use bounded retries, refresh stale playback sessions, and try the next eligible source automatically. Preserve position only when the same episode and cut/timeline are verified. If the edition is different or uncertain, ask for a source choice instead of blindly applying a timestamp. Never silently fall back to 720p, loop indefinitely through broken mirrors, or promise real-time 4K transcoding on untested hardware.
+Use bounded retries, refresh stale playback sessions, and try the next eligible source automatically. Preserve position only when the same episode and cut/timeline are verified. If the edition is different or uncertain, ask for a source choice instead of blindly applying a timestamp. Show the verified resolution. Never loop indefinitely through broken mirrors, or promise real-time 4K transcoding on untested hardware.
 
 ## 5. Player, audio, and conversion
 

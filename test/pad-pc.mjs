@@ -1,5 +1,5 @@
 /* Desktop Chrome + the real PC broker, player and D-pad navigation.
-   Only navigator.getGamepads and the private HTTP media origin are synthetic.
+   Simulated gamepad, private HTTP media, error fixtures and intercepted external pages.
    Does not claim a physical controller button was pressed. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -26,6 +26,7 @@ const source = createServer((req, res) => {
 });
 let host, browser, page;
 const errors = [];
+const trackerRequests = [];
 const keys = { select: 0, back: 1, pause: 2, lb: 4, rb: 5, up: 12, down: 13, left: 14, right: 15 };
 const focused = () => page.evaluate(() => document.activeElement.id);
 const playing = (minimum = 0.5) =>
@@ -81,6 +82,28 @@ async function picker(title) {
   assert.equal(await page.locator('#padChoiceTitle').innerText(), title);
   assert.equal(await page.locator('#padChoices :focus').getAttribute('aria-pressed'), 'true');
 }
+async function trackerSearch(expected, prior) {
+  assert.equal(await focused(), 'playerRetry');
+  await pulse('down');
+  assert.equal(await focused(), 'playerTracker');
+  assert.equal(trackerRequests.length, prior, 'no lookup on failure or focus');
+  const opened = page.waitForEvent('popup');
+  const selecting = pulse('select');
+  const popup = await opened;
+  await popup.waitForLoadState();
+  const url = new URL(popup.url());
+  assert.equal(url.origin, 'https://rutracker.org');
+  assert.equal(url.pathname, '/forum/tracker.php');
+  assert.deepEqual([...url.searchParams], [['nm', expected]]);
+  assert.equal(await popup.evaluate(() => !window.opener && !document.referrer), true);
+  assert.deepEqual(trackerRequests.slice(prior), [url.href]);
+  await popup.close();
+  await page.bringToFront();
+  await selecting;
+  await pulse('up');
+  if ((await focused()) !== 'playerRetry') await pulse('left');
+  assert.equal(await focused(), 'playerRetry');
+}
 async function tone(expected) {
   const hz = await page.evaluate(async () => {
     if (!window.analyser) {
@@ -121,6 +144,15 @@ try {
   await page.context().grantPermissions(['notifications'], { origin: host.origin });
   page.setDefaultTimeout(12000);
   page.on('pageerror', (e) => errors.push(e.message));
+  page.context().on('request', (request) => {
+    if (new URL(request.url()).hostname === 'rutracker.org') trackerRequests.push(request.url());
+  });
+  // Popups use the context route, including their first navigation.
+  await page.context().route('**/*', (route) =>
+    route.request().url().startsWith(host.origin + '/')
+      ? route.continue()
+      : route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Search fixture</title>' }),
+  );
   await page.route('**/*', (r) =>
     r
       .request()
@@ -143,6 +175,8 @@ try {
     window.dispatchEvent(new Event('gamepadconnected'));
   });
   await page.waitForSelector('body.tv-mode');
+  for (const selector of ['#playQuality', '#playerQuality'])
+    assert.deepEqual(await page.locator(selector + ' option').allTextContents(), ['Auto', '1080p', '4K', '720p']);
   // Request a combination absent from the 1080p fixture. Only an explicit
   // reset may relax it, even if the first source would otherwise play.
   const filtered = [];
@@ -272,6 +306,8 @@ try {
         status: 422,
         json: {
           code: 'TIMELINE',
+          unverifiedResume: resuming.length === 1,
+          resumePosition: 3671.5,
           restartRequired: true,
           restartKey: 'other-cut',
           sources: [{ key: 'other-cut', label: 'Other version' }],
@@ -283,12 +319,16 @@ try {
   await pulse('select');
   await page.waitForSelector('#playerDialog.confirming');
   assert.equal(await focused(), 'playerKeep');
+  assert.equal(await page.locator('#playerTracker').isVisible(), false);
+  assert.match(await page.locator('#playerStatus').innerText(), /release is verified.*1:01:11.*no scene reference/);
   await pulse('select');
   assert.equal(await focused(), 'playerRetry');
+  assert.match(await page.locator('#playerStatus').innerText(), /1:01:11 is saved/);
   assert.equal(await page.locator('#playerSource').inputValue(), '');
   assert.equal(resuming.length, 1);
   await pulse('select');
   await page.waitForSelector('#playerDialog.confirming');
+  assert.match(await page.locator('#playerStatus').innerText(), /couldn’t match.*1:01:11/);
   assert.equal(resuming.length, 2);
   assert.equal(resuming[1].key, undefined);
   assert.equal(resuming[1].restart, undefined);
@@ -318,12 +358,28 @@ try {
   assert.equal(await page.locator('#playerDialog .title-free:focus').count(), 1);
   await pulse('left');
   assert.equal(await focused(), 'playerRetry');
+  await trackerSearch('The Pledge 2001', 0);
   await moveTo('playerStop', 'up');
   await pulse('select');
   await page.waitForSelector('#playerDialog', { state: 'hidden' });
   assert.equal(host.player.busy, false);
   await pulse('back');
   await page.waitForSelector('#filmDialog', { state: 'hidden' });
+  await page.route('**/api/play', (route) => route.fulfill({
+    status: 422,
+    json: { code: 'COOLING', message: 'All matching sources recently failed.' },
+  }), { times: 1 });
+  await play('Breaking Bad', async () => {
+    await page.fill('#playSeason', '2');
+    await page.focus('#detailPlay');
+  });
+  await page.waitForSelector('#playerRetry:visible');
+  await trackerSearch('Breaking Bad сезон 2', 1);
+  await pulse('back');
+  await page.waitForSelector('#playerDialog', { state: 'hidden' });
+  await pulse('back');
+  await page.waitForSelector('#filmDialog', { state: 'hidden' });
+  console.log('Manual external search verified for movie and series. No automatic tracker visits');
   await page.locator('#toolsMenu>summary').click();
   await page.locator('#pcSettings').click();
   const retention = page.locator('#pcSettingsDialog select:enabled');

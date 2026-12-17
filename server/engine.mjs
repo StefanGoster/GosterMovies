@@ -168,6 +168,21 @@ function magnet(hash, trackers, local) {
   return result;
 }
 
+// MatriX.152 sorts by path and assigns one-based IDs. Stremio's fileIdx
+// uses a different ordering and is never used to select a stream.
+function filesFor(result) {
+  return result.file_stats
+    .filter(
+      (f) =>
+        Number.isSafeInteger(f?.id) &&
+        f.id > 0 &&
+        typeof f.path === 'string' &&
+        Number.isSafeInteger(f.length) &&
+        f.length > 0,
+    )
+    .map(({ id, path, length }) => ({ id, index: id, path, name: basename(path), length, size: length }));
+}
+
 export class Engine {
   #job;
   #closed;
@@ -196,7 +211,7 @@ export class Engine {
     this.#trackers = trackers;
   }
 
-  async #request(endpoint, body, signal = this.#controller.signal) {
+  async #request(endpoint, body, signal = this.#controller.signal, limit) {
     const form = body instanceof FormData;
     const response = await fetch(this.#origin + endpoint, {
       method: 'POST',
@@ -211,7 +226,18 @@ export class Engine {
         throw response.status >= 500 ? startupError('loopback', true) : startupError('authentication');
       throw Error('TorrServer returned HTTP ' + response.status);
     }
-    const value = await response.text();
+    let value;
+    if (limit && response.body) {
+      // A batch response includes peer-supplied names and paths. Bound the
+      // decoded bytes before building a combined JSON string.
+      const parts = [];
+      let size = 0;
+      for await (const chunk of response.body) {
+        if ((size += chunk.byteLength) > limit) throw startupError('shortlist', true);
+        parts.push(chunk);
+      }
+      value = Buffer.concat(parts, size).toString('utf8');
+    } else value = await response.text();
     return value ? JSON.parse(value) : null;
   }
 
@@ -352,23 +378,120 @@ export class Engine {
         await delay(200, undefined, { signal });
         result = await this.#request('/torrents', { action: 'get', hash: this.#hash }, signal);
       }
-      // MatriX.152 sorts the file list by path and numbers it from 1.
-      // Stremio fileIdx is in a different order and is never used directly.
-      this.#files = result.file_stats
-        .filter(
-          (f) =>
-            Number.isSafeInteger(f.id) &&
-            f.id > 0 &&
-            typeof f.path === 'string' &&
-            Number.isSafeInteger(f.length) &&
-            f.length > 0,
-        )
-        .map(({ id, path, length }) => ({ id, index: id, path, name: basename(path), length, size: length }));
+      this.#files = filesFor(result);
       if (!this.#files.length) throw Error('No usable files in torrent');
       return this.#files;
     } catch (error) {
       await this.stop();
       throw error;
+    }
+  }
+
+  // Check a short ranked list of *hashes only* in the same guarded process.
+  // No preloading or media reads. The broker validates each file list before
+  // selection. A lower-ranked result gives better choices a brief head start.
+  async openMany(entries, externalSignal, ready, accept, metadataMs = 8000) {
+    if (this.#starting || this.#closing) throw Error('Engine has already been used');
+    if (
+      !Array.isArray(entries) ||
+      entries.length < 2 ||
+      entries.length > 3 ||
+      !Number.isSafeInteger(metadataMs) ||
+      metadataMs < 250 ||
+      metadataMs > 30000 ||
+      typeof ready !== 'function' ||
+      typeof accept !== 'function'
+    )
+      throw Error('Invalid metadata shortlist');
+    const links = Array.from(entries, ({ hash, torrent }, index) => {
+      if (torrent != null) throw Error('Unsupported torrent input');
+      // The isolated test peers each run a separate private loopback tracker.
+      const trackers =
+        this.#local && this.#trackers.length === entries.length ? [this.#trackers[index]] : this.#trackers;
+      return magnet(hash, trackers, this.#local);
+    });
+    const hashes = entries.map(({ hash }) => hash.toLowerCase());
+    if (new Set(hashes).size !== entries.length) throw Error('Duplicate torrent hash');
+    const signal = AbortSignal.any([this.#controller.signal, ...(externalSignal ? [externalSignal] : [])]);
+    try {
+      this.#starting = this.#start(signal);
+      await this.#starting;
+      signal.throwIfAborted();
+      ready();
+      const deadline = performance.now() + metadataMs;
+      const watch = AbortSignal.any([signal, AbortSignal.timeout(metadataMs)]);
+      const poll = (body) => this.#request('/torrents', body, watch, 8 * MiB);
+      // Wait for every add to finish before any drop. On an ambiguous
+      // control response the entire Job must stop, including late adds.
+      let rows = await Promise.all(links.map((link) => poll({ action: 'add', link, save_to_db: false })));
+      if (rows.some((row, i) => row?.hash !== hashes[i])) throw startupError('shortlist', true);
+      const waiting = new Set(hashes.keys());
+      const rejected = [];
+      let index = null, files = null, grace = Infinity;
+      while (waiting.size) {
+        signal.throwIfAborted();
+        for (const n of waiting) {
+          const row = rows.find((r) => r.hash === hashes[n]);
+          if (!Array.isArray(row?.file_stats) || !row.file_stats.length) continue;
+          waiting.delete(n);
+          const list = filesFor(row);
+          try {
+            if (!list.length || accept(n, list) === false) throw Error('No eligible file');
+            if (index === null || n < index) {
+              index = n;
+              files = list;
+              grace = Math.min(grace, performance.now() + 450);
+            }
+          } catch (error) {
+            const entry = { index: n, code: 'FILE' };
+            if (Number.isSafeInteger(error?.matches)) entry.matches = error.matches;
+            rejected.push(entry);
+          }
+        }
+        if (!waiting.size || (index !== null && ![...waiting].some((n) => n < index))) break;
+        const remaining = Math.min(deadline, grace) - performance.now();
+        if (remaining <= 0) break;
+        await delay(Math.min(150, Math.ceil(remaining)), undefined, { signal });
+        if (watch.aborted || performance.now() >= deadline) break;
+        try {
+          rows = await poll({ action: 'list' });
+        } catch (error) {
+          if (signal.aborted || !watch.aborted) throw error;
+          break;
+        }
+      }
+      signal.throwIfAborted();
+      if (index === null || watch.aborted || performance.now() >= deadline) {
+        for (const n of waiting) rejected.push({ index: n, code: 'METADATA' });
+      }
+      const pending = [...hashes.keys()].filter(
+        (n) => n !== index && !rejected.some((entry) => entry.index === n),
+      );
+      if (index === null) {
+        await this.stop();
+      } else {
+        // In MatriX.152 "rem" can leave a live swarm. "drop" disconnects
+        // it. Verify the active list before making any stream URL available.
+        const cleanup = AbortSignal.any([signal, AbortSignal.timeout(1200)]);
+        const send = (body) => this.#request('/torrents', body, cleanup, 8 * MiB);
+        await Promise.all(
+          hashes.filter((_, n) => n !== index).map((hash) => send({ action: 'drop', hash })),
+        );
+        const active = await send({ action: 'list' });
+        if (active?.length !== 1 || active[0]?.hash !== hashes[index]) throw startupError('shortlist', true);
+        signal.throwIfAborted();
+        this.#hash = hashes[index];
+        this.#files = files;
+      }
+      return { index, files, rejected, pending };
+    } catch (error) {
+      const failure = signal.aborted
+        ? signal.reason
+        : error.code === 'ENGINE'
+          ? error
+          : startupError('shortlist', true);
+      await this.stop();
+      throw failure;
     }
   }
 
