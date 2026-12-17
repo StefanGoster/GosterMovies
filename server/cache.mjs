@@ -6,6 +6,7 @@
  * https://github.com/YouROK/TorrServer/tree/MatriX.152/server/torr/storage/torrstor
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   lstatSync,
@@ -64,6 +65,33 @@ const safe = (path) => {
 function json(path) {
   if (safe(path).size > 8192) throw Error('Invalid cache record');
   return JSON.parse(readFileSync(path, 'utf8'));
+}
+// A PID can already belong to another process after a reboot. If the
+// process is newer than the lock, it cannot be the original writer.
+// Unknown creation times always leave the lock in place.
+function writerGone(pid, mtimeMs) {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if (error.code === 'ESRCH') return true;
+    if (error.code !== 'EPERM') return false;
+  }
+  const margin = 2000;
+  if (pid === process.pid) return performance.timeOrigin > mtimeMs + margin;
+  if (process.platform !== 'win32') return false;
+  try {
+    const shell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const started = Number(execFileSync(shell, [
+      '-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference='Stop'; $p = Get-Process -Id $env:GM_CACHE_PID; ([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds()",
+    ], {
+      windowsHide: true, timeout: 4500, encoding: 'utf8', stdio: ['ignore','pipe','ignore'],
+      env: { ...process.env, GM_CACHE_PID: String(pid) },
+    }).trim());
+    return Number.isSafeInteger(started) && started > mtimeMs + margin;
+  } catch {
+    return false;
+  }
 }
 function record(meta) {
   return { meta, chunks: new Map(), pins: 0, bytes: 0, preparing: false, writing: new Set() };
@@ -191,15 +219,13 @@ export class MediaCache {
     this.prefix = owner + '-';
     const lock = this.path('writer');
     if (existsSync(lock)) {
+      const before = safe(lock);
       const { pid } = json(lock);
       if (!validSize(pid)) throw Error('Invalid writer');
-      try {
-        process.kill(pid, 0);
-        throw Error('Live cache writer');
-      } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
-      }
-      if (!remove(lock)) throw Error('Busy writer');
+      if (!writerGone(pid, before.mtimeMs)) throw Error('Live cache writer');
+      const current = safe(lock);
+      if (current.ino !== before.ino || current.mtimeMs !== before.mtimeMs || json(lock).pid !== pid ||
+          !remove(lock)) throw Error('Busy writer');
     }
     writeFileSync(lock, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 });
     this.writer = lock;

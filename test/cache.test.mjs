@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { MediaCache, CACHE_QUOTA, privateStorage, DATA_ALLOWANCE } from '../server/cache.mjs';
-import { existsSync } from 'node:fs';
+import { existsSync, utimesSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { sample, seed } from './seed.mjs';
@@ -536,3 +536,40 @@ test('The PC protects a separate 10 GB private allowance before accepting media 
   cache.clear();
   assert.equal(readFileSync(data, 'utf8'), '{}');
 });
+
+test('a PID reused after restart does not hide the managed cache or block a future writer', async (t) => {
+  const { root, cache, make, args } = await fixture(t);
+  const stream = await cache.open(args);
+  await get(stream, 0, 3);
+  await stream.close();
+  await cache.close();
+  const { owner } = JSON.parse(readFileSync(join(root, '.goster-cache-v1')));
+  const writer = join(root, owner + '-writer');
+  writeFileSync(writer, JSON.stringify({ pid: process.pid }), { flag: 'wx' });
+  const previousBoot = new Date(performance.timeOrigin - 3600000);
+  utimesSync(writer, previousBoot, previousBoot);
+  const restored = make();
+  assert.ok(restored.active);
+  assert.equal(restored.status().used, 4);
+  assert.equal(make().active, false);
+  await restored.close();
+  assert.ok(make().active);
+});
+
+test('Windows PID reuse is checked against creation time without stopping a live process',
+  { skip: process.platform !== 'win32' }, async t => {
+    const root = dir(t);
+    const cache = new MediaCache(root);
+    await cache.close();
+    const { owner } = JSON.parse(readFileSync(join(root, '.goster-cache-v1')));
+    const writer = join(root, owner + '-writer');
+    writeFileSync(writer, JSON.stringify({ pid: process.ppid }), { flag:'wx' });
+    const occupied = new MediaCache(root);
+    assert.equal(occupied.active, false);
+    await occupied.close();
+    utimesSync(writer, new Date(0), new Date(0));
+    const recovered = new MediaCache(root);
+    assert.ok(recovered.active);
+    assert.doesNotThrow(() => process.kill(process.ppid, 0));
+    await recovered.close();
+  });

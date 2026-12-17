@@ -16,6 +16,14 @@ For a fresh review copy, use `git clone --branch codex/playback-reliability http
 - `tools/setup-tailscale.ps1`, `server/tailscale.mjs` and the separate proxy listener implement private access. Keep the old LAN identity until real Wi-Fi and cellular tests pass. Do not enable Funnel or proxy the desktop port.
 - Pending device checks include Safari on iPhone and iPad, cellular handoff, a pause in the background, an interrupted stream, seek, audio changes and library saves. If the owner has confirmed these checks, retire the old LAN endpoint and have them remove only its specific profile on iOS. Recheck playback afterward.
 
+## Last Windows verification
+
+The slow-peer control reproduces three file-list misses at eight seconds. With the longer retry enabled, the same generated 1080p source reached a first frame in 22.39 seconds with no dropped frames or stalls in the next ten seconds. Prepare handled a 33-second metadata delay and a separate 20-second first-byte delay. These are synthetic delays in the real Windows engine and Chrome. Live peer performance varies.
+
+The Windows check passed 176 automated regressions plus disposable Chrome tests for 4K, audio, seeking, offline playback, source recovery, mobile saves, sync, simulated gamepad navigation and delayed sources. Touch emulation recovered a failed SDR HEVC decoder on the verified timeline. The mobile tests are reproducible without a phone. They do not establish physical Safari behavior.
+
+After a Windows restart a PID can be reused by an unrelated service. Cache recovery compares the writer timestamp to the process start time and fails closed if ownership is uncertain. Never stop a process or remove cache files based solely on an old PID. Check that the host reports its occupied bytes and that the cache warning is clear.
+
 ## Verification and release
 
 Run `npm test`, `npm run test:pc`, `npm run test:mobile-save`, `npm run test:mobile-recovery` and `npm run test:source-diagnosis`. Use the other PC scripts for changes to downloads, HDR, the controller or paused playback. Keep a verified private backup before storage work. Document automated, physical-device and outstanding checks separately.

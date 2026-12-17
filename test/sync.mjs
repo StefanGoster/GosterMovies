@@ -1,7 +1,7 @@
 // Two isolated browser profiles on a throwaway PC host. No user profile or
 // real host configuration is opened. Run with node test/sync.mjs.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, rmdir } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -125,6 +125,6 @@ try {
 } finally {
   await browser?.close();
   await host.close();
-  await rm(join(dir, 'library.json'), { force: true });
-  await rmdir(dir);
+  // The settings panel also creates a private test-cache marker.
+  await rm(dir, { recursive: true, force: true, maxRetries: 3 });
 }
