@@ -203,8 +203,112 @@
     cacheTimer = setTimeout(update, 120);
   }
 
+  // Keep the viewer's choices per browser. A phone may have a different
+  // preference from a TV using the same private PC library.
+  const autoplay = $('playAutoplay');
+  const prefetch = $('playPrefetch');
+  const nextButton = $('playerNextEpisode');
+  const nextCard = $('playerNextCard');
+  function episodePreferences() {
+    for (const input of [autoplay, prefetch]) {
+      const key = 'gostermovies:' + input.id + ':v1';
+      try {
+        input.checked = localStorage.getItem(key) !== 'off';
+      } catch {}
+      input.onchange = () => {
+        try {
+          localStorage.setItem(key, input.checked ? 'on' : 'off');
+        } catch {}
+      };
+    }
+  }
+
+  // Only the broker knows whether the next numbered episode or season
+  // exists. Never infer a successor from a playlist, filename or title.
+  function showNext(state, next) {
+    const request = state.request;
+    if (next?.id !== request.id || !(
+      (next.season === request.season && next.episode === request.episode + 1) ||
+      (next.season === request.season + 1 && next.episode === 1)
+    )) return;
+    state.next = next;
+    const percent = next.bytes && next.total ? Math.min(99, Math.floor(100 * next.bytes / next.total)) + '%' : '';
+    const cache = next.complete ? 'Ready on this PC' :
+      percent ? percent + ' cached' : next.preparing ? 'Preparing on this PC' : '';
+    $('playerNextHint').textContent = describe([episodeLabel(next), next.complete ? 'Ready' : percent]);
+    $('playerNextTitle').textContent = episodeLabel(next);
+    $('playerNextCache').textContent = cache;
+    const label = describe(['Next episode', episodeLabel(next), cache]);
+    nextButton.title = label;
+    nextButton.setAttribute('aria-label', label);
+    nextButton.hidden = Boolean(state.ending);
+  }
+
+  async function checkNext(state) {
+    const { session, controller } = state;
+    try {
+      const { next } = await api('next-episode', { session: session.session, prefetch: prefetch.checked },
+        AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
+      if (state === current && !controller.signal.aborted) showNext(state, next);
+    } catch {
+      // A guide outage must never interrupt the current video.
+    }
+  }
+
+  function playNext(state) {
+    if (!state?.next || current !== state || !dialog.open || state.controller.signal.aborted) return;
+    const { season: s, episode: e, watched } = state.next;
+    const request = { ...state.request, season: s, episode: e };
+    // This is a new timeline, unlike a source or audio switch. Persist only
+    // actual elapsed time on a manual skip and release the old lease first.
+    current = null;
+    release(state);
+    if ($('filmDialog').open && detailMovie?.id === request.id) {
+      editedEpisode = true;
+      season.value = s;
+      episode.value = e;
+      details(detailMovie, true);
+    }
+    start(request, { language: state.language, restart: watched === true });
+  }
+
+  function finishEpisode() {
+    stop();
+    dialog.close();
+  }
+
+  async function upNext(state) {
+    const { session } = state;
+    state.ending = true;
+    session.paused = true;
+    clearTimeout(state.timeout);
+    session.leaveFullscreen?.();
+    $('padChoices')?.close();
+    confirmation(true);
+    dialog.classList.add('up-next');
+    nextButton.hidden = true;
+    status.textContent = 'Checking the next episode…';
+    wake();
+    beat(session);
+    await state.nextCheck;
+    if (current !== state || !dialog.open || state.controller.signal.aborted) return;
+    if (!state.next) return finishEpisode();
+    status.textContent = '';
+    nextCard.hidden = false;
+    const count = $('playerNextSeconds');
+    let seconds = 5;
+    count.textContent = seconds + 's';
+    $('playerNext').focus();
+    state.nextTimer = setInterval(() => {
+      if (state !== current || !dialog.open || document.hidden || videoFullscreen(state)) return;
+      if (--seconds > 0) count.textContent = seconds + 's';
+      else playNext(state);
+    }, 1000);
+  }
+
   function details(movie, refreshOnly = false) {
     const series = movie.type === 'series';
+    autoplay.parentElement.hidden = prefetch.parentElement.hidden = !series;
     $('detailPrepare').textContent = series ? 'Prepare episode' : 'Prepare movie';
     const saved = recent.get(movie.id);
     if (!refreshOnly) {
@@ -636,6 +740,7 @@
         if (current?.session === session && current.ready) {
           if (current.sustained && performance.now() - current.started > 90000) current.renewed = false;
           if (session.failures && !session.conflict) notice('');
+          if (result.next) showNext(current, result.next);
           const t = result.buffer;
           $('playerBuffer').textContent = describe([
             Math.floor(secondsAhead()) + 's buffered',
@@ -682,6 +787,9 @@
     clearTimeout(state.timeout);
     clearTimeout(state.reconnect);
     clearInterval(state.poll);
+    clearInterval(state.nextTimer);
+    nextButton.hidden = nextCard.hidden = true;
+    dialog.classList.remove('up-next');
     state.detachedPrepare = leaving && state.request.preparing && state.request.background;
     state.controller.abort();
     const session = state.session;
@@ -955,6 +1063,8 @@
         if (session.progress && !state.first) {
           state.first = performance.now();
           report(state, 'first');
+          if (state.request.type === 'series' && state.request.season > 0)
+            state.nextCheck = checkNext(state);
         }
         if (
           !state.sustained &&
@@ -1049,12 +1159,15 @@
       }
     });
     on('ended', () => {
+      if (!video.ended || state.ending || state.recovering || !state.ready) return;
       // A prematurely closed media source must not mark the title finished.
       if (state.first && video.currentTime + 3 < session.duration)
         return recover(state, 'STALL', 'early-end');
-      if (session.progress && session.progress + 3 >= session.duration) session.progress = session.duration;
-      stop();
-      dialog.close();
+      if (session.progress && session.progress + 3 >= session.duration) {
+        session.progress = session.duration;
+        if (autoplay.checked && state.nextCheck) return upNext(state);
+      }
+      finishEpisode();
     });
     on('error', () => recover(state, 'DECODE'));
     session.timer = setInterval(() => {
@@ -1275,7 +1388,7 @@
       sources: old?.sources || [],
       manual: manual ?? (choice.key && old?.manual),
       bridge: choice.bridge,
-      language: old?.language,
+      language: choice.language || old?.language,
       renewed: choice.renew,
       interruptions: choice.recover ? old?.interruptions || [] : [],
       mobile: navigator.maxTouchPoints > 0 || Boolean(window.ManagedMediaSource),
@@ -1325,11 +1438,15 @@
       }, 45000);
     }
     try {
-      const [shaka, caps] = await Promise.all([shakaLibrary(), capabilities(), cleanup]);
+      const [shaka, caps] = await Promise.all([
+        shakaLibrary(), capabilities(), cleanup, window.gmArchive?.ensureTitle?.(request.id),
+      ]);
       signal.throwIfAborted();
       state.capabilities = caps;
       state.avc = caps.h264;
       const body = { ...request, capabilities: caps, request: state.id };
+      if (request.type === 'series' && request.season > 0 && !request.preparing)
+        body.prefetch = prefetch.checked;
       state.opening = true;
       monitor(state);
       const session = await api(
@@ -1574,6 +1691,8 @@
     repaint = callback;
     syncWhileOpen();
     initAlerts();
+    episodePreferences();
+    nextButton.onclick = $('playerNext').onclick = () => playNext(current);
     for (const field of [...Object.values(formats), $('playEnglish')]) field.onchange = summarizeFilters;
     $('playReset').onclick = resetFilters;
     free = window.GosterTitleExtras?.freeButton(

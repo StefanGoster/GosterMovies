@@ -62,6 +62,33 @@ test('missing and untrusted builds give distinct startup errors without running 
   await assert.rejects(open(), { code: 'ENGINE', engineReason: 'integrity', retryable: false });
 });
 
+test('an early anonymous reset does not consume the engine recovery attempt', pc, async (t) => {
+  const torrent = await seed({ 'movie.mp4': Buffer.alloc(mib, 7) });
+  const engine = new Engine({ localOnly: true });
+  const real = globalThis.fetch;
+  const probes = new Set();
+  let reset = false;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/settings') && !options.headers?.Authorization) {
+      probes.add(url);
+      if (!reset) {
+        reset = true;
+        throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+      }
+    }
+    return real(url, options);
+  });
+  try {
+    await engine.open(torrent);
+    assert.equal(probes.size, 1);
+    assert.deepEqual(engine.startup, { variant: 'standard', recoveredFrom: undefined });
+  } finally {
+    await engine.stop();
+    torrent.close();
+  }
+  assert.deepEqual(directories(), []);
+});
+
 test('lost startup connection gets one fresh engine and plays the same source', pc, async (t) => {
   const torrent = await seed({ 'movie.mp4': Buffer.alloc(mib, 7) });
   const engine = new Engine({ gst: native, localOnly: true });

@@ -47,7 +47,7 @@ function artwork(url, id, type) {
   if (typeof url !== 'string' || url.length > 256) return '';
   const parsed = URL.parse(url);
   if (
-    parsed?.origin !== 'https://images.metahub.space' ||
+    !['https://images.metahub.space', 'https://live.metahub.space'].includes(parsed?.origin) ||
     parsed.username ||
     parsed.password ||
     parsed.hash ||
@@ -60,7 +60,7 @@ function artwork(url, id, type) {
     ['small', 'medium', 'large'].includes(parts[2]) &&
     parts[3] === id &&
     parts[4] === 'img'
-    ? parsed.href
+    ? 'https://images.metahub.space' + parsed.pathname
     : '';
 }
 
@@ -214,13 +214,13 @@ export function createSearch({ fetchImpl = fetch, now = Date.now } = {}) {
       if (!kinds.includes(type) || typeof imdbId !== 'string' || !imdb.test(imdbId))
         throw fail('Unknown catalog identity.');
       try {
-        const { item, episodes } = await read(
+        const { item, episodes, upcoming } = await read(
           '/meta/' + type + '/' + imdbId + '.json',
           signal,
           (data) => {
             const full = normalize(data?.meta, type, imdbId);
             if (!full) throw Error('Catalog identity mismatch.');
-            const episodes = [];
+            const episodes = [], upcoming = [];
             if (type === 'series' && Array.isArray(data.meta.videos)) {
               for (const video of data.meta.videos.slice(0, 10000)) {
                 const { season, episode, released } = video ?? {};
@@ -230,18 +230,21 @@ export function createSearch({ fetchImpl = fetch, now = Date.now } = {}) {
                   season <= 999 &&
                   Number.isInteger(episode) &&
                   episode > 0 &&
-                  episode <= 9999 &&
-                  (!released || Date.parse(released) <= now())
-                )
-                  episodes.push({ season, episode });
+                  episode <= 9999
+                ) {
+                  // Preserve the position of future entries so a temporarily
+                  // missing episode cannot be mistaken for a season finale.
+                  if (!released || Date.parse(released) <= now()) episodes.push({ season, episode });
+                  else upcoming.push({ season, episode });
+                }
               }
               episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
             }
-            return { item: full, episodes };
+            return { item: full, episodes, upcoming };
           },
           true,
         );
-        if (body.guide === true) return { episodes };
+        if (body.guide === true) return { episodes, upcoming };
         if (body.trailer === true) return { item, trailer: await trailer(item, signal) };
         return { item };
       } catch {

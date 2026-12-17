@@ -494,8 +494,8 @@ export class MediaCache {
     return best;
   }
   // A details panel needs only a summary, never the in-memory descriptor.
-  hint(media, resume) {
-    const choice = this.preferred(media, 'auto', resume);
+  hint(media, resume, quality = 'auto') {
+    const choice = this.preferred(media, quality, resume);
     if (choice) return overview(this.records.get(choice.identity));
   }
   candidates(media) {

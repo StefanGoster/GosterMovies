@@ -1,0 +1,88 @@
+/* Russian cinema. The program and its pictures share the library's detail dialog. */
+body.ru-view #main{padding:0;max-width:none}
+body.ru-view .history-shelves,body.ru-view .page-footer,body.ru-view .primary-shelves b{display:none!important}
+.primary-shelves .nav-item[data-shelf=ru] span{font-weight:800;letter-spacing:.12em}
+body.ru-view{background:#0d0e12}
+#ruScreen{--paper:#fff6e6;--rose:#ffb395;--quiet:#b3b1b4;color:var(--paper);padding-bottom:max(6rem,10dvh)}
+#ruScreen [hidden]{display:none!important}
+#ruScreen button,#ruScreen input,#ruScreen select{scroll-margin-block:calc(var(--header-height) + 1rem) 5rem;font:inherit}
+#ruScreen :is(button,input,select):focus-visible,#ruScreen .tv-focus{outline:3px solid #fff;outline-offset:4px}
+.ru-feature{position:relative;isolation:isolate;display:flex;align-items:end;min-height:clamp(335px,43dvh,600px);background:#171a1f}
+.ru-backdrop,.ru-backdrop::after,.ru-still{position:absolute;inset:0;width:100%;height:100%}
+.ru-backdrop{z-index:-1;overflow:hidden;background:radial-gradient(ellipse at 80% 46%,#71513e 0%,#2d3242 38%,#15171b 80%)}
+.ru-backdrop::after{content:"";background:linear-gradient(90deg,#0d0e12 2%,#0d0e12d4 24%,#0d0e1220 67%,#0d0e120a),linear-gradient(0deg,#0d0e12 0%,#0d0e1285 16%,transparent 70%)}
+.ru-still{object-fit:cover;object-position:50% 36%;width:82%;left:auto;opacity:0;transition:opacity .35s}
+.ru-still.loaded{opacity:.96}
+.ru-still.fallback{width:58%;object-position:50% 30%}
+.ru-copy{padding:2.6rem var(--gutter) 2.2rem;max-width:min(72%,68rem)}
+.ru-kicker,.ru-actions,.ru-heading,.ru-tabs,.ru-tools{display:flex;align-items:center}
+.ru-kicker{gap:.9em;font-size:.75em;font-weight:700;letter-spacing:.23em;text-transform:uppercase;color:#ffdbbb}
+.ru-stamp{padding:.23em .5em;letter-spacing:.09em;background:#b43e35;border-radius:.25rem;color:white}
+#ruScreen .ru-title{margin:.25em 0 .06em;font-family:Georgia,"Times New Roman",serif;font-weight:500;line-height:1;letter-spacing:-.046em;font-size:clamp(3rem,6.4vw,7rem);text-wrap:balance;overflow-wrap:anywhere}
+#ruScreen .ru-title.long{font-size:clamp(2.3rem,4.3vw,5.4rem)}
+.ru-en{margin:0 0 .45em;font-size:clamp(1.12em,1.55vw,2.2em);font-weight:500;color:#f2eae1}
+.ru-meta{margin:0;color:#d7ccc7;font-size:.9em}
+.ru-actions{gap:.7rem;margin-top:1.25rem;flex-wrap:wrap}
+#ruScreen .ru-actions button,#ruScreen .ru-browse{min-height:var(--control);border-radius:2em;padding:.68em 1.22em;background:#24252bb8;border:1px solid #ffffff45;color:white;font-weight:600}
+#ruScreen .ru-actions .ru-open{background:var(--paper);color:#171514}
+#ruScreen .ru-actions button:hover,#ruScreen .ru-browse:hover{border-color:var(--rose);color:#151515;background:var(--rose)}
+.ru-tools,.ru-content{padding:0 var(--gutter)}
+.ru-tools{gap:.8rem;flex-wrap:wrap;padding-block:1.1rem;border-bottom:1px solid #ffffff18}
+.ru-tabs{gap:.25rem;flex:1 0 auto;max-width:100%;overflow-x:auto;scrollbar-width:none;padding:.45rem}
+#ruScreen .ru-tabs button{border:0;background:transparent;color:var(--quiet);min-height:var(--control);white-space:nowrap;padding:.55em .9em;border-radius:2em;font-weight:600}
+#ruScreen .ru-tabs button:hover{color:white;background:#ffffff0d}
+#ruScreen .ru-tabs [aria-pressed=true]{background:#fae0cb;color:#241a19}
+#ruScreen .ru-search,#ruScreen .ru-sort{min-width:0;border:1px solid #ffffff26;background:#18191e;color:white;border-radius:.75em;min-height:var(--control);padding:.54em .85em;font-size:max(1em,16px)}
+#ruScreen .ru-search{width:15em;flex:1 1 11em;max-width:26em}
+.ru-heading{gap:.85em;margin:1.8em 0 1em}
+#ruScreen .ru-heading h2{font-size:1.55em;line-height:1.12;margin:0;letter-spacing:-.034em}
+.ru-heading span{color:var(--quiet);font-size:.95em}
+#ruScreen .ru-more{background:transparent;border:0;color:var(--rose);font-weight:600;min-height:var(--control);margin-left:auto;white-space:nowrap}
+.ru-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1.55em clamp(.7rem,1.35vw,2.2rem)}
+#ruScreen .ru-card{display:flex;flex-direction:column;min-width:0;padding:0;background:transparent;color:inherit;border:0;text-align:left;border-radius:.75em}
+.ru-cover{display:grid;place-items:center;position:relative;width:100%;aspect-ratio:2/3;border-radius:.7em;overflow:hidden;background:linear-gradient(155deg,#643931,#2a1c29 60%,#191b22);box-shadow:inset 0 0 0 1px #ffffff15}
+.ru-card:nth-child(3n+1) .ru-cover{background:linear-gradient(155deg,#354c4c,#1c242c 60%,#16181c)}
+.ru-type{font:italic 1.4em/1.1 Georgia,serif;text-align:center;text-wrap:balance;overflow-wrap:anywhere;padding:.4em}
+.ru-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s,transform .3s}
+.ru-poster.loaded{opacity:1}
+.ru-card:hover .ru-poster,.ru-card:focus-visible .ru-poster{transform:scale(1.04)}
+.ru-badge{position:absolute;top:.65em;left:.65em;padding:.28em .68em;font-size:.78em;font-weight:600;background:#0c0d11e6;border-radius:1em}
+.ru-badge:empty{display:none}
+.ru-card strong,.ru-caption{max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.ru-card strong{font-weight:650;margin-top:.65em;font-size:1.04em}
+.ru-caption{margin-top:.18em;color:var(--quiet);font-size:.88em}
+#ruScreen .ru-browse{margin-top:2.2em}
+body.tv-mode #ruScreen .ru-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+body.tv-mode #ruScreen .ru-copy{padding-bottom:1.6em}
+body.tv-mode #ruScreen .ru-feature{min-height:42dvh}
+@media(max-width:1070px){
+  .ru-tabs{flex-basis:100%}
+  #ruScreen .ru-search{max-width:none}
+  .ru-grid,body.tv-mode #ruScreen .ru-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ru-copy{max-width:88%}
+}
+@media(max-width:640px){
+  .ru-grid,body.tv-mode #ruScreen .ru-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ru-heading span{display:none}
+  .ru-heading{margin:1.15em 0 .7em}
+  #ruScreen .ru-heading h2{font-size:1.34em}
+  .ru-feature{min-height:360px}
+  .ru-backdrop::after{background:linear-gradient(0deg,#0d0e12 0%,#0d0e12ba 43%,#0d0e120d 100%)}
+  .ru-still,.ru-still.fallback{width:100%}
+  .ru-copy{padding-block:5rem 1rem;max-width:100%}
+  .ru-tools{gap:.55em;padding-block:.5em 1em}
+  #ruScreen .ru-search{flex-basis:8em}
+  #ruScreen .ru-sort{max-width:40%}
+  #ruScreen .ru-tabs button{font-size:.93em}
+  .ru-meta{font-size:.84em}
+}
+@media(prefers-reduced-motion:reduce){.ru-still,.ru-poster{transition:none}}
+
+/* Leave the floating navigation clear at every zoom level and on a second row. */
+#ruScreen .ru-copy{padding-top:var(--ru-top,6rem)}
+.ru-feature[hidden]+.ru-tools{padding-top:var(--ru-top,6rem)}
+.ru-search::placeholder{color:#b5b4bc}
+@media(max-width:640px){
+  .ru-tabs{flex-wrap:wrap;gap:.1rem .25rem}
+  #ruScreen .ru-tabs button{padding-inline:.7em}
+}

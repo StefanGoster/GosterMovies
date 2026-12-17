@@ -357,6 +357,177 @@ test('Episode advance crosses a verified season boundary, skips no gaps and stop
   assert.deepEqual(await following(episode, null, signal), { ...episode, episode: 3 });
 });
 
+test('A live episode can prefetch its verified successor across seasons with no watchlist loop', hostTest, async (t) => {
+  const { config, state, video } = await source(t, ['/current', '/next', '/wrong', '/saved']);
+  const next = { id: episode.id, season: 2, episode: 1 };
+  Object.assign(config.sources[1], next);
+  config.sources[2].episode++;
+  const film = { id: 'insomnia-2002' };
+  config.sources[3] = { ...film, url: config.localOrigins[0] + '/saved', label: '1080p' };
+  const calls = [];
+  const { host, api } = await launch(t, temp(t), config, {
+    catalogSearch: async (query) => {
+      calls.push(query);
+      return { episodes: [episode, next] };
+    },
+  });
+  const before = await api('archive', {
+    entries: [{ ...film, revision: 0, watchlist: true, status: 'unmarked', rating: null }],
+  });
+  await api('prepare', request);
+  await until(() => !host.player.busy);
+  const { session } = await api('play', request);
+  await api('next-episode', { session: 'expired', prefetch: true }, 422);
+  assert.equal(calls.length, 0);
+  // The browser's proposed identity cannot cause a different episode or title to be downloaded.
+  const hint = await api('next-episode', { session, id: film.id, episode: 3, prefetch: true });
+  assert.deepEqual(hint.next, { ...next, complete: false, watched: false, preparing: false, bytes: 0, total: 0 });
+  assert.equal((await api('cache')).preparation, null, 'first frame required');
+  await api('event', { session, event: 'first' });
+  await api('heartbeat', { session, buffer: 14 });
+  await until(async () => (await api('next-episode', { session })).next.complete);
+  assert.deepEqual(calls, [{ type: 'series', imdbId: 'tt0903747', guide: true }]);
+  const ready = (await api('next-episode', { session })).next;
+  assert.equal(ready.bytes, video.length);
+  const heartbeat = await api('heartbeat', { session, buffer: 14 });
+  assert.deepEqual(heartbeat.next, ready);
+  assert.doesNotMatch(JSON.stringify(ready), /opaque|127\.0|identity|key|url/);
+  assert.equal((await api('cache')).downloadMode, 'prepare');
+  assert.deepEqual([...new Set(state.requests)], ['/current', '/next']);
+  assert.deepEqual((await api('archive')).entries, before.entries);
+  assert.deepEqual(await api('progress'), { items: [] });
+  await api('stop', { session, position: 36, revision: 0 });
+  assert.equal(host.player.busy, false);
+  await api('next-episode', { session }, 422);
+  state.offline = true;
+  const count = state.requests.length;
+  const play = await api('play', { ...request, ...next });
+  assert.equal(state.requests.length, count);
+  assert.deepEqual(await api('next-episode', { session: play.session, prefetch: true }), { next: null });
+  await api('stop', { session: play.session, position: 35.95, revision: 0 });
+  const again = await api('play', request);
+  assert.equal((await api('next-episode', { session: again.session })).next.watched, true);
+  await api('stop', { session: again.session });
+});
+
+test('Scoped next-episode prefetch yields to a low buffer, opt-out and Stop while preserving bytes', hostTest, async (t) => {
+  const { config, state } = await source(t, ['/current', '/next']);
+  config.sources[1].episode++;
+  config.playback.attemptMs = 12000;
+  const { host, api } = await launch(t, temp(t), config, {
+    cacheOptions: { blockBytes: 512 * 1024 },
+    catalogSearch: async () => { throw Error('Offline guide'); },
+  });
+  const { session } = await api('play', request);
+  await api('event', { session, event: 'first' });
+  const prefix = (await api('cache')).items[0];
+  assert.equal(prefix.complete, false);
+  const hint = await api('next-episode', { session, prefetch: true });
+  assert.equal(hint.next.episode, 3, 'same-season verified local source works offline');
+  await api('heartbeat', { session, buffer: 2 });
+  assert.ok(!state.requests.includes('/next'));
+  state.delay = 40;
+  // Hold the synthetic link's delivery measurement steady to vary only
+  // the foreground buffer while real media blocks cross the test host.
+  const lease = host.player.active.cache;
+  const measured = lease.status.bind(lease);
+  t.mock.method(lease, 'status', () => ({ ...measured(), mbps: 500, runway: 25 }));
+  const warm = async () => {
+    await api('heartbeat', { session, buffer: 17 });
+    await until(async () => (await api('cache')).preparation?.bytes > 0);
+  };
+  const retained = async () => {
+    await until(async () => !(await api('cache')).preparation);
+    const copy = (await api('cache')).items.find((item) => item.episode === 3);
+    assert.ok(copy.bytes > 0 && !copy.pinned && !copy.complete);
+    return copy;
+  };
+  await warm();
+  await api('heartbeat', { session, buffer: 1 });
+  const first = await retained();
+  await warm();
+  await api('next-episode', { session, prefetch: false });
+  assert.equal((await retained()).key, first.key);
+  const stopped = state.requests.length;
+  await api('heartbeat', { session, paused: true });
+  await wait(150);
+  assert.equal(state.requests.length, stopped);
+  await api('next-episode', { session, prefetch: true });
+  await warm();
+  await api('stop', { session });
+  const last = await retained();
+  assert.equal(last.key, first.key);
+  assert.ok(last.bytes >= first.bytes);
+  assert.equal(host.player.busy, false);
+  assert.deepEqual(await api('progress'), { items: [] });
+});
+
+test('Always sync renews next from remote playback heartbeats without a PC tab', hostTest, async (t) => {
+  const { config, state } = await source(t, ['/current', '/next']);
+  config.sources[1].episode++;
+  const { host, api } = await launch(t, temp(t), config);
+  await api('prepare', request);
+  await until(() => !host.player.busy);
+  await api('cache', { action: 'downloads', mode: 'saved' });
+  const { session } = await api('play', request);
+  await api('event', { session, event: 'first' });
+  await api('next-episode', { session, prefetch: false });
+  await api('heartbeat', { session, buffer: 16 });
+  await until(async () => (await api('next-episode', { session })).next.complete);
+  assert.deepEqual([...new Set(state.requests)], ['/current', '/next']);
+  await api('stop', { session });
+  assert.equal(host.player.busy, false);
+});
+
+test('Real loopback TorrServer plays one episode and caches its successor for offline handoff', hostTest, async (t) => {
+  const video = await (fixture ??= sample({ duration: 36 }));
+  const peers = [];
+  t.after(() => peers.forEach((peer) => peer.close()));
+  for (const n of [2, 3]) peers.push(await seed({ ['Breaking.Bad.S01E0' + n + '.1080p.mkv']: video }));
+  const config = {
+    sources: peers.map((peer, i) => ({
+      ...episode, episode: 2 + i, infoHash: peer.hash, label: '1080p English',
+    })),
+  };
+  const { api, host, read } = await launch(t, temp(t), config, {
+    fixtures: new Map(peers.map((peer) => [peer.hash, peer.torrent])),
+  });
+  const { session, transport, url } = await api('play', { ...request, prefetch: true });
+  assert.equal(transport, 'bridge');
+  const segment = (path) => path.replace('index.m3u8', '0.ts');
+  assert.ok((await read(segment(url))).length > 4096);
+  await api('event', { session, event: 'first' });
+  await api('next-episode', { session, prefetch: true });
+  await api('heartbeat', { session, paused: true });
+  await until(async () => (await api('next-episode', { session })).next.complete, 15000);
+  assert.equal(host.player.active.session, session);
+  assert.ok(peers.every((peer) => peer.stats().sent > 0));
+  assert.deepEqual(await api('progress'), { items: [] });
+  await api('stop', { session });
+  peers.splice(0).forEach((peer) => peer.close());
+  const next = await api('play', { ...request, episode: 3 });
+  assert.ok((await read(segment(next.url))).length > 4096);
+  assert.equal(host.player.active.cache.status().networkBytes, 0);
+  await api('stop', { session: next.session });
+  assert.equal(host.player.busy, false);
+});
+
+test('The verified guide blocks gaps, future episodes and an unverified season jump', async () => {
+  const signal = new AbortController().signal;
+  const rollover = { season: 2, episode: 1 };
+  const missing = { season: 1, episode: 3 };
+  const assumeLocal = () => true;
+  for (const guide of [
+    { episodes: [episode, rollover], upcoming: [missing] },
+    { episodes: [missing, rollover] },
+    { episodes: [episode], upcoming: [rollover] },
+    { episodes: [episode, { season: 1, episode: 4 }, rollover] },
+    { episodes: [episode, { season: 3, episode: 1 }] },
+  ]) assert.ok(!(await following(episode, async () => guide, signal, assumeLocal)));
+  assert.ok(!(await following(episode, undefined, signal, () => false)));
+  assert.ok(!(await following({ ...episode, season: 0 }, undefined, signal, assumeLocal)));
+});
+
 test(
   'Always sync prepares only the immediate next episode during cached playback and safely retires watched media',
   hostTest,

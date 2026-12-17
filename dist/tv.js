@@ -268,7 +268,7 @@
       if (ring && ring !== node) ring.classList.remove('tv-focus');
       ring = node;
       if (enabled || usingPad) ring.classList.add('tv-focus');
-      if ((enabled || usingPad) && node.matches('.store-case')) revealCase(node);
+      if ((enabled || usingPad) && node.matches('.store-case,.ru-card')) revealCase(node);
       else if ((enabled || usingPad) && node.matches('.store-camera-button,.store-shelf-button')) {
         var stage = node.closest('.store-scene-stage');
         var rect = stage.getBoundingClientRect();
@@ -287,6 +287,8 @@
       container = container || scope();
       var candidates = controls(container);
       if (container === document) {
+        if (permitted($('ruOpen'))) return $('ruOpen');
+        if (document.body.classList.contains('ru-view')) return candidates.find(node => node.matches('.ru-card')) || $('ruSearch');
         var mood = candidates.find(node => node.matches('.vibe-cloud[aria-pressed=true]'));
         if (mood) return mood;
         var feature = [$('homeFeaturePlay'), $('homeChooseTonight'), $('homeFeatureDetails')].find(function (node) {
@@ -295,7 +297,7 @@
           return rect.bottom > 0 && rect.top < window.innerHeight;
         });
         if (feature) return feature;
-        var posters = candidates.filter(function (node) { return node.matches('.poster-button,.store-case,.catalog-card'); });
+        var posters = candidates.filter(function (node) { return node.matches('.poster-button,.store-case,.catalog-card,.ru-card'); });
         var onScreen = posters.find(function (node) { var r = node.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight && railVisible(node); });
         return onScreen || posters[0] || candidates[0];
       }
@@ -339,6 +341,38 @@
       if (!candidates.length) return;
       var current = document.activeElement;
       if (!candidates.includes(current)) { focus(firstControl()); return; }
+      if (document.body.classList.contains('ru-view') && !topDialog()) {
+        var tab = document.querySelector('.ru-tab[aria-pressed=true]');
+        var ruActions = candidates.filter(node => node.matches('.ru-actions button'));
+        var ruTools = candidates.filter(node => node.matches('.ru-tab,#ruSearch,.ru-sort'));
+        if (current.matches('.topbar *') && direction === 'down' && focus(ruActions[0] || tab)) return;
+        if (ruActions.includes(current) && direction === 'up' && focus(document.querySelector('[data-shelf=ru]'))) return;
+        if (ruActions.includes(current) && direction === 'down' && focus(tab)) return;
+        if (ruTools.includes(current)) {
+          if (direction === 'up' && focus(ruActions[0] || document.querySelector('[data-shelf=ru]'))) return;
+          if (direction === 'down' && focus(document.querySelector('.ru-card') || document.querySelector('.ru-browse'))) return;
+          if ((direction === 'left' || direction === 'right') && focus(ruTools[ruTools.indexOf(current) + (direction === 'left' ? -1 : 1)])) return;
+        }
+        if (current.matches('.ru-card')) {
+          var ruGroup = current.closest('.ru-group');
+          var ruCards = Array.from(ruGroup.querySelectorAll('.ru-card'));
+          var cols = getComputedStyle(current.parentElement).gridTemplateColumns.split(' ').length;
+          var slot = caseDestination(ruCards.indexOf(current), ruCards.length, cols, direction);
+          var prev = ruGroup.previousElementSibling?.querySelectorAll('.ru-card');
+          if (slot < 0) {
+            focus(ruGroup.querySelector('.ru-more') || (prev && prev[Math.max(0, prev.length + slot)]) || tab);
+          } else if (slot >= ruCards.length) {
+            var after = ruGroup.nextElementSibling;
+            focus(after?.querySelector('.ru-more') || after?.querySelector('.ru-card') || after);
+          } else focus(ruCards[slot]);
+          return;
+        }
+        if (current.matches('.ru-more')) {
+          var parent = current.closest('.ru-group');
+          if (direction === 'up' && focus(parent.previousElementSibling?.querySelector('.ru-card') || tab)) return;
+          if (direction === 'down' && focus(parent.querySelector('.ru-card'))) return;
+        }
+      }
       if (document.body.classList.contains('vibe-view') && !topDialog()) {
         var clouds = candidates.filter(node => node.matches('.vibe-cloud'));
         var selected = clouds.find(node => node.getAttribute('aria-pressed') === 'true');
@@ -439,6 +473,14 @@
           prepareResume: {up: 'prepareBackground', down: 'notifyReady'},
           notifyReady: {up: 'prepareResume'}
         };
+        if (permitted($('playAutoplay'))) {
+          filterPath.playAutoplay = {up: filterPath.prepareBackground.up, down: 'playPrefetch'};
+          filterPath.playPrefetch = {up: 'playAutoplay', down: 'prepareBackground'};
+          filterPath.prepareBackground.up = 'playPrefetch';
+          for (var row of Object.values(filterPath)) {
+            if (row.down === 'prepareBackground' && row !== filterPath.playPrefetch) row.down = 'playAutoplay';
+          }
+        }
         var stepTo = filterPath[current.id]?.[direction];
         if (stepTo && focus($(stepTo))) return;
         if (current.id === 'notifyReady' && direction === 'down' && focus($('filmDialog').querySelector('.title-trailer'))) return;
@@ -479,7 +521,7 @@
     function select() {
       var current = document.activeElement;
       if (!permitted(current) || current === document.body) { focus(firstControl()); return; }
-      if (current.id === 'filmSearch' || current.id === 'storeSearch') { openSearch(false, current); return; }
+      if (current.id === 'filmSearch' || current.id === 'storeSearch' || current.id === 'ruSearch') { openSearch(false, current); return; }
       if (current.matches('#filmDialog textarea:not([readonly])')) { openSearch(false,current); return; }
       if (current.tagName === 'SELECT') {
         if (globalThis.gmPadChoice?.(current)) return;
@@ -517,6 +559,11 @@
         return;
       }
       var active = document.activeElement;
+      if (active?.matches('.ru-card,#ruOpen')) {
+        active.click();
+        if (permitted($('detailWatchlist'))) $('detailWatchlist').click();
+        return;
+      }
       if (active && active.closest('.home-hero') && permitted($('homeFeatureWatchlist'))) { $('homeFeatureWatchlist').click(); return; }
       var card = active && active.closest('.movie-card,.tonight-card,.discovery-card');
       if (!card && hoveredCard && visible(hoveredCard)) card = hoveredCard;
@@ -547,16 +594,16 @@
         }
       }
       var rail = current.closest('.home-rail,.catalog-rail');
-      var grid = current.closest('.movie-grid,.store-shelves');
+      var grid = current.closest('.movie-grid,.store-shelves,.ru-grid');
       var item = current.closest('.movie-card')?.querySelector('.poster-button') || current;
       if (!rail && !grid) {
         // From the header or feature, enter the first shelf directly.
-        var first = controls().find(el => el.matches('.poster-button,.store-case,.catalog-card'));
+        var first = controls().find(el => el.matches('.poster-button,.store-case,.catalog-card,.ru-card'));
         if (step > 0) focus(first);
         else if (first) focus(firstControl());
         return;
       }
-      var items = Array.from((rail || grid).querySelectorAll('.poster-button,.catalog-card,.store-case')).filter(visible);
+      var items = Array.from((rail || grid).querySelectorAll('.poster-button,.catalog-card,.store-case,.ru-card')).filter(visible);
       var index = items.indexOf(item);
       if (index < 0 || items.length < 2) return;
       var start = items[0].getBoundingClientRect();
@@ -638,6 +685,7 @@
       document.body.append(shortcuts);
     }
     function searchInput() {
+      if (document.body.classList.contains('ru-view') && $('ruSearch')) return $('ruSearch');
       return document.body.classList.contains('store-view') && $('storeSearch') ? $('storeSearch') : $('filmSearch');
     }
     function makeSearch() {
@@ -751,6 +799,10 @@
       $('tvSearchPrompt').textContent = editing ? 'Movie note' : inStore ? 'Find a film from 1990–2010' : 'Search titles, actors, or story details';
       var input = searchDialog.prepare(editing);
       input.placeholder = editing ? target.placeholder : inStore ? 'Find a film from back then' : 'Title, actor, or a detail you remember';
+      if (target.id === 'ruSearch') {
+        $('tvSearchTitle').textContent = 'Search RU';
+        $('tvSearchPrompt').textContent = input.placeholder = 'English title, transliteration, year or genre';
+      }
       if (target.maxLength >= 0) input.maxLength = target.maxLength;
       else input.removeAttribute('maxlength');
       input.value = target.value; input.setSelectionRange(input.value.length, input.value.length);
@@ -878,7 +930,7 @@
       if (ring && ring !== target) ring.classList.remove('tv-focus');
       ring = target;
       if (enabled || usingPad) ring.classList.add('tv-focus');
-      if ((enabled || usingPad) && target.matches('.store-case')) revealCase(target);
+      if ((enabled || usingPad) && target.matches('.store-case,.ru-card')) revealCase(target);
     });
     document.addEventListener('pointerdown', function () {
       usingPad = false;
@@ -894,6 +946,7 @@
       dialogReturns.delete(dialog);
       setTimeout(function () {
         if (results && !topDialog()) {
+          if (searchTarget?.id === 'ruSearch' && focus(document.querySelector('.ru-card') || $('ruSearch'))) return;
           var storeResult = searchedStore && Array.from(document.querySelectorAll('#videoStoreScreen .store-case')).find(permitted);
           focus(storeResult || (searchedStore && permitted($('storeSearch')) ? $('storeSearch') : firstControl()));
         }
@@ -917,7 +970,7 @@
       if (direction && !typing(active)) {
         event.preventDefault(); event.stopImmediatePropagation(); navigate(direction); return;
       }
-      if (event.key === 'Enter' && active && (active.id === 'filmSearch' || active.id === 'storeSearch')) {
+      if (event.key === 'Enter' && active && (active.id === 'filmSearch' || active.id === 'storeSearch' || active.id === 'ruSearch')) {
         event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) openSearch(false, active); return;
       }
       if (event.key === 'Enter' && !typing(active)) {

@@ -33,6 +33,9 @@ const allowed = new Set([
   'pad-choices.js',
   'vibe-sky.js',
   'vibe.js',
+  'ru-data.js',
+  'ru.js',
+  'ru.css',
   'vibe.css',
   'lucky.js',
   'lucky.css',
@@ -77,7 +80,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
   const local = !testing && port === 8080 && directory === join(root, '.private');
   const player = broker(config, db, {
     directory,
-    catalogSearch,
+    catalogSearch: config.addons?.length || testing?.catalogFetch ? catalogSearch : undefined,
     protectData: local,
     resumeDelayMs: local ? 8000 : undefined,
     cacheDirectory: local ? join(homedir(), 'GosterMovies-Cache') : join(directory, 'test-cache'),

@@ -35,7 +35,9 @@ export async function fetchArtwork(imdbId, {
   // cannot be widened through an injected caller or a URL parameter.
   const limit = Number.isSafeInteger(maxBytes) && maxBytes > 0 ? Math.min(ARTWORK_MAX_BYTES, maxBytes) : ARTWORK_MAX_BYTES;
   const deadline = Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? Math.min(ARTWORK_TIMEOUT_MS, timeoutMs) : ARTWORK_TIMEOUT_MS;
-  const url = 'https://images.metahub.space/poster/large/' + imdbId + '/img';
+  const path = '/poster/large/' + imdbId + '/img';
+  const primary = 'https://images.metahub.space' + path;
+  const mirror = 'https://live.metahub.space' + path;
   const controller = new AbortController();
   const abortFromClient = () => controller.abort(signal.reason || failure('Artwork request was closed.', 499));
   if (signal?.aborted) abortFromClient();
@@ -49,9 +51,9 @@ export async function fetchArtwork(imdbId, {
   });
   const bounded = promise => Promise.race([promise, aborted]);
   try {
-    // The checked provider currently serves JPEGs directly. Reject every
-    // redirect instead of creating a general URL or cross-provider proxy.
-    response = await bounded(Promise.resolve().then(() => {
+    // Some titles have moved to the provider's live host. Both URLs are
+    // built locally. Never fetch a user-provided or upstream Location value.
+    const request = url => bounded(Promise.resolve().then(() => {
       controller.signal.throwIfAborted();
       return fetchImpl(url, {
         method: 'GET', redirect: 'manual', credentials: 'omit', cache: 'no-store',
@@ -59,6 +61,14 @@ export async function fetchArtwork(imdbId, {
         signal: controller.signal,
       });
     }));
+    let url = primary;
+    response = await request(url);
+    if (response.status === 307 && !response.redirected && (!response.url || response.url === primary) &&
+        response.headers.get('location') === mirror) {
+      await bounded(response.body?.cancel());
+      url = mirror;
+      response = await request(url);
+    }
     if (response.status !== 200 || response.redirected || response.headers.get('location') ||
       (response.url && response.url !== url)) throw failure('Artwork provider response was rejected.');
     const contentType = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();

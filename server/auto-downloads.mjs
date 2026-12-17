@@ -4,27 +4,33 @@ import { lookup } from './sources.mjs';
 const complete = (p) => p && p.duration > 0 && p.position >= p.duration * 0.97;
 const same = (a, b) => a?.season === b.season && a?.episode === b.episode;
 
-export async function following(media, guide, signal) {
-  if (media.season === 0) return;
+export async function following(media, guide, signal, verifyOffline) {
+  if (!media.season || !media.episode) return;
   if (guide) {
     try {
-      const { episodes } = await guide({ type: 'series', imdbId: media.imdb, guide: true }, signal);
-      if (episodes?.some((e) => same(e, media))) {
+      const { episodes, upcoming = [] } = await guide({ type: 'series', imdbId: media.imdb, guide: true }, signal);
+      if (episodes?.length || upcoming.length) {
+        if (!episodes?.some((e) => same(e, media))) return;
+        const later = (e) => e.season === media.season && e.episode > media.episode;
         // Do not skip a missing episode or jump to a different show.
         const next =
           episodes.find((e) => e.season === media.season && e.episode === media.episode + 1) ??
-          (!episodes.some((e) => e.season === media.season && e.episode > media.episode)
+          (!episodes.some(later) && !upcoming.some(later)
             ? episodes.find((e) => e.season === media.season + 1 && e.episode === 1)
             : null);
-        return next && { id: media.id, season: next.season, episode: next.episode };
+        if (!next || upcoming.some((e) => same(e, next))) return;
+        return { id: media.id, season: next.season, episode: next.episode };
       }
     } catch {
       signal.throwIfAborted();
     }
   }
-  // With no season guide, try the immediate successor only. Normal episode
-  // verification still applies. Never guess a season boundary from a filename.
-  if (media.episode < 9999) return { id: media.id, season: media.season, episode: media.episode + 1 };
+  // An active player needs evidence of this exact episode even when
+  // the guide is offline. Never infer a season boundary from filenames.
+  if (media.episode < 9999) {
+    const next = { id: media.id, season: media.season, episode: media.episode + 1 };
+    return !verifyOffline || (await verifyOffline(next)) ? next : undefined;
+  }
 }
 
 export function releaseWatched(storage, db, media) {
@@ -50,28 +56,28 @@ export function releaseWatched(storage, db, media) {
   }
 }
 
-// Only a live local tab can renew a sync job. This worker shares cache
-// reservations and source history with the player, never its progress writer.
-export function autoDownloads({ storage, db, guide, worker, foreground }) {
+// A local tab owns idle watchlist work. An active playback session can
+// lease this same worker for one verified successor, never the watchlist.
+export function autoDownloads({ storage, db, guide, worker, foreground, nextEpisode }) {
   const retry = new Map();
   let owner,
     controller,
     task,
     target,
     state = '';
-  function enabled() {
-    return storage().downloadMode === 'saved';
+  function enabled(session) {
+    return storage().downloadMode === 'saved' || session?.prefetch === true;
   }
   function info() {
-    if (!enabled()) return {};
+    if (!enabled() && !target) return {};
     const current = worker.active;
     return {
       syncMessage: state,
-      preparation: target
+      preparation: target && (task || current)
         ? {
             ...target,
-            saved: true,
-            message: current ? 'Saved for Later' : 'Finding a source…',
+            saved: enabled(),
+            message: current ? (foreground().watching ? 'Next episode' : 'Saved for Later') : 'Finding a source…',
             quality: current?.quality,
             ...current?.cache.status(),
           }
@@ -108,11 +114,12 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
     const queue = [];
     let preview;
     function offer(m) {
-      if (!m || (complete(db.progress(m)) && m.episode)) return;
+      if (!m || (!watching?.prefetch && m.episode && complete(db.progress(m)))) return;
       const key = progressKey(m);
       if (seen.has(key) || (retry.get(key) || 0) > Date.now()) return;
       seen.add(key);
-      const cached = storage().candidates(m);
+      const tier = watching?.filters?.quality;
+      const cached = storage().candidates(m).filter((item) => !tier || tier === 'auto' || item.quality === tier);
       const target = { id: m.id, season: m.season, episode: m.episode };
       if (!cached.length) {
         queue.push(target);
@@ -132,7 +139,7 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
     if (current?.episode) {
       const series = mediaFor(current.id, current);
       if (series && (watching || entries[series.id]?.value.watchlist || current === progress[0])) {
-        const next = await following(series, guide, signal);
+        const next = watching ? await nextEpisode(watching) : await following(series, guide, signal);
         if (next) offer(mediaFor(next.id, next));
       }
     }
@@ -154,8 +161,9 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
     if (!queue.length && preview) queue.push(preview);
     return queue;
   }
-  async function run({ request, capabilities }, signal) {
+  async function run({ request, capabilities }, signal, session) {
     const { busy, watching } = foreground();
+    if (session && session !== watching) return;
     if (busy) {
       state = 'Waiting for playback or preparation.';
       return;
@@ -171,7 +179,7 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
       state = watching ? 'No further episode queued.' : 'No downloads waiting.';
       return;
     }
-    if (!enabled() || foreground().busy || foreground().watching !== watching) return;
+    if (!enabled(session) || foreground().busy || foreground().watching !== watching) return;
     if (selected.check) {
       const key = 'check:' + progressKey(selected);
       state = 'Checking higher-quality file lists…';
@@ -190,7 +198,9 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
     target = selected;
     state = selected.episode ? 'Syncing an episode.' : 'Syncing Saved for Later.';
     try {
-      await worker.api('prepare', { ...selected, quality: 'auto', capabilities, request }, signal);
+      await worker.api('prepare', {
+        ...selected, quality: 'auto', ...session?.filters, capabilities, request,
+      }, signal);
     } catch {
       if (!signal.aborted) {
         retry.set(progressKey(selected), Date.now() + 10 * 60000);
@@ -199,8 +209,8 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
       target = undefined;
     }
   }
-  async function pulse(body, signal) {
-    if (!enabled() || !/^[a-z0-9-]{12,80}$/i.test(body.request)) return {};
+  async function pulse(body, signal, session) {
+    if (!enabled(session) || !/^[a-z0-9-]{12,80}$/i.test(body.request)) return {};
     if (worker.active) {
       if (owner === body.request) worker.active.used = Date.now();
       return {};
@@ -218,7 +228,7 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
     owner = body.request;
     controller = new AbortController();
     const linked = AbortSignal.any([signal, controller.signal]);
-    task = run(body, linked);
+    task = run(body, linked, session);
     try {
       await task;
     } catch {

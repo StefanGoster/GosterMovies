@@ -99,7 +99,7 @@
   downloadMode.add(new Option('While watching', 'current'));
   downloadMode.add(new Option('Always sync', 'saved'));
   const explanations = {
-    prepare: 'Playback buffers normally. Use Prepare to download ahead.',
+    prepare: 'Use Prepare to download ahead. Series can also cache the next episode while you watch. Turn that off in the show’s details.',
     current: 'Download the rest of the movie or episode during playback and pauses.',
     saved: 'Download while watching and queue the next episode. Starting it clears the previous video if 97% watched. When idle, download Saved for later one title at a time.',
   };

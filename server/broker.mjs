@@ -9,7 +9,7 @@ import {
   combineMovies,
   trackerOptions,
 } from './sources.mjs';
-import { autoDownloads, releaseWatched } from './auto-downloads.mjs';
+import { autoDownloads, following, releaseWatched } from './auto-downloads.mjs';
 import { preparationRecord } from './prepare-resume.mjs';
 import { Engine } from './engine.mjs';
 import { prepare, startPrepared, chooseTransport, qualityFor, output, dispose, Unavailable } from './media.mjs';
@@ -348,12 +348,73 @@ export function broker(
       return cache;
     });
   let sync;
+  // A single guide lookup per playback is shared by the visible countdown
+  // and the worker. Never accept the successor identity from the client.
+  async function nextEpisode(s) {
+    if (!s.media.episode || !s.media.season) return;
+    if (!s.nextLookup || Date.now() > s.nextLookup.until) {
+      const lookupNext = following(s.media, catalogSearch, s.signal, async (next) => {
+        const media = lookup(next, db.catalog());
+        if (storage().hint(media)) return true;
+        if (!config.sources?.length) return false;
+        const bound = await discover(media, { ...config, addons: [] }, s.signal);
+        return bound.length > 0;
+      });
+      const entry = { until: Date.now() + 60000 };
+      entry.promise = lookupNext.then((next) => {
+        entry.result = next;
+        return next;
+      });
+      s.nextLookup = entry;
+    }
+    return s.nextLookup.promise;
+  }
+  // Reuse ordinary heartbeat responses for progress. Do not wait for a
+  // provider or expose internal release keys, URLs or resume positions.
+  function nextStatus(s, next) {
+    if (!next) return;
+    const saved = db.progress(next);
+    const watched = Boolean(saved?.duration > 0 && saved.position >= saved.duration * 0.97);
+    const job = sync?.info().preparation;
+    const preparing = Boolean(job && progressKey(job) === progressKey(next));
+    const copy = storage().hint(lookup(next, db.catalog()), !watched && saved, s.filters.quality);
+    return {
+      ...next, watched, preparing,
+      complete: Boolean(copy?.complete),
+      bytes: (preparing && job.bytes) || copy?.bytes || 0,
+      total: (preparing && job.total) || copy?.total || 0,
+    };
+  }
+  function mayPrefetch(s) {
+    if (!s?.media.episode || s.native || s.reconnecting || !s.reported.has('first')) return false;
+    const cache = s.cache.status();
+    if (cache.complete) return true;
+    // A scoped request may warm the next episode before the current file
+    // is complete, but never compete with a struggling foreground stream.
+    if (!s.prefetch || !cache.cacheable || cache.warning || !s.rate) return false;
+    // Lower continuation thresholds avoid repeated stops on small dips.
+    const continuing = sync?.busy;
+    return s.paused || (
+      s.playerBuffer >= (continuing ? 7 : 12) && cache.runway >= (continuing ? 8 : 15) &&
+      cache.mbps >= (s.rate * 8 / 1e6) * (continuing ? 1.25 : 2)
+    );
+  }
+  async function prefetchNext(s) {
+    if (!s.nextRequest || active !== s || shuttingDown || opening) return {};
+    if ((!s.prefetch && storage().downloadMode !== 'saved') || !mayPrefetch(s)) {
+      await sync?.stop(s.nextRequest);
+      return {};
+    }
+    s.nextPulse = Date.now();
+    return downloads().pulse({ request: s.nextRequest, capabilities: s.caps }, s.signal, s);
+  }
   function downloads() {
     if (shared) throw Error('Nested sync worker');
     return (sync ??= autoDownloads({
       storage,
       db,
-      guide: config.addons?.length ? catalogSearch : undefined,
+      guide: catalogSearch,
+      nextEpisode,
       worker: broker(config, db, {
         directory,
         fixtures,
@@ -364,13 +425,7 @@ export function broker(
       }),
       foreground() {
         const watching = active && !active.preparing ? active : null;
-        // Don't start an extra transfer until all bytes of the playing
-        // episode are local. No background probing during movie playback.
-        const allowNext =
-          watching?.media.episode &&
-          !watching.native &&
-          watching.reported.has('first') &&
-          watching.cache.status().complete;
+        const allowNext = mayPrefetch(watching);
         return {
           watching,
           busy: Boolean(shuttingDown || opening || pending || closing || (active && !allowNext)),
@@ -399,7 +454,8 @@ export function broker(
         if (job) job.status = 'cancelled';
         jobMessage = 'Preparation stopped. Verified data stays on this PC.';
       }
-      const done = dispose(s).then(() => trace(s, 'released', { workers: s.workers.size }));
+      const done = Promise.all([dispose(s), s.nextRequest && sync?.stop(s.nextRequest)])
+        .then(() => trace(s, 'released', { workers: s.workers.size }));
       closing = done;
       try {
         await done;
@@ -411,6 +467,10 @@ export function broker(
   const timer = setInterval(
     () => {
       if (!active) return;
+      // A dormant phone can keep its playback lease, but cannot renew
+      // speculative network work without a live heartbeat.
+      if (active.nextRequest && sync?.busy && Date.now() - active.nextPulse > 30000)
+        sync.stop(active.nextRequest).catch(() => {});
       // Background Chrome can delay JS timers past the normal heartbeat
       // deadline. A paused tab renews its lease while open. Closing the tab
       // still stops immediately, and a crashed browser cannot pin it forever.
@@ -1028,13 +1088,22 @@ export function broker(
           deepCheck: deep,
           metadataMs: c.infoHash ? windowMs : undefined,
         });
+        // With episode prefetch enabled keep reads on the cache gateway.
+        // Native HLS reads from the engine separately, outside its runway.
+        // An offline library with no subsequent source has nothing to fetch.
+        // Keep the native path for those episodes and for unnumbered specials.
+        const canQueue = media.type === 'series' && media.season > 0 && (
+          catalogSearch || (Array.isArray(config.sources) && config.sources.some(row =>
+            row?.id === media.id && row.season === media.season && row.episode === media.episode + 1))
+        );
+        const gateway = canQueue && (req.prefetch === true || storage().downloadMode === 'saved');
         if (promote) {
           // Startup restorations have a lease but no browser probe yet.
           const options = { ...choice, bridge: true, deferSample: !stamp };
           if (s.probe) await startPrepared(s, options);
           else await prepare(s, s.cache.source, options);
         } else if (reuse) {
-          await chooseTransport(s, s.reconnecting ? { ...choice, bridge: true } : choice);
+          await chooseTransport(s, gateway || s.reconnecting ? { ...choice, bridge: true } : choice);
         } else {
           let source = { url: c.url };
           if (c.provider === 'Commons')
@@ -1207,7 +1276,7 @@ export function broker(
           // Let a prepared window feed the decoder directly on a new session.
           await prepare(s, s.cache.source, {
             ...choice,
-            bridge: Boolean(reconnect) || prior.bytes >= 16 * 1024 ** 2 || choice.bridge,
+            bridge: gateway || Boolean(reconnect) || prior.bytes >= 16 * 1024 ** 2 || choice.bridge,
             deferSample: !stamp && !preparing,
           });
           if (preparing && !s.cache.status().cacheable) throw fault('CACHE');
@@ -1270,6 +1339,12 @@ export function broker(
         s.reported = new Set();
         active = s;
         if (preparing) return fill(s, position, req);
+        if (s.media.episode) {
+          s.nextRequest = token();
+          s.prefetch = req.prefetch === true;
+          s.playerBuffer = 0;
+          s.filters = { quality: req.quality, picture, sound, englishOnly };
+        }
         s.cache.progress(position);
         return {
           ...view(
@@ -1440,8 +1515,24 @@ export function broker(
       if (path === 'progress' && !body)
         return { items: db.items().map(({ timeline, key, identity, sample, fileIndex, ...entry }) => entry) };
       if (path === 'activity') return activity || {};
+      if (path === 'next-episode' && !shared) {
+        const s = active;
+        if (!s || s.preparing || s.session !== body?.session) throw new Unavailable('Session expired.');
+        if (!s.media.episode || !s.media.season) return { next: null };
+        if (typeof body.prefetch === 'boolean') {
+          s.prefetch = body.prefetch;
+          if (!s.prefetch && storage().downloadMode !== 'saved') await sync?.stop(s.nextRequest);
+        }
+        const next = await nextEpisode(s);
+        signal.throwIfAborted();
+        if (s !== active || s.session !== body.session) throw new Unavailable('Session expired.');
+        if (!next) return { next: null };
+        if (body.prefetch === true) prefetchNext(s).catch(() => {});
+        return { next: nextStatus(s, next) };
+      }
       if (path === 'sync-downloads' && !shared) {
         if (storage().downloadMode !== 'saved' || shuttingDown) return { disabled: true };
+        if (active?.nextRequest && !active.preparing) return prefetchNext(active);
         return downloads().pulse(body, signal);
       }
       if (path === 'cancel') {
@@ -1469,14 +1560,15 @@ export function broker(
         if (body) jobMessage = '';
         if (body?.action === 'downloads') {
           storage().downloads(body.mode);
-          if (body.mode !== 'saved') await sync?.stop();
+          if (body.mode !== 'saved') {
+            if (active) active.prefetch = false;
+            await sync?.stop();
+          }
           return cacheView();
         }
-        if (
-          ((body?.action === 'cancel' && sync?.busy) || body?.action === 'clear') &&
-          storage().downloadMode === 'saved'
-        ) {
-          storage().downloads('prepare');
+        if ((body?.action === 'cancel' && sync?.busy) || body?.action === 'clear') {
+          if (active) active.prefetch = false;
+          if (storage().downloadMode === 'saved') storage().downloads('prepare');
           await sync?.stop();
         }
         if (pending && ['cancel', 'clear'].includes(body?.action)) {
@@ -1698,8 +1790,15 @@ export function broker(
           }
           if (path === 'heartbeat' && s.reported.has('first')) {
             s.cache.ahead?.({ paused: s.paused, buffer: body.buffer, position: body.playhead });
+            if (s.nextRequest && (s.prefetch || storage().downloadMode === 'saved')) {
+              s.playerBuffer = Number.isFinite(body.buffer) ? body.buffer : 0;
+              prefetchNext(s).catch(() => {});
+            }
           }
-          return { revision, buffer: s.cache.status() };
+          const result = { revision, buffer: s.cache.status() };
+          if (path === 'heartbeat' && s.nextLookup?.result)
+            result.next = nextStatus(s, s.nextLookup.result);
+          return result;
         } finally {
           if (path === 'stop') await stop(s);
         }

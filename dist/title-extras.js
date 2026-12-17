@@ -296,6 +296,15 @@
           );
           if (signal.aborted || data.item.imdbId !== imdbId) return;
           addCast(data.item.cast);
+          const synopsis = dialog.querySelector('#detailDescription');
+          if (synopsis && !synopsis.textContent && data.item.description) {
+            synopsis.textContent = data.item.description;
+            // Keep the verified details if this preview is later saved.
+            if (movie.custom && !window.FILM_CATALOG.movies.includes(movie)) {
+              movie.description = data.item.description;
+              movie.cast = data.item.cast || [];
+            }
+          }
           if (typeof data.trailer === 'string' && /^[\w-]{11}$/.test(data.trailer)) {
             trailer.href = 'https://www.youtube.com/watch?v=' + data.trailer;
             trailer.textContent = 'Watch trailer';

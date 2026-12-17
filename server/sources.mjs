@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { isIP } from 'node:net';
 import { rutorStreams } from './rutor.mjs';
 import { movies } from './library.mjs';
@@ -23,6 +25,25 @@ const aliases = {
   tt9243946: ['El Camino'],
   tt0114369: ['Seven'],
 };
+
+// Only the shipped RU list can supply an original title and premiere year.
+// A different cut, type, IMDb ID or unrelated same-name remake still fails.
+const ru = { window: {} };
+runInNewContext(readFileSync(new URL('../dist/ru-data.js', import.meta.url), 'utf8'), ru);
+const russianTitles = new Map(ru.window.GosterRU.map(row => [row.imdbId, row]));
+function original(media) {
+  const row = russianTitles.get(media.imdb);
+  if (row && row.type === media.type && (row.year === media.year || row.originalYear === media.year)) return row;
+}
+function validYear(media, year) {
+  if (year === media.year) return true;
+  const entry = original(media);
+  return entry && (entry.year === year || entry.originalYear === year);
+}
+function names(media) {
+  const row = original(media);
+  return [media.title, ...(aliases[media.imdb] || []), ...(row ? [row.ru, row.title] : [])];
+}
 
 function validEpisode(season, episode) {
   return (
@@ -69,7 +90,7 @@ function words(value) {
     .toLowerCase()
     .replace(/\p{M}|['’]/gu, '')
     .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^a-z0-9а-я]+/g, ' ')
     .trim();
 }
 
@@ -90,13 +111,14 @@ function episodeTags(text) {
 
 function conflicting(media, text) {
   if ([...text.matchAll(/\btt\d{7,10}\b/gi)].some((m) => m[0].toLowerCase() !== media.imdb)) return true;
-  const name = words(media.title) + ' ';
+  const prefixes = names(media).map(name => words(name) + ' ');
   if (
     text.split(/[\n\\/]/).some((line) => {
       const release = words(line);
-      if (!release.startsWith(name)) return false;
+      const name = prefixes.find(prefix => release.startsWith(prefix));
+      if (!name) return false;
       const year = /^(?:19|20)\d\d\b/.exec(release.slice(name.length));
-      return year && Number(year[0]) !== media.year;
+      return year && !validYear(media, Number(year[0]));
     })
   )
     return true;
@@ -114,15 +136,17 @@ function conflicting(media, text) {
 
 function titleMatch(media, filename) {
   const release = words(filename.replace(/^\[[^\]]{1,50}\]\s*/, ''));
-  return [media.title, ...(aliases[media.imdb] || [])].some((title) => {
+  return names(media).some((title) => {
     const name = words(title);
     if (!release.startsWith(name + ' ')) return false;
     const suffix = release.slice(name.length + 1);
-    if (media.type === 'movie') return suffix === String(media.year) || suffix.startsWith(media.year + ' ');
+    const year = /^(?:19|20)\d\d(?= |$)/.exec(suffix)?.[0];
+    if (media.type === 'movie') return Boolean(year && validYear(media, Number(year)));
     // The series IMDb ID identifies the show even when its filename has no
     // premiere year. A contradictory year or a sequel title is not a match.
-    if (suffix === String(media.year)) return true;
-    const rest = suffix.replace(new RegExp('^' + media.year + ' '), '');
+    if (year && !validYear(media, Number(year))) return false;
+    if (suffix === year) return true;
+    const rest = year ? suffix.slice(5) : suffix;
     return /^(?:s(?:eason)? *\d{1,3}(?:e\d+|\b)|\d{1,2}x\d{1,3}\b|complete\b)/.test(rest);
   });
 }
@@ -137,7 +161,7 @@ function matches(media, path) {
   return (
     titleMatch(media, file) ||
     (/^(?:s(?:eason)?[ ._-]*\d|[0-9]{1,2}x\d)/i.test(file) &&
-      parts.some((part) => titleMatch(media, part) || words(part) === words(media.title)))
+      parts.some((part) => titleMatch(media, part) || names(media).some(name => words(part) === words(name))))
   );
 }
 
@@ -181,7 +205,7 @@ function pairedFile(media, candidate, path) {
     .trim();
   if (!name.startsWith(candidate.localTitle + ' ')) return false;
   const suffix = name.slice(candidate.localTitle.length + 1);
-  if (media.type === 'movie') return suffix.split(' ')[0] === String(media.year);
+  if (media.type === 'movie') return validYear(media, Number(suffix.split(' ')[0]));
   return episodeTags(file).length === 1 && titleMatch(media, media.title + ' ' + suffix);
 }
 

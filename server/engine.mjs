@@ -317,6 +317,7 @@ export class Engine {
         if ([2, 3, 4, 5].includes(job.exitCode)) throw startupError('guard');
         throw startupError('worker-exited', true);
       }
+      let probing = true;
       try {
         const check = await fetch(this.#origin + '/settings', {
           method: 'POST',
@@ -324,6 +325,7 @@ export class Engine {
           redirect: 'error',
           signal,
         });
+        probing = false;
         await check.body?.cancel();
         if (check.status !== 401) throw startupError('authentication');
         const active = await this.#request('/settings', { action: 'get' }, signal);
@@ -331,7 +333,12 @@ export class Engine {
           throw startupError('settings');
         return;
       } catch (error) {
-        if (error.cause?.code !== 'ECONNREFUSED') throw error;
+        // Windows can reset the first anonymous probe while the listener
+        // starts. Poll that same worker within its existing startup deadline.
+        // Once it responds, preserve the authentication and retry boundaries.
+        const code = error.cause?.code;
+        if (code !== 'ECONNREFUSED' && !(probing && ['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'].includes(code)))
+          throw error;
       }
       await delay(100, undefined, { signal });
     }

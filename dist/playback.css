@@ -186,6 +186,40 @@ html:has(#playerDialog[open]) { overflow: hidden; }
   margin: 1rem .25rem 0;
   pointer-events: auto;
 }
+#playerNextEpisode {
+  flex: none;
+  gap: .2rem;
+  background: #17131cc9;
+}
+#playerNextHint {
+  display: block;
+  color: var(--amber);
+  font-size: .76em;
+  margin-top: .1rem;
+  font-variant-numeric: tabular-nums;
+}
+#playerDialog.up-next .player-controls { display: none; }
+#playerDialog.up-next .player-message { align-self: center; }
+#playerNextCard {
+  background: linear-gradient(145deg,#2b1f2c,#121117);
+  border: 1px solid #ffffff30;
+  border-radius: 1rem;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  min-width: min(24rem, 80vw);
+  box-shadow: 0 1rem 4rem #0007;
+}
+#playerNextTitle { font-size: 1.65rem; letter-spacing: -.035em; margin: .3rem 0; }
+#playerNextCache { font-size: .9rem; color: var(--muted); }
+#playerNextSeconds { font-variant-numeric: tabular-nums; }
+@media(max-width: 610px) {
+  #playerNextEpisode { margin-left: auto; padding-inline: .7rem; font-size: .85rem; }
+  #playerNextEpisode .episode-word { display: none; }
+  .player-header>div { min-width: 0; }
+}
+@media(max-height: 520px) {
+  #playerNextCard { padding-block: .75rem; }
+  #playerNextCard button { margin-top: .6rem; }
+}
 #playerTracker { display: block; margin: .6rem auto 0; padding-inline: .6rem; }
 #playerDialog.buffering #playerStatus::before {
   content: '';

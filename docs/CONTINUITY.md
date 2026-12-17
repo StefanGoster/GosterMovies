@@ -18,6 +18,12 @@ For a fresh review copy, use `git clone --branch codex/playback-reliability http
 - Test with `npm run test:prepare`, `npm run test:fullscreen`, `npm run test:mobile-recovery` and `npm run test:pad`. Fullscreen and touch tests simulate Apple APIs in desktop Chrome. The room reads its optional figure through an authenticated route. Test fixtures should use a temporary stand-in.
 - iPad access has been reported working. Pending physical checks include iPad video fullscreen, Counter framing, iPhone pairing and cellular handoff, a pause in the background, an interrupted stream, reopening a prepared episode, seek, audio changes and library saves. If the owner has confirmed these checks, retire the old LAN endpoint and have them remove only its specific profile on iOS. Recheck playback afterward.
 
+## RU and episode handoff
+
+The public RU list lives in `dist/ru-data.js`. Do not seed it into personal archives. The player registers an individual preview on demand. Both the host and the client use this same file for identity and original-year matching. Keep the poster proxy restricted to exact provider hosts and paths.
+
+Next episode uses the active session and an episode guide. A foreground heartbeat can keep one successor warm on mobile without starting the watchlist queue. Browser autoplay and prefetch are independent, with automatic playback after a five-second countdown. Manual Next saves the partial position. Run `npm run test:ru` and `npm run test:next` for the isolated browser scenarios. Additional checks on physical Apple devices should include exiting native video, tapping Next and returning to fullscreen.
+
 ## Last Windows verification
 
 The slow-peer control reproduces three file-list misses at eight seconds. With the longer retry enabled, the same generated 1080p source reached a first frame in 22.39 seconds with no dropped frames or stalls in the next ten seconds. Prepare handled a 33-second metadata delay and a separate 20-second first-byte delay. These are synthetic delays in the real Windows engine and Chrome. Live peer performance varies.

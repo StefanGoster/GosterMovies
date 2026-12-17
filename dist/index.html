@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#08080a"><meta name="description" content="GosterMovies — Stefan’s personal movie and TV library. Explore real posters and spoiler-free story reminders, with separate shelves for watched, possibly watched, and titles still to see.">
-<title>GosterMovies — Stefan’s movie &amp; TV library</title><link rel="icon" href="brand-mark.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="video-store.css"><link rel="stylesheet" href="lucky.css"><link rel="stylesheet" href="vibe.css"><link rel="stylesheet" href="playback.css"><link rel="stylesheet" href="pc-settings.css"><link rel="stylesheet" href="catalog-search.css">
-<script defer src="data.js"></script><script defer src="state.js"></script><script defer src="store.js"></script><script defer src="personal-updates.js"></script><script defer src="discovery-data.js"></script><script defer src="artwork.js"></script><script defer src="catalog.js"></script><script defer src="discovery.js"></script><script defer src="clerk.js"></script><script defer src="video-store-3d.js"></script><script defer src="lucky.js"></script><script defer src="video-store.js"></script><script defer src="host.js"></script><script defer src="playback.js"></script><script defer src="pc-settings.js"></script><script defer src="title-extras.js"></script><script defer src="catalog-search.js"></script><script defer src="vibe-sky.js"></script><script defer src="vibe.js"></script><script defer src="app.js"></script><script defer src="pad-choices.js"></script><script defer src="tv.js"></script><script defer src="cinema.js"></script>
+<title>GosterMovies — Stefan’s movie &amp; TV library</title><link rel="icon" href="brand-mark.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="video-store.css"><link rel="stylesheet" href="lucky.css"><link rel="stylesheet" href="vibe.css"><link rel="stylesheet" href="ru.css"><link rel="stylesheet" href="playback.css"><link rel="stylesheet" href="pc-settings.css"><link rel="stylesheet" href="catalog-search.css">
+<script defer src="data.js"></script><script defer src="state.js"></script><script defer src="store.js"></script><script defer src="personal-updates.js"></script><script defer src="discovery-data.js"></script><script defer src="artwork.js"></script><script defer src="catalog.js"></script><script defer src="discovery.js"></script><script defer src="clerk.js"></script><script defer src="video-store-3d.js"></script><script defer src="lucky.js"></script><script defer src="video-store.js"></script><script defer src="host.js"></script><script defer src="playback.js"></script><script defer src="pc-settings.js"></script><script defer src="title-extras.js"></script><script defer src="catalog-search.js"></script><script defer src="vibe-sky.js"></script><script defer src="vibe.js"></script><script defer src="ru-data.js"></script><script defer src="ru.js"></script><script defer src="app.js"></script><script defer src="pad-choices.js"></script><script defer src="tv.js"></script><script defer src="cinema.js"></script>
 </head>
 <body class="home-view">
 <a class="skip-link" href="#main">Skip to your library</a>
@@ -46,6 +46,7 @@
 <button class="nav-item" data-shelf="inspo"><svg class="icon" aria-hidden="true"><use href="#i-inspo"/></svg><span>Inspo</span><b data-count="inspo">—</b></button>
 <button class="nav-item" data-shelf="store"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg><span>Video store</span></button>
 <button class="nav-item" data-shelf="vibe"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z"/></svg><span>VIBE</span></button>
+<button class="nav-item" data-shelf="ru" aria-label="RU · Russian cinema"><span>RU</span></button>
 </div><div class="history-shelves" role="group" aria-label="Viewing history">
 <button class="nav-item" data-shelf="watched"><svg class="icon"><use href="#i-check"/></svg><span>Watched</span><b data-count="watched">—</b></button>
 <button class="nav-item" data-shelf="possible"><svg class="icon"><use href="#i-maybe"/></svg><span>Possibly watched</span><b data-count="possible">—</b></button>
@@ -68,6 +69,7 @@
 <section id="homeScreen" class="home-screen" aria-label="Home"><p class="home-loading" role="status">Preparing your home screen…</p></section>
 <section id="videoStoreScreen" class="video-store-screen" hidden aria-label="Video store"></section>
 <section id="vibeScreen" hidden aria-label="VIBE"></section>
+<section id="ruScreen" hidden aria-label="Russian cinema"></section>
 <div id="libraryScreen" class="library-screen" hidden>
 <section class="page-heading"><div><p class="eyebrow" id="pageEyebrow">MOVIES &amp; TV SHOWS</p><h1 id="pageTitle">Your library.</h1><p id="pageDescription">The movies you’ve seen, the shows you follow, and everything you want to discover next.</p></div><div class="collection-total"><strong id="totalCount">—</strong><span>titles to rediscover</span></div></section>
 <section class="toolbar" aria-label="Collection filters">
@@ -113,6 +115,8 @@
     <p>Play and Prepare check for matches. HDR requires device support. Dolby audio may play as AAC stereo. Filters reset when you reopen a title.</p>
   </details>
   <p id="preparedSource" role="status" hidden></p>
+  <label class="prepare-option" hidden><input id="playAutoplay" type="checkbox" autocomplete="off" checked>Autoplay the next episode</label>
+  <label class="prepare-option" hidden><input id="playPrefetch" type="checkbox" autocomplete="off" checked>Cache the next episode while I watch</label>
   <label class="prepare-option"><input id="prepareBackground" type="checkbox">Keep preparing after closing the tab (up to 4 hours)</label>
   <label class="prepare-option"><input id="prepareResume" type="checkbox" autocomplete="off">Resume this download after PC restart (sign in within 48 hours)</label>
   <label class="prepare-option"><input id="notifyReady" type="checkbox" aria-describedby="notifyHint"><span>Notify when ready <small id="notifyHint" role="status">Keep this tab open.</small></span></label>
@@ -132,9 +136,19 @@
     <button id="playerStop" data-close class="button secondary"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Stop</button>
     <div><h2 id="playerTitle"></h2><p id="playerInfo"></p><p id="playerBuffer"></p></div>
     <strong id="playerResolution" hidden></strong>
+    <button id="playerNextEpisode" type="button" class="button secondary" hidden>
+      <span>Next<span class="episode-word"> episode</span><small id="playerNextHint"></small></span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+    </button>
   </header>
   <div class="player-message">
     <p id="playerStatus" role="status"></p>
+    <div id="playerNextCard" hidden>
+      <p class="eyebrow">Up next</p>
+      <h3 id="playerNextTitle" role="status"></h3>
+      <p id="playerNextCache"></p>
+      <button id="playerNext" type="button" class="button primary">Play now <span id="playerNextSeconds" aria-hidden="true"></span></button>
+      <button id="playerFinish" type="button" data-close class="button secondary">Stop</button>
+    </div>
     <button id="playerRetry" class="button primary" hidden>Try again</button>
     <button id="playerReset" class="button secondary" hidden>Clear filters &amp; retry</button>
     <button id="playerApproximate" class="button secondary" hidden>Use approximate time</button>

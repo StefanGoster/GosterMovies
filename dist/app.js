@@ -32,6 +32,7 @@
     watchlist: ['FOR ANOTHER NIGHT', 'Your watchlist.', 'The films you’ve saved for later, including any you want to revisit.'],
     inspo: ['THE START OF SOMETHING', 'Saved for Inspo.', 'A colour, a frame, a feeling. Keep the stories that make you want to create.'],
     store: ['FRIDAY NIGHT, FOREVER', 'GOSTBUSTERS.', 'A video store caught somewhere around the year 2000.'],
+    ru: ['RU', 'Russian cinema', 'Movies, series and documentaries.'],
     vibe: ['VIBE', 'What’s your mood?', 'Choose a cloud to find your next movie.'],
     new: ['MORE OF YOUR KIND OF MYSTERY', 'New discoveries.', 'More mysteries, clever investigations, and adventures selected around your favourites, now including TV shows.']
   };
@@ -72,7 +73,8 @@
   let inspoDraftId = null;
   let inspoDraftDirty = false;
   let videoStore = null;
-  let vibe = null;
+  let vibe = null, ru = null;
+  const registeredRU = new Set();
   let catalogSearch = null;
   let pendingCatalog = [];
 
@@ -901,9 +903,12 @@
     const home = view.shelf === 'home';
     const inStore = view.shelf === 'store';
     const inVibe = view.shelf === 'vibe';
+    const inRU = view.shelf === 'ru';
     const searching = catalogSearch?.update(view);
     $('homeScreen').hidden = !home;
-    $('libraryScreen').hidden = home || inStore || inVibe;
+    $('libraryScreen').hidden = home || inStore || inVibe || inRU;
+    $('ruScreen').hidden = !inRU;
+    document.body.classList.toggle('ru-view', inRU);
     $('vibeScreen').hidden = !inVibe;
     if ($('videoStoreScreen')) $('videoStoreScreen').hidden = !inStore;
     document.body.classList.toggle('home-view', home);
@@ -913,6 +918,26 @@
     if (!inVibe) vibe?.hide();
     if (!inStore) videoStore?.hide?.();
     if ($('tonightDialog')?.open) renderTonight();
+    if (inRU) {
+      ru ??= window.GosterRUScreen.mount($('ruScreen'), {
+        getState: () => state,
+        open(id, ids) {
+          visibleIds = ids;
+          openFilm(id);
+        },
+        browse(query) {
+          $('shelfNav').querySelector('[data-shelf=all]').click();
+          if (query) {
+            $('filmSearch').value = query;
+            $('filmSearch').dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        },
+      });
+      ru.show();
+      if (activeFilm && $('filmDialog').open) updateFilmState();
+      if (announce) $('resultAnnouncement').textContent = 'RU. Russian movies, series and documentaries.';
+      return;
+    }
     if (inStore) { renderVideoStore(); return; }
     if (inVibe) {
       vibe ??= window.GosterVibe.mount($('vibeScreen'), {
@@ -1016,19 +1041,34 @@
     });
   }
 
+  // A shelf preview stays outside the archive until the viewer takes an
+  // action. Use the same catalog registration as search, including PC sync.
+  function ensureEntry(id) {
+    if (state[id]) return true;
+    const entry = ru?.find(id);
+    if (!entry) return false;
+    try {
+      registerCatalogEntries([entry]);
+      return Boolean(state[id]);
+    } catch (error) {
+      toast(error.message);
+      return false;
+    }
+  }
+
   function setStatus(id, status) {
-    if (!Object.hasOwn(statusLabels, status)) return;
+    if (!Object.hasOwn(statusLabels, status) || !ensureEntry(id)) return;
     changeMovie(id, { status }, byId.get(id).title + ' → ' + statusLabels[status] + '.');
   }
 
   function toggleWatchlist(id) {
-    if (!state[id]) return;
+    if (!ensureEntry(id)) return;
     const next = !state[id].watchlist;
     changeMovie(id, { watchlist: next }, byId.get(id).title + (next ? ' saved for later.' : ' removed from your watchlist.'));
   }
 
   function toggleInspo(id) {
-    if (!state[id]) return;
+    if (!ensureEntry(id)) return;
     saveInspoDraft();
     const next = !state[id].inspo;
     changeMovie(id, { inspo: next }, byId.get(id).title + (next ? ' saved for Inspo.' : ' removed from Inspo.'));
@@ -1086,8 +1126,9 @@
   }
 
   function openFilm(id, keepSequence = false) {
-    const movie = byId.get(id);
+    const movie = byId.get(id) || ru?.find(id);
     if (!movie) return;
+    const entry = state[id] || State.blank([movie], false)[id];
     saveInspoDraft();
     if (!keepSequence) filmSequence = visibleIds.includes(id) ? [...visibleIds] : [id];
     activeFilm = id;
@@ -1096,12 +1137,13 @@
     ratingsRevealed = false;
     $('detailPoster').replaceChildren(poster(movie, true));
     $('detailTheme').textContent = movie.custom ? (movie.genres || []).slice(0, 3).join(' · ') || 'Added to your library' : categoryMap.get(movie.category)?.name || '';
-    $('filmTitle').textContent = movie.title;
-    $('detailMeta').textContent = [movie.year, movie.type === 'series' ? 'TV show' : runtimeText(movie) || 'Movie', ...(catalogSearch?.details ? [] : movie.cast || [])].join(' · ');
-    if ($('detailRecognition')) $('detailRecognition').open = state[id].status === 'possible' || ['possible', 'unmarked'].includes(view.shelf);
+    const russian = view.shelf === 'ru' && ru?.label(id);
+    $('filmTitle').textContent = russian || movie.title;
+    $('detailMeta').textContent = [...(russian && russian !== movie.title ? [movie.title] : []), (russian && ru.year(id)) || movie.year, movie.type === 'series' ? 'TV show' : runtimeText(movie) || 'Movie', ...(catalogSearch?.details ? [] : movie.cast || [])].join(' · ');
+    if ($('detailRecognition')) $('detailRecognition').open = entry.status === 'possible' || ['possible', 'unmarked'].includes(view.shelf);
     let note = $('filmPersonalNote');
     if (!note) { note = el('p', 'personal-note'); note.id = 'filmPersonalNote'; $('detailMeta').after(note); }
-    note.textContent = state[movie.id].note ?? personalNotes.get(movie.id) ?? '';
+    note.textContent = entry.note ?? personalNotes.get(movie.id) ?? '';
     note.hidden = true;
     $('detailDescription').textContent = movie.description || '';
     $('detailCues').replaceChildren(...(movie.recognition || []).map(cue => el('span', '', cue)));
@@ -1133,7 +1175,7 @@
   }
 
   function updateFilmState() {
-    const entry = state[activeFilm];
+    const entry = state[activeFilm] || (ru?.find(activeFilm) && { status: 'unmarked', watchlist: false });
     if (!entry) return;
     $('detailStatus').value = entry.status;
     for (const control of document.querySelectorAll('[data-detail-status]')) control.setAttribute('aria-pressed', String(control.dataset.detailStatus === entry.status));
@@ -1373,6 +1415,15 @@
     window.gmArchive = {
       read: () => saved,
       isCurrent: () => store.isCurrent(),
+      async ensureTitle(id) {
+        if (registeredRU.has(id) || !ru?.find(id) || !id.startsWith('imdb-') || !window.gmApi) return;
+        // Wait for the PC to accept this identity before asking it to resolve
+        // the episode, even when the normal cross-device sync is still busy.
+        const entry = byId.get(id) || ru.find(id);
+        await window.gmApi('catalog', { entries: [entry] }, AbortSignal.timeout(12000));
+        registeredRU.add(id);
+        ensureEntry(id);
+      },
       registerCatalog(entries) {
         const result = registerCatalogEntries(entries);
         homeRenderKey = '';
@@ -1448,7 +1499,7 @@
     });
     $('filmSearch').addEventListener('input', event => {
       view.query = event.target.value;
-      if (['home', 'store', 'vibe'].includes(view.shelf) && view.query.trim()) view.shelf = 'all';
+      if (['home', 'store', 'vibe', 'ru'].includes(view.shelf) && view.query.trim()) view.shelf = 'all';
       render({ announce: true });
     });
     $('filmSearch').addEventListener('keydown', event => {
@@ -1578,7 +1629,7 @@
     playback?.init(() => {
       homeRenderKey = '';
       if (view.shelf === 'home') renderHome();
-      if (activeFilm) playback.details(byId.get(activeFilm), true);
+      if (activeFilm) playback.details(byId.get(activeFilm) || ru?.find(activeFilm), true);
     });
   }
 
