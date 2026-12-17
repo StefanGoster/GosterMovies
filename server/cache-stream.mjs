@@ -134,11 +134,17 @@ export class CacheLease {
     this.source = { url: 'http://127.0.0.1:' + this.server.address().port + this.path };
     this.signal.addEventListener('abort', () => this.close(), { once: true });
   }
-  describe({ duration, quality, transport }) {
+  describe({ duration, quality, transport, candidate }) {
     const { meta } = this.record;
     if (this.signal.aborted) return;
     if (Number.isFinite(duration) && duration > 0) meta.duration = duration;
     if (['720p', '1080p', '4k'].includes(quality)) meta.quality = quality;
+    if (transport === 'prepare') {
+      meta.preparedAt = Date.now();
+      meta.fallback = candidate?.provider === 'RuTor';
+    }
+    // A live restart can reuse the normalized descriptor. Only meta is saved.
+    if (candidate && !candidate.cacheId) this.record.candidate = candidate;
     this.native = transport === 'native';
     this.cache.save(this.record);
   }

@@ -49,17 +49,20 @@ test('private device gate fails closed on wrong owner, public forwarding, tagged
 test('Serve handoff enforces Basic, origin, browser session, durable pairing and PC-only controls', async t=>{
   const dir=directory(t);
   writeFileSync(join(dir,'tailscale-device.json'),JSON.stringify(settings));
+  const figure=Buffer.from('synthetic room fixture');
+  writeFileSync(join(dir,'clerk.glb'),figure);
   const options={directory:dir,port:0,config:{},testing:{tailStatus:status}};
   let app=await startHost(options);
   t.after(()=>app.close());
   const response=(path,headers={},body)=>new Promise((resolve,reject)=>{
     const req=http.request({host:'127.0.0.1',port:app.testProxyPort,path,headers:{...forwarded,...headers},method:body?'POST':'GET'},res=>{
       res.resume();
-      resolve({code:res.statusCode,cookie:res.headers['set-cookie']?.[0]});
+      resolve({code:res.statusCode,headers:res.headers,cookie:res.headers['set-cookie']?.[0]});
     });
     req.on('error',reject);
     req.end(body?JSON.stringify(body):undefined);
   });
+  assert.equal((await response('/clerk.glb')).code,403);
   const forged=await fetch(app.origin,{headers:{'x-forwarded-for':address}});
   assert.equal(forged.status,403);
   const cookie=(await fetch(app.origin)).headers.get('set-cookie').split(';')[0];
@@ -77,6 +80,15 @@ test('Serve handoff enforces Basic, origin, browser session, durable pairing and
   assert.equal(login.code,200);
   assert.match(login.cookie,/HttpOnly; SameSite=Strict; Path=\/; Secure/);
   const api={authorization,origin:'https://'+host,cookie:login.cookie.split(';')[0],'x-gostermovies':'1','content-type':'application/json'};
+  assert.equal((await response('/clerk.glb',{authorization})).code,401);
+  const model=await response('/clerk.glb',api);
+  assert.equal(model.code,200);
+  assert.equal(model.headers['content-type'],'model/gltf-binary');
+  assert.equal(Number(model.headers['content-length']),figure.length);
+  assert.match(model.headers['cache-control'],/no-store/);
+  assert.equal((await response('/clerk.glb?copy',api)).code,404);
+  assert.equal((await response('/.runtime/clerk.glb',api)).code,404);
+  assert.equal((await response('/clerk.glb',{...api,origin:'https://other.invalid'})).code,403);
   assert.equal((await response('/api/archive',api)).code,200);
   assert.equal((await response('/api/archive',{...api,cookie})).code,401);
   for(const name of ['devices','updates','sync-downloads','cache'])

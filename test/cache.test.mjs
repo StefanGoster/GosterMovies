@@ -112,6 +112,38 @@ test('Increasing the quota retains ownership, preferences and interrupted transf
   assert.equal(resumed.status().networkBytes, 0);
 });
 
+test('Legacy partials prefer a substantial exact prefix. Prepare persists no provider credentials', async (t) => {
+  const MiB = 1024 ** 2;
+  const options = { quotaBytes: 16 * MiB, blockBytes: MiB };
+  const { cache, state, args, media, make, root } = await fixture(t, options);
+  state.data = Buffer.alloc(12 * MiB, 1);
+  const lease = await cache.open(args);
+  lease.describe({ quality: '1080p', transport: 'direct' });
+  await get(lease, 0, 4 * MiB - 1);
+  assert.equal(cache.preferred(media, 'auto'), undefined, 'probe alone is not a legacy preparation');
+  await get(lease, 4 * MiB, 9 * MiB - 1);
+  await cache.close();
+  const recovered = make();
+  assert.equal(recovered.status().items[0].prepared, false);
+  assert.equal(recovered.preferred(media, 'auto').identity, lease.identity);
+  assert.equal(recovered.preferred(media, '720p'), undefined);
+  assert.equal(recovered.preferred({ ...media, episode: 3 }, 'auto'), undefined);
+  assert.equal(recovered.preferred({ ...media, imdb: 'tt0000002' }, 'auto'), undefined);
+  const partial = await recovered.open(args);
+  partial.describe({ quality: '1080p', transport: 'prepare', candidate: args.candidate });
+  assert.equal(recovered.preferred(media, 'auto').candidate, args.candidate);
+  const later = { key: 'two', updatedAt: new Date(Date.now() + 1000).toISOString() };
+  assert.equal(recovered.preferred(media, 'auto', later), undefined, 'honor a newer release choice');
+  await recovered.close();
+  const final = make();
+  assert.equal(final.status().items[0].prepared, true);
+  assert.equal(final.preferred(media, 'auto').candidate, undefined);
+  for (const name of readdirSync(root).filter((name) => name.endsWith('.json')))
+    assert.doesNotMatch(readFileSync(join(root, name), 'utf8'), /private=|127\.0\.0\.1|fixture|https?:/);
+  final.clear();
+  assert.equal(final.preferred(media, 'auto'), undefined);
+});
+
 test('Download mode defaults safely for legacy preferences and persists alongside retention', async (t) => {
   const { cache, make, root } = await fixture(t);
   const prefs = cache.path('preferences.json');

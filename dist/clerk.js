@@ -1,4 +1,4 @@
-/* Optional, local-only static figure. The PC host supplies a single indexed
+/* Optional private static figure. The PC host supplies a single indexed
    GLB primitive and one embedded JPEG. No third-party loader, URI fetches,
    rig, animation or executable scene metadata. */
 (() => {
@@ -59,24 +59,42 @@
     return { position, normal, uv, index, blob };
   }
 
+  async function decode(blob) {
+    try {
+      return await createImageBitmap(blob, { colorSpaceConversion: 'none' });
+    } catch {
+      // WebKit versions without ImageBitmap options can still decode the
+      // embedded JPEG. Use a data URL to stay within the host's image policy.
+      const reader = new FileReader();
+      const image = new Image();
+      image.src = await new Promise((resolve, reject) => {
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      await image.decode();
+      return image;
+    }
+  }
+
   async function load(THREE) {
-    if (location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return null;
+    if (!window.gmApi || (location.protocol !== 'https:' && location.hostname !== '127.0.0.1')) return null;
     const response = await fetch('/clerk.glb', {
       mode: 'same-origin',
       credentials: 'same-origin',
       redirect: 'error',
       cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(30000),
     });
     check(response.ok && Number(response.headers.get('Content-Length')) <= limit);
     const data = parse(await response.arrayBuffer());
-    const bitmap = await createImageBitmap(data.blob, { colorSpaceConversion: 'none' });
+    const bitmap = await decode(data.blob);
     let texture, geometry, material;
     const dispose = () => {
       geometry?.dispose();
       material?.dispose();
       texture?.dispose();
-      bitmap.close();
+      bitmap.close?.();
     };
     try {
       check(bitmap.width <= 4096 && bitmap.height <= 4096);

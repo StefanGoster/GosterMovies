@@ -141,7 +141,7 @@
       { label: 'Entrance', position: [1.2, 1.76, 7.55], target: [0.5, 1.6, -6.5] },
       { label: 'New releases', position: [0, 1.33, -5.25], target: [0, 1.33, -7.14] },
       { label: 'Aisles', position: [3.55, 1.74, 2.8], target: [3.55, 1.34, -3.65] },
-      { label: 'Counter', position: [0.9, 1.68, 4.9], target: [4.7, 1.42, 5.27] },
+      { label: 'Counter', position: [0.9, 1.68, 4.9], target: [4.7, 1.42, 4.27] },
     ];
     const viewButtons = views.map((view, index) => {
       const control = element('button', 'store-camera-button', view.label);
@@ -1454,6 +1454,7 @@
       next = ((Math.trunc(next) % views.length) + views.length) % views.length;
       const view = views[next];
       viewIndex = next;
+      if (next === 3) loadClerk();
       nearbyCovers?.();
       layoutShelf();
       unhighlight();
@@ -1531,6 +1532,31 @@
       transition = null;
     }
 
+    // Retry a transient failure once when the viewer visits the counter
+    // or comes back to the store. A missing private figure is optional.
+    let loadingClerk = false, clerkAttempts = 0;
+    async function loadClerk() {
+      if (clerk || destroyed || loadingClerk || clerkAttempts >= 2 || !window.gmApi || !window.gmClerk?.load) return;
+      loadingClerk = true;
+      clerkAttempts++;
+      try {
+        const group = await window.gmClerk.load(THREE);
+        if (!group) return;
+        if (destroyed) { group.userData.dispose?.(); return; }
+        clerk = group;
+        group.position.set(4.2, 0, 3.04);
+        group.rotation.y = -1.09;
+        const rim = new THREE.PointLight('#ffd18c', 4.5, 2.25);
+        rim.position.set(5.08, 2.3, 2.61);
+        scene.add(group, rim);
+        invalidate();
+      } catch {
+        // Keep the room usable without a figure.
+      } finally {
+        loadingClerk = false;
+      }
+    }
+
     function destroy() {
       if (destroyed) return;
       destroyed = true;
@@ -1604,20 +1630,7 @@
 
     try {
       buildRoom();
-      // Optional private character. A missing local asset must not prevent store access.
-      if (window.gmApi && location.hostname === '127.0.0.1' && window.gmClerk?.load) {
-        Promise.resolve().then(() => window.gmClerk.load(THREE)).then(group => {
-          if (!group) return;
-          if (destroyed) { group.userData.dispose?.(); return; }
-          clerk = group;
-          group.position.set(4.2, 0, 3.04);
-          group.rotation.y = -1.09;
-          const rim = new THREE.PointLight('#ffd18c', 4.5, 2.25);
-          rim.position.set(5.08, 2.3, 2.61);
-          scene.add(group, rim);
-          invalidate();
-        }).catch(() => {});
-      }
+      loadClerk();
       camera.position.set(...views[0].position);
       target.set(...views[0].target);
       camera.lookAt(target);
@@ -1650,7 +1663,7 @@
         if (!active) {
           finishTransition(); unhighlight();
           cancelAnimationFrame(frame); frame = 0;
-        } else { resize(); pumpImages(revision); invalidate(); }
+        } else { loadClerk(); resize(); pumpImages(revision); invalidate(); }
       },
       destroy,
     };

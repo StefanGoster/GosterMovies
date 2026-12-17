@@ -5,7 +5,7 @@ import { createUpdater } from './updates.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, lstatSync } from 'node:fs';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
@@ -175,9 +175,12 @@ export async function startHost({ directory = join(root, '.private'), port = 808
             cookie + '; HttpOnly; SameSite=Strict; Path=/' + (remote ? '; Secure' : ''),
           );
         } else if (!authenticated) return fail(401);
-        if (name === 'clerk.glb' && req.method === 'GET' && !remote && !url.search) {
-          const file = join(root, '.runtime', 'clerk.glb');
-          if (!existsSync(file)) return fail(404);
+        // One private store figure, behind the same device, origin and session gates as the room.
+        if (req.url === '/clerk.glb' && req.method === 'GET' && (!remote || proxy || tls.allow)) {
+          const file = join(testing ? directory : join(root, '.runtime'), 'clerk.glb');
+          const info = lstatSync(file, { throwIfNoEntry: false });
+          if (!info?.isFile() || info.size > 8 * 1024 * 1024) return fail(404);
+          res.setHeader('Content-Length', info.size);
           res.setHeader('Content-Type', 'model/gltf-binary');
           return res.end(readFileSync(file));
         }
@@ -261,6 +264,9 @@ export async function startHost({ directory = join(root, '.private'), port = 808
             res.setHeader('Content-Type', 'application/json');
             return res.end(JSON.stringify(receipt));
           }
+          // Explicit background preparation belongs to the PC from the moment
+          // the request arrives, including discovery. Cancel still goes through the broker.
+          const background = path === 'prepare' && body?.background === true;
           const result =
             path === 'devices'
               ? await (tail ?? devices)?.command(body) ?? { enabled: false }
@@ -270,8 +276,11 @@ export async function startHost({ directory = join(root, '.private'), port = 808
                   : updates.status()
                 : path === 'search'
                   ? await catalogSearch(body, abort.signal)
-                  : await player.api(path, body, abort.signal);
-          if (abort.signal.aborted && result.session) await player.api('stop', { session: result.session });
+                  : await player.api(path, body, background ? undefined : abort.signal);
+          if (abort.signal.aborted) {
+            if (!background && result.session) await player.api('stop', { session: result.session });
+            return;
+          }
           res.setHeader('Content-Type', 'application/json');
           return res.end(JSON.stringify(result));
         }

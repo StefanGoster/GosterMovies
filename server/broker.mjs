@@ -12,7 +12,7 @@ import {
 import { autoDownloads, releaseWatched } from './auto-downloads.mjs';
 import { preparationRecord } from './prepare-resume.mjs';
 import { Engine } from './engine.mjs';
-import { prepare, chooseTransport, qualityFor, output, dispose, Unavailable } from './media.mjs';
+import { prepare, startPrepared, chooseTransport, qualityFor, output, dispose, Unavailable } from './media.mjs';
 import { Conflict, progressKey } from './library.mjs';
 
 const token = () => randomBytes(24).toString('hex');
@@ -79,6 +79,7 @@ function view(s, sources, position, revision) {
     position,
     revision,
     sources,
+    moreSources: s.moreSources,
     start: 0,
     url: base(s) + (s.direct ? (s.webm ? 'video.webm' : 'video.mp4') : 'index.m3u8'),
     mime: s.direct ? (s.webm ? 'video/webm' : 'video/mp4') : 'application/vnd.apple.mpegurl',
@@ -511,9 +512,11 @@ export function broker(
               ...active.cache.status(),
             }
           : null,
-      job: job ? { request: job.request, status: job.status } : null,
+      job: opening?.selection && !s
+        ? { request: opening.request, status: 'working' }
+        : job ? { request: job.request, status: job.status } : null,
       privateData,
-      message: jobMessage,
+      message: opening?.selection && !s ? '' : jobMessage,
       preparation: s
         ? {
             id: s.media.id,
@@ -524,7 +527,7 @@ export function broker(
             resumeOnStartup: s.resumeOnStartup,
             ...s.cache.status(),
           }
-        : (pending ?? automatic?.preparation ?? null),
+        : (pending ?? opening?.selection ?? automatic?.preparation ?? null),
     };
   };
   function fill(s, stamp, req) {
@@ -546,7 +549,7 @@ export function broker(
     s.cache
       .prepare(stamp)
       .then((result) => {
-        if (active !== s) return;
+        if (active !== s || !s.preparing) return;
         s.done = true;
         job.status = result.complete ? 'ready' : 'partial';
         jobMessage = result.complete
@@ -555,7 +558,7 @@ export function broker(
         trace(s, 'prepared', { bytes: result.bytes, complete: result.complete });
       })
       .catch((error) => {
-        if (active !== s) return;
+        if (active !== s || !s.preparing) return;
         s.done = true;
         s.retryPrepare = s.resumeOnStartup && s.attempts < 3 && classify(error, 'DELIVERY') === 'DELIVERY';
         job.status = s.retryPrepare ? 'working' : 'failed';
@@ -563,7 +566,7 @@ export function broker(
         trace(s, 'prepare-error', { code: classify(error, 'DELIVERY') });
       })
       .finally(async () => {
-        if (active !== s) return;
+        if (active !== s || !s.preparing) return;
         await stop(s);
         if (s.retryPrepare) {
           if (active || opening) return forget();
@@ -575,8 +578,8 @@ export function broker(
     return { session: s.session, background, resumeOnStartup: s.resumeOnStartup };
   }
   async function open(media, req, signal, preparing, chain) {
-    if (active?.preparing) await stop();
-    if (active && req.previous !== active.session)
+    if (active?.preparing && progressKey(active.media) !== progressKey(media)) await stop();
+    if (active && !active.preparing && req.previous !== active.session)
       throw new Conflict('The PC player is busy. Stop the current session before starting another.');
     const previous = active,
       saved = db.progress(media);
@@ -624,9 +627,34 @@ export function broker(
     const automatic = !req.key || bridge;
     const legacy = Boolean(stamp && resume && !resume.identity && !resume.sample);
     const skipSaved = resume?.key && health.deferred({ key: resume.key }, capabilities);
+    const trackerOnly = req.trackerOnly === true && automatic && !bridge;
+    if (
+      preparing && previous?.preparing && previous.background && !trackerOnly && same &&
+      (!req.key || req.key === previous.key) && (req.quality === 'auto' || req.quality === previous.quality) &&
+      picture === 'auto' && sound === 'auto' && !englishOnly
+    ) {
+      // Reopening Prepare must not reset its transfer or let an old tab's
+      // delayed Stop message tear down the reattached job.
+      if (req.resumeOnStartup === true && !previous.resumeOnStartup) {
+        previous.resumeOnStartup = Boolean(record?.save({
+          key: previous.key, identity: previous.identity, fallback: previous.provider === 'RuTor',
+        }));
+      }
+      previous.session = token();
+      previous.request = typeof req.request === 'string' && req.request.length <= 100 ? req.request : undefined;
+      job.request = previous.request;
+      return { session: previous.session, background: true, resumeOnStartup: previous.resumeOnStartup };
+    }
+    // Explicit source choices, tracker searches and recovery exclusions
+    // take precedence over automatic reuse.
+    const preferred =
+      !trackerOnly && !chain.checkOnly && !req.recover && (!previous || previous.preparing) &&
+      storage().preferred(media, req.quality, stamp && !previous?.preparing ? resume : null);
+    const pin = preferred && (!req.key || req.key === preferred.key) ? preferred : null;
     const early = {
-      accept: (batch) =>
-        batch.some(
+      accept: (batch) => {
+        if (pin) return batch.some((row) => row.key === pin.key);
+        return batch.some(
           (row) =>
             (!stamp || !resume?.key || skipSaved || row.key === resume.key) &&
             !row.manual &&
@@ -634,11 +662,29 @@ export function broker(
             !chain.excluded.includes(row.key) &&
             (!row.quality || req.quality === 'auto' || row.quality === req.quality) &&
             !health.deferred(row, capabilities),
-        ),
+        );
+      },
     };
-    const trackerOnly = req.trackerOnly === true && automatic && !bridge;
     const providerReport = (report) => health.trace(traceId, 'provider', report);
-    let rows = trackerOnly
+    let rows;
+    if (pin) {
+      const known = previous?.rows || (last?.id === progressKey(media) ? last.rows : []);
+      const options = new Map(known.map((row) => [row.key, row]));
+      if (pin.candidate) options.set(pin.key, pin.candidate);
+      for (const row of storage().candidates(media)) {
+        if (row.key !== pin.key || row.cacheId === pin.identity) options.set(row.key, row);
+      }
+      if (!options.has(pin.key) || (!previous && config.sources?.length)) {
+        // Cold partial entries only store digests. Resolve the original key
+        // from trusted configuration first, then the normal provider list.
+        for (const row of await discover(media, { ...config, addons: [] }, signal)) {
+          if (!options.has(row.key)) options.set(row.key, row);
+        }
+      }
+      if (options.has(pin.key)) rows = [...options.values()];
+    }
+    let moreSources = Boolean(rows);
+    rows ??= trackerOnly
       ? await trackerOptions(media, config, signal, providerReport)
       : same && req.key === previous.key
         ? bridge && last?.id === progressKey(media) && last.rows.length
@@ -651,12 +697,22 @@ export function broker(
           : previous.rows
         : await find(media, signal, traceId, false, automatic ? early : undefined);
     const ticket = req[restoring];
-    if (ticket && !rows.some((c) => c.key === ticket.key)) {
+    const target = ticket || pin;
+    if (target && !rows.some((c) => c.key === target.key)) {
       const more =
-        ticket.fallback && config.rutor === true && media.type === 'movie'
+        target.fallback && config.rutor === true && media.type === 'movie'
           ? await fallbackMovies(media, signal, providerReport)
           : await trackerOptions(media, config, signal, providerReport);
-      rows = more.filter((c) => c.key === ticket.key);
+      const exact = more.filter((c) => c.key === target.key);
+      rows = ticket ? exact : [...rows, ...exact];
+    }
+    const match = pin && rows.find((row) => row.key === pin.key);
+    let tryingPin = Boolean(
+      match && (req.key || previous?.preparing || !health.deferred(match, capabilities)),
+    );
+    if (!tryingPin && moreSources) {
+      rows = await find(media, signal, traceId, false, early);
+      moreSources = false;
     }
     if (trackerOnly && rows.length) {
       // Keep the focused results addressable for audio, timeline and source changes.
@@ -705,6 +761,9 @@ export function broker(
         skipped,
       );
     let attempts = queue();
+    // Keep the normal source list and skipped-source diagnostics, but isolate
+    // the preferred release from the multi-source metadata race.
+    if (tryingPin) attempts = [match];
     if (bridge) {
       const current = rows.find((row) => row.key === previous.key);
       if (current) attempts = [current, ...attempts.filter((c) => c.key !== current.key)];
@@ -748,16 +807,29 @@ export function broker(
     while (chain.used < chain.limit) {
       signal.throwIfAborted();
       if (Date.now() >= chain.until) break;
+      if (tryingPin && attempts[0] !== match) {
+        if (!automatic) break;
+        // A failed pin consumes a normal attempt. Only now request other
+        // providers, retaining all exclusions and the original deadline.
+        tryingPin = false;
+        if (moreSources) {
+          moreSources = false;
+          rows = await find(media, signal, traceId, false, early);
+        }
+        attempts = queue();
+      }
       if (
-        early.full &&
+        !tryingPin && early.full &&
         (!attempts.length || attempts[0]?.quality === '720p' || (early.all && rows !== early.all))
       ) {
         rows = await early.full;
         early.full = null;
         attempts = queue();
       }
-      if (!attempts.length || chain.excluded.length + skipped.size >= 2 || attempts[0]?.quality === '720p')
-        searchExtra();
+      if (
+        !tryingPin &&
+        (!attempts.length || chain.excluded.length + skipped.size >= 2 || attempts[0]?.quality === '720p')
+      ) searchExtra();
       if (
         extra &&
         (!early.full || early.all) &&
@@ -825,7 +897,8 @@ export function broker(
       if (!c) break;
       if (chain.engineUnavailable && c.infoHash) continue;
       chain.origins.add(c.indexer || c.provider);
-      const reuse = same && active === previous && active.key === c.key;
+      const reuse = !preparing && same && active === previous && active.key === c.key;
+      const promote = reuse && previous.preparing;
       if (!reuse) await stop();
       // Track numbers belong to one file. Carry language intent to another.
       const choice =
@@ -852,6 +925,15 @@ export function broker(
             captions: [],
           };
       if (reuse) active = null;
+      if (promote) {
+        // Keep the same transfer. Its completion handler must no longer close
+        // the player, nor may an old phone request cancel the new session.
+        if (s.resumeOnStartup) forget();
+        job = null;
+        jobMessage = '';
+        s.background = s.resumeOnStartup = false;
+        delete s.until;
+      }
       Object.assign(s, {
         caps: req.capabilities || {},
         trace: traceId,
@@ -946,7 +1028,12 @@ export function broker(
           deepCheck: deep,
           metadataMs: c.infoHash ? windowMs : undefined,
         });
-        if (reuse) {
+        if (promote) {
+          // Startup restorations have a lease but no browser probe yet.
+          const options = { ...choice, bridge: true, deferSample: !stamp };
+          if (s.probe) await startPrepared(s, options);
+          else await prepare(s, s.cache.source, options);
+        } else if (reuse) {
           await chooseTransport(s, s.reconnecting ? { ...choice, bridge: true } : choice);
         } else {
           let source = { url: c.url };
@@ -1102,13 +1189,16 @@ export function broker(
             saved: Boolean(shared),
           });
           s.identity = s.cache.identity;
+          if (tryingPin && s.identity !== pin.identity) throw fault('CACHE');
           if (ticket) {
             // No browser, decoder probe or saved request parameters are needed:
             // only the very same validated bytes can continue an old job.
             if (s.identity !== ticket.identity || s.key !== ticket.key) throw fault('CACHE');
             signal.throwIfAborted();
             s.session = token();
+            s.rows = rows;
             s.quality = req.quality;
+            s.cache.describe({ quality: s.quality, transport: 'prepare', candidate: c });
             active = s;
             trace(s, 'preparing', { recoveredFrom: 'startup' });
             return fill(s, resume?.key === s.key ? stamp : 0, req);
@@ -1124,6 +1214,7 @@ export function broker(
         }
         s.signal.throwIfAborted();
         s.cache.describe({
+          candidate: c,
           duration: s.duration,
           quality: s.inputQuality || s.quality,
           transport: preparing ? 'prepare' : mode(s),
@@ -1131,6 +1222,7 @@ export function broker(
         s.language = s.audio.find((t) => t.id === s.selectedAudio).language;
         s.checkedAt = clock();
         s.rows = early.all ?? rows;
+        s.moreSources = moreSources || (reuse && s.moreSources);
 
         const stats = s.reconnecting ? null : await s.engine?.status().catch(() => null);
         if (stats) {
@@ -1354,11 +1446,26 @@ export function broker(
       }
       if (path === 'cancel') {
         if (typeof body.request === 'string' && sync) await sync.stop(body.request);
+        if (body.request && opening?.joining?.request === body.request) opening.joining.cancel();
         if (body.request && opening?.request === body.request) await cancel();
         if (body.request && active?.request === body.request) await stop();
         return {};
       }
       if (path === 'cache') {
+        if (body?.action === 'hint') {
+          let media;
+          try {
+            media = lookup(body, db.catalog());
+          } catch {
+            return {};
+          }
+          const preparing = active?.preparing || pending || opening?.selection || sync?.busy;
+          const job = preparing && cacheView().preparation;
+          if (job && progressKey(job) === progressKey(media)) return { item: job, preparing: true };
+          const saved = db.progress(media);
+          const resume = saved?.position > 0 && saved.position < saved.duration ? saved : null;
+          return { item: storage().hint(media, resume) };
+        }
         if (body) jobMessage = '';
         if (body?.action === 'downloads') {
           storage().downloads(body.mode);
@@ -1421,18 +1528,40 @@ export function broker(
       const checkOnly = Boolean(shared && path === 'check-saved');
       if (path === 'play' || path === 'prepare' || checkOnly) {
         const preparing = checkOnly || path === 'prepare';
-        if (sync?.busy) await sync.stop();
-        if (!body[restoring] && pending) {
-          job.status = 'cancelled';
-          forget();
-        }
-        if (opening?.preparing) await cancel();
-        if (opening) throw new Conflict('A source is already being checked. Please retry shortly.');
         let media;
         try {
           media = lookup(body, db.catalog());
         } catch {
           throw fault('IDENTITY');
+        }
+        if (sync?.busy) await sync.stop();
+        if (
+          opening?.selection && !body.key && !body.trackerOnly &&
+          progressKey(opening.selection) === progressKey(media)
+        ) {
+          // A phone can leave during the first provider check. Let a second
+          // device join that job. Cancelling the waiter leaves the original
+          // background job alive and cancellable under its own request ID.
+          const prior = opening;
+          if (prior.joining) throw new Conflict('Another device is already joining this preparation.');
+          const wait = Promise.withResolvers();
+          prior.joining = { request: body.request, cancel: () => wait.reject(fault('CANCEL')) };
+          signal.addEventListener('abort', prior.joining.cancel, { once: true });
+          try {
+            if (signal.aborted) throw fault('CANCEL');
+            await Promise.race([prior.done, wait.promise]);
+          } catch (error) {
+            if (prior.controller.signal.aborted) throw fault('CANCEL');
+            throw error;
+          } finally {
+            signal.removeEventListener('abort', prior.joining.cancel);
+            delete prior.joining;
+          }
+        } else if (opening?.preparing) await cancel();
+        if (opening) throw new Conflict('A source is already being checked. Please retry shortly.');
+        if (!body[restoring] && pending) {
+          job.status = 'cancelled';
+          forget();
         }
         const continuation =
           active &&
@@ -1491,6 +1620,13 @@ export function broker(
         delete chain.available;
         const replacing = body.previous && body.previous === active?.session ? active : null;
         const task = (opening = { controller, request: body.request, preparing });
+        if (preparing && body.background === true) {
+          const { id, season, episode } = media;
+          task.selection = {
+            id, season, episode, selecting: true, background: true, resumeOnStartup: body.resumeOnStartup === true,
+            message: 'Checking sources for preparation…',
+          };
+        }
         const deadline = AbortSignal.timeout(Math.max(1, chain.until - Date.now()));
         const linked = AbortSignal.any([signal, controller.signal, deadline]);
         try {

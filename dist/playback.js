@@ -166,6 +166,43 @@
     summarizeFilters();
   }
 
+  // Ask the PC only about local bytes. Opening details must never contact a provider.
+  let cacheCheck, cacheTimer;
+  function showPrepared(movie) {
+    clearTimeout(cacheTimer);
+    cacheCheck?.abort();
+    const line = $('preparedSource');
+    line.hidden = true;
+    const check = cacheCheck = new AbortController();
+    const series = movie.type === 'series';
+    const query = {
+      action: 'hint', id: movie.id,
+      ...(series && { season: +season.value, episode: +episode.value }),
+    };
+    const update = async () => {
+      if (check.signal.aborted || !$('filmDialog').open || document.hidden) return;
+      try {
+        const { item, preparing } = await api('cache', query,
+          AbortSignal.any([check.signal, AbortSignal.timeout(6000)]));
+        if (check.signal.aborted) return;
+        if (!item) {
+          line.hidden = true;
+          return;
+        }
+        const amount = item.total ? Math.floor(item.bytes * 100 / item.total) + '%' : '';
+        const state = item.selecting ? 'Finding a source on the PC…' : preparing ? 'Preparing' :
+          item.complete ? 'Ready on this PC' : 'Partially cached';
+        line.textContent = describe([
+          state, episodeLabel(item), item.quality === '4k' ? '4K' : item.quality,
+          !item.complete && amount, !item.selecting && 'Auto prefers this copy',
+        ]);
+        line.hidden = false;
+        if (preparing) cacheTimer = setTimeout(update, 4000);
+      } catch { /* The cache hint is optional. Play can still reconnect. */ }
+    };
+    cacheTimer = setTimeout(update, 120);
+  }
+
   function details(movie, refreshOnly = false) {
     const series = movie.type === 'series';
     $('detailPrepare').textContent = series ? 'Prepare episode' : 'Prepare movie';
@@ -184,6 +221,7 @@
       $('detailPlayback').hidden = false;
       $('detailPrimewire').classList.replace('primary', 'secondary');
     }
+    showPrepared(movie);
     const resume = saved && sameEpisode(saved, { season: +season.value, episode: +episode.value });
     $('detailPlay').querySelector('span').textContent = resume ? 'Resume ' + clock(saved.position) : 'Play';
   }
@@ -349,6 +387,7 @@
     source.parentElement.hidden = !source.length;
     source.disabled = quality.disabled = busy;
     $('playerResolution').hidden = !ready;
+    $('playerFullscreen').disabled = fullscreenOnVideo && !ready;
     if (busy) {
       $('playerRetry').hidden = $('playerKeep').hidden = true;
       notice('');
@@ -411,6 +450,8 @@
       if (selected && !state.manual) automatic.text = 'Automatic · ' + name;
       else source.add(new Option(name, item.key));
     }
+    if (active && !state.discovered && (active.moreSources || state.sources.length === 1))
+      source.add(new Option('Find alternatives…', 'discover'));
     source.value = state.manual && active ? active.key : '';
     source.title = source.selectedOptions[0]?.text || '';
     source.parentElement.hidden = !source.length;
@@ -641,10 +682,11 @@
     clearTimeout(state.timeout);
     clearTimeout(state.reconnect);
     clearInterval(state.poll);
+    state.detachedPrepare = leaving && state.request.preparing && state.request.background;
     state.controller.abort();
     const session = state.session;
     if (!session) {
-      if (state.opening)
+      if (state.opening && !state.detachedPrepare)
         cleanup = Promise.all([
           cleanup, api('cancel', { request: state.id }, AbortSignal.timeout(5000)).catch(() => {}),
         ]);
@@ -658,6 +700,7 @@
     }
     clearInterval(session.timer);
     clearInterval(session.watchdog);
+    session.leaveFullscreen?.();
     clearTimeout(session.seekTimeout);
     discardStill(session);
     if (state.ready && !video.paused && !video.ended) captureProgress(session);
@@ -723,6 +766,7 @@
       // Don't autoplay a paused clip or replace a suspended media surface.
       session.deferredRecovery = { code, reason, stageMs };
       if (!document.hidden) {
+        session.leaveFullscreen?.();
         status.textContent = 'Playback interrupted. Press Play to reconnect.';
         wake();
       }
@@ -751,13 +795,6 @@
       ['DECODE', 'LOAD'].includes(code) &&
       !disconnected;
     const localRetry = state.first && (state.mobile || reason !== 'error') && !state.renewed;
-    // In native iPhone fullscreen a detached video can obscure the retry
-    // prompt and the user gesture Safari may require to resume playback.
-    if (video.webkitDisplayingFullscreen) {
-      try {
-        video.webkitExitFullscreen?.();
-      } catch {}
-    }
     if (disconnected || repair || (localRetry && code !== 'QUALITY' && session.transport !== 'native')) {
       // Keep the verified timeline and audio track. A lost decoder or Wi-Fi
       // interruption is not evidence against this release's peer health.
@@ -814,14 +851,23 @@
     const session = state.session;
     const signal = state.controller.signal;
     let tick, picture, time, lastFrames, frameId, usingFrames = false;
+    function cancelFrame() {
+      if (frameId == null) return;
+      try {
+        video.cancelVideoFrameCallback?.(frameId);
+      } catch {}
+      frameId = undefined;
+    }
     function refresh() {
+      // WebKit can drop callbacks tied to a previous presentation surface.
+      cancelFrame();
       tick = picture = performance.now();
       time = video.currentTime;
     }
     refresh();
     const visible = () => !document.hidden && !video.paused && !video.ended;
     const onSurface = () =>
-      !video.webkitDisplayingFullscreen && document.pictureInPictureElement !== video;
+      !nativeFullscreen(state) && document.pictureInPictureElement !== video;
     const frame = () => {
       frameId = undefined;
       if (signal.aborted) return;
@@ -829,8 +875,8 @@
       if (visible() && !video.seeking) session.lastDisplayed = video.currentTime;
       picture = performance.now();
     };
-    // Sample the next presented frame once per second instead of running
-    // script on every frame throughout a feature film.
+    // Sample sparsely. On mobile keep the last confirmed picture within
+    // half a second of an interruption without running JS on every frame.
     function observe() {
       if (frameId == null && video.requestVideoFrameCallback) {
         try {
@@ -847,13 +893,7 @@
         }
       }
     }
-    signal.addEventListener('abort', () => {
-      if (frameId != null) {
-        try {
-          video.cancelVideoFrameCallback?.(frameId);
-        } catch {}
-      }
-    }, { once: true });
+    signal.addEventListener('abort', cancelFrame, { once: true });
     session.pictureStale = () => usingFrames && onSurface() && performance.now() - picture > 2200;
     session.watchdog = setInterval(() => {
       if (!state.ready || !visible()) return refresh();
@@ -871,13 +911,16 @@
       if (clockFrozen >= 10000 && secondsAhead() > 4)
         return recover(state, 'DECODE', 'clock', clockFrozen);
       if (clockFrozen >= 20000) recover(state, 'STALL', 'waiting', clockFrozen);
-    }, 1000);
+    }, state.mobile ? 333 : 1000);
     return refresh;
   }
 
   function track(state) {
     const session = state.session;
     const refreshPicture = watchPicture(state);
+    session.leaveFullscreen = () => {
+      if (videoFullscreen(state)) leaveVideoFullscreen();
+    };
     const on = (name, fn) => video.addEventListener(name, fn, { signal: state.controller.signal });
     const check = () => {
       if (!video.videoWidth) return;
@@ -890,6 +933,19 @@
         recover(state, 'QUALITY');
       }
     };
+    // Native playback can suspend frame callbacks. Give the inline decoder
+    // a fresh interval on return without seeking, reloading or forcing Play.
+    const presentation = (event) => {
+      if (event.type === 'webkitbeginfullscreen') state.nativeFullscreen = true;
+      if (event.type === 'webkitendfullscreen') state.nativeFullscreen = false;
+      if (event.type === 'fullscreenchange') video.controls = document.fullscreenElement === video;
+      refreshPicture();
+      wake();
+    };
+    on('webkitbeginfullscreen', presentation);
+    on('webkitendfullscreen', presentation);
+    on('webkitpresentationmodechanged', presentation);
+    document.addEventListener('fullscreenchange', presentation, { signal: state.controller.signal });
     on('loadedmetadata', check);
     on('resize', check);
     on('timeupdate', () => {
@@ -922,6 +978,7 @@
       if (!document.hidden && session.deferredRecovery) {
         const { code, reason, stageMs } = session.deferredRecovery;
         if (!session.paused) return recover(state, code, reason, stageMs);
+        session.leaveFullscreen();
         status.textContent = 'Playback interrupted. Press Play to reconnect.';
         wake();
       }
@@ -1008,6 +1065,55 @@
         });
       }
     }, 6000);
+  }
+
+  // iPad can offer both APIs. Fullscreening the document there expands
+  // browser UI around the inline player, so use the native video surface.
+  const fullscreenOnVideo =
+    !document.fullscreenEnabled ||
+    (navigator.maxTouchPoints > 0 && (typeof video.webkitEnterFullscreen === 'function' ||
+      matchMedia('(pointer: coarse)').matches));
+
+  function nativeFullscreen(state) {
+    return state?.nativeFullscreen || video.webkitDisplayingFullscreen ||
+      video.webkitPresentationMode === 'fullscreen';
+  }
+
+  function videoFullscreen(state) {
+    return document.fullscreenElement === video || nativeFullscreen(state);
+  }
+
+  // Exit before detaching a failed decoder so that retry prompts are visible.
+  async function leaveVideoFullscreen() {
+    video.controls = false;
+    try {
+      if (document.fullscreenElement === video) await document.exitFullscreen();
+      else video.webkitExitFullscreen?.();
+    } catch {} // WebKit can already be closing the native surface.
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (videoFullscreen(current)) return leaveVideoFullscreen();
+      if (!fullscreenOnVideo) {
+        // Keep the custom transport, keyboard and TV controls on desktop.
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+        return;
+      }
+      if (!current?.ready) return;
+      if (video.webkitEnterFullscreen && video.webkitSupportsFullscreen !== false) {
+        // Invoke synchronously inside the tap while user activation is valid.
+        try {
+          await video.webkitEnterFullscreen();
+          return;
+        } catch {} // Some iPad browsers expose but decline native presentation.
+      }
+      await video.requestFullscreen({ navigationUI: 'hide' });
+    } catch {
+      notice('Full screen is unavailable.');
+      wake();
+    }
   }
 
   async function toggle() {
@@ -1199,7 +1305,9 @@
             ? 'Checking RuTracker matches…'
             : choice.recover
               ? 'Trying another source…'
-              : 'Checking sources…';
+              : !old && !$('preparedSource').hidden && $('filmDialog').open
+                ? 'Checking the prepared copy…'
+                : 'Checking sources…';
     $('playerBuffer').textContent = '';
     quality.value = request.quality;
     source.replaceChildren();
@@ -1219,6 +1327,7 @@
     try {
       const [shaka, caps] = await Promise.all([shakaLibrary(), capabilities(), cleanup]);
       signal.throwIfAborted();
+      state.capabilities = caps;
       state.avc = caps.h264;
       const body = { ...request, capabilities: caps, request: state.id };
       state.opening = true;
@@ -1230,7 +1339,10 @@
       );
       state.opening = false;
       clearInterval(state.poll);
-      if (signal.aborted) return api('stop', { session: session.session }).catch(() => {});
+      if (signal.aborted) {
+        if (!state.detachedPrepare) await api('stop', { session: session.session }).catch(() => {});
+        return;
+      }
       state.previous = null;
       if (request.preparing) {
         current = null;
@@ -1293,7 +1405,9 @@
   function play(movie, custom = false, prepare = false) {
     if (dialog.open) return;
     closeAlert();
-    leavePreparation();
+    // The broker can hand the prepared cache lease directly to Play.
+    // A separate cancel request here can race that handoff.
+    leavePreparation(false);
     const saved = recent.get(movie.id);
     const request = {
       id: movie.id,
@@ -1318,7 +1432,34 @@
     start(request);
   }
 
+  async function alternatives(state) {
+    const { signal } = state.controller;
+    source.value = state.manual ? state.session.key : '';
+    source.disabled = true;
+    notice('Checking other sources…');
+    try {
+      const result = await api('discover', { ...state.request, capabilities: state.capabilities },
+        AbortSignal.any([signal, AbortSignal.timeout(20000)]));
+      if (signal.aborted || current !== state) return;
+      const known = new Map(state.sources.map(item => [item.key, item]));
+      for (const item of result.sources) if (!known.has(item.key)) known.set(item.key, item);
+      const added = known.size - state.sources.length;
+      state.sources = [...known.values()];
+      state.discovered = added > 0;
+      sourceList(state);
+      notice(added ? 'More choices available in Source.' : 'No additional sources found. Try again later.');
+    } catch {
+      if (!signal.aborted && current === state) notice('Couldn’t check alternatives. Try again later.');
+    } finally {
+      if (!signal.aborted && current === state) {
+        source.disabled = false;
+        wake();
+      }
+    }
+  }
+
   function chooseSource() {
+    if (source.value === 'discover') return alternatives(current);
     const key = source.value || undefined;
     start(current.request, { key, manual: Boolean(key) });
   }
@@ -1457,6 +1598,12 @@
       stop(event);
       if (dialog.open) dialog.close();
     });
+    const checkDetails = () => {
+      if (detailMovie && $('filmDialog').open && !dialog.open && !document.hidden) showPrepared(detailMovie);
+    };
+    $('pcSettingsDialog')?.addEventListener('close', checkDetails);
+    document.addEventListener('visibilitychange', checkDetails);
+    dialog.addEventListener('close', checkDetails);
     $('detailPlay').onclick = () => {
       if (detailMovie.type === 'series' && (!season.reportValidity() || !episode.reportValidity())) return;
       play(detailMovie, true);
@@ -1478,6 +1625,7 @@
     dialog.addEventListener('close', stop);
     dialog.onpointermove = dialog.onfocusin = dialog.onkeydown = wake;
     dialog.addEventListener('keydown', (event) => {
+      if (videoFullscreen(current)) return;
       if (event.target.tagName === 'SELECT' || event.altKey || event.ctrlKey || event.metaKey) return;
       if ((event.code === 'Space' && event.target.tagName !== 'BUTTON') || event.key === 'k') {
         event.preventDefault();
@@ -1493,6 +1641,7 @@
     });
     $('playerToggle').onclick = toggle;
     video.onclick = (event) => {
+      if (videoFullscreen(current)) return;
       if (event.pointerType === 'touch' && dialog.classList.contains('idle')) return wake();
       toggle();
     };
@@ -1525,15 +1674,7 @@
     };
     $('playerFullscreen').hidden =
       !document.fullscreenEnabled && typeof video.webkitEnterFullscreen !== 'function';
-    $('playerFullscreen').onclick = async () => {
-      try {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        else if (!document.fullscreenEnabled && video.webkitEnterFullscreen) video.webkitEnterFullscreen();
-        else await document.documentElement.requestFullscreen();
-      } catch (_) {
-        notice('Full screen is unavailable.');
-      }
-    };
+    $('playerFullscreen').onclick = toggleFullscreen;
     quality.onchange = () => {
       if ($('filmDialog').open && detailMovie?.id === current.request.id) {
         formats.quality.value = quality.value;

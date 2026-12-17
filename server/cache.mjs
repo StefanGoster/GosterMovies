@@ -115,6 +115,7 @@ function overview(r) {
     complete: isComplete(r),
     pinned: r.pins > 0,
     preparing: r.preparing,
+    prepared: validSize(r.meta.preparedAt),
     contiguous,
     updatedAt,
     fileIndex,
@@ -454,6 +455,48 @@ export class MediaCache {
     if (!this.active || !r?.bytes || r.meta.key !== key || !r.meta.quality || isComplete(r)) return;
     const { imdb } = r.meta;
     return { ...overview(r), imdb };
+  }
+  // A preference is tied to the actual cache entry, so eviction also forgets
+  // it. Never persist a provider descriptor, URL, path or torrent hash.
+  preferred(media, quality, resume) {
+    if (!this.active) return;
+    const target = fingerprint(resource(media));
+    let best, priority = 0;
+    for (const r of this.records.values()) {
+      const m = r.meta;
+      if (!r.bytes || !m.quality || fingerprint(resource(m)) !== target) continue;
+      if (quality !== 'auto' && quality !== m.quality) continue;
+      const exact = resume && (resume.identity ? resume.identity === m.identity : resume.key === m.key);
+      const preparedAt = validSize(m.preparedAt) ? m.preparedAt : 0;
+      // Respect a newer manual switch saved to Continue Watching. An explicit
+      // Prepare after that switch can choose a different release again.
+      if (resume && !exact && !(preparedAt > Date.parse(resume.updatedAt))) continue;
+      // Older cache indexes predate the Prepare marker. Prefer a complete
+      // standard cut, then a substantial prefix rather than a few probe blocks.
+      const complete = isComplete(r);
+      if (!exact && !preparedAt) {
+        if (m.manual) continue;
+        const threshold = Math.min(64 * 1024 ** 2, Math.max(8 * 1024 ** 2, m.total * 0.1));
+        if (!complete && overview(r).contiguous < threshold) continue;
+      }
+      const score = Math.max(preparedAt, exact ? Date.parse(resume.updatedAt) || 3 : 0) || (complete ? 2 : 1);
+      if (score < priority || (score === priority && m.updatedAt <= best.updatedAt)) continue;
+      priority = score;
+      best = {
+        identity: m.identity,
+        updatedAt: m.updatedAt,
+        key: m.key,
+        fallback: m.fallback === true,
+        candidate: r.candidate,
+        quality: m.quality,
+      };
+    }
+    return best;
+  }
+  // A details panel needs only a summary, never the in-memory descriptor.
+  hint(media, resume) {
+    const choice = this.preferred(media, 'auto', resume);
+    if (choice) return overview(this.records.get(choice.identity));
   }
   candidates(media) {
     if (!this.active) return [];

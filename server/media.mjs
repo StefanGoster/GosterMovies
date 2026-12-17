@@ -637,17 +637,26 @@ export async function prepare(s, source, request) {
   s.signal.throwIfAborted();
   s.stage?.('codec');
   const meta = analyze(s.probe, request.capabilities || {}, request.quality, request);
-  const bitrate = (measured.total * 8) / meta.duration / 1e6;
   Object.assign(s, meta, {
     source,
     rate: measured.total / meta.duration,
     bytes: measured.total,
   });
+  if (s.preparing) {
+    s.measurement = measured;
+    return;
+  }
+  await startPrepared(s, request, measured);
+}
+// A live Prepare already measured and probed this exact stream. Keep its
+// engine, gateway and in-flight blocks, but recheck the playing device.
+export async function startPrepared(s, request, measured = s.measurement) {
+  delete s.measurement;
+  const bitrate = (s.rate * 8) / 1e6;
   const ready = s.cache?.status();
   const runway = ready?.runway ?? (ready?.contiguous || 0) / s.rate;
   const network = request.capabilities?.mbps || Infinity;
   if (
-    !s.preparing &&
     !ready?.complete &&
     runway < 30 &&
     Math.min(s.mbps ?? Infinity, network) < bitrate * 1.12
@@ -655,7 +664,6 @@ export async function prepare(s, source, request) {
     s.stage?.('delivery');
     throw new Unavailable('Delivery is too slow for this source.');
   }
-  if (s.preparing) return;
   // A torrent file already has a validated content identity. A secondary
   // cross-release fingerprint should not cause a tail seek before frame one.
   if (s.engine && s.identity && request.deferSample) {

@@ -14,7 +14,9 @@ For a fresh review copy, use `git clone --branch codex/playback-reliability http
 - The mobile watchdog and recovery requests live in `dist/playback.js`. The same-release AVC repair path is in `server/media.mjs`. Check the event order, chosen track and displayed resume point before changing the player. A decoder error can occur with plenty of network runway.
 - Store actions save one additive selection on the PC via `server/library.mjs`. The existing revision protocol pulls the change into the browser. Keep all notes and reactions.
 - `tools/setup-tailscale.ps1`, `server/tailscale.mjs` and the separate proxy listener implement private access. Keep the old LAN identity until real Wi-Fi and cellular tests pass. Do not enable Funnel or proxy the desktop port.
-- Pending device checks include Safari on iPhone and iPad, cellular handoff, a pause in the background, an interrupted stream, seek, audio changes and library saves. If the owner has confirmed these checks, retire the old LAN endpoint and have them remove only its specific profile on iOS. Recheck playback afterward.
+- Prepare marks verified cache metadata. The broker can join a pending selection, promote a running transfer or reconnect to the same partial release. Keep the source descriptor in memory only. Use the cache hint action for details and leave alternative discovery user-initiated during cached playback.
+- Test with `npm run test:prepare`, `npm run test:fullscreen`, `npm run test:mobile-recovery` and `npm run test:pad`. Fullscreen and touch tests simulate Apple APIs in desktop Chrome. The room reads its optional figure through an authenticated route. Test fixtures should use a temporary stand-in.
+- iPad access has been reported working. Pending physical checks include iPad video fullscreen, Counter framing, iPhone pairing and cellular handoff, a pause in the background, an interrupted stream, reopening a prepared episode, seek, audio changes and library saves. If the owner has confirmed these checks, retire the old LAN endpoint and have them remove only its specific profile on iOS. Recheck playback afterward.
 
 ## Last Windows verification
 

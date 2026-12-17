@@ -253,6 +253,14 @@ try {
   );
   await page.keyboard.press('Escape');
   await detail('Breaking Bad');
+  const hint = page.locator('#preparedSource');
+  await hint.waitFor({ state: 'visible' });
+  assert.match(await hint.innerText(), /Ready on this PC.*S1 E2.*1080p/);
+  await page.locator('#playEpisode').fill('1');
+  await wait(300);
+  assert.equal(await hint.isVisible(), false);
+  await page.locator('#playEpisode').fill('2');
+  await hint.waitFor({ state: 'visible' });
   await page.locator('#detailPlay').click();
   await page.waitForFunction(() => {
     const v = document.querySelector('#playerVideo');
@@ -350,6 +358,57 @@ try {
   assert.deepEqual(errors, []);
   console.log('Saved for later tab sync stopped on close and resumed with cached bytes', interrupted.used);
   console.log('Stop sync reset the download mode without changing the watchlist or playback progress');
+
+  // Close during the very first transfer, before Prepare has returned its
+  // session. A new browser and a cold PC host must both find the chosen copy.
+  await page.close();
+  await host.close();
+  const library = join(directory, 'detached');
+  const first = requests.length;
+  delay = 900;
+  host = await start({
+    localOrigins: [origin],
+    sources: [{ ...movie, label: 'Chosen 1080p', url: origin + '/chosen-movie' }],
+  }, library);
+  await openPage();
+  await detail('Insomnia');
+  await page.check('#prepareBackground');
+  await page.click('#detailPrepare');
+  await until(() => requests.length > first);
+  assert.equal((await cache()).preparation?.selecting, true);
+  await page.reload();
+  delay = 5;
+  await page.waitForFunction(() => window.gmSynced);
+  await idle();
+  const ready = await cache();
+  assert.equal(ready.items.length, 1);
+  assert.ok(ready.items[0].prepared && ready.items[0].complete);
+  assert.equal(ready.used, video.length);
+  assert.deepEqual(await progress(), { items: [] });
+  await page.close();
+  await host.close();
+  const filled = requests.length;
+  const alternatives = [];
+  host = await start({ localOrigins: [origin], sources: alternatives }, library);
+  await openPage();
+  await detail('Insomnia');
+  await page.waitForSelector('#preparedSource:visible');
+  await page.click('#detailPlay');
+  await page.waitForFunction(() => document.querySelector('#playerVideo').currentTime > 0.5);
+  const playing = host.player.active.session;
+  assert.equal(host.player.active.key, ready.items[0].key);
+  alternatives.push({ ...movie, label: 'Other edition 1080p', url: origin + '/alternative' });
+  assert.equal(await page.locator('#playerSource').innerText().then(text => text.includes('Other edition')), false);
+  await page.selectOption('#playerSource', 'discover');
+  await page.waitForFunction(() =>
+    [...document.querySelector('#playerSource').options].some(o => o.text.includes('Other edition')));
+  assert.equal(host.player.active.session, playing);
+  assert.ok(await page.locator('#playerSource').isEnabled());
+  assert.equal(requests.length, filled);
+  assert.deepEqual(errors, []);
+  await page.click('#playerStop');
+  await idle();
+  console.log('Reload during opted-in discovery, cold start on same copy and live alternatives passed');
 } finally {
   await browser?.close();
   await host?.close();

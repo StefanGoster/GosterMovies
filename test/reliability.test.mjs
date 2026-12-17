@@ -435,6 +435,160 @@ test(
   },
 );
 
+test('Play joins the first provider check and alternatives stay available on demand', hostTest, async (t) => {
+  const directory = temp(t);
+  const { config, state } = await source(t, ['/chosen']);
+  state.delay = 30;
+  config.playback.attemptMs = 12000;
+  const baseUrl = 'https://torrentio.strem.fun';
+  config.addons = [{ name: 'Torrentio', baseUrl }];
+  const nativeFetch = globalThis.fetch;
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (new URL(url).origin !== baseUrl) return nativeFetch(url, options);
+    calls++;
+    return Response.json({ streams: [] });
+  });
+  const { api, host } = await launch(t, directory, config, { cacheOptions: { blockBytes: 524288 } });
+  const preparing = api('prepare', { ...request, background: true, request: 'phone' });
+  await until(async () => (await api('cache')).preparation?.selecting);
+  const [job, play] = await Promise.all([preparing, api('play', { ...request, request: 'tablet' })]);
+  assert.notEqual(play.session, job.session);
+  assert.equal(play.moreSources, true);
+  assert.equal(calls, 1);
+  assert.equal(state.ranges.filter((range) => range === 'bytes=0-0').length, 1);
+  assert.ok((await api('discover', request)).sources.some((row) => row.key === play.key));
+  assert.equal(calls, 2);
+  assert.equal(host.player.active.session, play.session);
+  await api('stop', { session: play.session });
+});
+
+test('Play joins the exact background preparation, without a second transfer or source race', hostTest, async (t) => {
+  const directory = temp(t);
+  const { config, state } = await source(t, ['/competing', '/chosen']);
+  config.playback.attemptMs = 12000;
+  state.delay = 45;
+  const { host, api, read } = await launch(t, directory, config, { cacheOptions: { blockBytes: 524288 } });
+  const { sources } = await api('discover', request);
+  const key = sources.find((row) => row.label.endsWith(' 1')).key;
+  const opened = await api('prepare', { ...request, key, background: true, resumeOnStartup: true, request: 'phone' });
+  const lease = host.player.active.cache;
+  assert.equal(lease.status().complete, false);
+  const play = await api('play', { ...request, request: 'tablet' });
+  assert.equal(play.key, key);
+  assert.notEqual(play.session, opened.session);
+  assert.ok(host.player.active.cache === lease, 'keep the live transfer, gateway and validated blocks');
+  assert.equal(state.ranges.filter((value) => value === 'bytes=0-0').length, 1);
+  assert.equal((await api('cache')).preparation, null);
+  assert.equal(existsSync(join(directory, 'prepare-v1.json')), false);
+  await api('cancel', { request: 'phone' });
+  await until(() => lease.status().complete);
+  assert.ok((await read(play.url.replace('index.m3u8', '0.ts'))).length > 4096);
+  assert.deepEqual([...new Set(state.requests)], ['/chosen']);
+  await api('stop', { session: play.session });
+  assert.equal(host.player.busy, false);
+});
+
+test('Partial and complete prepared editions survive restarts, with manual override and episode isolation', hostTest, async (t) => {
+  const directory = temp(t);
+  const { config, state } = await source(t, ['/other', '/chosen', '/next']);
+  config.sources[1].label = 'Extended 1080p 1';
+  config.sources[2].episode++;
+  config.playback.attemptMs = 12000;
+  state.delay = 35;
+  const testing = { cacheOptions: { blockBytes: 524288 } };
+  const first = await launch(t, directory, config, testing);
+  const { sources } = await first.api('discover', request);
+  const other = sources.find((row) => row.label.endsWith(' 0')).key;
+  const selected = sources.find((row) => row.label.endsWith(' 1'));
+  assert.ok(selected.manual);
+  await first.api('prepare', { ...request, key: selected.key, background: true });
+  const before = await first.api('cache');
+  assert.ok(before.used && !before.items[0].complete);
+  await first.host.close();
+  state.delay = 0;
+  const second = await launch(t, directory, config, testing);
+  await second.api('prepare', request);
+  await until(() => !second.host.player.busy);
+  assert.deepEqual([...new Set(state.requests)], ['/chosen']);
+  const cached = await second.api('cache');
+  assert.ok(cached.items[0].complete && cached.items[0].prepared);
+  await second.host.close();
+  const third = await launch(t, directory, config, testing);
+  const previous = state.requests.length;
+  const play = await third.api('play', request);
+  assert.equal(play.key, selected.key);
+  assert.equal(state.requests.length, previous);
+  const switched = await third.api('play', { ...request, key: other, previous: play.session });
+  assert.equal(switched.key, other);
+  await third.api('stop', { session: switched.session });
+  const next = await third.api('play', { ...request, episode: 3 });
+  assert.notEqual(next.key, selected.key);
+  assert.equal(state.requests.at(-1), '/next');
+  await third.api('stop', { session: next.session });
+});
+
+test('Background selection is visible and cancel-by-ID distinguishes the joining device', { timeout: 10000 }, async (t) => {
+  const directory = temp(t);
+  const started = Promise.withResolvers();
+  let stopped = 0;
+  class WaitingEngine {
+    async open(input, signal, stage) {
+      stage();
+      started.resolve();
+      await once(signal, 'abort');
+      signal.throwIfAborted();
+    }
+    async stop() { stopped++; }
+  }
+  const config = { sources: [{ ...episode, label: '1080p', infoHash: 'a'.repeat(40) }] };
+  const { host, api } = await launch(t, directory, config, { EngineClass: WaitingEngine });
+  const preparing = api('prepare', { ...request, request: 'first', background: true }, 422);
+  await started.promise;
+  const cache = await api('cache');
+  assert.equal(cache.preparation.selecting, true);
+  assert.equal(cache.preparation.episode, episode.episode);
+  assert.deepEqual(cache.job, { request: 'first', status: 'working' });
+  const joining = assert.rejects(host.player.api('play', { ...request, request: 'second' }), { code: 'CANCEL' });
+  await api('cancel', { request: 'second' });
+  await joining;
+  assert.equal(stopped, 0);
+  assert.equal((await api('cache')).preparation.selecting, true);
+  await api('cancel', { request: 'first' });
+  assert.equal((await preparing).code, 'CANCEL');
+  assert.equal((await api('cache')).preparation, null);
+  assert.equal(stopped, 1);
+  assert.equal(host.player.busy, false);
+});
+
+test('Unavailable prepared bytes are never mixed with a changed version, then Auto falls back', hostTest, async (t) => {
+  const directory = temp(t);
+  const { config, state } = await source(t, ['/fallback', '/chosen']);
+  config.playback.attemptMs = 12000;
+  state.delay = 35;
+  const { host, api } = await launch(t, directory, config, { cacheOptions: { blockBytes: 524288 } });
+  const { sources } = await api('discover', request);
+  const key = sources.find((row) => row.label.endsWith(' 1')).key;
+  await api('prepare', { ...request, key, background: true });
+  const lease = host.player.active.cache;
+  await api('prepare', { ...request, background: true, request: 'return' });
+  assert.ok(host.player.active.cache === lease);
+  await api('cancel', { request: 'return' });
+  const before = await api('cache');
+  state.delay = 0;
+  state.requests.length = state.ranges.length = 0;
+  state.etag = '"v2"';
+  const play = await api('play', request);
+  assert.deepEqual(play.excluded, [key]);
+  assert.notEqual(play.key, key);
+  assert.equal(state.requests[0], '/chosen');
+  assert.equal(state.ranges[0], 'bytes=0-0');
+  assert.ok(state.requests.slice(1).every((path) => path === '/fallback'));
+  const after = await api('cache');
+  assert.equal(after.items.find((row) => row.key === key).bytes, before.used);
+  await api('stop', { session: play.session });
+});
+
 async function interruptPrepare(t, { optIn = true, cancel = false } = {}) {
   const directory = temp(t);
   const record = join(directory, 'prepare-v1.json');
