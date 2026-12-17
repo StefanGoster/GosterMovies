@@ -14,6 +14,13 @@
 .catalog-unavailable{opacity:.35}
 .title-extras{display:flex;gap:.6em 1em;align-items:center;flex-wrap:wrap;margin:1em 0}
 .title-trailer{display:inline-flex;align-items:center;text-decoration:none;color:var(--text);white-space:nowrap;flex:none}
+.title-extras .title-free{color:var(--text)}
+#freeOptions{width:min(31em,93vw);padding:1.4em;background:var(--surface);color:var(--text)}
+#freeOptions h2{font-size:1.45em;line-height:1.15;margin:.6em 0 .4em;overflow-wrap:anywhere}
+#freeOptions .catalog-caption{line-height:1.5}
+.free-sites a{display:flex;align-items:center;justify-content:space-between;gap:.5em;flex-wrap:wrap;margin-top:.8em;border-radius:.7em;text-decoration:none;color:var(--text);padding:.9em;overflow-wrap:anywhere}
+.free-sites a span{font-size:.9em;color:var(--amber)}
+body.tv-mode #freeOptions{font-size:clamp(20px,1.6vw,40px)}
 #trailerDialog{width:min(92vw,calc((94dvh - 5em) * 16 / 9));max-width:96vw;padding:0;background:#0c0d12;color:var(--text);border:1px solid var(--line2)}
 #trailerDialog::backdrop{background:#03050ced}
 #trailerDialog header{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.9em 1em}

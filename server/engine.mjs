@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -27,6 +27,51 @@ const gstSettings = {
   UseGPU: false,
 };
 
+// Keep diagnostics to a closed set of reasons. A raw exception can contain
+// credentials, a user's profile path, or part of an upstream response.
+function startupError(engineReason, retryable = false) {
+  return Object.assign(Error('Local engine startup failed'), { code: 'ENGINE', engineReason, retryable });
+}
+
+function startupFailure(error, deadline) {
+  if (error.code === 'ENGINE') return error;
+  if (deadline.aborted || error.name === 'TimeoutError') return startupError('startup-timeout', true);
+  const code = error.cause?.code ?? error.code;
+  if (code === 'ENOENT') return startupError('missing-guard');
+  if (code === 'EACCES' || code === 'EPERM') return startupError('permissions');
+  if (code === 'EBUSY' || code === 'EAGAIN') return startupError('busy', true);
+  if (['EADDRINUSE', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'UND_ERR_SOCKET'].includes(code))
+    return startupError('loopback', true);
+  if (error instanceof SyntaxError) return startupError('settings');
+  return startupError('launch');
+}
+
+async function verifyBinary(gst, signal) {
+  const file = gst ? 'TorrServer-gst-windows-amd64.exe' : 'TorrServer-windows-amd64.exe';
+  const pin = gst
+    ? '608998b91c8e726987ea799d8b943c8c0a2092a83ee7674e5a2484b1a9e2ae82'
+    : 'aaedd084184a25356f2c2b8aaaff411a3106f63919c8ff3203dd4b52a12b3d74';
+  // Recheck every launch without retaining a second ~95 MiB allocation
+  // whenever the broker tries another source.
+  const hash = createHash('sha256');
+  const bytes = Buffer.allocUnsafe(512 * 1024);
+  const handle = await open(join(runtime, file), 'r').catch((error) => {
+    if (error.code === 'ENOENT') throw startupError('missing-binary', gst);
+    throw error;
+  });
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { bytesRead } = await handle.read(bytes);
+      if (!bytesRead) break;
+      hash.update(bytes.subarray(0, bytesRead));
+    }
+  } finally {
+    await handle.close();
+  }
+  if (hash.digest('hex') !== pin) throw startupError('integrity');
+}
+
 async function freePort() {
   const srv = createServer();
   srv.listen(0, loopback);
@@ -41,23 +86,41 @@ function bounds(n, min, max) {
   return n;
 }
 
-// Each instance owns a fresh config directory. Only reap instances whose
-// original broker is gone, and only under this application's runtime path.
+// Only reap a session after its original broker has exited or its own Job
+// has closed. Never infer ownership from a folder's age.
+const retired = new Set();
 export async function cleanupEngines() {
   await mkdir(sessions, { recursive: true });
   for (const entry of await readdir(sessions, { withFileTypes: true })) {
     const match = /^(\d+)-[a-f\d]{32}$/.exec(entry.name);
     if (!entry.isDirectory() || !match) continue;
-    try {
-      process.kill(Number(match[1]), 0);
-    } catch (error) {
-      if (error.code === 'ESRCH') await removeSession(entry.name);
+    if (!retired.has(entry.name)) {
+      try {
+        process.kill(Number(match[1]), 0);
+        continue;
+      } catch (error) {
+        if (error.code !== 'ESRCH') continue;
+      }
     }
+    await removeSession(entry.name);
   }
 }
-async function removeSession(name) {
+async function removeSession(name, justClosed = false) {
   if (!/^\d+-[a-f\d]{32}$/.test(name)) throw Error('Unexpected session directory');
-  await rm(join(sessions, name), { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+  try {
+    await rm(join(sessions, name), { recursive: true, force: true, maxRetries: justClosed ? 1 : 0 });
+    retired.delete(name);
+  } catch (error) {
+    // Windows may still hold a file handle. Defer cleanup instead of
+    // replacing the playback failure or blocking subsequent launches.
+    if (!['EBUSY', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes(error.code)) throw error;
+    if (justClosed) {
+      retired.add(name);
+      setTimeout(() => {
+        if (retired.has(name)) removeSession(name).catch(() => {});
+      }, 2000).unref();
+    }
+  }
 }
 
 export function engineSettings(cacheMiB, localOnly) {
@@ -123,6 +186,7 @@ export class Engine {
   #settings;
   #budget;
   pid;
+  startup;
 
   constructor({ cacheMiB = 96, memoryMiB = 512, localOnly = false, trackers = [], gst = false } = {}) {
     this.#local = localOnly === true;
@@ -143,6 +207,8 @@ export class Engine {
     });
     if (!response.ok) {
       await response.body?.cancel();
+      if (endpoint === '/settings')
+        throw response.status >= 500 ? startupError('loopback', true) : startupError('authentication');
       throw Error('TorrServer returned HTTP ' + response.status);
     }
     const value = await response.text();
@@ -150,24 +216,38 @@ export class Engine {
   }
 
   async #start(signal) {
-    const file = this.#gst ? 'TorrServer-gst-windows-amd64.exe' : 'TorrServer-windows-amd64.exe';
-    const digest = createHash('sha256')
-      .update(await readFile(join(runtime, file)))
-      .digest('hex');
-    if (
-      digest !==
-      (this.#gst
-        ? '608998b91c8e726987ea799d8b943c8c0a2092a83ee7674e5a2484b1a9e2ae82'
-        : 'aaedd084184a25356f2c2b8aaaff411a3106f63919c8ff3203dd4b52a12b3d74')
-    )
-      throw Error('Unexpected engine binary');
+    // A transient worker failure is not a failed source. Retry that same
+    // source once with a fresh Job, credentials, port and the pinned standard
+    // build. Non-native streams can still use the FFmpeg bridge.
+    let recoveredFrom;
+    for (;;) {
+      signal.throwIfAborted();
+      const deadline = AbortSignal.timeout(5000);
+      try {
+        await this.#launch(AbortSignal.any([signal, deadline]));
+        this.startup = { variant: this.#gst ? 'gst' : 'standard', recoveredFrom };
+        return;
+      } catch (error) {
+        signal.throwIfAborted();
+        const failure = startupFailure(error, deadline);
+        if (!failure.retryable || recoveredFrom) throw failure;
+        await this.#release();
+        recoveredFrom = failure.engineReason;
+        this.#gst = false;
+      }
+    }
+  }
+
+  async #launch(signal) {
+    await verifyBinary(this.#gst, signal);
     await cleanupEngines();
     const port = await freePort();
     signal.throwIfAborted();
     this.#origin = 'http://' + loopback + ':' + port;
-    this.#session = process.pid + '-' + randomBytes(16).toString('hex');
-    const cwd = join(sessions, this.#session);
+    const session = process.pid + '-' + randomBytes(16).toString('hex');
+    const cwd = join(sessions, session);
     await mkdir(cwd);
+    this.#session = session;
     const key = randomBytes(32).toString('hex');
     this.#headers = { Authorization: 'Basic ' + Buffer.from('broker:' + key).toString('base64') };
     await writeFile(join(cwd, 'accs.db'), JSON.stringify({ broker: key }), { flag: 'wx', mode: 0o600 });
@@ -197,17 +277,20 @@ export class Engine {
       [String(port), String(this.#budget), this.#local ? 'local' : 'normal', this.#gst ? 'gst' : 'std'],
       { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] },
     ));
-    job.stdin.on('error', () => {});
+    this.#closed = new Promise((resolve) => job.once('close', resolve));
+    job.on('error', () => {}); // late errors after shutdown
+    job.stdin?.on('error', () => {});
+    await once(job, 'spawn');
     job.stdout.once('data', (chunk) => {
       this.pid = Number(chunk.toString().trim());
     });
-    this.#closed = new Promise((resolve) => job.once('close', resolve));
-    job.on('error', () => {}); // status checked below, without exposing paths or credentials
     // The first GStreamer launch unpacks its libraries and builds the registry.
-    for (let attempt = 0; attempt < 175; ++attempt) {
+    for (;;) {
       signal.throwIfAborted();
-      if (!job.pid || job.exitCode !== null)
-        throw Error('TorrServer failed to start. Run tools/install-engine.ps1.');
+      if (job.exitCode !== null || job.signalCode !== null) {
+        if ([2, 3, 4, 5].includes(job.exitCode)) throw startupError('guard');
+        throw startupError('worker-exited', true);
+      }
       try {
         const check = await fetch(this.#origin + '/settings', {
           method: 'POST',
@@ -216,17 +299,16 @@ export class Engine {
           signal,
         });
         await check.body?.cancel();
-        if (check.status !== 401) throw Error('TorrServer did not require administrator authentication');
+        if (check.status !== 401) throw startupError('authentication');
         const active = await this.#request('/settings', { action: 'get' }, signal);
-        if (Object.entries(this.#settings).some(([key, value]) => active[key] !== value))
-          throw Error('TorrServer did not apply the private RAM buffer settings');
+        if (Object.entries(this.#settings).some(([key, value]) => active?.[key] !== value))
+          throw startupError('settings');
         return;
       } catch (error) {
         if (error.cause?.code !== 'ECONNREFUSED') throw error;
       }
       await delay(100, undefined, { signal });
     }
-    throw Error('TorrServer timed out starting');
   }
 
   async open({ hash, torrent }, externalSignal, ready = () => {}) {
@@ -245,6 +327,7 @@ export class Engine {
       } else link = magnet(hash, this.#trackers, this.#local);
       this.#starting = this.#start(signal);
       await this.#starting;
+      signal.throwIfAborted();
       ready();
       let result;
       if (torrent) {
@@ -392,18 +475,24 @@ export class Engine {
 
   async #finish() {
     await this.#starting?.catch(() => {});
+    await this.#release();
+  }
+
+  async #release() {
     if (this.#job) {
       if (this.#hash) {
         await this.#request('/torrents', { action: 'rem', hash: this.#hash }, AbortSignal.timeout(500)).catch(
           () => {},
         );
       }
-      this.#job.stdin.end();
+      this.#job.stdin?.end();
       const kill = setTimeout(() => this.#job.kill(), 1500);
       await this.#closed;
       clearTimeout(kill);
+      this.#job = null;
     }
     this.#headers = null;
-    if (this.#session) await removeSession(this.#session);
+    if (this.#session) await removeSession(this.#session, true);
+    this.#session = null;
   }
 }

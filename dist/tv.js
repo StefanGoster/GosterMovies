@@ -396,6 +396,26 @@
         }
         if (current.matches('.store-year,.store-aisle') && direction === 'down' && focus(shelves[0] || cameras[0])) return;
       }
+      // The full-width filter summary's center is farther from Play than
+      // the checkbox below it. Keep each step in the visible filter rows.
+      if (current.closest('#detailPlayback')) {
+        var expanded = $('playFilters').open, stacked = matchMedia('(max-width:470px)').matches;
+        var filterPath = {
+          detailPlay: {down: 'playFilterToggle'},
+          detailPrepare: {down: 'playFilterToggle'},
+          playQuality: {down: 'playFilterToggle'},
+          playFilterToggle: {up: 'detailPlay', down: expanded ? 'playPicture' : 'prepareBackground'},
+          playPicture: {up: 'playFilterToggle', right: 'playSound', down: stacked ? 'playSound' : 'playEnglish'},
+          playSound: {up: stacked ? 'playPicture' : 'playFilterToggle', left: 'playPicture', down: stacked ? 'playEnglish' : 'playReset'},
+          playEnglish: {up: stacked ? 'playSound' : 'playPicture', right: 'playReset', down: stacked ? 'playReset' : 'prepareBackground'},
+          playReset: {up: stacked ? 'playEnglish' : 'playSound', left: 'playEnglish', down: 'prepareBackground'},
+          prepareBackground: {up: expanded ? (stacked ? 'playReset' : 'playEnglish') : 'playFilterToggle', down: 'notifyReady'},
+          notifyReady: {up: 'prepareBackground'}
+        };
+        var stepTo = filterPath[current.id]?.[direction];
+        if (stepTo && focus($(stepTo))) return;
+        if (current.id === 'notifyReady' && direction === 'down' && focus($('filmDialog').querySelector('.title-trailer'))) return;
+      }
       if (current.matches('#playerDialog input[type=range], #detailPlayback input[type=number]') && (direction === 'left' || direction === 'right') === (current.id === 'playerSeek')) {
         var amount = current.id === 'playerSeek' ? 10 : 1;
         if (direction === 'left' || direction === 'down') current.stepDown(amount);

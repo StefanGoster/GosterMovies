@@ -139,9 +139,47 @@ function matches(media, path) {
 }
 
 function extra(text) {
-  return /\b(?:sample|trailer|extras?|bonus|featurettes?|deleted scenes?|behind the scenes|teaser|preview|recap|interviews|making of|outtakes?|cd *\d+|disc *\d+|part *\d+)\b/.test(
-    words(text),
+  return (
+    /(?:^|[^\p{L}])(?:сэмпл|семпл|трейлер|бонусы?|дополнительные материалы|интервью|отрывок|тизер)(?!\p{L})/iu.test(
+      text,
+    ) ||
+    /\b(?:sample|trailer|extras?|bonus|featurettes?|deleted scenes?|behind the scenes|teaser|preview|recap|interviews|making of|outtakes?|cd *\d+|disc *\d+|part *\d+)\b/.test(
+      words(text),
+    )
   );
+}
+
+// Some bilingual indexes name a release "local title / canonical title (year)"
+// but the file itself only has the local title. Accept the translation only
+// from that paired line on this hash. It is never a global catalogue alias.
+function localTitle(media, text) {
+  for (const line of text.split(/\r?\n/)) {
+    const pair = /^(?:📄\s*)?([\p{Script=Cyrillic}\d .,:!?'-]{2,120})\s+\/\s+([^/]+)$/u.exec(line.trim());
+    if (!pair || !/\p{Script=Cyrillic}/u.test(pair[1]) || !titleMatch(media, pair[2])) continue;
+    return pair[1]
+      .trim()
+      .toLowerCase()
+      .replace(/[\s.,:!?'-]+/g, ' ');
+  }
+}
+
+function pairedFile(media, candidate, path) {
+  if (!candidate.infoHash || conflicting(media, path)) return false;
+  const file = path.split(/[\\/]/).pop();
+  const stem = file.replace(/\.[^.]+$/, '');
+  // A missing year only qualifies with an exact provider filename, canonical
+  // basename, and separate exact title/year evidence on the release.
+  if (media.type === 'movie' && candidate.yearless === file && words(stem) === words(media.title))
+    return true;
+  if (!candidate.localTitle) return false;
+  const name = stem
+    .toLowerCase()
+    .replace(/[\s.,:!?'\[\]()_-]+/g, ' ')
+    .trim();
+  if (!name.startsWith(candidate.localTitle + ' ')) return false;
+  const suffix = name.slice(candidate.localTitle.length + 1);
+  if (media.type === 'movie') return suffix.split(' ')[0] === String(media.year);
+  return episodeTags(file).length === 1 && titleMatch(media, media.title + ' ' + suffix);
 }
 
 function edition(text) {
@@ -162,7 +200,7 @@ export function selectFile(media, candidate, files) {
       path.length > 2048 ||
       !/\.(?:mkv|mp4|m4v|webm|mov|avi|ts|m2ts)$/i.test(path) ||
       extra(path) ||
-      !matches(media, path)
+      (!matches(media, path) && !pairedFile(media, candidate, path))
     )
       return false;
     const cut = edition(path);
@@ -262,6 +300,20 @@ function candidate(media, stream, config, addon, index) {
   // A hash has an independent mandatory file-list check. A direct stream
   // requires an exact release identity up front, in addition to the IMDb request.
   let exact = text.split(/\r?\n/).some((line) => matches(media, line.trim()));
+  if (addon && item.infoHash) {
+    item.localTitle = localTitle(media, text);
+    const file = stream.behaviorHints?.filename;
+    if (
+      media.type === 'movie' &&
+      file &&
+      !/[\\/]/.test(file) &&
+      words(file.replace(/\.[^.]+$/, '')) === words(media.title) &&
+      [stream.title, stream.description].some((v) =>
+        v?.split(/[\n/]/).some((line) => titleMatch(media, line.trim())),
+      )
+    )
+      item.yearless = file;
+  }
   if (addon && item.url) {
     let pathname;
     try {
@@ -278,9 +330,12 @@ function candidate(media, stream, config, addon, index) {
   const tags = words(text);
   if (addon && !quality && /\b(?:360|480|576|720)p\b/.test(tags)) return;
   const disc = /\b(?:remux|blu ?ray|bdremux)\b/.test(tags);
-  const english = /\b(?:eng|english|multi|dual audio)\b/.test(tags);
+  const english = /\b(?:eng|english|multi|dual audio|ruseng|engrus)\b/.test(tags) || /🇬🇧|🇺🇸/.test(text);
+  const indexer = /\brutracker\b/i.test(text) ? 'RuTracker' : /\brutor\b/i.test(text) ? 'RuTor' : null;
   const cut = !addon && typeof stream.cut === 'string' ? words(stream.cut).slice(0, 60) : edition(text);
-  const manual = Boolean((addon || !stream.cut) && cut && cut !== 'theatrical');
+  const manual =
+    Boolean((addon || !stream.cut) && cut && cut !== 'theatrical') ||
+    Boolean(addon && /\b(?:upscaled?|upscaling)\b/.test(tags));
   // The display label never contains third-party release text or endpoint data.
   const provider = addon ? addon.name || 'Source' : 'Host';
   const label = addon
@@ -295,10 +350,15 @@ function candidate(media, stream, config, addon, index) {
     .digest('hex');
   // Only a discovery order. The broker checks actual dimensions, codecs and
   // delivery before playing, including for 4K/remux and English claims.
-  const hintCount = /(?:👤|seeders?:?)\s*(\d{1,8})/i.exec(text);
+  const hintCount = /(?:👤|👥|seeders?:?)\s*(\d{1,8})/i.exec(text);
   const seedHint = hintCount ? Number(hintCount[1]) : null;
   const codecHint = /\b(hevc|h ?265|x265)\b/.test(tags) ? 'hevc' : /\bav1\b/.test(tags) ? 'av1' : null;
-  const hdrHint = /\b(hdr|hdr10|dolby vision|dovi|dv)\b/.test(tags);
+  const dvHint = /\b(dolby vision|dovi|dv)\b/.test(tags);
+  const hdrHint = dvHint || /\b(hdr|hdr10|hlg)\b/.test(tags);
+  const audioHints = [];
+  if (/\b(?:ac ?3|dd|dolby digital)\b/.test(tags)) audioHints.push('ac3');
+  if (/\b(?:e ?ac ?3|ddp|dolby digital plus)\b/.test(tags) || /dd\+/i.test(text)) audioHints.push('eac3');
+  if (/\btrue ?hd\b/.test(tags)) audioHints.push('truehd');
   const transferKey = createHash('sha256')
     .update(
       JSON.stringify([media.imdb, media.season, media.episode, item.infoHash ?? item.url, item.fileName]),
@@ -316,9 +376,13 @@ function candidate(media, stream, config, addon, index) {
     ...item,
     provider,
     providers: [provider],
+    indexer,
+    english,
     seedHint,
     codecHint,
     hdrHint,
+    dvHint,
+    audioHints,
     transferKey,
     label: label.slice(0, 100),
     key,
@@ -332,7 +396,10 @@ function candidate(media, stream, config, addon, index) {
 async function streams(media, addon, signal, report) {
   const url = webURL(addon?.baseUrl);
   if (!publicHTTPS(url) || url.search || (addon.name && typeof addon.name !== 'string')) return [];
-  const video = media.type === 'movie' ? media.imdb : [media.imdb, media.season, media.episode].join(':');
+  const video =
+    media.type === 'movie' || media.season == null
+      ? media.imdb
+      : [media.imdb, media.season, media.episode].join(':');
   url.pathname =
     url.pathname.replace(/(?:\/manifest\.json)?\/?$/, '') + '/stream/' + media.type + '/' + video + '.json';
   const timeout = AbortSignal.timeout(6500);
@@ -364,15 +431,86 @@ async function streams(media, addon, signal, report) {
     return [];
   }
   report.received = list.length;
-  return list.slice(0, 250);
+  return list.slice(0, 500);
 }
 
-export async function discover(media, config = {}, signal, trace = () => {}) {
+// WatchHub offers are external. Never send these through FFmpeg, follow
+// redirects on the PC host, or copy a provider's app intents or subscription links.
+const freeSites = new Map([
+  ['tubitv.com', 'Tubi'],
+  ['www.tubitv.com', 'Tubi'],
+  ['watch.plex.tv', 'Plex'],
+  ['www.cineverse.com', 'Cineverse'],
+  ['streaming.cineverse.com', 'Cineverse'],
+  ['pluto.tv', 'Pluto TV'],
+  ['www.crunchyroll.com', 'Crunchyroll'],
+  ['www.ctv.ca', 'CTV'],
+  ['gem.cbc.ca', 'CBC Gem'],
+  ['www.nfb.ca', 'NFB'],
+  ['www.kanopy.com', 'Kanopy'],
+  ['www.hoopladigital.com', 'Hoopla'],
+  ['www.youtube.com', 'YouTube'],
+  ['www.filmzie.com', 'Filmzie'],
+  ['filmzie.com', 'Filmzie'],
+  ['www.justwatch.com', 'JustWatch TV'],
+  ['therokuchannel.roku.com', 'The Roku Channel'],
+]);
+export async function freeOptions(media, signal) {
+  const report = {};
+  const offers = await streams(media, { baseUrl: 'https://watchhub.strem.io/manifest.json' }, signal, report);
+  if (report.failure) throw Error('Provider unavailable');
+  const accepted = new Map();
+  for (const offer of offers) {
+    if (typeof offer?.title !== 'string' || !/^(?:ADS|FREE)$/i.test(offer.title)) continue;
+    const url = webURL(offer.externalUrl);
+    if (!publicHTTPS(url) || url.port || !freeSites.has(url.hostname)) continue;
+    const name = freeSites.get(url.hostname);
+    if (
+      name === 'YouTube' &&
+      (url.pathname !== '/watch' || !/^[\w-]{11}$/.test(url.searchParams.get('v') || ''))
+    )
+      continue;
+    if (name === 'JustWatch TV' && !/^\/[a-z]{2}\/(?:movie|tv-show)\//.test(url.pathname)) continue;
+    if (!accepted.has(name))
+      accepted.set(name, { name, url: url.href, ads: offer.title.toUpperCase() === 'ADS' });
+  }
+  return { options: [...accepted.values()] };
+}
+
+// Hand-verified, openly available feature/short films with seekable 1080p
+// renditions. These exact mappings do not permit arbitrary remote file URLs.
+const commons = {
+  tt0063350: ['Night of the Living Dead', 1968, '2/24/Night_of_the_Living_Dead_%281968%29.webm'],
+  tt0807840: ['Elephants Dream', 2006, 'a/a2/Elephants_Dream_%282006%29.webm'],
+  tt1254207: ['Big Buck Bunny', 2008, 'c/c0/Big_Buck_Bunny_4K.webm'],
+};
+function commonsSource(media) {
+  const film = commons[media.imdb];
+  if (!film || media.type !== 'movie' || media.year !== film[1] || words(media.title) !== words(film[0]))
+    return;
+  const url =
+    'https://upload.wikimedia.org/wikipedia/commons/transcoded/' +
+    film[2] +
+    '/' +
+    film[2].split('/').pop() +
+    '.1080p.vp9.webm';
+  const row = candidate(media, { id: media.id, url, label: 'Wikimedia Commons · 1080p' }, {}, null, 0);
+  return { ...row, provider: 'Commons', providers: ['Commons'], score: 65, codecHint: 'vp9' };
+}
+
+export async function discover(media, config = {}, signal, trace = () => {}, onBatch) {
   signal?.throwIfAborted();
   const addons = Array.isArray(config.addons) ? config.addons.slice(0, 8) : [];
   const local = Array.isArray(config.sources) ? config.sources : [];
-  const groups = await Promise.all(
-    addons.map(async (addon) => {
+  const groups = [];
+  const host = local.map((s, i) => candidate(media, s, config, null, i)).filter(Boolean);
+  if (config.commons === true) {
+    const film = commonsSource(media);
+    if (film) host.push(film);
+  }
+  if (onBatch && host.length) onBatch(() => merge(host, groups));
+  await Promise.all(
+    addons.map(async (addon, group) => {
       const start = Date.now();
       const report = { provider: String(addon?.name || 'Provider').slice(0, 35) };
       const rows = await streams(media, addon, signal, report).catch((e) => {
@@ -392,22 +530,37 @@ export async function discover(media, config = {}, signal, trace = () => {}) {
         accepted: normalized.length,
         rejected: rows.length - normalized.length,
       });
-      return normalized;
+      groups[group] = normalized;
+      if (normalized.length && onBatch && !signal?.aborted) onBatch(() => merge(host, groups));
     }),
   );
   signal?.throwIfAborted();
+  return merge(host, groups);
+}
+
+function merge(host, groups) {
   const found = new Map();
-  for (const row of [...local.map((s, i) => candidate(media, s, config, null, i)), ...groups.flat()]) {
+  for (const row of [...host, ...groups.flat()]) {
     if (!row) continue;
     const existing = found.get(row.transferKey);
     if (!existing) {
-      found.set(row.transferKey, row);
+      found.set(row.transferKey, { ...row, providers: [...row.providers] });
       continue;
     }
     if (!existing.providers.includes(row.provider)) existing.providers.push(row.provider);
+    existing.indexer ||= row.indexer;
+    existing.localTitle ||= row.localTitle;
+    existing.yearless ||= row.yearless;
+    existing.english ||= row.english;
+    existing.hdrHint ||= row.hdrHint;
+    existing.dvHint ||= row.dvHint;
+    existing.audioHints = [...new Set([...existing.audioHints, ...row.audioHints])];
+    existing.manual ||= row.manual;
     if (existing.cut !== row.cut && row.cut) existing.manual = true;
     existing.score = Math.max(existing.score, row.score);
     if (row.seedHint != null) existing.seedHint = Math.max(existing.seedHint || 0, row.seedHint);
   }
-  return [...found.values()].sort((a, b) => Number(a.manual) - Number(b.manual) || b.score - a.score);
+  const rows = [...found.values()];
+  for (const row of rows) if (row.indexer) row.label += ' · ' + row.indexer;
+  return rows.sort((a, b) => Number(a.manual) - Number(b.manual) || b.score - a.score);
 }

@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, statSync, watch } from 'node:fs';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Engine, cleanupEngines, engineSettings } from '../server/engine.mjs';
 import { seed, sample } from './seed.mjs';
@@ -42,6 +46,121 @@ test('strict memory limits, no automatic file saving or unsafe URL input', async
     }),
   );
   await assert.rejects(new Engine({ trackers: ['file:///local'] }).open({ hash: 'a'.repeat(40) }));
+});
+
+test('missing and untrusted builds give distinct startup errors without running a replacement', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'gm-engine-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = join(folder, 'server', 'engine.mjs');
+  await mkdir(join(folder, 'server'));
+  await mkdir(join(folder, '.runtime'));
+  await copyFile(join(root, 'server', 'engine.mjs'), file);
+  const { Engine: Isolated } = await import(pathToFileURL(file));
+  const open = () => new Isolated({ gst: true, localOnly: true }).open({ torrent: Buffer.alloc(1) });
+  await assert.rejects(open(), { code: 'ENGINE', engineReason: 'missing-binary', retryable: false });
+  await writeFile(join(folder, '.runtime', 'TorrServer-gst-windows-amd64.exe'), 'fixture');
+  await assert.rejects(open(), { code: 'ENGINE', engineReason: 'integrity', retryable: false });
+});
+
+test('lost startup connection gets one fresh engine and plays the same source', pc, async (t) => {
+  const torrent = await seed({ 'movie.mp4': Buffer.alloc(mib, 7) });
+  const engine = new Engine({ gst: native, localOnly: true });
+  const real = globalThis.fetch;
+  const credentials = new Set();
+  let ready = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/settings') && options.headers?.Authorization) {
+      credentials.add(options.headers.Authorization);
+      if (credentials.size === 1) throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+    }
+    return real(url, options);
+  });
+  try {
+    await engine.open(torrent, undefined, () => ready++);
+    assert.deepEqual(engine.startup, { variant: 'standard', recoveredFrom: 'loopback' });
+    assert.equal(ready, 1);
+    assert.equal(credentials.size, 2);
+    assert.equal(directories().length, 1);
+    const { url, headers } = engine.stream(1);
+    const response = await fetch(url, {
+      headers: { ...headers, Range: 'bytes=0-65535' },
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.status, 206);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.alloc(65536, 7));
+  } finally {
+    await engine.stop();
+    torrent.close();
+  }
+  assert.ok(terminated(engine.pid));
+  assert.deepEqual(directories(), []);
+});
+
+test(
+  'startup recovery remains bounded and cannot override authentication, settings or Stop',
+  pc,
+  async (t) => {
+    const real = globalThis.fetch;
+    const controller = new AbortController();
+    let count, reason;
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      if (url.endsWith('/settings') && options.headers?.Authorization) {
+        count++;
+        if (reason === 'settings') return Response.json({ UseDisk: true });
+        if (reason === 'authentication') return new Response(null, { status: 401 });
+        if (reason === 'cancel') controller.abort();
+        return new Response(null, { status: 503 });
+      }
+      return real(url, options);
+    });
+    for (reason of ['loopback', 'authentication', 'settings', 'cancel']) {
+      count = 0;
+      const engine = new Engine({ localOnly: true });
+      await assert.rejects(
+        engine.open({ torrent: Buffer.alloc(1) }, controller.signal),
+        reason === 'cancel'
+          ? { name: 'AbortError' }
+          : { code: 'ENGINE', engineReason: reason, retryable: reason === 'loopback' },
+      );
+      assert.equal(count, reason === 'loopback' ? 2 : 1);
+      assert.ok(terminated(engine.pid));
+      assert.deepEqual(directories(), []);
+    }
+  },
+);
+
+test('a locked retired session cannot block the next launch or erase a live session', pc, async () => {
+  const torrent = await seed({ 'movie.mp4': Buffer.alloc(mib, 7) });
+  const first = new Engine({ localOnly: true });
+  const next = new Engine({ localOnly: true });
+  let lock;
+  try {
+    await first.open(torrent);
+    const [folder] = directories();
+    // A Windows process holds a handle to its working directory until exit.
+    lock = spawn(process.execPath, ['-e', 'process.stdin.resume(); process.stdout.write("ready")'], {
+      cwd: join(sessions, folder),
+      windowsHide: true,
+    });
+    await once(lock.stdout, 'data');
+    await first.stop();
+    assert.ok(terminated(first.pid));
+    await next.open(torrent);
+    const closed = once(lock, 'close');
+    lock.stdin.end();
+    await closed;
+    lock = null;
+    await cleanupEngines();
+    assert.equal(directories().length, 1);
+    assert.ok(!directories().includes(folder));
+    assert.equal((await next.status()).pid, next.pid);
+  } finally {
+    lock?.stdin.end();
+    await first.stop();
+    await next.stop();
+    torrent.close();
+  }
+  assert.deepEqual(directories(), []);
 });
 
 test('hash-only magnet resolves files by real BEP 9 metadata exchange before reading media', pc, async () => {

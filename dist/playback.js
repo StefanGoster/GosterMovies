@@ -14,6 +14,8 @@
     status = $('playerStatus');
   const season = $('playSeason'),
     episode = $('playEpisode');
+  const automaticFilters = { quality: 'auto', picture: 'auto', sound: 'auto', englishOnly: false };
+  const formats = { quality: $('playQuality'), picture: $('playPicture'), sound: $('playSound') };
   const clock = (time) => {
     const s = Math.max(0, Math.floor(time || 0));
     const pad = (n) => String(n).padStart(2, '0');
@@ -24,8 +26,94 @@
   const describe = (parts) => parts.filter(Boolean).join(' · ');
   const sameEpisode = (a, b) => a.season == null || (a.season === b.season && a.episode === b.episode);
   const recent = new Map();
-  let repaint, detailMovie, editedEpisode, library, current, hideTimer;
+  let repaint, detailMovie, editedEpisode, library, current, hideTimer, free;
   let cleanup = Promise.resolve();
+
+  const notify = $('notifyReady');
+  const notifyKey = 'gostermovies:notify-ready:v1';
+  const optedIn = () => notify.checked && window.Notification?.permission === 'granted';
+  let readyAlert;
+
+  function closeAlert() {
+    if (!readyAlert) return;
+    readyAlert.onclick = null;
+    readyAlert.close();
+    readyAlert = null;
+  }
+
+  function initAlerts() {
+    const hint = $('notifyHint');
+    if (!window.isSecureContext || !window.Notification?.requestPermission) {
+      notify.disabled = true;
+      hint.textContent = 'Unavailable in this browser.';
+      return;
+    }
+    function sync() {
+      let saved = false;
+      try {
+        saved = localStorage.getItem(notifyKey) === 'yes';
+      } catch {}
+      notify.checked = saved && Notification.permission === 'granted';
+      hint.textContent =
+        Notification.permission === 'denied'
+          ? 'Blocked in browser site settings.'
+          : 'Keep this tab open. Play waits while you’re away.';
+      if (!notify.checked) closeAlert();
+    }
+    sync();
+    window.addEventListener('storage', (event) => {
+      if (event.key === notifyKey || !event.key) sync();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        closeAlert();
+        if (Notification.permission !== 'granted') sync();
+      }
+    });
+    notify.onchange = async () => {
+      if (notify.checked && Notification.permission === 'default') {
+        // A gamepad press may not count as browser permission activation.
+        if (!navigator.userActivation?.isActive) {
+          notify.checked = false;
+          hint.textContent = 'Click or press Space here once to allow notifications.';
+          return;
+        }
+        try {
+          await Notification.requestPermission();
+        } catch {}
+      }
+      notify.checked = optedIn();
+      try {
+        localStorage.setItem(notifyKey, notify.checked ? 'yes' : 'no');
+      } catch {}
+      hint.textContent =
+        Notification.permission === 'granted'
+          ? 'Keep this tab open. Play waits while you’re away.'
+          : 'Allow notifications in browser site settings to use alerts.';
+      if (!notify.checked) closeAlert();
+    };
+  }
+
+  function showReady(body) {
+    if (!optedIn() || !document.hidden) return;
+    closeAlert();
+    try {
+      // Never expose a title, session token or watch position on the desktop.
+      const alert = new Notification('GosterMovies', {
+        body,
+        tag: 'gostermovies-ready',
+        icon: '/brand-mark.svg',
+      });
+      readyAlert = alert;
+      alert.onclick = () => {
+        if (readyAlert !== alert) return;
+        window.focus();
+        closeAlert();
+      };
+    } catch {
+      $('notifyHint').textContent = 'The browser could not display notifications.';
+    }
+  }
 
   async function refresh() {
     try {
@@ -43,11 +131,46 @@
     }
   }
 
+  function filters() {
+    return {
+      quality: formats.quality.value,
+      picture: formats.picture.value,
+      sound: formats.sound.value,
+      englishOnly: $('playEnglish').checked,
+    };
+  }
+
+  function filterLabel(request) {
+    const parts = [];
+    for (const [name, select] of Object.entries(formats)) {
+      if (request[name] === 'auto') continue;
+      parts.push([...select.options].find((option) => option.value === request[name])?.text);
+    }
+    if (request.englishOnly) parts.push('English only');
+    return describe(parts);
+  }
+
+  function summarizeFilters() {
+    const active = filterLabel(filters());
+    $('playFilterSummary').textContent = active || 'Auto';
+    $('playFilters').classList.toggle('filtered', Boolean(active));
+  }
+
+  function resetFilters() {
+    for (const select of Object.values(formats)) select.value = 'auto';
+    $('playEnglish').checked = false;
+    summarizeFilters();
+  }
+
   function details(movie, refreshOnly = false) {
     const series = movie.type === 'series';
     $('detailPrepare').textContent = series ? 'Prepare episode' : 'Prepare movie';
     const saved = recent.get(movie.id);
-    if (!refreshOnly) editedEpisode = false;
+    if (!refreshOnly) {
+      editedEpisode = false;
+      resetFilters();
+      $('playFilters').open = false;
+    }
     if (!editedEpisode) {
       detailMovie = movie;
       season.value = saved?.season ?? 1;
@@ -84,9 +207,13 @@
   async function capabilities() {
     // Chrome caps downlink estimates. The PC broker checks actual source throughput.
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    // Recheck at each Play. Moving to another screen or changing Windows
+    // HDR can change the output even though the decoder stays the same.
+    const hdrDisplay = matchMedia('(video-dynamic-range: standard)').matches
+      ? matchMedia('(video-dynamic-range: high)').matches
+      : matchMedia('(dynamic-range: high)').matches;
     const caps = {
-      hdr: matchMedia('(dynamic-range: high)').matches,
-      uhd: false,
+      hdrDisplay,
       mbps: local ? null : navigator.connection?.downlink || null,
     };
     const codecs = {
@@ -96,25 +223,99 @@
       av1: 'av01.0.13M.08',
       vp9: 'vp09.00.51.08',
     };
-    const uhd = await Promise.all(
-      Object.entries(codecs).map(async ([name, codec]) => {
-        const contentType = 'video/mp4; codecs="' + codec + '"';
-        caps[name] = Boolean(
-          window.MediaSource?.isTypeSupported(contentType) || video.canPlayType(contentType),
-        );
-        if (!caps[name] || !navigator.mediaCapabilities?.decodingInfo) return false;
-        try {
-          const info = await navigator.mediaCapabilities.decodingInfo({
-            type: 'media-source',
-            video: { contentType, width: 3840, height: 2160, bitrate: 45000000, framerate: 24 },
+    const mime = (kind, codec) => kind + '/mp4; codecs="' + codec + '"';
+    for (const [name, codec] of Object.entries(codecs)) {
+      const contentType = mime('video', codec);
+      caps[name] = Boolean(
+        window.MediaSource?.isTypeSupported(contentType) || video.canPlayType(contentType),
+      );
+    }
+    const uhd = { width: 3840, height: 2160, bitrate: 45000000, framerate: 24 };
+    let timer;
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(resolve, 1200, null);
+    });
+    async function smooth(type, kind, codec, format, required = {}) {
+      try {
+        const contentType = mime(kind, codec);
+        const available =
+          type === 'file'
+            ? video.canPlayType(contentType) === 'probably'
+            : window.MediaSource?.isTypeSupported(contentType);
+        if (!available) return false;
+        const track = { contentType, ...format };
+        // Older engines can silently ignore unknown dictionary fields and
+        // return success for plain HEVC. Verify HDR and channel fields were read.
+        const unread = new Set(Object.keys(required));
+        for (const key of unread) {
+          Object.defineProperty(track, key, {
+            enumerable: true,
+            get() {
+              unread.delete(key);
+              return required[key];
+            },
           });
-          return info.supported && info.smooth;
-        } catch (_) {
-          return false;
         }
-      }),
-    );
-    caps.uhdCodecs = Object.keys(codecs).filter((_, i) => uhd[i]);
+        const info = await Promise.race([
+          navigator.mediaCapabilities.decodingInfo({ type, [kind]: track }),
+          deadline,
+        ]);
+        return !unread.size && Boolean(info?.supported && info.smooth);
+      } catch (_) {
+        return false;
+      }
+    }
+    async function supported(profiles, check) {
+      const entries = Array.isArray(profiles) ? profiles.map((p) => [p, p]) : Object.entries(profiles);
+      const results = await Promise.all(
+        entries.map(async ([name, codec]) => ((await check(codec)) ? name : null)),
+      );
+      return results.filter(Boolean);
+    }
+    function hdrProfiles(transferFunction) {
+      if (!hdrDisplay) return [];
+      const pq = transferFunction === 'pq';
+      const transfer = pq ? '16' : '18';
+      const hdr = { colorGamut: 'rec2020', transferFunction, ...(pq && { hdrMetadataType: 'smpteSt2086' }) };
+      // Include transfer and primaries in the AV1/VP9 codec strings. The
+      // shortened form defaults to SDR even with an HDR configuration.
+      return supported(
+        {
+          hevc10: codecs.hevc10,
+          av1: 'av01.0.13M.10.0.110.09.' + transfer + '.09.0',
+          vp9: 'vp09.02.51.10.01.09.' + transfer + '.09.00',
+        },
+        async (codec) =>
+          (await smooth('file', 'video', codec, uhd, hdr)) &&
+          smooth('media-source', 'video', codec, uhd, hdr),
+      );
+    }
+    // Direct MP4 only. A codec query cannot establish Atmos passthrough or
+    // how many speakers the operating system is driving.
+    const surround = { channels: '6', samplerate: 48000 };
+    const vision = ['dvhe.05.06', 'dvh1.05.06', 'dvhe.08.06', 'dvh1.08.06'];
+    const [uhdCodecs, pq, hlg, dv, ac3, eac3] = await Promise.all([
+      supported(codecs, (codec) => smooth('media-source', 'video', codec, uhd)),
+      hdrProfiles('pq'),
+      hdrProfiles('hlg'),
+      hdrDisplay
+        ? supported(vision, (codec) =>
+            smooth('file', 'video', codec, uhd, {
+              colorGamut: 'rec2020',
+              transferFunction: 'pq',
+              hdrMetadataType: 'smpteSt2094-10',
+            }),
+          )
+        : [],
+      smooth('file', 'audio', 'ac-3', { bitrate: 640000 }, surround),
+      smooth('file', 'audio', 'ec-3', { bitrate: 768000 }, surround),
+    ]);
+    clearTimeout(timer);
+    caps.ac3 = ac3;
+    caps.eac3 = eac3;
+    caps.hdrCodecs = { pq, hlg, dv };
+    caps.hdr = Boolean(pq.length || hlg.length || dv.length);
+    caps.uhdCodecs = uhdCodecs;
     caps.uhd = caps.uhdCodecs.length > 0;
     return caps;
   }
@@ -150,6 +351,8 @@
 
   function confirmation(visible) {
     $('playerApproximate').hidden = true;
+    $('playerReset').hidden = true;
+    if (free) free.hidden = true;
     dialog.classList.toggle('confirming', visible);
     dialog.querySelector('.player-controls').inert = visible;
   }
@@ -167,7 +370,8 @@
   function sourceList(state) {
     source.replaceChildren();
     if (!state.sources.length) return;
-    source.add(new Option('Automatic', ''));
+    const automatic = new Option('Automatic', '');
+    source.add(automatic);
     const active = state.session;
     for (const item of state.sources) {
       const selected = active?.key === item.key;
@@ -185,11 +389,14 @@
         selected ? 'Checked' : item.status || (item.manual ? 'Choose manually' : 'Unchecked'),
         when,
       ]);
-      source.add(new Option(name, item.key));
+      // A release selected by the broker is still Auto. Keep the chosen
+      // release visible and the next controller step on a different one.
+      if (selected && !state.manual) automatic.text = 'Automatic · ' + name;
+      else source.add(new Option(name, item.key));
     }
-    source.value = active?.key || '';
+    source.value = state.manual && active ? active.key : '';
     source.title = source.selectedOptions[0]?.text || '';
-    source.parentElement.hidden = source.length < 2;
+    source.parentElement.hidden = !source.length;
   }
 
   function mediaURL(value) {
@@ -263,11 +470,29 @@
     }
   }
   let preparing;
-  function leavePreparation() {
+  function leavePreparation(cancel = true) {
     if (!preparing) return;
     clearInterval(preparing.timer);
-    if (!preparing.background) api('cancel', { request: preparing.request }).catch(() => {});
+    clearTimeout(preparing.watch);
+    if (cancel && !preparing.background) api('cancel', { request: preparing.request }).catch(() => {});
     preparing = null;
+  }
+  async function watchPreparation(entry) {
+    if (preparing !== entry || !optedIn()) return;
+    try {
+      const { job } = await api('cache', null, AbortSignal.timeout(8000));
+      if (preparing !== entry) return;
+      if (job?.request !== entry.request || job.status !== 'working') {
+        leavePreparation(false);
+        if (job?.request === entry.request && job.status === 'ready')
+          showReady('Preparation complete. Return to GosterMovies to watch.');
+        return;
+      }
+    } catch {
+      // The host may be briefly unavailable during a reconnect.
+    }
+    if (preparing === entry && Date.now() < entry.until)
+      entry.watch = setTimeout(() => watchPreparation(entry), 3500);
   }
   function monitor(state) {
     let polling = false;
@@ -276,9 +501,8 @@
       polling = true;
       try {
         const task = await api('activity', null, state.controller.signal);
-        if (current === state && !state.session && task.stage)
-          status.textContent =
-            (task.n ? 'Source ' + task.n + ' of ' + task.limit + ' · ' : '') + task.stage + '…';
+        if (current === state && state.opening && task.stage)
+          status.textContent = describe([task.n && 'Source ' + task.n, task.stage]) + '…';
       } catch {
       } finally {
         polling = false;
@@ -296,6 +520,8 @@
         }
         const result = await api('heartbeat', body);
         if (current?.session === session && current.ready) {
+          if (current.sustained) current.renewed = false;
+          if (session.failures && !session.conflict) notice('');
           const t = result.buffer;
           $('playerBuffer').textContent = describe([
             Math.floor(secondsAhead()) + 's buffered',
@@ -315,19 +541,16 @@
           session.conflict = true;
           notice('Another device has newer progress. Your position here won’t replace it.');
         } else if (++session.failures >= 2) {
-          if (current.renewed) recover(current, 'The playback session expired.');
-          else
-            start(
-              current.request,
-              { key: session.key, audio: session.selectedAudio, exclude: current.exclude },
-              true,
-            );
+          if (current.renewed) fail(current, 'The PC connection was lost. Please reconnect and retry.');
+          else start(current.request, { recover: true, renew: true });
         } else notice('Connection interrupted. Retrying…');
       });
     return session.pending;
   }
 
   function release(state, replacing = false, leaving = false) {
+    closeAlert();
+    if (dialog.open) $('padChoices')?.close();
     clearTimeout(state.timeout);
     clearInterval(state.poll);
     state.controller.abort();
@@ -369,49 +592,53 @@
     else release(old).then(refresh);
   }
 
+  function retry(state, message) {
+    status.textContent = message;
+    if (free) free.hidden = false;
+    $('playerKeep').hidden = true;
+    const filtered = Boolean(filterLabel(state.request));
+    $('playerReset').hidden = !filtered;
+    $('playerReset').onclick = () => {
+      resetFilters();
+      start({ ...state.request, ...automaticFilters });
+    };
+    $('playerRetry').textContent = state.request.preparing
+      ? 'Retry preparation'
+      : filtered
+        ? 'Retry with filters'
+        : 'Retry automatically';
+    $('playerRetry').hidden = false;
+    $('playerRetry').onclick = () => start(state.request);
+    $('playerRetry').focus();
+  }
+
   function fail(state, message) {
     if (state !== current) return;
     release(state);
     state.session = null;
     state.ready = false;
     sourceList(state);
-    status.textContent = message;
     controls(false);
-    $('playerKeep').hidden = true;
-    $('playerRetry').textContent = 'Try again';
-    $('playerRetry').hidden = false;
-    $('playerRetry').onclick = () => start(state.request);
-    $('playerRetry').focus();
+    retry(state, message);
   }
 
-  function recover(state, message) {
+  function recover(state, code) {
     if (state !== current || !state.session) return;
     if (state.recovering) return;
     state.recovering = true;
-    const code = /stall/i.test(message)
-      ? 'STALL'
-      : /decode|browser/i.test(message)
-        ? 'DECODE'
-        : /quality/i.test(message)
-          ? 'QUALITY'
-          : 'LOAD';
     const event = report(state, 'failure', code);
     state.session.pending = Promise.all([state.session.pending, event]);
-    if (state.session.remaining <= 0 && !state.sustained) return fail(state, message);
-    if (state.session.transport === 'native' && !state.bridge) {
+    // The host owns the deadline, exclusions and retry count. A stale
+    // dropdown cannot tell us what remains after a fresh provider lookup.
+    if (state.session.transport === 'native' && !state.bridge && code !== 'QUALITY') {
       return start(state.request, {
         key: state.session.key,
         audio: state.session.selectedAudio,
         bridge: true,
         recover: true,
-        exclude: state.exclude,
       });
     }
-    const exclude = [...state.exclude, state.session.key];
-
-    const remaining = state.sources.filter((item) => !item.manual && !exclude.includes(item.key));
-    if (!remaining.length) return fail(state, message);
-    start(state.request, { exclude, recover: true });
+    start(state.request, { recover: true });
   }
 
   // A seek or a paused video never creates progress. Record only time actually played.
@@ -442,7 +669,7 @@
         actual !== dimensions(session.width, session.height) ||
         (state.request.quality !== 'auto' && state.request.quality !== actual)
       ) {
-        recover(state, 'The decoded video doesn’t meet your quality setting.');
+        recover(state, 'QUALITY');
       }
     };
     on('loadedmetadata', check);
@@ -480,7 +707,7 @@
       if (state.first && !video.seeking) report(state, 'stall');
       status.textContent = 'Buffering…';
       clearTimeout(state.timeout);
-      state.timeout = setTimeout(() => recover(state, 'The stream stalled. Choose another source.'), 25000);
+      state.timeout = setTimeout(() => recover(state, 'STALL'), 25000);
     });
     on('playing', () => {
       clearTimeout(state.timeout);
@@ -504,7 +731,7 @@
       stop();
       dialog.close();
     });
-    on('error', () => recover(state, 'This browser couldn’t play that source.'));
+    on('error', () => recover(state, 'DECODE'));
     // MSE can lose the playback clock while reporting a full buffer and no
     // waiting event. Do not restart on a deliberate pause or a hidden tab.
     let tick = performance.now(),
@@ -516,7 +743,7 @@
         tick = now;
         lastFrame = frames;
       } else if (now - tick > 16000 && now - state.started > 20000) {
-        recover(state, secondsAhead() > 4 ? 'The browser decoder stopped.' : 'The stream stalled.');
+        recover(state, secondsAhead() > 4 ? 'DECODE' : 'STALL');
       }
     }, 1500);
     session.timer = setInterval(() => {
@@ -533,20 +760,35 @@
     const state = current;
     if (!state?.ready || dialog.classList.contains('confirming')) return;
     if (!video.paused) return video.pause();
+    state.held = false;
+    closeAlert();
     try {
       await video.play();
     } catch (error) {
       if (current !== state || error.name === 'AbortError') return;
       if (error.name === 'NotAllowedError') {
         clearTimeout(state.timeout);
-        state.timeout = setTimeout(
-          () => fail(state, 'The player timed out. Press Try again to reconnect.'),
-          120000,
-        );
+        state.timeout = setTimeout(() => fail(state, 'The player timed out. Retry to reconnect.'), 120000);
         status.textContent = 'Press Play to start.';
         $('playerToggle').focus();
-      } else recover(state, 'The video couldn’t start. Try another source.');
+      } else recover(state, 'LOAD');
     }
+  }
+
+  // A loaded manifest alone does not prove that a movie is playable.
+  function waitForPicture(signal) {
+    return new Promise((resolve, reject) => {
+      const check = () => {
+        if (video.seeking || video.readyState < 3 || !video.videoWidth) return;
+        video.removeEventListener('canplay', check);
+        video.removeEventListener('seeked', check);
+        resolve();
+      };
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      video.addEventListener('canplay', check, { signal });
+      video.addEventListener('seeked', check, { signal });
+      check();
+    });
   }
 
   async function attach(state, shaka) {
@@ -555,11 +797,11 @@
     const check = () => state.controller.signal.throwIfAborted();
     player.addEventListener('error', (event) => {
       if (state === current && event.detail.severity === shaka.util.Error.Severity.CRITICAL) {
-        recover(state, 'Playback failed. Choose another source.');
+        recover(state, 'LOAD');
       }
     });
     status.textContent = 'Buffering…';
-    state.timeout = setTimeout(() => recover(state, 'The stream didn’t start in time.'), 35000);
+    state.timeout = setTimeout(() => recover(state, 'LOAD'), 35000);
     const retryParameters = { maxAttempts: 2, timeout: 18000, stallTimeout: 9000 };
     player.configure({
       abr: { enabled: false },
@@ -576,7 +818,10 @@
     await player.attach(video, false);
     check();
     track(state);
+    video.preload = optedIn() ? 'auto' : 'metadata';
     await player.load(mediaURL(session.url), session.position || 0, session.mime);
+    check();
+    if (optedIn()) await waitForPicture(state.controller.signal);
     check();
     report(state, 'loaded');
     sourceList(state);
@@ -594,6 +839,8 @@
     $('playerInfo').textContent = describe([
       episodeLabel(state.request),
       session.videoCodec?.toUpperCase(),
+      session.dynamicRange && session.dynamicRange !== 'SDR' && session.dynamicRange,
+      session.audioOutput,
       session.cut,
     ]);
     $('playerResolution').textContent = dimensions(session.width, session.height) === '4k' ? '4K' : '1080p';
@@ -601,10 +848,22 @@
     controls(true);
     timeline();
     $('playerToggle').focus();
+    if (state.held || (optedIn() && document.hidden)) {
+      state.held = true;
+      clearTimeout(state.timeout);
+      state.timeout = setTimeout(
+        () => fail(state, 'Paused for five minutes. Start again to resume.'),
+        300000,
+      );
+      status.textContent = 'Ready. Press Play to start.';
+      syncToggle();
+      showReady('Ready to watch. Return and press Play to start.');
+      return;
+    }
     await toggle();
   }
 
-  async function start(request, choice = {}, renewed = false) {
+  async function start(request, { manual, ...choice } = {}) {
     const old = current;
     const previous = old?.session?.session;
     if (previous && old.bridge && old.session.key === choice.key) choice.bridge = true;
@@ -614,13 +873,14 @@
       request,
       controller: new AbortController(),
       sources: old?.sources || [],
-      exclude: choice.exclude || [],
+      manual: manual ?? (choice.key && old?.manual),
       bridge: choice.bridge,
       language: old?.language,
-      renewed: renewed || old?.renewed,
+      renewed: choice.renew || (choice.recover && old?.renewed),
+      held: previous && old.held,
     };
     current = state;
-    if (previous && !renewed && choice.audio !== undefined && choice.audio !== old.session.selectedAudio) {
+    if (previous && choice.audio !== undefined && choice.audio !== old.session.selectedAudio) {
       state.language = old.session.audio.find((item) => item.id === choice.audio)?.language;
     }
     if (state.language && choice.audio === undefined) choice.language = state.language;
@@ -633,17 +893,21 @@
     const signal = state.controller.signal;
     if (old) release(old, true);
     if (!dialog.open) dialog.showModal();
-    status.textContent = state.bridge
-      ? 'Retrying with FFmpeg…'
-      : state.exclude.length
-        ? 'Trying another source…'
-        : 'Checking sources…';
+    status.textContent = choice.renew
+      ? 'Reconnecting to the PC…'
+      : state.bridge
+        ? 'Retrying with FFmpeg…'
+        : choice.recover
+          ? 'Trying another source…'
+          : 'Checking sources…';
     $('playerBuffer').textContent = '';
     quality.value = request.quality;
     source.replaceChildren();
+    const activeFilters = filterLabel(request);
     $('playerInfo').textContent = describe([
+      request.preparing && 'Preparing',
       episodeLabel(request),
-      request.quality === 'auto' ? 'Auto · 1080p or better' : request.quality.toUpperCase(),
+      activeFilters ? 'Filters · ' + activeFilters : 'Auto · 1080p or better',
     ]);
     controls(false, true);
     $('playerStop').focus();
@@ -654,28 +918,31 @@
       state.opening = true;
       monitor(state);
       const session = await api(
-        choice.preparing ? 'prepare' : 'play',
+        request.preparing ? 'prepare' : 'play',
         { ...body, ...choice, position, previous },
         signal,
       );
       state.opening = false;
       clearInterval(state.poll);
       if (signal.aborted) return api('stop', { session: session.session }).catch(() => {});
-      if (choice.preparing) {
+      if (request.preparing) {
         current = null;
         dialog.close();
         leavePreparation();
-        preparing = { ...session, request: state.id };
+        preparing = { ...session, request: state.id, until: Date.now() + 4 * 3600000 };
+        watchPreparation(preparing);
         if (!session.background)
           preparing.timer = setInterval(() => {
-            api('heartbeat', { session: session.session }).catch(() => {
-              if (preparing?.session === session.session) leavePreparation();
+            api('heartbeat', { session: session.session }).catch((error) => {
+              if (preparing?.session !== session.session) return;
+              if (!optedIn()) leavePreparation();
+              else if (error.status === 422) clearInterval(preparing.timer);
             });
           }, 12000);
         window.gmSettings.open();
         return;
       }
-      state.exclude = session.excluded || [];
+      if (session.key !== choice.key) state.bridge = state.manual = false;
       state.sources = session.sources || state.sources;
       state.session = Object.assign(session, { pending: Promise.resolve(), failures: 0, frames: [] });
       await attach(state, shaka);
@@ -683,7 +950,7 @@
       state.opening = false;
       if (previous && !state.session) api('stop', { session: previous }).catch(() => {});
       if (state !== current || signal.aborted) return;
-      if (state.session) return recover(state, 'The player could not load this source. Try another.');
+      if (state.session) return recover(state, 'LOAD');
       if (error.sources) state.sources = error.sources;
 
       fail(state, error.message || 'Couldn’t reach the PC. Check the host and retry.');
@@ -696,24 +963,27 @@
 
   function play(movie, custom = false, prepare = false) {
     if (dialog.open) return;
+    closeAlert();
+    leavePreparation();
     const saved = recent.get(movie.id);
     const request = {
       id: movie.id,
       type: movie.type || 'movie',
       year: movie.year,
-      quality: custom ? $('playQuality').value : 'auto',
+      ...(custom ? filters() : automaticFilters),
     };
     if (movie.type === 'series') {
       request.season = custom ? +season.value : (saved?.season ?? 1);
       request.episode = custom ? +episode.value : saved?.episode || 1;
     }
     $('playerTitle').textContent = movie.title;
-    start(request, prepare ? { preparing: true, background: $('prepareBackground').checked } : {});
+    if (prepare) Object.assign(request, { preparing: true, background: $('prepareBackground').checked });
+    start(request);
   }
 
   function chooseSource() {
     const key = source.value || undefined;
-    start(current.request, { key });
+    start(current.request, { key, manual: Boolean(key) });
   }
   function askTimeline(state, key) {
     const label = state.sources.find((item) => item.key === key)?.label || 'This source';
@@ -726,10 +996,8 @@
     $('playerKeep').textContent = 'Keep my place';
     $('playerKeep').onclick = () => {
       confirmation(false);
-      $('playerRetry').hidden = $('playerKeep').hidden = true;
-      status.textContent = 'Choose another source or close the player.';
       source.value = '';
-      source.focus();
+      retry(state, 'Your position is saved. Retry to check for a matching version.');
     };
     $('playerKeep').focus();
   }
@@ -764,11 +1032,23 @@
 
   function init(callback) {
     repaint = callback;
+    initAlerts();
+    for (const field of [...Object.values(formats), $('playEnglish')]) field.onchange = summarizeFilters;
+    $('playReset').onclick = resetFilters;
+    free = window.GosterTitleExtras?.freeButton(
+      () => current && { ...current.request, title: $('playerTitle').textContent },
+      'button secondary',
+    );
+    if (free) {
+      free.hidden = true;
+      dialog.querySelector('.player-message').append(free);
+    }
     refresh();
     window.addEventListener('focus', () => {
       if (!dialog.open) refresh();
     });
     window.addEventListener('pagehide', (event) => {
+      closeAlert();
       leavePreparation();
       stop(event);
       if (dialog.open) dialog.close();
@@ -837,7 +1117,13 @@
         notice('Full screen is unavailable.');
       }
     };
-    quality.onchange = () => start({ ...current.request, quality: quality.value });
+    quality.onchange = () => {
+      if ($('filmDialog').open && detailMovie?.id === current.request.id) {
+        formats.quality.value = quality.value;
+        summarizeFilters();
+      }
+      start({ ...current.request, quality: quality.value });
+    };
     audio.onchange = () => start(current.request, { key: current.session.key, audio: +audio.value });
     captions.onchange = chooseSubtitle;
     source.onchange = chooseSource;

@@ -76,6 +76,12 @@ try {
   const errors = [],
     requests = [];
   const trailers = [];
+  const lookups = [];
+  const external = [];
+  await page.context().route('https://watch.example/**', (route) => {
+    external.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'text/html', body: '<title>External provider</title>' });
+  });
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
@@ -84,6 +90,20 @@ try {
       return route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Trailer fixture</title>' });
     }
     if (url.origin !== host.origin || url.pathname.startsWith('/artwork/')) return route.abort();
+    if (url.pathname === '/api/free-options') {
+      lookups.push(route.request().postDataJSON());
+      if (lookups.length === 1) return route.fulfill({ status: 422, json: { code: 'IDENTITY' } });
+      return route.fulfill({
+        json: {
+          options: [
+            { name: 'Example', url: 'https://watch.example/film', ads: true },
+            { name: 'Insecure', url: 'http://watch.example/film', ads: false },
+            { name: 'Bad', url: 'javascript:void(0)', ads: false },
+            { name: 'Invalid', url: 'https://demo@watch.example/film', ads: false },
+          ],
+        },
+      });
+    }
     if (/^\/api\/(play|prepare|discover)$/.test(url.pathname)) requests.push(url.pathname);
     return route.continue();
   });
@@ -97,6 +117,12 @@ try {
   await page.waitForSelector('#catalogPreview .title-trailer[href$=DemoVideo01]');
   await page.waitForSelector('#catalogPreview .title-related .catalog-card');
   assert.deepEqual(trailers, []);
+  assert.deepEqual(lookups, []);
+  await page.click('#catalogPreview .title-free');
+  await page.waitForSelector('#freeOptions :text("let it sync")');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#freeOptions', { state: 'detached' });
+  assert.deepEqual(lookups, [{ id }]);
   await page.click('#catalogPreview .title-trailer');
   await page.waitForSelector('#trailerDialog[open] iframe');
   await page.waitForSelector('#trailerBack:focus');
@@ -115,6 +141,21 @@ try {
   await page.click('#castFilms .catalog-heading button');
   await page.click('#catalogTakeHome');
   await page.waitForSelector('#filmDialog[open] #detailPlay');
+  await page.click('#filmDialog .title-free');
+  await page.waitForSelector('#freeOptions a');
+  assert.equal(await page.locator('#freeOptions a').count(), 1);
+  assert.deepEqual(lookups, [{ id }, { id }]);
+  assert.deepEqual(external, []);
+  const provider = page.locator('#freeOptions a');
+  assert.match(await provider.innerText(), /Example.*Free with ads/s);
+  assert.equal(await provider.getAttribute('rel'), 'noopener noreferrer');
+  const [popup] = await Promise.all([page.waitForEvent('popup'), provider.click()]);
+  await popup.waitForLoadState();
+  assert.equal(await popup.evaluate(() => !window.opener && !document.referrer), true);
+  await popup.close();
+  assert.deepEqual(external, ['https://watch.example/film']);
+  await page.click('#freeOptions button');
+  console.log('Free providers required explicit lookup and activation. Unsafe links were discarded.');
   await page.click('#detailInspo');
   await page.fill('#inspoNote', 'Synthetic note');
   await page.click('#inspoTags [data-inspo-tag=lighting]');

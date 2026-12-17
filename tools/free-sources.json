@@ -1,4 +1,5 @@
 {
+  "commons": true,
   "addons": [
     {
       "name": "Torrentio",
@@ -7,6 +8,14 @@
     {
       "name": "Pipe",
       "baseUrl": "https://pipe.boringways.workers.dev/manifest.json"
+    },
+    {
+      "name": "Comet",
+      "baseUrl": "https://cometfortheweebs.midnightignite.me/manifest.json"
+    },
+    {
+      "name": "Meteor",
+      "baseUrl": "https://meteorfortheweebs.midnightignite.me/stremio/manifest.json"
     }
   ],
   "trackers": [

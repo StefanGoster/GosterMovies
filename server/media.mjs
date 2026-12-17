@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fault } from './health.mjs';
 
 const MiB = 1024 ** 2;
 const SEG = 6;
@@ -37,6 +38,52 @@ function language(track) {
   return /^[a-z]{2,3}(-[a-z0-9]+)?$/.test(name) ? name : 'und';
 }
 const languages = new Intl.DisplayNames(['en'], { type: 'language' });
+const dolby = { ac3: 'Dolby Digital', eac3: 'Dolby Digital Plus', truehd: 'Dolby TrueHD' };
+
+// Require evidence about both the active output and the exact decoding
+// path. A generic HEVC decoder or a release tag alone cannot establish HDR.
+function picture(video, codec, caps, directMP4) {
+  const dv = video.side_data_list?.find((item) => /DOVI|Dolby Vision/i.test(item.side_data_type));
+  const transfer = { smpte2084: 'pq', 'arib-std-b67': 'hlg' }[video.color_transfer];
+  const supports = (type, value) =>
+    caps.hdrDisplay === true &&
+    caps.hdr === true &&
+    Array.isArray(caps.hdrCodecs?.[type]) &&
+    caps.hdrCodecs[type].includes(value);
+  const tag = video.codec_tag_string;
+  if (
+    dv &&
+    directMP4 &&
+    codec === 'hevc10' &&
+    /^(dvhe|dvh1)$/.test(tag) &&
+    [5, 8].includes(dv.dv_profile) &&
+    dv.rpu_present_flag === 1 &&
+    supports(
+      'dv',
+      [tag, String(dv.dv_profile).padStart(2, '0'), String(dv.dv_level).padStart(2, '0')].join('.'),
+    )
+  )
+    return { range: 'Dolby Vision' };
+  if (dv || /^(dvhe|dvh1|dav1)$/.test(tag)) {
+    // Only profile 8.1 / 8.4 with a matching HEVC base layer is safe
+    // without a DV decoder. Never present profile 5 as ordinary HDR.
+    const compatible =
+      dv?.dv_profile === 8 &&
+      codec === 'hevc10' &&
+      dv.bl_present_flag === 1 &&
+      ((transfer === 'pq' && dv.dv_bl_signal_compatibility_id === 1) ||
+        (transfer === 'hlg' && dv.dv_bl_signal_compatibility_id === 4));
+    if (!compatible) throw new Unavailable('No compatible Dolby Vision HDR format.');
+  }
+  if (!transfer) return { range: 'SDR' };
+  if (
+    !supports(transfer, codec) ||
+    !/10/.test(video.pix_fmt) ||
+    (video.color_primaries && video.color_primaries !== 'bt2020')
+  )
+    throw new Unavailable('This HDR format is unavailable on this display.');
+  return { range: transfer === 'pq' ? 'HDR10' : 'HLG', stripDV: Boolean(dv) };
+}
 function trackName(track) {
   const lang = language(track);
   let text = 'Unknown language';
@@ -49,7 +96,7 @@ function trackName(track) {
     label: [
       text,
       track.tags?.title?.trim().toLowerCase() === text.toLowerCase() ? null : track.tags?.title?.slice(0, 50),
-      track.codec_name?.toUpperCase(),
+      dolby[track.codec_name] || track.codec_name?.toUpperCase(),
       track.channels ? track.channels + ' ch' : '',
     ]
       .filter(Boolean)
@@ -77,11 +124,6 @@ export function analyze(probe, caps, quality, choice = {}) {
     throw new Unavailable('The device cannot decode this video format.');
   if (actual === '4k' && (!caps.uhd || (caps.uhdCodecs && !caps.uhdCodecs.includes(codec))))
     throw new Unavailable('Smooth 4K playback is unavailable for this codec.');
-  if (
-    (['smpte2084', 'arib-std-b67'].includes(video.color_transfer) && !caps.hdr) ||
-    video.side_data_list?.some((item) => /DOVI/.test(item.side_data_type))
-  )
-    throw new Unavailable('This HDR format is unavailable on this display.');
   const tracks = streams.filter(
     (s) =>
       s.codec_type === 'audio' &&
@@ -100,21 +142,44 @@ export function analyze(probe, caps, quality, choice = {}) {
         'pcm_s24le',
       ].includes(s.codec_name),
   );
-  const english = tracks.filter((t) => /^en(g)?(-|$)/i.test(language(t)));
+  const eligible = tracks.filter((t) => {
+    if (choice.englishOnly && !/^en(g)?(-|$)/i.test(language(t))) return false;
+    if (!choice.sound || choice.sound === 'auto') return true;
+    return choice.sound === 'dolby' ? Boolean(dolby[t.codec_name]) : t.codec_name === choice.sound;
+  });
+  if (tracks.length && !eligible.length) throw fault('FILTER');
+  const english = eligible.filter((t) => /^en(g)?(-|$)/i.test(language(t)));
   const selected =
     choice.audio != null
-      ? tracks.find((t) => t.index === choice.audio)
-      : tracks.find(
+      ? eligible.find((t) => t.index === choice.audio)
+      : eligible.find(
           (t) => language(t) === choice.language && !/commentary|descriptive/i.test(t.tags?.title || ''),
         ) ||
-        tracks.find((t) => language(t) === choice.language) ||
+        eligible.find((t) => language(t) === choice.language) ||
         english.find((t) => !/commentary|descriptive/i.test(t.tags?.title || '')) ||
         english[0] ||
-        tracks.find((t) => t.disposition?.default) ||
-        tracks[0];
+        eligible.find((t) => t.disposition?.default) ||
+        eligible[0];
   if (!selected) throw new Unavailable('No supported audio track is available.');
   const copyAudio = selected.codec_name === 'aac' && selected.channels <= 2;
-  const direct = probe.format.format_name.includes('mp4') && tracks.length === 1 && copyAudio;
+  const webm =
+    probe.format.format_name.includes('webm') &&
+    ['vp9', 'av1'].includes(videoCodec) &&
+    ['opus', 'vorbis'].includes(selected.codec_name);
+  const nativeDolby =
+    ['ac3', 'eac3'].includes(selected.codec_name) &&
+    caps[selected.codec_name] === true &&
+    selected.channels > 0 &&
+    selected.channels <= 6;
+  const single = streams.filter((t) => t.codec_type === 'audio').length === 1;
+  const mp4 =
+    single && probe.format.format_name.includes('mp4') && (copyAudio || (nativeDolby && !choice.bridge));
+  const { range, stripDV } = picture(video, codec, caps, mp4);
+  if (choice.picture && choice.picture !== 'auto') {
+    const tag = { SDR: 'sdr', HDR10: 'hdr10', HLG: 'hlg', 'Dolby Vision': 'dv' }[range];
+    if (choice.picture === 'hdr' ? tag === 'sdr' : choice.picture !== tag) throw fault('FILTER');
+  }
+  const direct = !stripDV && ((single && webm) || mp4);
   if (!direct && !['h264', 'hevc'].includes(videoCodec))
     throw new Unavailable('This video cannot be remuxed safely.');
   const ordinal = streams.filter((t) => t.codec_type === 'audio').indexOf(selected);
@@ -126,9 +191,13 @@ export function analyze(probe, caps, quality, choice = {}) {
     videoCodec,
     videoIndex: video.index,
     ordinal,
-    audio: tracks.map(trackName),
+    audio: eligible.map(trackName),
     selectedAudio: selected.index,
     direct,
+    webm,
+    range,
+    stripDV,
+    dolbyAudio: dolby[selected.codec_name],
     copyAudio,
   };
 }
@@ -167,7 +236,7 @@ function upstream(source, range, signal, timing) {
     req.setTimeout(15000, () => req.destroy(Error('Media stalled')));
   });
 }
-async function copyBytes(source, req, res, signal, rate, budget) {
+async function copyBytes(source, req, res, signal, rate, budget, webm) {
   const range = req.headers.range;
   if (range && !/^bytes=\d*-\d*$/.test(range)) return res.writeHead(416).end();
   if (budget && budget.remaining <= 0) return res.writeHead(416).end();
@@ -178,7 +247,7 @@ async function copyBytes(source, req, res, signal, rate, budget) {
   const active = AbortSignal.any([signal, cancel.signal]);
   const stream = await upstream(source, range, active);
   const headers = {
-    'Content-Type': rate ? 'video/mp4' : 'application/octet-stream',
+    'Content-Type': rate ? (webm ? 'video/webm' : 'video/mp4') : 'application/octet-stream',
     'Cache-Control': 'private, no-store',
   };
   for (const key of ['content-length', 'content-range', 'accept-ranges'])
@@ -314,12 +383,8 @@ function run(command, args, session) {
   child.once('close', () => session.workers.delete(child));
   return child;
 }
-async function probe(url, session) {
-  const child = run(
-    'ffprobe',
-    [...input, '-show_streams', '-show_format', '-of', 'json', '-i', url],
-    session,
-  );
+async function inspect(url, session, fields) {
+  const child = run('ffprobe', [...input, ...fields, '-of', 'json', '-i', url], session);
   const parts = [];
   let size = 0;
   child.stdout.on('data', (piece) => {
@@ -329,6 +394,29 @@ async function probe(url, session) {
   });
   if ((await once(child, 'close'))[0] !== 0) throw new Unavailable('Could not inspect the media tracks.');
   return JSON.parse(Buffer.concat(parts));
+}
+async function probe(url, session) {
+  const result = await inspect(url, session, ['-show_streams', '-show_format']);
+  const video = result.streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  // Matroska can omit the transfer function at the container level even
+  // when the HEVC pictures contain it. Inspect a bounded group of packets.
+  if (video && /10/.test(video.pix_fmt) && !video.color_transfer) {
+    const { frames } = await inspect(url, session, [
+      '-select_streams',
+      String(video.index),
+      '-read_intervals',
+      '%+#10',
+      '-show_frames',
+      '-show_entries',
+      'frame=color_transfer,color_primaries',
+    ]);
+    const tagged = frames?.find((f) => f.color_transfer);
+    if (tagged) {
+      video.color_transfer = tagged.color_transfer;
+      video.color_primaries ??= tagged.color_primaries;
+    }
+  }
+  return result;
 }
 function playlist(duration) {
   const lines = [
@@ -384,6 +472,7 @@ class Segments {
       '-1',
       '-c:v',
       'copy',
+      ...(s.stripDV ? ['-bsf:v', 'dovi_rpu=strip=1'] : []),
       ...(s.copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
       '-f',
       'segment',
@@ -500,7 +589,13 @@ export async function prepare(s, source, request) {
     throw new Unavailable('Delivery is too slow for this source.');
   }
   if (s.preparing) return;
-  s.sample = await sampleDigest(measured, s);
+  // A torrent file already has a validated content identity. A secondary
+  // cross-release fingerprint should not cause a tail seek before frame one.
+  if (s.engine && s.identity && request.deferSample) {
+    s.finishSample = async () => {
+      s.sample = await sampleDigest(measured, s);
+    };
+  } else s.sample = await sampleDigest(measured, s);
   await chooseTransport(s, request);
 }
 export async function chooseTransport(s, request) {
@@ -515,7 +610,8 @@ export async function chooseTransport(s, request) {
   // Native UHD HEVC with multichannel E-AC-3 lost its clock on real seeks
   // even with 20s buffered. Copy video through the range gateway in this case.
   const track = s.probe.streams.find((t) => t.index === s.selectedAudio);
-  const bridge = s.videoCodec === 'hevc' && s.quality === '4k' && track?.codec_name === 'eac3';
+  const bridge =
+    s.range !== 'SDR' || (s.videoCodec === 'hevc' && s.quality === '4k' && track?.codec_name === 'eac3');
   if (!bridge && !request.bridge && s.engine && s.probe.format.format_name.includes('matroska')) {
     try {
       const hls = await s.engine.hls(s.file.id, s.ordinal, s.signal);
@@ -547,7 +643,8 @@ export async function output(s, name, req, res) {
     res.setHeader('Content-Type', 'video/mp4');
     return pipeline(response.body, res);
   }
-  if (name === 'video.mp4' && s.direct) return copyBytes(s.source, req, res, s.signal, s.rate);
+  if (s.direct && name === (s.webm ? 'video.webm' : 'video.mp4'))
+    return copyBytes(s.source, req, res, s.signal, s.rate, undefined, s.webm);
   if (name === 'index.m3u8' && s.segments) {
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
     return res.end(playlist(s.duration));

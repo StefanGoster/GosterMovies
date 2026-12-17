@@ -18,6 +18,8 @@
         playerSource: 'Source',
         playerQuality: 'Playback quality',
         playQuality: 'Quality',
+        playPicture: 'Picture range',
+        playSound: 'Source audio',
         playerSubtitles: 'Subtitles',
       }[select.id] || 'Keep cached files';
     const cancel = document.createElement('button');

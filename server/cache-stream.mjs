@@ -168,7 +168,14 @@ export class CacheLease {
       { total, duration, fileIndex } = r.meta;
     const ahead = contiguous(r, this.offset());
     const { samples } = this;
-    const milliseconds = samples.reduce((sum, t) => sum + t.elapsed, 0);
+    // Adjacent ranges may be in flight together. Count active wall time
+    // once, excluding pauses, rather than summing overlapping latencies.
+    let until = 0,
+      milliseconds = 0;
+    for (const { at, end } of [...samples].sort((a, b) => a.at - b.at)) {
+      milliseconds += Math.max(0, end - Math.max(at, until));
+      until = Math.max(end, until);
+    }
     const mbps =
       milliseconds > 0 ? (samples.reduce((sum, t) => sum + t.size, 0) * 0.008) / milliseconds : null;
     const jitterMs =
@@ -281,7 +288,7 @@ export class CacheLease {
       this.networkBytes += size;
       this.connectMs ??= connectMs;
       this.firstByteMs ??= first;
-      this.samples.push({ elapsed: performance.now() - at, first, size });
+      this.samples.push({ at, end: performance.now(), first, size });
       if (this.samples.length > 12) this.samples.shift();
       this.signal.throwIfAborted();
       await this.cache.store(r, n, data, this.signal);
@@ -324,10 +331,25 @@ export class CacheLease {
     if (req.method === 'HEAD') return res.writeHead(partial ? 206 : 200, headers).end();
     const cancel = new AbortController();
     res.once('close', () => cancel.abort());
+    let next;
     for (let pos = start; pos <= end; ) {
       if (res.destroyed || this.signal.aborted) return;
       const n = Math.floor(pos / block);
-      const data = await this.piece(n);
+      const current = next || this.piece(n);
+      next = null;
+      // Only overlap requested adjacent ranges of the same file. The lease
+      // shares in-flight reads across FFmpeg, seek and playback consumers.
+      if (
+        this.pending.size < 2 &&
+        (n + 1) * block <= end &&
+        !this.record.chunks.has(n + 1) &&
+        !this.record.warning &&
+        !this.record.preparing
+      ) {
+        next = this.piece(n + 1);
+        next.catch(() => {}); // The client may seek or disconnect first.
+      }
+      const data = await current;
       if (res.destroyed || this.signal.aborted) return;
       if (!res.headersSent) res.writeHead(partial ? 206 : 200, headers);
       const length = Math.min(end - pos + 1, data.length - (pos % block));

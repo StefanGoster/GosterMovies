@@ -29,6 +29,55 @@
   cursor: pointer;
 }
 #detailPlayback input { width: 5rem; cursor: text; }
+#playFilters {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding-inline: .8rem;
+  border: 1px solid #ffffff24;
+  border-radius: .7rem;
+  background: #ffffff05;
+}
+#playFilterToggle {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: max(44px, 2.6rem);
+  padding-block: .45rem;
+  font-size: max(.88rem, 14px);
+  font-weight: 550;
+  list-style: none;
+  border-radius: .35rem;
+  cursor: pointer;
+}
+#playFilterToggle .icon { width: 1em; height: 1em; flex: none; }
+#playFilters[open] .icon { transform: rotate(180deg); }
+#playFilterSummary {
+  margin-left: auto;
+  text-align: right;
+  font-size: .92em;
+  color: var(--muted);
+}
+#playFilters.filtered { border-color: #f0c58b66; }
+#playFilters.filtered #playFilterSummary { color: var(--amber); }
+#playFilters .filter-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  align-items: center;
+  gap: .5rem .9rem;
+  margin-top: .35rem;
+}
+#playFilters .filter-language, #playReset {
+  min-height: max(42px, 2.25rem);
+  font-size: max(.82rem, 14px);
+}
+#playFilters .filter-language { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+#playFilters #playEnglish { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--amber); cursor: pointer; }
+#playReset { justify-self: end; color: var(--amber); }
+#playFilters p { color: var(--muted); font-size: max(.78rem, 13px); line-height: 1.45; margin: .15rem 0 .8rem; }
+@media (max-width: 470px) {
+  #playFilters .filter-fields { grid-template-columns: 1fr; }
+  #playReset { justify-self: start; }
+}
 #detailPlay {
   background: #f7f4f8;
   color: #130d17;
@@ -231,6 +280,7 @@ html:has(#playerDialog[open]) { overflow: hidden; }
 }
 #detailPlayback .prepare-option {display:flex;align-items:center;gap:.5rem;flex-basis:100%;text-transform:none;letter-spacing:0;font-size:.82rem}
 #detailPlayback .prepare-option input {width:1.1rem;height:1.1rem;padding:0;margin:0;cursor:pointer;accent-color:var(--accent,#ffc666)}
+#notifyHint { color: var(--muted); font-size: .95em; margin-left: .3em; }
 #playerBuffer {color:#d2c8db;font-size:.8rem;font-variant-numeric:tabular-nums}
 #playerBuffer:empty{display:none}
 #playerDialog .player-message{flex-wrap:wrap}

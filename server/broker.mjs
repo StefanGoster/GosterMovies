@@ -1,6 +1,6 @@
 import identities from './ids.json' with { type: 'json' };
 import { randomBytes } from 'node:crypto';
-import { lookup, discover, selectFile } from './sources.mjs';
+import { lookup, discover, freeOptions, selectFile } from './sources.mjs';
 import { Engine } from './engine.mjs';
 import { prepare, chooseTransport, qualityFor, output, dispose, Unavailable } from './media.mjs';
 import { Conflict, progressKey } from './library.mjs';
@@ -57,6 +57,8 @@ function view(s, sources, position, revision) {
     width,
     height,
     videoCodec,
+    dynamicRange: s.range,
+    audioOutput: s.dolbyAudio && (s.direct ? s.dolbyAudio : s.native ? undefined : 'AAC stereo'),
     audio,
     selectedAudio,
     duration,
@@ -67,8 +69,8 @@ function view(s, sources, position, revision) {
     revision,
     sources,
     start: 0,
-    url: base(s) + (s.direct ? 'video.mp4' : 'index.m3u8'),
-    mime: s.direct ? 'video/mp4' : 'application/vnd.apple.mpegurl',
+    url: base(s) + (s.direct ? (s.webm ? 'video.webm' : 'video.mp4') : 'index.m3u8'),
+    mime: s.direct ? (s.webm ? 'video/webm' : 'video/mp4') : 'application/vnd.apple.mpegurl',
     subtitles: s.captions.map(({ language, label }, i) => ({
       language,
       label,
@@ -110,6 +112,8 @@ function data(s) {
     swarmMbps: s.swarmMbps,
     runway: t.runway,
     codec: s.videoCodec,
+    range: s.range,
+    audioCodec: s.probe?.streams?.find((t) => t.index === s.selectedAudio)?.codec_name,
     quality: s.quality,
     audio: s.language,
     transport: s.quality ? mode(s) : undefined,
@@ -133,28 +137,55 @@ export function prioritize(rows, req, health, resume, partial, limit) {
       (c.hdrHint && !caps.hdr) ||
       (c.codecHint && caps[c.codecHint] === false) ||
       (c.quality === '4k' && !caps.uhd);
+    const wantsHDR = ['hdr', 'hdr10', 'hlg', 'dv'].includes(req.picture);
+    const audioMatch = req.sound === 'dolby' ? c.audioHints?.length : c.audioHints?.includes(req.sound);
     return (
       (resume?.key === c.key ? 1200 : 0) +
       (partial.has(c.key) ? 35 : 0) +
       (preferred === c.quality ? 55 : 0) -
       (unsupported ? 145 : 0) +
       health.rank(c, caps) +
+      (req.picture === 'sdr' && c.hdrHint ? -65 : 0) +
+      (wantsHDR && (req.picture === 'dv' ? c.dvHint : c.hdrHint) ? 90 : 0) +
+      (audioMatch ? 60 : 0) +
+      (req.englishOnly && c.english ? 25 : 0) +
+      (c.dvHint && !caps.hdrCodecs?.dv?.length ? -18 : c.hdrHint && caps.hdr ? 5 : 0) +
+      (c.english ? 3 : 0) +
+      (c.seedHint == null ? 0 : c.seedHint === 0 ? -14 : Math.min(14, Math.log2(c.seedHint + 1) * 2)) +
       c.score
     );
   }
-  options.sort((a, b) => rank(b) - rank(a));
-  const attempts = options.slice(0, limit);
-  if (
-    !req.key &&
-    req.quality === 'auto' &&
-    attempts.length >= 3 &&
-    attempts.slice(0, 3).every((c) => c.quality !== '1080p')
-  ) {
-    const fallback = options.find((c) => c.quality === '1080p');
-    if (fallback) {
-      const idx = attempts.indexOf(fallback);
-      if (idx > 2) attempts[idx] = attempts[2];
-      attempts[2] = fallback;
+  // Capability hashing and historical metrics need only one pass per release.
+  const scores = new Map(options.map((c) => [c, rank(c)]));
+  options.sort((a, b) => scores.get(b) - scores.get(a));
+  // Diversify the first few checks across indexes. Keep the best (or
+  // remembered) release first and don't promote a clearly worse candidate.
+  const origin = (c) => c.indexer || c.provider;
+  const attempts = [];
+  const tried = new Set(req.origins || []);
+  while (attempts.length < limit && options.length) {
+    let i = 0;
+    if (!req.key && tried.size && attempts.length < 5) {
+      const alternate = options.findIndex(
+        (c) => !tried.has(origin(c)) && scores.get(c) >= scores.get(options[0]) - 12,
+      );
+      if (alternate > 0) i = alternate;
+    }
+    const [next] = options.splice(i, 1);
+    tried.add(origin(next));
+    attempts.push(next);
+  }
+  if (!req.key && req.quality === 'auto' && attempts.length >= 3) {
+    // Give stable HD a regular chance when a long UHD list is unavailable.
+    for (let i = 2; i < attempts.length; i += 3) {
+      if (attempts.slice(i - 2, i + 1).some((c) => c.quality === '1080p')) continue;
+      const idx = attempts.findIndex((c, j) => j > i && c.quality === '1080p');
+      if (idx > i) [attempts[i], attempts[idx]] = [attempts[idx], attempts[i]];
+      else {
+        const fallback = options.findIndex((c) => c.quality === '1080p');
+        if (fallback < 0) break;
+        attempts[i] = options.splice(fallback, 1)[0];
+      }
     }
   }
   return attempts;
@@ -180,6 +211,7 @@ export function broker(
     closing,
     cache,
     activity,
+    job,
     jobMessage = '';
   const health = new Health(directory),
     timelines = new Timelines(directory),
@@ -191,15 +223,24 @@ export function broker(
     }
     return cache;
   };
-  const maxAttempts = clamp(config.playback?.attempts, 5, 1, 8);
-  const budget = clamp(config.playback?.budgetMs, 95000, 5000, 180000);
-  const timeoutMs = clamp(config.playback?.attemptMs, 20000, 1000, 45000);
+  const maxAttempts = clamp(config.playback?.attempts, 16, 1, 32);
+  const budget = clamp(config.playback?.budgetMs, 150000, 5000, 300000);
+  const timeoutMs = clamp(config.playback?.attemptMs, 30000, 1000, 45000);
+  const metadataMs = clamp(config.playback?.metadataMs, 8000, 1000, 30000);
   const trace = (s, event, details = {}) =>
-    health.trace(s.trace, event, { n: s.n, ms: Date.now() - s.started, ...details });
+    health.trace(s.trace, event, {
+      n: s.n,
+      ms: Date.now() - s.started,
+      totalMs: Date.now() - s.chain.start,
+      ...details,
+    });
   async function stop(s = active) {
     if (s && active === s) {
       active = null;
-      if (s.preparing && !s.done) jobMessage = 'Preparation stopped. Verified data stays on this PC.';
+      if (s.preparing && !s.done) {
+        if (job) job.status = 'cancelled';
+        jobMessage = 'Preparation stopped. Verified data stays on this PC.';
+      }
       const done = dispose(s).then(() => trace(s, 'released', { workers: s.workers.size }));
       closing = done;
       try {
@@ -225,35 +266,82 @@ export function broker(
       ...checks.get(key),
     }));
   }
-  async function find(media, signal, traceId, refresh = false) {
+  async function find(media, signal, traceId, refresh = false, early) {
     const id = progressKey(media);
     const complete = storage().candidates(media);
+    const combine = (sources) => [
+      ...complete,
+      ...sources.filter((r) => !complete.some((c) => c.key === r.key)),
+    ];
     if (refresh || last?.id !== id || last.until <= Date.now()) {
       const reports = [];
-      const rows = await discover(media, config, signal, (report) => {
-        reports.push(report);
-        health.trace(traceId, 'provider', report);
-      });
-      const failed = reports.length > 0 && reports.every((r) => r.failure);
-      const total = reports.reduce((n, r) => n + r.accepted, 0);
-      health.trace(traceId, 'normalized', {
-        imdb: media.imdb,
-        year: media.year,
-        season: media.season,
-        episode: media.episode,
-        count: rows.length,
-        duplicates: Math.max(0, total - rows.length),
-      });
-      last = { id, rows, failed, until: Date.now() + (failed ? 5000 : rows.length ? 120000 : 15000) };
+      const started = Date.now();
+      const first = Promise.withResolvers();
+      let snapshot, timer;
+      const offer = (read) => {
+        snapshot = read;
+        if (timer) return;
+        timer = setTimeout(
+          () => {
+            timer = null;
+            if (signal.aborted) return;
+            const batch = combine(snapshot());
+            if (early.accept(batch)) first.resolve(batch);
+          },
+          Math.max(0, started + 350 - Date.now()),
+        );
+      };
+      const full = discover(
+        media,
+        config,
+        signal,
+        (report) => {
+          reports.push(report);
+          health.trace(traceId, 'provider', report);
+        },
+        early && offer,
+      )
+        .then((rows) => {
+          const failed = reports.length > 0 && reports.every((r) => r.failure);
+          const total = reports.reduce((n, r) => n + r.accepted, 0);
+          health.trace(traceId, 'normalized', {
+            imdb: media.imdb,
+            year: media.year,
+            season: media.season,
+            episode: media.episode,
+            count: rows.length,
+            duplicates: Math.max(0, total - rows.length),
+          });
+          last = { id, rows, failed, until: Date.now() + (failed ? 5000 : rows.length ? 120000 : 15000) };
+          const all = combine(rows);
+          if (early) early.all = all;
+          return all;
+        })
+        .finally(() => clearTimeout(timer));
+      if (!early) return full;
+      // Never wait on a slow directory before trying a usable batch. Keep
+      // gathering late alternatives, but never start two media engines.
+      early.full = full;
+      if (complete.length && early.accept(complete)) first.resolve(complete);
+      const result = await Promise.race([full, first.promise]);
+      if (!early.all)
+        health.trace(traceId, 'early-results', { count: result.length, ms: Date.now() - started });
+      return result;
     }
-    return [...complete, ...last.rows.filter((r) => !complete.some((c) => c.key === r.key))];
+    return combine(last.rows);
   }
   const cacheView = () => {
     const s = active?.preparing ? active : null;
     const privateData = protectData ? privateStorage(directory) : undefined;
     if (privateData) storage().protectPrivate(privateData);
+    const status = storage().status();
+    if (job?.status === 'ready' && !status.items.some((i) => i.complete && i.key === job.key)) {
+      job = null;
+      jobMessage = '';
+    }
     return {
-      ...storage().status(),
+      ...status,
+      job: job ? { request: job.request, status: job.status } : null,
       privateData,
       message: jobMessage,
       preparation: s
@@ -270,6 +358,7 @@ export function broker(
   };
   function fill(s, stamp, background) {
     jobMessage = '';
+    job = { request: s.request, key: s.key, status: 'working' };
     s.background = background;
     s.until = Date.now() + 4 * 3600000;
     if (background) s.used = s.until;
@@ -278,6 +367,7 @@ export function broker(
       .then((result) => {
         if (active !== s) return;
         s.done = true;
+        job.status = result.complete ? 'ready' : 'partial';
         jobMessage = result.complete
           ? 'Ready on this PC.'
           : result.warning || 'Partially cached. More space is needed for the entire file.';
@@ -286,6 +376,7 @@ export function broker(
       .catch((error) => {
         if (active !== s) return;
         s.done = true;
+        job.status = 'failed';
         jobMessage = 'Preparation interrupted. Verified data was retained. Press Prepare to retry.';
         trace(s, 'prepare-error', { code: classify(error, 'DELIVERY') });
       })
@@ -321,32 +412,96 @@ export function broker(
             : 0;
     const resume = trackChange || (same && previous.played > 0) ? previous : saved;
     if (!['1080p', '4k', 'auto'].includes(req.quality)) throw fault('QUALITY');
+    const { picture = 'auto', sound = 'auto', englishOnly = false, capabilities = {} } = req;
+    if (
+      !['auto', 'sdr', 'hdr', 'hdr10', 'hlg', 'dv'].includes(picture) ||
+      !['auto', 'dolby', 'ac3', 'eac3', 'truehd'].includes(sound) ||
+      typeof englishOnly !== 'boolean'
+    )
+      throw fault('FILTER');
+    const format = { hdr10: 'pq', hlg: 'hlg', dv: 'dv' }[picture];
+    if (
+      (picture === 'hdr' && !capabilities.hdr) ||
+      (format && (!capabilities.hdr || !capabilities.hdrCodecs?.[format]?.length))
+    ) {
+      if (same) await stop();
+      throw fault('DISPLAY');
+    }
     if (!req.language && req.audio == null && saved?.language) req.language = saved.language;
     const traceId = chain.trace;
     activity = { stage: stages.provider, n: 0 };
-    const rows = same && req.key === previous.key ? previous.rows : await find(media, signal, traceId);
+    const bridge = same && req.key === previous.key && req.recover && req.bridge;
+    const automatic = !req.key || bridge;
+    const early = {
+      accept: (batch) =>
+        batch.some(
+          (row) =>
+            (!stamp || !resume?.key || row.key === resume.key) &&
+            !row.manual &&
+            !chain.excluded.includes(row.key) &&
+            (!row.quality || req.quality === 'auto' || row.quality === req.quality) &&
+            (row.cacheId || !(health.get(row.key, req.capabilities)?.cooldown > Date.now())),
+        ),
+    };
+    let rows =
+      same && req.key === previous.key
+        ? previous.rows
+        : await find(media, signal, traceId, false, automatic ? early : undefined);
     const partial = new Set(
       storage()
         .status()
         .items.filter((i) => i.bytes > 0 && i.quality)
         .map((i) => i.key),
     );
-    const attempts = prioritize(
-      rows,
-      { ...req, exclude: chain.excluded },
-      health,
-      stamp ? resume : null,
-      partial,
-      chain.limit - chain.used,
-    );
+    const queue = () =>
+      prioritize(
+        rows.filter((c) => !chain.transfers.has(c.transferKey) && !(chain.engineUnavailable && c.infoHash)),
+        { ...req, key: bridge ? undefined : req.key, exclude: chain.excluded, origins: chain.origins },
+        health,
+        stamp ? resume : null,
+        partial,
+        chain.limit - chain.used,
+      );
+    let attempts = queue();
+    if (bridge) {
+      const current = rows.find((row) => row.key === previous.key);
+      if (current) attempts = [current, ...attempts.filter((c) => c.key !== current.key)];
+    }
+    health.trace(traceId, 'queue', {
+      count: attempts.length,
+      excluded: chain.excluded.length,
+      limit: chain.limit,
+    });
     let code =
         last?.failed && !rows.length ? 'PROVIDER' : !attempts.length && rows.length ? 'LIMIT' : 'EMPTY',
-      restartKey;
-    for (const c of attempts) {
+      restartKey,
+      mismatches = 0,
+      filtered = false;
+    while (chain.used < chain.limit) {
       signal.throwIfAborted();
       if (Date.now() >= chain.until) break;
+      if (early.full && (!attempts.length || (early.all && rows !== early.all))) {
+        rows = await early.full;
+        early.full = null;
+        attempts = queue();
+      }
+      const c = attempts.shift();
+      if (!c) break;
+      if (chain.engineUnavailable && c.infoHash) continue;
+      chain.origins.add(c.indexer || c.provider);
       const reuse = same && active === previous && active.key === c.key;
       if (!reuse) await stop();
+      // Track numbers belong to one file. Carry language intent to another.
+      const choice =
+        bridge && !reuse
+          ? {
+              ...req,
+              key: undefined,
+              bridge: false,
+              audio: undefined,
+              language: req.language || previous.language,
+            }
+          : req;
       const controller = new AbortController();
       const s = reuse
         ? active
@@ -369,13 +524,26 @@ export function broker(
         provider: c.provider,
         preparing,
       });
-      let stage = 'ENGINE';
+      let stage = 'ENGINE',
+        stageStart = Date.now(),
+        stageTimer;
+      const abort = () => s.controller.abort();
+      const fastCheck =
+        automatic && !reuse && attempts.length > 0 && c.key !== resume?.key && !partial.has(c.key);
       s.stage = (name) => {
+        clearTimeout(stageTimer);
+        const stageMs = Date.now() - stageStart;
+        stageStart = Date.now();
         stage = name.toUpperCase();
         activity = { n: s.n, limit: chain.limit, stage: stages[name] };
-        trace(s, name);
+        trace(s, name, { stageMs });
+        if (fastCheck && name === 'metadata') stageTimer = setTimeout(abort, metadataMs);
+        if (fastCheck && name === 'delivery' && c.infoHash)
+          stageTimer = setTimeout(() => {
+            const state = s.cache?.status();
+            if (state && !state.networkBytes && !state.bytes) abort();
+          }, 9500);
       };
-      const abort = () => s.controller.abort();
       const ms = Math.min(req.key ? Math.max(35000, timeoutMs) : timeoutMs, chain.until - Date.now());
       const timeout = setTimeout(abort, ms);
       signal.addEventListener('abort', abort, { once: true });
@@ -384,13 +552,20 @@ export function broker(
         trace(s, 'attempt', {
           key: c.key.slice(0, 16),
           providers: c.providers ?? [c.provider],
+          provider: c.provider,
+          indexer: c.indexer,
+          seedHint: c.seedHint,
           hint: c.quality,
           cached: Boolean(c.cacheId),
         });
         if (reuse) {
-          await chooseTransport(s, req);
+          await chooseTransport(s, choice);
         } else {
           let source = { url: c.url };
+          if (c.provider === 'Commons')
+            source.headers = {
+              'User-Agent': 'GosterMovies/1.0 (https://github.com/StefanGoster/GosterMovies)',
+            };
           if (c.infoHash) {
             s.stage('engine');
             s.engine = new EngineClass({
@@ -402,7 +577,10 @@ export function broker(
             const files = await s.engine.open(
               { hash: c.infoHash, torrent: fixtures?.get(c.infoHash) },
               s.signal,
-              () => s.stage('metadata'),
+              () => {
+                trace(s, 'engine-ready', s.engine.startup);
+                s.stage('metadata');
+              },
             );
             s.stage('file');
             trace(s, 'files', { count: files.length, indexHint: c.fileIdx });
@@ -416,7 +594,11 @@ export function broker(
           s.identity = s.cache.identity;
           const prior = s.cache.status();
           // Let a prepared window feed the decoder directly on a new session.
-          await prepare(s, s.cache.source, prior.bytes >= 16 * 1024 ** 2 ? { ...req, bridge: true } : req);
+          await prepare(s, s.cache.source, {
+            ...choice,
+            bridge: prior.bytes >= 16 * 1024 ** 2 || choice.bridge,
+            deferSample: !stamp && !preparing,
+          });
           if (preparing && !s.cache.status().cacheable) throw fault('CACHE');
         }
         s.signal.throwIfAborted();
@@ -427,7 +609,8 @@ export function broker(
         });
         s.language = s.audio.find((t) => t.id === s.selectedAudio).language;
         s.checkedAt = clock();
-        s.rows = rows;
+        s.rows = early.all ?? rows;
+        s.transferKey = c.transferKey;
         const stats = await s.engine?.status().catch(() => null);
         if (stats) {
           s.peers = stats.peers;
@@ -450,7 +633,7 @@ export function broker(
         });
         const resolution = preparing
           ? { position: stamp && resume?.key === c.key ? stamp : 0 }
-          : await timelines.resolve(resume, s, stamp, req);
+          : await timelines.resolve(resume, s, stamp, choice);
         if (!resolution) {
           restartKey ??= c.key;
           throw fault('TIMELINE');
@@ -460,6 +643,7 @@ export function broker(
         const { position, ...details } = resolution;
         trace(s, preparing ? 'preparing' : 'ready', details);
         s.session = token();
+        s.request = typeof req.request === 'string' && req.request.length <= 100 ? req.request : undefined;
         s.used = Date.now();
         s.played = 0;
         s.reported = new Set();
@@ -467,7 +651,7 @@ export function broker(
         if (preparing) return fill(s, position, req.background === true);
         s.cache.progress(position);
         return {
-          ...view(s, list(rows), Math.min(Math.max(position, 0), s.duration), saved?.revision ?? 0),
+          ...view(s, list(s.rows), Math.min(Math.max(position, 0), s.duration), saved?.revision ?? 0),
           excluded: chain.excluded,
           remaining: chain.limit - chain.used,
           resume: resolution.method,
@@ -481,37 +665,58 @@ export function broker(
           : classify(error, stage);
         const timedOut = s.signal.aborted && !signal.aborted;
         if (!Object.hasOwn(messages, code)) code = stage === 'TRANSPORT' ? 'CONVERT' : 'PROBE';
-        if (code === 'TIMELINE') restartKey ??= c.key;
+        if (code === 'TIMELINE') {
+          restartKey ??= c.key;
+          mismatches++;
+        }
+        if (code === 'ENGINE' && error.retryable === false) code = 'INSTALL';
+        const stageMs = Date.now() - stageStart;
         const metrics = data(s);
         await dispose(s);
+        const video = s.probe?.streams?.find((t) => t.codec_type === 'video' && !t.disposition?.attached_pic);
+        if (code === 'QUALITY' && video && !qualityFor(video.width, video.height)) code = 'BELOW_FLOOR';
         trace(s, 'failed', {
           code,
+          width: video?.width,
+          height: video?.height,
           stage,
+          stageMs,
           timedOut,
+          engineReason: error.engineReason,
+          retryable: error.retryable,
+          transferCode: s.cache?.errorCode,
           matches: error.matches,
           workers: s.workers.size,
           ...metrics,
         });
         signal.throwIfAborted();
         chain.excluded.push(c.key);
-        const video = s.probe?.streams?.find((t) => t.codec_type === 'video' && !t.disposition?.attached_pic);
-        if (code === 'QUALITY' && video && !qualityFor(video.width, video.height)) code = 'BELOW_FLOOR';
-        if (code !== 'TIMELINE') {
+        if (c.transferKey) chain.transfers.add(c.transferKey);
+        if (code === 'FILTER') filtered = true;
+        if (code !== 'TIMELINE' && code !== 'FILTER') {
           checks.set(c.key, { status: messages[code], checkedAt: clock() });
           health.observe(s, 'failure', { ...metrics, code });
         }
-        if (code === 'ENGINE' || code === 'CONVERT') break;
+        if (code === 'INSTALL' || (code === 'ENGINE' && ++chain.engineErrors >= 2)) {
+          // A local fault does not mean every release failed. Continue with
+          // any verified offline or direct HTTPS options, even below the cut.
+          chain.engineUnavailable = true;
+          attempts = queue();
+        }
+        if (code === 'CONVERT' || mismatches >= 2) break;
       } finally {
+        clearTimeout(stageTimer);
         clearTimeout(timeout);
         signal.removeEventListener('abort', abort);
         if (checks.size > 500) checks.delete(checks.keys().next().value);
       }
     }
     if (active && active === previous) await stop();
-    throw fault(restartKey ? 'TIMELINE' : code, {
+    if (automatic && !restartKey && last?.id === progressKey(media)) last.until = 0;
+    throw fault(restartKey ? 'TIMELINE' : filtered ? 'FILTER' : code, {
       restartRequired: Boolean(restartKey),
       restartKey,
-      sources: list(rows),
+      sources: list(early.all ?? rows),
     });
   }
 
@@ -520,6 +725,10 @@ export function broker(
     if (!['loaded', 'first', 'sustained', 'stall', 'failure', 'seek', 'audio'].includes(event)) return;
     if (s.reported.has(event) && !['stall', 'seek'].includes(event)) return;
     s.reported.add(event);
+    if (event === 'first' && s.finishSample) {
+      s.finishSample().catch(() => {});
+      s.finishSample = null;
+    }
     const values = data(s);
     for (const k of ['buffer', 'dropped', 'frames', 'startMs']) {
       if (Number.isFinite(body[k]) && body[k] >= 0 && body[k] < 1e8) values[k] = body[k];
@@ -529,7 +738,11 @@ export function broker(
         ? body.code
         : 'LOAD';
     trace(s, event, values);
-    if (!['loaded', 'seek', 'audio'].includes(event)) health.observe(s, event, values);
+    if (!['loaded', 'seek', 'audio'].includes(event)) {
+      // The client timer includes time spent rejecting earlier releases.
+      // Charge each source only for its own startup in future rankings.
+      health.observe(s, event, event === 'first' ? { ...values, startMs: Date.now() - s.started } : values);
+    }
   }
   async function cancel() {
     const task = opening;
@@ -574,6 +787,28 @@ export function broker(
           message: sources.length ? undefined : messages[last.failed ? 'PROVIDER' : 'EMPTY'],
         };
       }
+      if (path === 'free-options') {
+        const catalog = db.catalog();
+        let media;
+        try {
+          media = lookup(body, catalog);
+        } catch {
+          if (body.season != null || body.episode != null) throw fault('IDENTITY');
+          try {
+            // Show details can be opened before an episode has been selected.
+            media = lookup({ ...body, type: 'series', season: 1, episode: 1 }, catalog);
+            delete media.season;
+            delete media.episode;
+          } catch {
+            throw fault('IDENTITY');
+          }
+        }
+        try {
+          return await freeOptions(media, signal);
+        } catch {
+          throw fault(signal.aborted ? 'CANCEL' : 'PROVIDER');
+        }
+      }
       if (path === 'play' || path === 'prepare') {
         const preparing = path === 'prepare';
         if (opening?.preparing) await cancel();
@@ -593,22 +828,47 @@ export function broker(
           ? active.chain
           : {
               used: 0,
+              start: Date.now(),
               limit: maxAttempts,
               trace: token().slice(0, 12),
               until: Date.now() + budget,
               excluded: [],
+              origins: new Set(),
+              transfers: new Set(),
+              engineErrors: 0,
             };
+        health.trace(chain.trace, 'request', {
+          mode: preparing ? 'prepare' : 'play',
+          automatic: !body.key || Boolean(body.recover),
+          quality: body.quality,
+          recover: Boolean(body.recover),
+        });
         // A failure following sustained playback gets a fresh, bounded recovery budget.
         if (continuation && active.reported.has('sustained')) {
           chain.used = 0;
+          chain.start = Date.now();
           chain.until = Date.now() + budget;
+          chain.engineErrors = 0;
+          chain.engineUnavailable = false;
         }
-        if (continuation && !body.bridge && !chain.excluded.includes(active.key))
+        if (continuation && !body.bridge && !body.renew && !chain.excluded.includes(active.key)) {
           chain.excluded.push(active.key);
+          if (active.transferKey) chain.transfers.add(active.transferKey);
+        }
+        const finish = (error) => {
+          health.trace(chain.trace, 'ended', {
+            code: error.code,
+            n: chain.used,
+            totalMs: Date.now() - chain.start,
+          });
+          if (error.status === 422 && !['TIMELINE', 'CANCEL'].includes(error.code))
+            error.message += ' Log ' + chain.trace + '.';
+          return error;
+        };
         if (chain.used >= chain.limit || chain.until <= Date.now()) {
           const sources = list(active?.rows || []);
           if (continuation) await stop();
-          throw fault('LIMIT', { sources });
+          throw finish(fault('LIMIT', { sources }));
         }
         const controller = new AbortController();
         const task = (opening = { controller, request: body.request, preparing });
@@ -617,12 +877,17 @@ export function broker(
         try {
           task.done = open(media, body, linked, preparing, chain);
           const result = await task.done;
-          if (active?.session === result.session) active.request = body.request;
           return result;
         } catch (error) {
-          if (linked.aborted)
-            throw fault(deadline.aborted ? 'LIMIT' : 'CANCEL', { sources: list(last?.rows || []) });
-          throw error;
+          if (linked.aborted) {
+            if (last?.id === progressKey(media)) last.until = 0;
+            throw finish(
+              fault(deadline.aborted ? 'LIMIT' : 'CANCEL', {
+                sources: list(last?.id === progressKey(media) ? last.rows : []),
+              }),
+            );
+          }
+          throw finish(error);
         } finally {
           if (opening === task) {
             opening = null;
@@ -637,6 +902,25 @@ export function broker(
           throw new Unavailable('Session expired.');
         }
         if (!s.background) s.used = Date.now();
+        if (path === 'heartbeat' && Date.now() - (s.sampledAt ?? s.started) >= 30000) {
+          s.sampledAt = Date.now();
+          const snapshot = (stats) => {
+            if (active !== s || s.signal.aborted) return;
+            if (stats) {
+              s.peers = stats.peers;
+              s.swarmMbps = stats.speed == null ? null : (stats.speed * 8) / 1e6;
+            }
+            const statsNow = data(s);
+            trace(s, 'network', { ...statsNow, transferCode: s.cache?.errorCode });
+            if (s.reported.has('first')) health.observe(s, 'network', statsNow);
+          };
+          if (s.engine)
+            s.engine
+              .status()
+              .then(snapshot, () => snapshot(null))
+              .catch(() => {});
+          else snapshot(null);
+        }
         try {
           if (s.preparing) return {};
           if (path === 'event') {

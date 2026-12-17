@@ -236,6 +236,7 @@ test(
     const first = await launch(t, directory, config, testing);
     await first.api('prepare', { ...request, request: 'buffer-first' });
     const filling = await first.api('cache');
+    assert.deepEqual(filling.job, { request: 'buffer-first', status: 'working' });
     assert.equal(filling.preparation.episode, 2);
     assert.ok(filling.items[0].pinned);
     assert.ok(filling.used > 0 && filling.used < video.length);
@@ -243,6 +244,7 @@ test(
     assert.ok(pinned.used >= filling.used);
     assert.match(pinned.warning, /protected/);
     const stopped = await first.api('cache', { action: 'cancel' });
+    assert.deepEqual(stopped.job, { request: 'buffer-first', status: 'cancelled' });
     assert.equal(stopped.preparation, null);
     assert.equal(stopped.reserved, 0);
     assert.ok(!stopped.items[0].pinned);
@@ -256,6 +258,7 @@ test(
     await second.api('prepare', { ...request, request: 'buffer-next' });
     await until(() => !second.host.player.busy);
     const complete = await second.api('cache');
+    assert.deepEqual(complete.job, { request: 'buffer-next', status: 'ready' });
     assert.equal(complete.used, video.length);
     assert.equal(complete.items[0].complete, true);
     assert.equal(complete.available, 1);
@@ -416,5 +419,59 @@ test(
     assert.ok(!state.requests.includes('/three'));
     assert.equal(host.player.busy, false);
     assert.deepEqual(await api('progress'), { items: [] });
+  },
+);
+test('An installation failure skips other torrents and still plays verified HTTP', hostTest, async (t) => {
+  const directory = temp(t);
+  const { config } = await source(t, ['/good']);
+  config.sources[0].label = '1080p';
+  let launches = 0;
+  class Broken {
+    async open() {
+      launches++;
+      throw Object.assign(Error('non-public detail'), {
+        code: 'ENGINE',
+        engineReason: 'integrity',
+        retryable: false,
+      });
+    }
+    async stop() {}
+  }
+  for (const n of ['1', '2'])
+    config.sources.unshift({ ...episode, label: '1080p BluRay English', infoHash: n.repeat(40) });
+  const { api, host } = await launch(t, directory, config, { EngineClass: Broken });
+  const play = await api('play', request);
+  assert.equal(launches, 1);
+  assert.equal(play.height, 1080);
+  assert.equal(play.excluded.length, 1);
+  assert.equal(new Health(directory).get(play.excluded[0], caps), null);
+  const log = readFileSync(join(directory, 'playback.log'), 'utf8');
+  assert.match(log, /"engineReason":"integrity"/);
+  assert.doesNotMatch(log, /non-public|opaque|http:|Breaking/);
+  await api('stop', { session: play.session });
+  assert.equal(host.player.busy, false);
+});
+
+test(
+  'Failed remux recovery releases the old file and drops its audio index for the next source',
+  hostTest,
+  async (t) => {
+    const { config } = await source(t, ['/one', '/two']);
+    const { api, host } = await launch(t, temp(t), config);
+    const first = await api('play', request);
+    const old = host.player.active;
+    const next = await api('play', {
+      ...request,
+      previous: first.session,
+      recover: true,
+      bridge: true,
+      key: first.key,
+      audio: 99,
+    });
+    assert.notEqual(first.key, next.key);
+    assert.equal(next.selectedAudio, 2);
+    assert.equal(old.gateway.listening, false);
+    assert.equal(next.excluded.length, 1);
+    await api('stop', { session: next.session });
   },
 );

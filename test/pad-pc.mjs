@@ -64,13 +64,14 @@ async function moveTo(id, direction = 'right') {
     await pulse(direction);
   }
 }
-async function play(title) {
+async function play(title, configure) {
   await page.locator('#filmSearch').fill(title);
   await page
     .locator('[aria-label^="View ' + title + ' ("]:visible')
     .first()
     .click();
   await page.locator('#detailPlay').focus();
+  if (configure) await configure();
   await pulse('select');
   await page.waitForSelector('#playerDialog[open]');
 }
@@ -117,6 +118,7 @@ try {
     args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'],
   });
   page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  await page.context().grantPermissions(['notifications'], { origin: host.origin });
   page.setDefaultTimeout(12000);
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/*', (r) =>
@@ -141,8 +143,64 @@ try {
     window.dispatchEvent(new Event('gamepadconnected'));
   });
   await page.waitForSelector('body.tv-mode');
-  await play('Insomnia');
+  // Request a combination absent from the 1080p fixture. Only an explicit
+  // reset may relax it, even if the first source would otherwise play.
+  const filtered = [];
+  const recordFilters = (request) => {
+    if (request.url().endsWith('/api/play')) filtered.push(request.postDataJSON());
+  };
+  page.on('request', recordFilters);
+  await play('Insomnia', async () => {
+    assert.equal(await page.locator('#playFilterSummary').innerText(), 'Auto');
+    await pulse('down', 'down', 'down');
+    assert.equal(await focused(), 'notifyReady');
+    await pulse('select');
+    assert.equal(await page.isChecked('#notifyReady'), true);
+    await pulse('select', 'up', 'up', 'up');
+    assert.equal(await page.isChecked('#notifyReady'), false);
+    assert.equal(await focused(), 'detailPlay');
+    await pulse('right');
+    await picker('Quality');
+    await pulse('down', 'down', 'select');
+    await pulse('down', 'select', 'down');
+    await picker('Picture range');
+    await pulse('down', 'down', 'down', 'down', 'select');
+    await pulse('right');
+    await picker('Source audio');
+    await pulse('down', 'down', 'down', 'down', 'select');
+    await pulse('left', 'down', 'select');
+    assert.equal(await focused(), 'playEnglish');
+    assert.equal(
+      await page.locator('#playFilterSummary').innerText(),
+      '4K · Dolby Vision · Dolby TrueHD · English only',
+    );
+    assert.equal(filtered.length, 0);
+    await pulse('up', 'up', 'up');
+    assert.equal(await focused(), 'detailPlay');
+  });
+  await page.waitForSelector('#playerReset:visible');
+  assert.equal(host.player.active, null);
+  assert.equal(
+    await page.locator('#playerInfo').textContent(),
+    'Filters · 4K · Dolby Vision · Dolby TrueHD · English only',
+  );
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].quality, '4k');
+  assert.equal(filtered[0].picture, 'dv');
+  assert.equal(filtered[0].sound, 'truehd');
+  assert.equal(filtered[0].englishOnly, true);
+  await pulse('right');
+  assert.equal(await focused(), 'playerReset');
+  await pulse('select');
   await playing();
+  page.off('request', recordFilters);
+  assert.equal(filtered.length, 2);
+  assert.equal(filtered[1].quality, 'auto');
+  assert.equal(filtered[1].picture, 'auto');
+  assert.equal(filtered[1].sound, 'auto');
+  assert.equal(filtered[1].englishOnly, false);
+  assert.equal(await page.locator('#playFilterSummary').textContent(), 'Auto');
+  console.log('Controller filters and explicit reset to Auto passed');
   assert.equal(await focused(), 'playerToggle');
   await tone(440);
   await pulse('pause');
@@ -187,6 +245,8 @@ try {
   await moveTo('playerSource');
   const original = host.player.active.key;
   await picker('Source');
+  assert.match(await page.locator('#padChoices :focus').innerText(), /^Automatic · Primary/);
+  assert.equal(await page.locator('#playerSource').inputValue(), '');
   await pulse('down');
   assert.match(await page.locator('#padChoices :focus').innerText(), /Backup/);
   await pulse('select');
@@ -200,10 +260,63 @@ try {
   await page.waitForSelector('#playerDialog', { state: 'hidden' });
   await page.waitForFunction(async () => (await gmApi('progress')).items.length === 1);
   assert.equal(await focused(), 'detailPlay');
+  // An unverifiable timeline must not be treated as permission to pick
+  // an approximate playhead or start over during a recovery.
+  const before = await page.evaluate(() => gmApi('progress'));
+  const resuming = [];
+  await page.route(
+    '**/api/play',
+    (route) => {
+      resuming.push(route.request().postDataJSON());
+      return route.fulfill({
+        status: 422,
+        json: {
+          code: 'TIMELINE',
+          restartRequired: true,
+          restartKey: 'other-cut',
+          sources: [{ key: 'other-cut', label: 'Other version' }],
+        },
+      });
+    },
+    { times: 2 },
+  );
+  await pulse('select');
+  await page.waitForSelector('#playerDialog.confirming');
+  assert.equal(await focused(), 'playerKeep');
+  await pulse('select');
+  assert.equal(await focused(), 'playerRetry');
+  assert.equal(await page.locator('#playerSource').inputValue(), '');
+  assert.equal(resuming.length, 1);
+  await pulse('select');
+  await page.waitForSelector('#playerDialog.confirming');
+  assert.equal(resuming.length, 2);
+  assert.equal(resuming[1].key, undefined);
+  assert.equal(resuming[1].restart, undefined);
+  assert.equal(resuming[1].approximate, undefined);
+  await pulse('back');
+  await page.waitForSelector('#playerDialog', { state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => gmApi('progress')), before);
+  console.log('Keep my place and automatic retry preserved progress and timeline consent');
   await pulse('back');
   await page.waitForSelector('#filmDialog', { state: 'hidden' });
   await play('The Pledge');
+  assert.equal(await page.locator('#playQuality').inputValue(), 'auto');
+  assert.equal(await page.locator('#playFilters').evaluate((el) => el.open), false);
   await page.waitForSelector('#playerRetry:visible');
+  assert.equal(await focused(), 'playerRetry');
+  await page.route('**/api/free-options', (route) =>
+    route.fulfill({
+      json: { options: [{ name: 'Example', url: 'https://watch.example/fixture', ads: false }] },
+    }),
+  );
+  await pulse('right', 'select');
+  await page.waitForSelector('#freeOptions a');
+  await pulse('down');
+  assert.equal(await page.locator('#freeOptions a:focus').count(), 1);
+  await pulse('back');
+  await page.waitForSelector('#freeOptions', { state: 'detached' });
+  assert.equal(await page.locator('#playerDialog .title-free:focus').count(), 1);
+  await pulse('left');
   assert.equal(await focused(), 'playerRetry');
   await moveTo('playerStop', 'up');
   await pulse('select');

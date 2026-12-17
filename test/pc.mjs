@@ -45,9 +45,14 @@ const config = {
     { ...series, label: 'Alternate 1080p', url: local + '/alternate' },
     { id: 'the-pledge-2001', label: 'UHD 4K', url: local + '/uhd' },
     { id: 'the-pledge-2001', label: 'Standard 1080p', url: local + '/mp4' },
-    { ...movie, label: 'Unreachable 1080p BluRay', url: local + '/gone' },
-    { ...movie, label: 'Mislabelled 1080p', url: local + '/small' },
+    ...Array.from({ length: 5 }, (_, i) => ({
+      ...movie,
+      label: 'Unreachable 1080p BluRay ' + i,
+      url: local + '/gone' + i,
+    })),
+    { ...movie, label: 'Mislabelled 1080p BluRay', url: local + '/small' },
     { ...movie, label: 'Other 1080p', url: local + '/mp4' },
+    { ...movie, label: 'Mirror 1080p', url: local + '/mirror' },
   ],
 };
 const host = await startHost({
@@ -184,7 +189,9 @@ try {
   await playing(33);
   await tone(440);
   console.log('After seek', torrent.stats());
-  await page.locator('#playerSource').selectOption({ index: 2 });
+  assert.equal(await page.locator('#playerSource').inputValue(), '');
+  const alternate = page.locator('#playerSource option').filter({ hasText: 'Alternate' });
+  await page.locator('#playerSource').selectOption(await alternate.getAttribute('value'));
   await page.waitForFunction(
     () =>
       document.querySelector('#playerSource').selectedOptions[0]?.text.includes('Alternate') &&
@@ -213,11 +220,50 @@ try {
   await page.keyboard.press('Escape');
   media.set('/small', await sample({ duration: 10, width: 1280, height: 720 }));
   media.set('/mp4', await sample({ duration: 18, container: 'mp4', tracks: ['spa'], ac3: false }));
+  media.set('/mirror', media.get('/mp4'));
+  // Simulate a client with a stale list. The broker still has a valid
+  // alternative and owns both the retry budget and the timeline check.
+  const searches = [];
+  const record = (request) => {
+    if (request.url().endsWith('/api/play')) searches.push(request.postDataJSON());
+  };
+  page.on('request', record);
+  await page.route(
+    '**/api/play',
+    async (route) => {
+      const response = await route.fetch();
+      const info = await response.json();
+      if (response.ok()) {
+        info.sources = info.sources.filter((s) => s.key === info.key);
+        info.remaining = 0;
+      }
+      await route.fulfill({ response, json: info });
+    },
+    { times: 1 },
+  );
   await play('Insomnia');
-  await playing();
+  await playing(1);
   assert.equal((await state()).height, 1080);
   assert.equal(host.player.active.audio[0].language, 'spa');
   assert.ok(host.player.active.direct);
+  assert.equal(host.player.active.chain.excluded.length, 6);
+  assert.equal(searches.length, 1);
+  const previous = host.player.active.session;
+  await page.locator('#playerVideo').evaluate((video) => {
+    video.dispatchEvent(new Event('error'));
+    video.dispatchEvent(new Event('error'));
+  });
+  await page.waitForFunction(() =>
+    document.querySelector('#playerSource').selectedOptions[0]?.text.includes('Mirror'),
+  );
+  await playing(1.4);
+  assert.equal(searches.length, 2);
+  assert.equal(searches[1].recover, true);
+  assert.equal(searches[1].previous, previous);
+  assert.equal(searches[1].key, undefined);
+  assert.equal(await page.locator('#playerSource').inputValue(), '');
+  page.off('request', record);
+  console.log('Automatic 1080p after six rejected sources and one recovery for duplicate decoder errors');
   await stopped();
   await page.keyboard.press('Escape');
   media.set(

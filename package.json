@@ -9,6 +9,8 @@
     "start": "node server/main.mjs",
     "test": "node --test test/*.test.mjs",
     "test:pc": "node test/pc.mjs",
+    "test:hdr": "node test/hdr-pc.mjs",
+    "test:notifications": "node test/notifications-pc.mjs",
     "test:pad": "node test/pad-pc.mjs",
     "test:prepare": "node test/prepare-pc.mjs",
     "test:discovery": "node test/discovery-pc.mjs",

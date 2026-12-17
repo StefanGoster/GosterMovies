@@ -1,4 +1,4 @@
-/* PC title metadata only. Nothing in this panel discovers playable sources. */
+/* PC title details. External viewing options are checked only on request. */
 (() => {
   'use strict';
   const node = (tag, label, className) => {
@@ -11,6 +11,80 @@
   const key = (name) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
   const format = (movie) => (movie.type === 'series' ? 'Series' : 'Movie');
   const storeEra = (movie) => movie.type !== 'series' && movie.year >= 1990 && movie.year <= 2010;
+
+  function freeButton(selection, style = 'catalog-page') {
+    const button = node('button', 'Where to watch free', style + ' title-free');
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.onclick = () => {
+      const media = selection();
+      if (media) freeOptions(media);
+    };
+    return button;
+  }
+
+  async function freeOptions({ id, title, season, episode }) {
+    const dialog = node('dialog', '', 'dialog');
+    dialog.id = 'freeOptions';
+    dialog.setAttribute('aria-labelledby', 'freeHeading');
+    const heading = node('h2', title + (season == null ? '' : ' · S' + season + ' E' + episode));
+    heading.id = 'freeHeading';
+    const back = node('button', '← Back', 'catalog-page');
+    back.onclick = () => dialog.close();
+    const header = node('header', '', 'catalog-heading');
+    header.append(node('p', 'Free streaming', 'eyebrow'), back);
+    const status = node('p', 'Checking providers in your region…', 'catalog-caption');
+    status.setAttribute('role', 'status');
+    const list = node('div', '', 'free-sites');
+    dialog.append(header, heading, status, list);
+    document.body.append(dialog);
+    const controller = new AbortController();
+    dialog.addEventListener(
+      'close',
+      () => {
+        controller.abort();
+        dialog.remove();
+      },
+      { once: true },
+    );
+    dialog.showModal();
+    back.focus();
+    const unsynced = 'Save this title to your library and let it sync to your PC, then try again.';
+    if (!id) {
+      status.textContent = unsynced;
+      return;
+    }
+    try {
+      const { options } = await window.gmApi(
+        'free-options',
+        { id, season, episode },
+        AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      );
+      if (!dialog.open) return;
+      for (const item of options) {
+        if (!item?.name || typeof item.url !== 'string' || typeof item.ads !== 'boolean') continue;
+        let url;
+        try {
+          url = new URL(item.url);
+        } catch {
+          continue;
+        }
+        if (url.protocol !== 'https:' || url.username || url.password) continue;
+        const link = node('a', '', 'catalog-page');
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.append(node('strong', item.name), node('span', item.ads ? 'Free with ads ↗' : 'Free ↗'));
+        list.append(link);
+      }
+      status.textContent = list.childElementCount
+        ? 'Opens the provider’s website in a new tab. Each provider sets video quality and ads.'
+        : 'No free options are listed in your region right now.';
+    } catch (error) {
+      if (dialog.open)
+        status.textContent =
+          error.code === 'IDENTITY' ? unsynced : 'Couldn’t check free streaming. Try again later.';
+    }
+  }
 
   // No external player document exists until the user chooses Watch trailer.
   // Keep controller focus in the host and remove the full frame on Back.
@@ -185,7 +259,14 @@
         }
       }
       addCast(movie.cast);
-      extras.append(trailer, actors);
+      const free = freeButton(() => {
+        const season = dialog.querySelector('#playSeason');
+        const episode = dialog.querySelector('#playEpisode');
+        if (movie.type !== 'series' || !season || !episode) return movie;
+        if (!season.reportValidity() || !episode.reportValidity()) return;
+        return { ...movie, season: season.valueAsNumber, episode: episode.valueAsNumber };
+      });
+      extras.append(trailer, free, actors);
       const actions = dialog.querySelector('.detail-links,.store-detail-actions,.catalog-actions');
       actions.before(extras);
       function recommendations(anchor) {
@@ -236,5 +317,5 @@
     }
     return { show, filmography };
   }
-  window.GosterTitleExtras = { mount };
+  window.GosterTitleExtras = { mount, freeButton };
 })();

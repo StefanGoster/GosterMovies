@@ -139,9 +139,72 @@ try {
   const left = await cache();
   assert.ok(!left.items[0].complete && !left.items[0].pinned && left.used >= paused.used);
   await detail('Breaking Bad');
+  const optionRequests = [];
+  await page.route('**/api/free-options', (route) => {
+    optionRequests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { options: [] } });
+  });
+  await page.click('#filmDialog .title-free');
+  await page.waitForSelector('#freeOptions :text("No free options")');
+  assert.deepEqual(optionRequests, [episode]);
+  await page.click('#freeOptions button');
+  await page.click('#playFilterToggle');
+  await page.selectOption('#playPicture', 'hdr10');
+  await page.selectOption('#playSound', 'eac3');
+  await page.click('#playReset');
+  assert.equal(await page.locator('#playFilterSummary').textContent(), 'Auto');
+  await page.selectOption('#playPicture', 'sdr');
+  await page.selectOption('#playSound', 'ac3');
+  await page.locator('#playEnglish').check();
+  await page.click('#playFilterToggle');
+  assert.equal(await page.locator('#playFilterSummary').innerText(), 'SDR · Dolby Digital · English only');
   await page.locator('#prepareBackground').check();
+  // Exercise every branch of the error UI. None of these changes should
+  // start playback, lose the background preference or write a playhead.
+  const attempts = [];
+  const record = (request) => {
+    if (/\/api\/(?:play|prepare)$/.test(request.url()))
+      attempts.push({ path: new URL(request.url()).pathname, ...request.postDataJSON() });
+  };
+  page.on('request', record);
+  await page.route(
+    '**/api/prepare',
+    (route) =>
+      route.fulfill({
+        status: 422,
+        json: {
+          message: 'No transfer is ready yet.',
+          code: 'DELIVERY',
+          sources: [{ key: 'alternative', label: 'Alternative 1080p' }],
+        },
+      }),
+    { times: 3 },
+  );
   await page.getByRole('button', { name: 'Prepare episode' }).click();
+  const retry = page.getByRole('button', { name: 'Retry preparation' });
+  await retry.waitFor();
+  await page.locator('#playerQuality').selectOption('1080p');
+  await until(() => attempts.length === 2);
+  await retry.waitFor();
+  await page.locator('#playerSource').selectOption('alternative');
+  await until(() => attempts.length === 3);
+  await retry.click();
   await page.waitForSelector(job);
+  page.off('request', record);
+  assert.equal(attempts.length, 4);
+  for (const request of attempts) {
+    assert.equal(request.path, '/api/prepare');
+    assert.equal(request.background, true);
+    assert.equal(request.season, 1);
+    assert.equal(request.episode, 2);
+    assert.equal(request.picture, 'sdr');
+    assert.equal(request.sound, 'ac3');
+    assert.equal(request.englishOnly, true);
+  }
+  assert.equal(attempts[2].key, 'alternative');
+  assert.equal(attempts[3].key, undefined);
+  assert.equal(attempts[3].quality, '1080p');
+  console.log('Quality, source choice and automatic retry all preserved background preparation');
   assert.match(await page.locator(job).innerText(), /Preparing in background.*S1 E2/);
   const here = (await cache()).used;
   await page.close();
