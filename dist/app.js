@@ -310,9 +310,22 @@
 
   async function takeHome(candidate, inspiration = false, fromStore = true) {
     try {
-      if (!saved.canSave) throw new Error('Your changes are currently kept only in this tab. Export a backup before adding a title.');
       if (fromStore && ((candidate.type || 'movie') !== 'movie' || !Number.isInteger(candidate.year) || candidate.year < 1990 || candidate.year > 2010)) throw new Error('GOSTBUSTERS stocks movies from 1990 through 2010.');
       let movie = ExtraCatalog?.match(candidate) || (candidate.id && byId.get(candidate.id));
+      if (fromStore && window.gmApi) {
+        // The store receipt confirms an atomic PC write, even when Safari
+        // can't update its local archive. Refresh via normal revision checks.
+        const entry = movie || ExtraCatalog.validate(candidate);
+        const field = inspiration ? 'inspo' : 'watchlist';
+        const receipt = await window.gmApi('store-pick', {
+          id: entry.id, field, title: entry.custom ? entry : undefined
+        }, AbortSignal.timeout?.(12000));
+        if (!receipt.saved || receipt.id !== entry.id || receipt.field !== field)
+          throw new Error('The PC did not confirm this save. Check your connection and try again.');
+        window.gmSyncLibrary?.();
+        return { success: true, saved: true, entry };
+      }
+      if (!saved.canSave) throw new Error('Your changes are currently kept only in this tab. Export a backup before adding a title.');
       if (!movie) movie = registerCatalogEntries([candidate])[0];
       changeMovie(movie.id, inspiration ? { inspo: true } : { watchlist: true }, movie.title + (inspiration ? ' saved for Inspo.' : ' is coming home with you.'));
       if (!saved.canSave) return { success: false, message: 'This title is visible in this tab, but browser saving failed. Export a backup to keep it.' };

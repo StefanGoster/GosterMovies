@@ -337,11 +337,13 @@ export class Engine {
     }
   }
 
-  async open({ hash, torrent }, externalSignal, ready = () => {}) {
+  async open({ hash, torrent }, externalSignal, ready = () => {}, metadataMs = 30000) {
     if (this.#starting || this.#closing) throw Error('Engine has already been used');
+    if (!Number.isSafeInteger(metadataMs) || metadataMs < 250 || metadataMs > 60000)
+      throw Error('Invalid metadata timeout');
     const signal = AbortSignal.any([
       this.#controller.signal,
-      AbortSignal.timeout(30000),
+      AbortSignal.timeout(metadataMs + 10000),
       ...(externalSignal ? [externalSignal] : []),
     ]);
     try {
@@ -356,10 +358,11 @@ export class Engine {
       signal.throwIfAborted();
       ready();
       let result;
+      const watch = AbortSignal.any([signal, AbortSignal.timeout(metadataMs)]);
       if (torrent) {
         const body = new FormData();
         body.set('file', new Blob([torrent]), 'fixture.torrent');
-        result = await this.#request('/torrent/upload', body, signal);
+        result = await this.#request('/torrent/upload', body, watch, 8 * MiB);
       } else {
         result = await this.#request(
           '/torrents',
@@ -368,15 +371,16 @@ export class Engine {
             link,
             save_to_db: false,
           },
-          signal,
+          watch,
+          8 * MiB,
         );
       }
       if (!/^[0-9a-f]{40}$/i.test(result?.hash) || (hash && result.hash !== hash.toLowerCase()))
         throw Error('TorrServer returned unexpected metadata');
       this.#hash = result.hash;
       while (!result?.file_stats?.length) {
-        await delay(200, undefined, { signal });
-        result = await this.#request('/torrents', { action: 'get', hash: this.#hash }, signal);
+        await delay(200, undefined, { signal: watch });
+        result = await this.#request('/torrents', { action: 'get', hash: this.#hash }, watch, 8 * MiB);
       }
       this.#files = filesFor(result);
       if (!this.#files.length) throw Error('No usable files in torrent');
@@ -398,7 +402,7 @@ export class Engine {
       entries.length > 3 ||
       !Number.isSafeInteger(metadataMs) ||
       metadataMs < 250 ||
-      metadataMs > 30000 ||
+      metadataMs > 60000 ||
       typeof ready !== 'function' ||
       typeof accept !== 'function'
     )

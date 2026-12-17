@@ -9,6 +9,7 @@ const portable = new Set(['METADATA', 'DELIVERY', 'FILE', 'BELOW_FLOOR']);
 const offlineBypass = new Set(['METADATA', 'DELIVERY', 'SLOW', 'STALL']);
 function retryAt(r) {
   if (!r.code || !r.failures) return 0;
+  if (r.quickTimeout) return (r.checkedAt ?? r.at) + 2 * 60000;
   const delay = ['FILE', 'CODEC', 'AUDIO', 'BELOW_FLOOR'].includes(r.code)
     ? DAY
     : Math.min(60 * 60000, 10 * 60000 * 2 ** Math.min(3, r.failures - 1));
@@ -171,6 +172,11 @@ export class Health {
   deferred(c, caps, item = this.lookup(c, caps)) {
     return item?.cooldown > this.now() && !(c.cacheId && offlineBypass.has(item.code));
   }
+  // A short initial check says nothing about sustained throughput. A longer
+  // Prepare request can retry it immediately without reviving file mismatches.
+  retryable(c, caps, r = this.lookup(c, caps)) {
+    return Boolean(r?.quickTimeout && ['METADATA', 'DELIVERY'].includes(r.code));
+  }
   check(c, caps) {
     const r = this.lookup(c, caps);
     if (!r || (c.cacheId && offlineBypass.has(r.code))) return {};
@@ -182,7 +188,7 @@ export class Health {
       };
     return {
       checkedAt,
-      status: r.sustained ? 'Played' : 'Checked',
+      status: r.sustained ? 'Played' : !r.codec && r.selection ? 'File matched' : 'Checked',
       quality: r.quality ?? c.quality,
       videoCodec: r.codec,
     };
@@ -214,6 +220,17 @@ export class Health {
     });
     r.at = this.now();
     if (s.transferKey) r.transferKey = s.transferKey;
+    if (event === 'selection') {
+      // The cache index stores the file identity. Keep a bounded ranking hint
+      // separately so a recheck never relies on a label or a raw filename.
+      r.selection = { fileIndex: s.file.id, bytes: s.file.length, metadataMs: values.metadataMs, at: r.at };
+      if (r.code === 'METADATA') {
+        r.cooldown = 0;
+        r.failures = 0;
+        r.code = null;
+        r.quickTimeout = false;
+      }
+    }
     if (event === 'probe' || event === 'failure' || event === 'first' || event === 'sustained')
       r.checkedAt = r.at;
     if (event === 'probe' || event === 'first' || event === 'sustained') {
@@ -226,6 +243,7 @@ export class Health {
           row.cooldown = 0;
           row.failures = 0;
           row.code = null;
+          row.quickTimeout = false;
         }
       }
     }
@@ -243,7 +261,10 @@ export class Health {
     if (event === 'stall') r.stalls++;
     if (event === 'failure') {
       r.code = code;
-      r.failures++;
+      const quick = values.quickTimeout === true && ['METADATA', 'DELIVERY'].includes(code);
+      // Escalating a short timeout into a deep check is one failed visit.
+      if (!r.quickTimeout || !r.failures) r.failures++;
+      r.quickTimeout = quick;
       r.cooldown = retryAt(r);
     }
     for (const k of [
@@ -283,7 +304,7 @@ export class Health {
       if (!name || name === 'Cache') continue;
       const weight = Math.exp(-(this.now() - row.at) / (2 * DAY));
       const sample = counts.get(name) ?? { success: 0, failed: 0 };
-      if (row.code) sample.failed += weight;
+      if (row.code) sample.failed += row.quickTimeout ? weight / 4 : weight;
       else if (row.sustained) sample.success += weight;
       counts.set(name, sample);
     }
@@ -291,14 +312,14 @@ export class Health {
       Array.from(counts, ([name, r]) => [name, (12 * (r.success - r.failed)) / (3 + r.success + r.failed)]),
     );
   }
-  rank(candidate, caps, r = this.lookup(candidate, caps)) {
+  rank(candidate, caps, r = this.lookup(candidate, caps), retry = false) {
     if (!r) return 0;
-    if (this.deferred(candidate, caps, r)) return -600;
+    if (this.deferred(candidate, caps, r) && !(retry && this.retryable(candidate, caps, r))) return -600;
     const fresh = Math.exp(-(this.now() - r.at) / (2 * DAY));
     const rate = r.bitrate > 0 && r.mbps > 0 ? r.mbps / r.bitrate : null;
     return (
       fresh *
-      ((r.code ? 0 : r.sustained ? 100 : r.starts ? 55 : r.quality && r.codec ? 32 : 0) +
+      ((r.code ? 0 : r.sustained ? 100 : r.starts ? 55 : r.quality && r.codec ? 32 : r.selection ? 12 : 0) +
         (rate === null ? 0 : rate < 1.12 ? -80 : Math.min(rate * 3, 12)) +
         Math.min(6, (r.buffer ?? r.runway ?? 0) / 4) -
         Math.min(18, (r.startMs ?? r.firstByteMs ?? 0) / 1000) -
@@ -327,6 +348,7 @@ const journalFields = new Set(
     'provider indexer http received accepted rejected duplicates count cached hint seedHint mode quality ' +
     'fileIndex indexHint matches bytes width height peers swarmMbps connectMs firstByteMs mbps bitrate ' +
     'jitterMs runway buffer codec audio transport startMs dropped frames method matched elapsedMs workers ' +
-    'remaining automatic recover cooldown excluded skipped batch pending userSeek reason transferCode range audioCodec'
+    'remaining automatic recover cooldown excluded skipped batch pending userSeek reason transferCode range audioCodec ' +
+    'deepCheck quickTimeout metadataMs mediaError playerError'
   ).split(' '),
 );

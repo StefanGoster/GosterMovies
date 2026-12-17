@@ -131,3 +131,27 @@ test('a backup with custom catalog and Inspiration is preserved byte-exact befor
   assert.deepEqual(library(dir).catalog(), db.catalog());
   assert.throws(() => db.importBackup(raw));
 });
+
+test('store picks add flags to current PC state and validate new IDs before a single write', (t) => {
+  const { db, dir, path } = setup(t);
+  const id = movies.find(m => (m.type || 'movie') === 'movie' && m.year === 1999).id;
+  const original = { ...value, watchlist: false, ...inspiration, inspo: false };
+  db.sync({ entries: [{ id, ...original, revision: 0 }] });
+  for (const field of ['watchlist', 'inspo']) {
+    const input = { id, field, status: 'unmarked', note: 'ignored' };
+    assert.deepEqual(db.savePick(input), { saved: true, id, field });
+    const raw = readFileSync(path);
+    db.savePick(input);
+    assert.deepEqual(readFileSync(path), raw);
+  }
+  assert.deepEqual(library(dir).snapshot().entries[id].value, { ...value, ...inspiration });
+  const added = { ...title(), year: 1999 };
+  const pick = { id: added.id, title: added, field: 'inspo' };
+  for (const invalid of [{ ...pick, field:'status' }, { ...pick, id: 'bad' }, { ...pick, title: title() }])
+    assert.throws(() => db.savePick(invalid));
+  assert.equal(db.catalog().length, 0);
+  db.savePick(pick);
+  const copy = library(dir);
+  assert.equal(copy.catalog()[0].id, added.id);
+  assert.equal(copy.snapshot().entries[added.id].value.inspo, true);
+});

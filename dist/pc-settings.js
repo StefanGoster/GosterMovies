@@ -184,7 +184,7 @@
     panel.id = 'pcPairDetails';
     panel.hidden = true;
     show.setAttribute('aria-controls', panel.id);
-    section.append(row(node('h3', 'Home Wi-Fi'), show), note, panel);
+    section.append(row(node('h3', 'Private devices'), show), note, panel);
     dialog.append(section);
     let expiry, generation = 0;
 
@@ -207,7 +207,7 @@
     async function reveal() {
       const request = ++generation;
       show.disabled = true;
-      note.textContent = 'Checking home access…';
+      note.textContent = 'Checking device access…';
       try {
         const data = await gmApi('devices', { action: 'pair' }, AbortSignal.timeout(15000));
         if (request !== generation || !dialog.open) return;
@@ -223,7 +223,18 @@
           node('span', 'Username'), field('Username', data.username),
           node('span', 'Password'), field('Password', data.password),
         );
-        panel.append(
+        if (data.tailscale) {
+          panel.append(
+            node('strong', '1 · Connect Tailscale'),
+            node('p', 'Use the same personal account on this PC and your iPhone or iPad. Turn on the VPN.'),
+            node('strong', '2 · Open in Safari'),
+            field('Url', data.url),
+            node('p', 'Use the address above on Wi-Fi or cellular. No certificate profile is needed.'),
+            credentials,
+            node('p', 'Open this panel for each new device. Paired devices stay connected after setup closes. Keep the PC awake.'),
+            row(node('span', 'Pairing closes at ' + until + '.'), hide),
+          );
+        } else panel.append(
           node('strong', '1 · Download the certificate'),
           node('p', 'On the same home Wi-Fi, open this address in Safari. Only the public certificate is available here.'),
           field('Cert', data.certificateUrl),

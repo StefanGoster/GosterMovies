@@ -238,7 +238,7 @@ function upstream(source, range, signal, timing) {
           });
       });
     req.on('error', reject);
-    req.setTimeout(15000, () => req.destroy(Error('Media stalled')));
+    req.setTimeout(timing?.deepCheck ? 60000 : 15000, () => req.destroy(Error('Media stalled')));
   });
 }
 async function copyBytes(source, req, res, signal, rate, budget, webm) {
@@ -296,9 +296,9 @@ async function copyBytes(source, req, res, signal, rate, budget, webm) {
   }
   res.end();
 }
-async function measure(source, signal) {
+async function measure(source, signal, deepCheck) {
   const start = performance.now();
-  const timing = { start, connectMs: null };
+  const timing = { start, connectMs: null, deepCheck };
   const stream = await upstream(source, 'bytes=0-4194303', signal, timing);
   const range = /^bytes 0-(\d+)\/(\d+)$/.exec(stream.headers['content-range']);
   const total = Number(range?.[2]);
@@ -442,6 +442,56 @@ function playlist(duration) {
   return lines.concat('#EXT-X-ENDLIST', '').join('\n');
 }
 
+// A decoder failure after startup can strand mobile WebKit on a valid HEVC
+// file. Reuse the same bytes and selected track, and make every six-second
+// segment independently decodable. Never strip HDR or ignore an explicit tier.
+function repairOutput(s, request) {
+  s.repair = false;
+  s.inputQuality = undefined;
+  if (
+    request.repair !== true ||
+    request.capabilities?.h264 !== true ||
+    s.videoCodec !== 'hevc' ||
+    s.range !== 'SDR' ||
+    s.width > 4096 ||
+    s.height > 2304
+  )
+    return;
+  const scale = Math.min(1, 1920 / s.width, 1080 / s.height);
+  const even = (n) => Math.round((n * scale) / 2) * 2;
+  const width = even(s.width), height = even(s.height);
+  const quality = qualityFor(width, height);
+  if (!quality || (request.quality !== 'auto' && request.quality !== quality)) return;
+  Object.assign(s, {
+    repair: true,
+    inputQuality: s.quality,
+    width,
+    height,
+    quality,
+    videoCodec: 'h264',
+    direct: false,
+    copyAudio: false,
+  });
+}
+
+function bridgeVideo(s, n) {
+  if (!s.repair)
+    return [
+      '-c:v', 'copy',
+      // Open GOPs can start a segment on a non-IDR picture. Supply SPS/PPS
+      // there too so the browser can parse that segment independently.
+      ...(s.videoCodec === 'h264' ? ['-bsf:v', 'h264_mp4toannexb,dump_extra=freq=keyframe'] : []),
+      ...(s.stripDV ? ['-bsf:v', 'dovi_rpu=strip=1'] : []),
+    ];
+  return [
+    '-vf', 'scale=' + s.width + ':' + s.height + ':flags=fast_bilinear',
+    '-c:v', 'libx264', '-threads:v', '6', '-preset', 'veryfast',
+    '-pix_fmt', 'yuv420p', '-crf', '20', '-maxrate', '8500k', '-bufsize', '12000k',
+    '-bf', '0', '-g', '600', '-sc_threshold', '0', '-forced-idr', '1',
+    '-force_key_frames', 'expr:gte(t,' + n * SEG + '+n_forced*' + SEG + ')',
+  ];
+}
+
 // FFmpeg pushes one transport segment at a time to a private RAM sink.
 // Backpressure on the next request stops the demuxer when the player stops reading.
 class Segments {
@@ -469,7 +519,8 @@ class Segments {
       // Retain the keyframe preroll on both tracks. Accurate input seek
       // trims the re-encoded audio but keeps copied video, which can leave
       // the first TS segment silent and trigger Shaka 3018 on long GOPs.
-      '-noaccurate_seek',
+      // In repair mode both tracks are re-encoded at the requested time.
+      ...(s.repair ? [] : ['-noaccurate_seek']),
       '-ss',
       String(n * SEG),
       '-copyts',
@@ -482,12 +533,7 @@ class Segments {
       '0:' + s.selectedAudio,
       '-map_metadata',
       '-1',
-      '-c:v',
-      'copy',
-      // Open GOPs can start a segment on a non-IDR picture. Supply SPS/PPS
-      // there too so the browser can parse that segment independently.
-      ...(s.videoCodec === 'h264' ? ['-bsf:v', 'h264_mp4toannexb,dump_extra=freq=keyframe'] : []),
-      ...(s.stripDV ? ['-bsf:v', 'dovi_rpu=strip=1'] : []),
+      ...bridgeVideo(s, n),
       ...(s.copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
       '-f',
       'segment',
@@ -580,7 +626,7 @@ export async function prepare(s, source, request) {
   s.signal.throwIfAborted();
   s.input = 'http://127.0.0.1:' + gateway.address().port + s.path;
   s.stage?.('delivery');
-  const measured = await measure(source, s.signal);
+  const measured = await measure(source, s.signal, s.deepCheck);
   // The cache gateway can replay hits at disk speed or release entire blocks
   // at once. Use timings from the origin before probe seeks skew the sample.
   const cached = s.cache?.status();
@@ -627,6 +673,11 @@ export async function chooseTransport(s, request) {
   s.native = null;
   Object.assign(s, analyze(s.probe, request.capabilities || {}, request.quality, request));
   s.stage?.('transport');
+  repairOutput(s, request);
+  if (s.repair) {
+    s.segments = new Segments(s);
+    return;
+  }
   if (s.direct) return;
   // Reordered pictures at open GOP boundaries can leave holes in the native
   // timeline. Keep the original PTS for HEVC and potentially reordered AVC.

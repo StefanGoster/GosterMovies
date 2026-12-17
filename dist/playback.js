@@ -228,11 +228,12 @@
       av1: 'av01.0.13M.08',
       vp9: 'vp09.00.51.08',
     };
+    const mediaSource = window.ManagedMediaSource || window.MediaSource;
     const mime = (kind, codec) => kind + '/mp4; codecs="' + codec + '"';
     for (const [name, codec] of Object.entries(codecs)) {
       const contentType = mime('video', codec);
       caps[name] = Boolean(
-        window.MediaSource?.isTypeSupported(contentType) || video.canPlayType(contentType),
+        mediaSource?.isTypeSupported?.(contentType) || video.canPlayType(contentType),
       );
     }
     const uhd = { width: 3840, height: 2160, bitrate: 45000000, framerate: 24 };
@@ -246,7 +247,7 @@
         const available =
           type === 'file'
             ? video.canPlayType(contentType) === 'probably'
-            : window.MediaSource?.isTypeSupported(contentType);
+            : mediaSource?.isTypeSupported?.(contentType);
         if (!available) return false;
         const track = { contentType, ...format };
         // Older engines can silently ignore unknown dictionary fields and
@@ -444,10 +445,22 @@
         return Math.max(0, video.buffered.end(i) - video.currentTime);
     return 0;
   }
-  function report(state, event, code) {
+  function qualityStats() {
+    try {
+      return video.getVideoPlaybackQuality?.() || {};
+    } catch {
+      // Some WebKit builds expose the API only while the surface is attached.
+      return {};
+    }
+  }
+  function report(state, event, code, reason, stageMs) {
     if (state !== current || !state.session) return;
-    const q = video.getVideoPlaybackQuality();
+    const q = qualityStats();
     const payload = {
+      reason,
+      stageMs,
+      mediaError: event === 'interruption' ? video.error?.code : undefined,
+      playerError: event === 'interruption' ? state.playerError : undefined,
       session: state.session.session,
       userSeek: event === 'seek' ? Boolean(state.userSeek) : undefined,
       event,
@@ -457,7 +470,8 @@
       startMs: Math.round(performance.now() - state.started),
       buffer: secondsAhead(),
     };
-    return api('event', payload).catch(() => {});
+    // A diagnostic upload cannot hold the replacement session open forever.
+    return api('event', payload, AbortSignal.timeout(3500)).catch(() => {});
   }
   function canvas(w, h) {
     const node = document.createElement('canvas');
@@ -577,9 +591,9 @@
         if (position > 0 && position !== session.saved && !session.conflict) {
           Object.assign(body, { position, revision: session.revision, frames: session.frames });
         }
-        const result = await api('heartbeat', body);
+        const result = await api('heartbeat', body, AbortSignal.timeout(6000));
         if (current?.session === session && current.ready) {
-          if (current.sustained) current.renewed = false;
+          if (current.sustained && performance.now() - current.started > 90000) current.renewed = false;
           if (session.failures && !session.conflict) notice('');
           const t = result.buffer;
           $('playerBuffer').textContent = describe([
@@ -599,14 +613,12 @@
         if (error.status === 409 || /revision|conflict|newer/i.test(error.message)) {
           session.conflict = true;
           notice('Another device has newer progress. Your position here won’t replace it.');
-        } else if (session.paused) {
-          // Don't replace the video element or autoplay on a background timer.
-          // If the host actually went away, reopen only on an explicit Play.
-          session.failures++;
-        } else if (++session.failures >= 2) {
-          if (current.renewed) fail(current, 'The PC connection was lost. Please reconnect and retry.');
-          else start(current.request, { recover: true, renew: true });
-        } else notice('Connection interrupted. Retrying…');
+        } else if (++session.failures >= 2 && !session.paused && !document.hidden) {
+          recover(current, 'LOAD', error.status === 422 ? 'expired' : 'network');
+        } else if (!session.paused && !document.hidden) {
+          notice('Connection interrupted. Retrying…');
+          wake();
+        }
       });
     return session.pending;
   }
@@ -620,19 +632,22 @@
         revision: session.revision,
         frames: session.frames,
       });
-    return api('stop', final).catch(() => {});
+    return api('stop', final, AbortSignal.timeout(5000)).catch(() => {});
   }
 
   function release(state, replacing = false, leaving = false) {
     closeAlert();
     if (dialog.open) $('padChoices')?.close();
     clearTimeout(state.timeout);
+    clearTimeout(state.reconnect);
     clearInterval(state.poll);
     state.controller.abort();
     const session = state.session;
     if (!session) {
       if (state.opening)
-        cleanup = Promise.all([cleanup, api('cancel', { request: state.id }).catch(() => {})]);
+        cleanup = Promise.all([
+          cleanup, api('cancel', { request: state.id }, AbortSignal.timeout(5000)).catch(() => {}),
+        ]);
       // During a switch, the previous session remains active until the
       // replacement opens. On refresh its async error handler may never run.
       if (state.previous) {
@@ -643,6 +658,7 @@
     }
     clearInterval(session.timer);
     clearInterval(session.watchdog);
+    clearTimeout(session.seekTimeout);
     discardStill(session);
     if (state.ready && !video.paused && !video.ended) captureProgress(session);
     video.pause();
@@ -693,16 +709,68 @@
     retry(state, message);
   }
 
-  function recover(state, code) {
-    if (state !== current || !state.session) return;
-    if (state.session.paused) {
-      state.session.deferredRecovery = code;
+  function recover(state, code, reason = 'error', stageMs) {
+    if (state !== current || !state.session || state.recovering) return;
+    const session = state.session;
+    // A native decoder can report its error just after its automatic pause.
+    // Respect explicit pauses, background suspension and the Ready prompt.
+    if (
+      video.error && !document.hidden && !state.held && !session.explicitPause &&
+      performance.now() - session.autoPausedAt < 750
+    )
+      session.paused = false;
+    if (state.ready && (session.paused || document.hidden)) {
+      // Don't autoplay a paused clip or replace a suspended media surface.
+      session.deferredRecovery = { code, reason, stageMs };
+      if (!document.hidden) {
+        status.textContent = 'Playback interrupted. Press Play to reconnect.';
+        wake();
+      }
       return;
     }
-    if (state.recovering) return;
     state.recovering = true;
+    const now = performance.now();
+    report(state, 'interruption', undefined, reason, stageMs);
+    // The broker bounds failed starts. Also bound repeated losses after a
+    // successful start, which get a fresh broker budget on each recovery.
+    const interruptions = state.interruptions.filter((at) => now - at < 90000);
+    if (interruptions.length >= 3)
+      return fail(state, 'Playback keeps dropping. Check the PC connection and retry.');
+    interruptions.push(now);
+    state.interruptions = interruptions;
+    const disconnected = reason === 'expired' || reason === 'network';
+    if (disconnected && state.renewed)
+      return fail(state, 'The PC connection was lost. Please reconnect and retry.');
+    const repair =
+      state.mobile &&
+      state.avc &&
+      !session.repair &&
+      session.videoCodec === 'hevc' &&
+      session.dynamicRange === 'SDR' &&
+      state.request.quality !== '4k' &&
+      ['DECODE', 'LOAD'].includes(code) &&
+      !disconnected;
+    const localRetry = state.first && (state.mobile || reason !== 'error') && !state.renewed;
+    // In native iPhone fullscreen a detached video can obscure the retry
+    // prompt and the user gesture Safari may require to resume playback.
+    if (video.webkitDisplayingFullscreen) {
+      try {
+        video.webkitExitFullscreen?.();
+      } catch {}
+    }
+    if (disconnected || repair || (localRetry && code !== 'QUALITY' && session.transport !== 'native')) {
+      // Keep the verified timeline and audio track. A lost decoder or Wi-Fi
+      // interruption is not evidence against this release's peer health.
+      return start(state.request, {
+        key: session.key,
+        audio: session.selectedAudio,
+        recover: true,
+        renew: true,
+        repair: repair || session.repair,
+      });
+    }
     const event = report(state, 'failure', code);
-    state.session.pending = Promise.all([state.session.pending, event]);
+    session.pending = Promise.all([session.pending, event]);
     // The host owns the deadline, exclusions and retry count. A stale
     // dropdown cannot tell us what remains after a fresh provider lookup.
     if (state.session.transport === 'native' && !state.bridge && code !== 'QUALITY') {
@@ -719,6 +787,12 @@
   // A seek or a paused video never creates progress. Record only time actually played.
   function captureProgress(session) {
     if (video.seeking || video.readyState < 2) return;
+    if (session.pictureStale?.()) {
+      // Don't let continuing audio push resume past the last displayed frame.
+      if (session.lastDisplayed > 0 && session.progress > session.lastDisplayed)
+        session.progress = session.lastDisplayed;
+      return;
+    }
     const played = video.played;
     for (let i = 0; i < played.length; i++) {
       if (
@@ -733,8 +807,77 @@
     }
   }
 
+  // A decoder can stop presenting video while audio and currentTime keep
+  // moving. Use actual frame delivery where available and never treat an
+  // unsupported or permanently zero playback-quality counter as a stall.
+  function watchPicture(state) {
+    const session = state.session;
+    const signal = state.controller.signal;
+    let tick, picture, time, lastFrames, frameId, usingFrames = false;
+    function refresh() {
+      tick = picture = performance.now();
+      time = video.currentTime;
+    }
+    refresh();
+    const visible = () => !document.hidden && !video.paused && !video.ended;
+    const onSurface = () =>
+      !video.webkitDisplayingFullscreen && document.pictureInPictureElement !== video;
+    const frame = () => {
+      frameId = undefined;
+      if (signal.aborted) return;
+      usingFrames = true;
+      if (visible() && !video.seeking) session.lastDisplayed = video.currentTime;
+      picture = performance.now();
+    };
+    // Sample the next presented frame once per second instead of running
+    // script on every frame throughout a feature film.
+    function observe() {
+      if (frameId == null && video.requestVideoFrameCallback) {
+        try {
+          frameId = video.requestVideoFrameCallback(frame);
+        } catch {}
+      }
+      if (frameId == null) {
+        const frames = qualityStats().totalVideoFrames;
+        if (Number.isFinite(frames) && frames > 0 && frames !== lastFrames) {
+          if (lastFrames > 0) usingFrames = true;
+          lastFrames = frames;
+          if (!video.seeking) session.lastDisplayed = video.currentTime;
+          picture = performance.now();
+        }
+      }
+    }
+    signal.addEventListener('abort', () => {
+      if (frameId != null) {
+        try {
+          video.cancelVideoFrameCallback?.(frameId);
+        } catch {}
+      }
+    }, { once: true });
+    session.pictureStale = () => usingFrames && onSurface() && performance.now() - picture > 2200;
+    session.watchdog = setInterval(() => {
+      if (!state.ready || !visible()) return refresh();
+      observe();
+      const now = performance.now();
+      if (Math.abs(video.currentTime - time) >= 0.04) {
+        tick = now;
+        time = video.currentTime;
+      }
+      const clockFrozen = now - tick;
+      const videoFrozen = now - picture;
+      if (video.seeking) return;
+      if (session.pictureStale() && clockFrozen < 2000 && videoFrozen >= 9000)
+        return recover(state, 'DECODE', 'video', videoFrozen);
+      if (clockFrozen >= 10000 && secondsAhead() > 4)
+        return recover(state, 'DECODE', 'clock', clockFrozen);
+      if (clockFrozen >= 20000) recover(state, 'STALL', 'waiting', clockFrozen);
+    }, 1000);
+    return refresh;
+  }
+
   function track(state) {
     const session = state.session;
+    const refreshPicture = watchPicture(state);
     const on = (name, fn) => video.addEventListener(name, fn, { signal: state.controller.signal });
     const check = () => {
       if (!video.videoWidth) return;
@@ -774,16 +917,31 @@
     });
     const visibility = () => {
       if (state !== current || !state.ready) return;
+      refreshPicture();
       if (session.paused) holdFrame(session);
+      if (!document.hidden && session.deferredRecovery) {
+        const { code, reason, stageMs } = session.deferredRecovery;
+        if (!session.paused) return recover(state, code, reason, stageMs);
+        status.textContent = 'Playback interrupted. Press Play to reconnect.';
+        wake();
+      }
       beat(session);
     };
+    window.addEventListener('online', visibility, { signal: state.controller.signal });
     document.addEventListener('visibilitychange', visibility, { signal: state.controller.signal });
     document.addEventListener('freeze', visibility, { signal: state.controller.signal });
     on('seeked', () => {
+      clearTimeout(session.seekTimeout);
+      refreshPicture();
       if (session.paused) holdFrame(session);
     });
     on('seeking', () => {
+      clearTimeout(session.seekTimeout);
+      session.seekTimeout = setTimeout(() => {
+        if (video.seeking && !video.paused) recover(state, 'STALL', 'waiting', 25000);
+      }, 25000);
       discardStill(session);
+      session.lastDisplayed = undefined;
       session.frames = [];
       session.lastCapture = undefined;
       report(state, 'seek');
@@ -794,10 +952,22 @@
       if (state.first && !video.seeking) report(state, 'stall');
       status.textContent = 'Buffering…';
       clearTimeout(state.timeout);
-      state.timeout = setTimeout(() => recover(state, 'STALL'), 25000);
+      state.timeout = setTimeout(() => recover(state, 'STALL', 'waiting', 25000), 25000);
+    });
+    on('play', () => {
+      if (video.paused) return;
+      session.explicitPause = false;
+      session.autoPausedAt = undefined;
+      if (session.paused) {
+        session.paused = false;
+        refreshPicture();
+        beat(session);
+      }
     });
     on('playing', () => {
       if (video.paused) return;
+      if (session.deferredRecovery?.reason === 'waiting') session.deferredRecovery = null;
+      if (session.paused) refreshPicture();
       discardStill(session);
       if (session.paused) {
         session.paused = false;
@@ -810,6 +980,10 @@
     on('pause', () => {
       syncToggle();
       if (state.ready && !video.ended && video.paused) {
+        // WebKit can pause the element before firing its decode error.
+        // Leave that failure recoverable unless the user had already paused.
+        session.autoPausedAt = !session.explicitPause && !document.hidden ? performance.now() : undefined;
+        if (video.error && !session.paused && !session.explicitPause) return recover(state, 'DECODE');
         captureProgress(session);
         clearTimeout(state.timeout);
         session.paused = true;
@@ -818,25 +992,14 @@
       }
     });
     on('ended', () => {
-      if (session.progress) session.progress = session.duration;
+      // A prematurely closed media source must not mark the title finished.
+      if (state.first && video.currentTime + 3 < session.duration)
+        return recover(state, 'STALL', 'early-end');
+      if (session.progress && session.progress + 3 >= session.duration) session.progress = session.duration;
       stop();
       dialog.close();
     });
     on('error', () => recover(state, 'DECODE'));
-    // MSE can lose the playback clock while reporting a full buffer and no
-    // waiting event. Do not restart on a deliberate pause or a hidden tab.
-    let tick = performance.now(),
-      lastFrame = -1;
-    session.watchdog = setInterval(() => {
-      const now = performance.now();
-      const frames = video.getVideoPlaybackQuality().totalVideoFrames;
-      if (!state.ready || video.paused || video.ended || document.hidden || frames !== lastFrame) {
-        tick = now;
-        lastFrame = frames;
-      } else if (now - tick > 16000 && now - state.started > 20000) {
-        recover(state, secondsAhead() > 4 ? 'DECODE' : 'STALL');
-      }
-    }, 1500);
     session.timer = setInterval(() => {
       if (!session.sending) {
         session.sending = true;
@@ -850,7 +1013,10 @@
   async function toggle() {
     const state = current;
     if (!state?.ready || dialog.classList.contains('confirming')) return;
-    if (!video.paused) return video.pause();
+    if (!video.paused && !state.session.deferredRecovery) {
+      state.session.explicitPause = true;
+      return video.pause();
+    }
     state.held = false;
     closeAlert();
     const session = state.session;
@@ -858,8 +1024,11 @@
       await beat(session);
       if (current !== state || !session.paused) return;
       session.paused = false;
-      if (session.failures) return start(state.request, { key: session.key, renew: true });
-      if (session.deferredRecovery) return recover(state, session.deferredRecovery);
+      if (session.failures) return recover(state, 'LOAD', 'network');
+      if (session.deferredRecovery) {
+        const { code, reason, stageMs } = session.deferredRecovery;
+        return recover(state, code, reason, stageMs);
+      }
     }
     try {
       await video.play();
@@ -896,6 +1065,7 @@
     const check = () => state.controller.signal.throwIfAborted();
     player.addEventListener('error', (event) => {
       if (state === current && event.detail.severity === shaka.util.Error.Severity.CRITICAL) {
+        state.playerError = event.detail.code;
         recover(state, 'LOAD');
       }
     });
@@ -912,7 +1082,10 @@
       abr: { enabled: false },
       restrictions: { minWidth: session.width, minHeight: session.height },
       streaming: {
-        bufferingGoal: 16,
+        bufferingGoal: state.mobile ? 24 : 16,
+        // Keep same-origin segment requests in the authenticated browser
+        // when MediaSource or ManagedMediaSource is available.
+        preferNativeHls: false,
         rebufferingGoal: 2,
         // Evicting inside the active GOP can remove up to its next keyframe.
         // Keep two long keyframe intervals behind the playhead on the bridge.
@@ -953,7 +1126,7 @@
     $('playerDuration').textContent = clock(session.duration);
     $('playerInfo').textContent = describe([
       episodeLabel(state.request),
-      session.videoCodec?.toUpperCase(),
+      session.repair ? 'H.264 · PC compatibility mode' : session.videoCodec?.toUpperCase(),
       session.dynamicRange && session.dynamicRange !== 'SDR' && session.dynamicRange,
       session.audioOutput,
       session.cut,
@@ -962,6 +1135,7 @@
     const resolution = dimensions(session.width, session.height);
     $('playerResolution').textContent = resolution === '4k' ? '4K' : resolution;
     state.ready = true;
+    clearTimeout(state.reconnect);
     controls(true);
     timeline();
     $('playerToggle').focus();
@@ -982,7 +1156,10 @@
   async function start(request, { manual, ...choice } = {}) {
     const old = current;
     const previous = old?.session?.session;
-    if (previous && old.bridge && old.session.key === choice.key) choice.bridge = true;
+    if (previous && old.session.key === choice.key) {
+      if (old.bridge) choice.bridge = true;
+      if (old.session.repair) choice.repair = true;
+    }
     const state = {
       id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
       started: performance.now(),
@@ -993,7 +1170,9 @@
       manual: manual ?? (choice.key && old?.manual),
       bridge: choice.bridge,
       language: old?.language,
-      renewed: choice.renew || (choice.recover && old?.renewed),
+      renewed: choice.renew,
+      interruptions: choice.recover ? old?.interruptions || [] : [],
+      mobile: navigator.maxTouchPoints > 0 || Boolean(window.ManagedMediaSource),
       held: previous && old.held,
     };
     current = state;
@@ -1010,15 +1189,17 @@
     const signal = state.controller.signal;
     if (old) release(old, true);
     if (!dialog.open) dialog.showModal();
-    status.textContent = choice.renew
-      ? 'Reconnecting to the PC…'
-      : state.bridge
-        ? 'Retrying with FFmpeg…'
-        : choice.trackerOnly
-          ? 'Checking RuTracker matches…'
-          : choice.recover
-            ? 'Trying another source…'
-            : 'Checking sources…';
+    status.textContent = choice.repair
+      ? 'Restoring this scene with H.264…'
+      : choice.renew
+        ? 'Reconnecting to the PC…'
+        : state.bridge
+          ? 'Retrying with FFmpeg…'
+          : choice.trackerOnly
+            ? 'Checking RuTracker matches…'
+            : choice.recover
+              ? 'Trying another source…'
+              : 'Checking sources…';
     $('playerBuffer').textContent = '';
     quality.value = request.quality;
     source.replaceChildren();
@@ -1030,9 +1211,15 @@
     ]);
     controls(false, true);
     $('playerStop').focus();
+    if (choice.renew) {
+      state.reconnect = setTimeout(() => {
+        if (!state.ready) fail(state, 'The PC did not reconnect. Check the connection and retry.');
+      }, 45000);
+    }
     try {
       const [shaka, caps] = await Promise.all([shakaLibrary(), capabilities(), cleanup]);
       signal.throwIfAborted();
+      state.avc = caps.h264;
       const body = { ...request, capabilities: caps, request: state.id };
       state.opening = true;
       monitor(state);

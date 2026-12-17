@@ -6,8 +6,12 @@
     "node": ">=22.15"
   },
   "scripts": {
+    "handoff": "node tools/handoff.mjs",
     "start": "node server/main.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:mobile-save": "node test/mobile-save-pc.mjs",
+    "test:mobile-recovery": "node test/mobile-recovery-pc.mjs",
+    "test:source-diagnosis": "node test/source-diagnosis-pc.mjs",
     "test:pc": "node test/pc.mjs",
     "test:pause": "node test/pause-pc.mjs",
     "test:timing": "node test/timing-pc.mjs",

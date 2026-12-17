@@ -1,3 +1,4 @@
+import { identity, privateDevices, proxyPort } from './tailscale.mjs';
 import { homeHTTPS } from './home-https.mjs';
 import { homedir } from 'node:os';
 import { createUpdater } from './updates.mjs';
@@ -91,9 +92,9 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       process.exit(0);
     },
   });
-  let devices;
+  let devices, tail;
   const servers = [];
-  async function listen(tls) {
+  async function listen(tls, proxy = false) {
     const remote = Boolean(tls);
     const password = tls?.password;
     if (
@@ -101,7 +102,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       (!tls.host || !tls.bind || !tls.port || typeof password !== 'string' || password.length < 24)
     )
       throw Error('Device access needs a private host, TLS certificate and a strong password.');
-    const server = remote
+    const server = remote && !proxy
       ? https.createServer({
           cert: readFileSync(tls.cert),
           key: readFileSync(tls.key),
@@ -117,6 +118,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     let origin, hostname;
     server.on('request', async (req, res) => {
       res.setHeader('X-GosterMovies-Build', updates.installed);
+      if (proxy) res.setHeader('X-GosterMovies-Listener', 'private-device');
       res.setHeader('Cache-Control', 'no-store, private');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -129,6 +131,10 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       try {
         if (tls?.allow && !(await tls.allow(req.socket.remoteAddress))) return fail(403);
         const h = req.headers;
+        // Keep all reverse proxies away from desktop-only actions. Serve
+        // sends the original Host and replaces the forwarding headers.
+        if (!remote && Object.keys(h).some(k => k === 'forwarded' || k.startsWith('x-forwarded-') || k.startsWith('tailscale-')))
+          return fail(403);
         const navigation =
           req.method === 'GET' &&
           h['sec-fetch-dest'] === 'document' &&
@@ -139,6 +145,14 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           (!navigation && h['sec-fetch-site'] && !['none', 'same-origin'].includes(h['sec-fetch-site']))
         )
           return fail(403);
+        const access = proxy ? await tls.authorize(req) : null;
+        if (proxy && !access?.allowed) {
+          if (navigation && access?.needsPairing) {
+            res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+            return res.end('Pair this device on the PC. Open Cache & updates → Connect phone or iPad and reload this page.');
+          }
+          return fail(403);
+        }
         if (
           remote &&
           !timingSafeEqual(
@@ -155,6 +169,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         if (name === 'index.html' && req.method === 'GET') {
           // Only a top-level visit to this exact PC origin grants a browser session.
           if (h['sec-fetch-dest'] && h['sec-fetch-dest'] !== 'document') return fail(403);
+          access?.pair?.();
           res.setHeader(
             'Set-Cookie',
             cookie + '; HttpOnly; SameSite=Strict; Path=/' + (remote ? '; Secure' : ''),
@@ -241,11 +256,14 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           )
             return fail(403);
           if (updates.switching && body) return fail(503);
+          if (path === 'store-pick') {
+            const receipt = db.savePick(body);
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(receipt));
+          }
           const result =
             path === 'devices'
-              ? devices
-                ? await devices.command(body)
-                : { enabled: false }
+              ? await (tail ?? devices)?.command(body) ?? { enabled: false }
               : path === 'updates'
                 ? body
                   ? await updates.command(body)
@@ -280,7 +298,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         );
       }
     });
-    server.listen(remote ? tls.port : port, remote ? tls.bind : '127.0.0.1');
+    server.listen(proxy ? (testing?.tailStatus ? 0 : proxyPort) : remote ? tls.port : port, remote ? tls.bind : '127.0.0.1');
     await once(server, 'listening');
     servers.push(server);
     hostname = remote
@@ -302,8 +320,22 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     const origin = await listen();
     if (config.tls) await listen(config.tls);
     else if (local) devices = homeHTTPS(directory, listen);
+    // Bind an isolated device listener even when the legacy LAN host is
+    // retired. A missing VPN or a port conflict cannot take down localhost.
+    if (local || testing?.tailStatus) {
+      try {
+        const settings = identity(join(directory, 'tailscale-device.json'));
+        if (settings) {
+          const access = privateDevices(directory, settings, testing?.tailStatus);
+          await listen({ ...access, bind:'127.0.0.1', port:443 }, true);
+          tail = access;
+        }
+      } catch {
+        console.warn('Private device listener unavailable. Check setup and the loopback port.');
+      }
+    }
     player.restore();
-    return { origin, close, player };
+    return { origin, close, player, testProxyPort: testing?.tailStatus && tail ? servers.at(-1).address().port : undefined };
   } catch (error) {
     await close();
     throw error;

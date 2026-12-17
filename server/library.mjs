@@ -179,6 +179,24 @@ export function library(directory) {
     snapshot,
     catalog,
     registerCatalog,
+    // Add exactly one flag to the latest record. A phone with no writable
+    // local storage must never submit a stale copy of the whole archive.
+    savePick({ id, field, title }) {
+      if (typeof id !== 'string' || !['watchlist', 'inspo'].includes(field)) throw Error('Invalid selection.');
+      const known = movies.find(m => m.id === id) || db.catalogAdditions.find(m => m.id === id);
+      let additions = db.catalogAdditions;
+      if (!known) {
+        if (!title || title.id !== id) throw Error('Unknown selection.');
+        additions = combinedCatalog([title]);
+      }
+      const movie = known || additions.find(m => m.id === id);
+      if (!movie || (movie.type || 'movie') !== 'movie' || movie.year < 1990 || movie.year > 2010)
+        throw Error('Unknown store title.');
+      const prev = db.entries[id];
+      const value = prev?.value ?? { status: 'unmarked', rating: null, watchlist: false };
+      applySync({ entries: [{ id, ...value, [field]: true, revision: prev?.revision ?? 0 }] }, additions);
+      return { saved: db.entries[id]?.value[field] === true, id, field };
+    },
     importBackup(raw) {
       if (existsSync(path)) throw Error('Refusing to replace the existing library.');
       const archive = JSON.parse(raw),

@@ -50,6 +50,9 @@ export function privateStorage(directory) {
 const DAY = 86_400_000;
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 const fingerprint = (data) => sha(JSON.stringify(data));
+const torrentRef = (candidate, file) =>
+  fingerprint(['torrent', candidate.infoHash.toLowerCase(), file.id, file.path, file.length]);
+const validated = Symbol('verified partial cache entry');
 const validSize = (n) => Number.isSafeInteger(n) && n > 0;
 const resource = (media) => [media.id, media.season ?? null, media.episode ?? null, media.imdb ?? null];
 const idFor = (rec) => fingerprint([resource(rec), rec.reference, rec.fileIndex, rec.total, rec.block]);
@@ -444,12 +447,33 @@ export class MediaCache {
         score: 500,
       }));
   }
+  // Read a verified cached prefix while the engine reconnects. The private
+  // record stores a digest of the selected file, never a raw path or link.
+  reconnect(media, candidate) {
+    if (!this.active || !candidate.infoHash) return;
+    for (const r of this.records.values()) {
+      const { key, fileIndex: id, total: length, reference } = r.meta;
+      if (key !== candidate.key || isComplete(r) || !validSize(id) || !r.meta.quality) continue;
+      if (fingerprint(resource(r.meta)) !== fingerprint(resource(media))) continue;
+      if (overview(r).contiguous < 4 * 1024 ** 2) continue;
+      return {
+        id,
+        length,
+        [validated]: r,
+        matches: (live) => live.id === id && live.length === length && torrentRef(candidate, live) === reference,
+      };
+    }
+  }
   async open({ media, candidate, file, source, signal = new AbortController().signal, saved = false }) {
     signal.throwIfAborted();
     let r, validator;
     const bypass = (warning) => directOnly(source, warning);
     if (!this.active) return bypass(this.warning);
-    if (candidate.cacheId) {
+    if (file?.[validated]) {
+      r = file[validated];
+      if (r !== this.records.get(r.meta.identity) || r.meta.key !== candidate.key || !source?.connect)
+        throw Error('Cached source expired');
+    } else if (candidate.cacheId) {
       r = this.records.get(candidate.cacheId);
       if (
         !r ||
@@ -470,7 +494,7 @@ export class MediaCache {
         )
           throw Error('Unknown torrent file identity');
         total = file.length;
-        reference = fingerprint(['torrent', candidate.infoHash.toLowerCase(), file.id, file.path, total]);
+        reference = torrentRef(candidate, file);
       } else {
         const origin = await validateOrigin(source, signal);
         if (!origin) return bypass('This HTTP source has no strong validator. Streaming without saving.');

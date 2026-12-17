@@ -163,6 +163,7 @@
     }
   }
 
+  window.gmSyncLibrary = () => sync();
   const help = $('archiveStorageHelp');
   help.querySelector('h3').textContent = 'Your library lives on the PC.';
   help.querySelector('p').textContent =

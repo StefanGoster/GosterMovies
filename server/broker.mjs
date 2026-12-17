@@ -68,6 +68,7 @@ function view(s, sources, position, revision) {
     height,
     videoCodec,
     dynamicRange: s.range,
+    repair: s.repair,
     audioOutput: s.dolbyAudio && (s.direct ? s.dolbyAudio : s.native ? undefined : 'AAC stereo'),
     audio,
     selectedAudio,
@@ -129,7 +130,7 @@ function data(s) {
     audioCodec: s.probe?.streams?.find((t) => t.index === s.selectedAudio)?.codec_name,
     quality: s.quality,
     audio: s.language,
-    transport: s.quality ? mode(s) : undefined,
+    transport: s.repair ? 'avc' : s.quality ? mode(s) : undefined,
   };
 }
 
@@ -147,6 +148,7 @@ export function prioritize(rows, req, health, resume, partial, limit, skipped = 
   const history = new Map(eligible.map((c) => [c, health.lookup(c, caps)]));
   const options = eligible.filter((c) => {
     if (req.key || !health.deferred(c, caps, history.get(c))) return true;
+    if (req.deepCheck && health.retryable(c, caps, history.get(c))) return true;
     skipped.add(c.transferKey || c.key);
     return false;
   });
@@ -171,7 +173,7 @@ export function prioritize(rows, req, health, resume, partial, limit, skipped = 
       ((!req.sound || req.sound === 'auto') && c.audioHints?.length ? 5 : 0) +
       (preferred === c.quality ? 55 : 0) -
       (unsupported ? 145 : 0) +
-      health.rank(c, caps, record) +
+      health.rank(c, caps, record, req.deepCheck) +
       (req.picture === 'sdr' && c.hdrHint ? -65 : 0) +
       (wantsHDR && (req.picture === 'dv' ? c.dvHint : c.hdrHint) ? 90 : 0) +
       (audioMatch ? 60 : 0) +
@@ -378,7 +380,9 @@ export function broker(
   const maxAttempts = clamp(config.playback?.attempts, 24, 1, 32);
   const budget = clamp(config.playback?.budgetMs, 150000, 5000, 300000);
   const timeoutMs = clamp(config.playback?.attemptMs, 30000, 1000, 45000);
-  const metadataMs = clamp(config.playback?.metadataMs, 8000, 1000, 30000);
+  const metadataMs = clamp(config.playback?.metadataMs, 8000, 1000, 60000);
+  const custom = Boolean(config.playback?.metadataMs || config.playback?.attemptMs);
+  const prepareBudget = clamp(config.playback?.budgetMs, 300000, 5000, 300000);
   const trace = (s, event, details = {}) =>
     health.trace(s.trace, event, {
       n: s.n,
@@ -668,15 +672,31 @@ export function broker(
         .items.filter((i) => i.bytes > 0 && i.quality)
         .map((i) => i.key),
     );
+    // Reserve one late batch for sources that only missed a quick connection
+    // deadline. No duplicate transfers within either pass. Both use the same
+    // overall attempt count and wall-clock deadline, even across recoveries.
+    const slow = new Set();
+    let secondPass;
+    const noteTimeout = (row, code, timedOut, deep) => {
+      if (!automatic || preparing || custom || deep || !timedOut || !row.infoHash) return false;
+      if (!['METADATA', 'DELIVERY'].includes(code)) return false;
+      slow.add(row.transferKey);
+      return true;
+    };
     const skipped = new Set();
     const queue = () =>
       prioritize(
-        rows.filter((c) => !chain.transfers.has(c.transferKey) && !(chain.engineUnavailable && c.infoHash)),
+        rows.filter((c) =>
+          (!chain.checkOnly || (c.infoHash && c.quality === req.quality)) &&
+          !chain.transfers.has(c.transferKey) &&
+          !(chain.engineUnavailable && c.infoHash)
+        ),
         {
           ...req,
           key: bridge ? undefined : req.key,
           exclude: chain.excluded,
           origins: chain.origins,
+          deepCheck: preparing,
         },
         health,
         stamp ? resume : null,
@@ -710,6 +730,7 @@ export function broker(
     const searchExtra = () => {
       if (
         !automatic ||
+        chain.checkOnly ||
         trackerOnly ||
         chain.engineUnavailable ||
         chain.fallback ||
@@ -782,7 +803,25 @@ export function broker(
         early.full.catch(() => {});
         if (!attempts.length || attempts[0]?.quality === '720p') continue;
       }
-      let c = attempts.shift();
+      if (
+        !secondPass && slow.size && !chain.engineUnavailable &&
+        (!attempts.length || attempts[0]?.quality === '720p' ||
+          chain.limit - chain.used <= Math.min(3, slow.size) + 2 ||
+          chain.until - Date.now() < 65000)
+      ) {
+        secondPass = prioritize(
+          rows.filter((row) => slow.has(row.transferKey) && !row.cacheId),
+          { ...req, key: undefined, deepCheck: true },
+          health,
+          stamp ? resume : null,
+          partial,
+          Math.min(3, chain.limit - chain.used),
+        );
+        health.trace(traceId, 'recheck', { count: secondPass.length, remaining: chain.limit - chain.used });
+      }
+      const delayed = Boolean(secondPass?.length);
+      const pendingRows = delayed ? secondPass : attempts;
+      let c = pendingRows.shift();
       if (!c) break;
       if (chain.engineUnavailable && c.infoHash) continue;
       chain.origins.add(c.indexer || c.provider);
@@ -795,6 +834,7 @@ export function broker(
               ...req,
               key: undefined,
               bridge: false,
+              repair: false,
               audio: undefined,
               language: req.language || previous.language,
             }
@@ -827,28 +867,40 @@ export function broker(
         stageStart = Date.now(),
         stageTimer;
       const abort = () => s.controller.abort();
-      const fastCheck = automatic && !reuse && attempts.length > 0;
+      const fastCheck = automatic && !reuse && pendingRows.length > 0;
+      const reconnect = !preparing && !reuse && partial.has(c.key) && storage().reconnect(media, c);
+      const observed = health.lookup(c, capabilities);
+      // A matched slow starter can receive a longer first check on the next
+      // visit. Unknown sources still race within the short initial deadline.
+      const slowStart = !observed?.code && (
+        observed?.selection?.metadataMs >= metadataMs ||
+        (observed?.sustained && observed.firstByteMs >= 9500)
+      );
+      const deep = Boolean(c.infoHash && !custom && (delayed || preparing || reconnect || slowStart));
+      s.deepCheck = deep;
       // After two failed shortlists spend less time on unresponsive peers.
       // Keep custom timeouts and the full allowance for known good copies.
       const accelerate =
         chain.used > 6 &&
-        !config.playback?.metadataMs &&
+        !deep &&
+        !custom &&
         !partial.has(c.key) &&
         c.key !== resume?.key &&
-        !health.lookup(c, capabilities)?.sustained;
-      const metadataWindow = accelerate ? 5000 : metadataMs;
+        !observed?.sustained;
+      const metadataWindow = deep ? (preparing ? 45000 : 40000) : accelerate ? 5000 : metadataMs;
       // Only compare the file lists of a few magnets in one engine. Never
       // interrupt a cached or exact resume opportunity for a faster alternate.
       const batch = [c];
       if (
         fastCheck &&
+        !reconnect &&
         c.infoHash &&
         (!stamp || c.key !== resume?.key) &&
         !fixtures?.has(c.infoHash) &&
         !chain.single &&
         typeof EngineClass.prototype.openMany === 'function'
       ) {
-        for (const other of attempts) {
+        for (const other of pendingRows) {
           if (batch.length >= 3 || batch.length >= chain.limit - chain.used + 1 || !other.infoHash) break;
           if ((c.quality === '720p') !== (other.quality === '720p')) break;
           if (fixtures?.has(other.infoHash) || batch.some((row) => row.infoHash === other.infoHash)) continue;
@@ -856,6 +908,7 @@ export function broker(
         }
       }
       const grouped = batch.length > 1;
+      const windowMs = grouped || fastCheck || deep || accelerate ? metadataWindow : 30000;
       s.stage = (name) => {
         clearTimeout(stageTimer);
         const stageMs = Date.now() - stageStart;
@@ -866,7 +919,8 @@ export function broker(
         if (automatic && !reuse && name === 'metadata' && !grouped && (fastCheck || accelerate))
           stageTimer = setTimeout(abort, metadataWindow);
         if (grouped && name === 'metadata') activity.stage = 'Checking ' + batch.length + ' file lists';
-        if (fastCheck && name === 'delivery' && c.infoHash)
+        if (deep && name === 'metadata') activity.stage = 'Giving slower sources time to connect';
+        if (fastCheck && !deep && name === 'delivery' && c.infoHash)
           stageTimer = setTimeout(
             () => {
               const state = s.cache?.status();
@@ -875,7 +929,8 @@ export function broker(
             accelerate ? 6500 : 9500,
           );
       };
-      const ms = Math.min(req.key ? Math.max(35000, timeoutMs) : timeoutMs, chain.until - Date.now());
+      const allowance = deep ? 100000 : req.key ? Math.max(35000, timeoutMs) : timeoutMs;
+      const ms = Math.min(allowance, chain.until - Date.now());
       const timeout = setTimeout(abort, ms);
       signal.addEventListener('abort', abort, { once: true });
       try {
@@ -887,10 +942,12 @@ export function broker(
           indexer: c.indexer,
           seedHint: c.seedHint,
           hint: c.quality,
-          cached: Boolean(c.cacheId),
+          cached: Boolean(c.cacheId || reconnect),
+          deepCheck: deep,
+          metadataMs: c.infoHash ? windowMs : undefined,
         });
         if (reuse) {
-          await chooseTransport(s, choice);
+          await chooseTransport(s, s.reconnecting ? { ...choice, bridge: true } : choice);
         } else {
           let source = { url: c.url };
           if (c.provider === 'Commons')
@@ -910,7 +967,31 @@ export function broker(
               s.stage('metadata');
             };
             let files;
-            if (grouped) {
+            if (reconnect) {
+              // Match the media key and selected-file digest before attaching
+              // any new bytes. Until then only hashed local blocks can play.
+              s.file = reconnect;
+              s.reconnecting = true;
+              const live = s.engine.open(
+                { hash: c.infoHash, torrent: fixtures?.get(c.infoHash) },
+                s.signal,
+                () => trace(s, 'engine-ready', s.engine.startup),
+                metadataWindow,
+              ).then((list) => {
+                s.signal.throwIfAborted();
+                const file = selectFile(media, c, list);
+                if (!reconnect.matches(file)) throw fault('FILE');
+                s.file = file;
+                s.captions = captions(s, list);
+                s.reconnecting = false;
+                trace(s, 'reconnected', { count: list.length, fileIndex: file.id });
+                return s.engine.stream(file.id);
+              });
+              live.catch(() => {
+                if (!s.signal.aborted) trace(s, 'reconnect-miss');
+              });
+              source = { connect: () => live };
+            } else if (grouped) {
               const result = await s.engine.openMany(
                 batch.map((row) => ({ hash: row.infoHash })),
                 s.signal,
@@ -928,10 +1009,12 @@ export function broker(
               // Pending peers lost the race. They are not failed transfers and can be used later.
               const keep = result.index ?? result.rejected[0].index;
               const finished = new Set([keep, ...result.rejected.map((r) => r.index)]);
-              attempts = [
+              const remaining = [
                 ...result.pending.map((i) => batch[i]),
-                ...attempts.filter((row) => !batch.includes(row)),
+                ...pendingRows.filter((row) => !batch.includes(row)),
               ];
+              if (delayed) secondPass = remaining;
+              else attempts = remaining;
               for (const i of finished) chain.origins.add(batch[i].indexer || batch[i].provider);
               for (const { index, code: failure, matches } of result.rejected) {
                 if (index === keep) continue;
@@ -943,7 +1026,10 @@ export function broker(
                   key: row.key,
                   transferKey: row.transferKey,
                 };
+                const quickTimeout = noteTimeout(row, failure, failure === 'METADATA', deep);
                 trace(rejected, 'failed', {
+                  quickTimeout,
+                  deepCheck: deep,
                   code: failure,
                   stage: failure,
                   provider: row.provider,
@@ -952,11 +1038,12 @@ export function broker(
                   timedOut: failure === 'METADATA',
                 });
                 health.observe(rejected, 'failure', {
+                  quickTimeout,
                   code: failure,
                   provider: row.provider,
                   indexer: row.indexer,
                 });
-                chain.excluded.push(row.key);
+                if (!chain.excluded.includes(row.key)) chain.excluded.push(row.key);
                 chain.transfers.add(row.transferKey);
                 s.n = ++chain.used;
               }
@@ -982,13 +1069,28 @@ export function broker(
                 { hash: c.infoHash, torrent: fixtures?.get(c.infoHash) },
                 s.signal,
                 ready,
+                windowMs,
               );
-            s.stage('file');
-            trace(s, 'files', { count: files.length, indexHint: c.fileIdx });
-            s.file = selectFile(media, c, files);
-            trace(s, 'unique', { fileIndex: s.file.id, bytes: s.file.length });
-            s.captions = captions(s, files);
-            source = s.engine.stream(s.file.id);
+            if (!reconnect) {
+              const elapsed = Date.now() - stageStart;
+              s.stage('file');
+              trace(s, 'files', { count: files.length, indexHint: c.fileIdx, metadataMs: elapsed });
+              s.file = selectFile(media, c, files);
+              signal.throwIfAborted();
+              s.signal.throwIfAborted();
+              health.observe(s, 'selection', { provider: c.provider, indexer: c.indexer, metadataMs: elapsed });
+              trace(s, 'unique', { fileIndex: s.file.id, bytes: s.file.length });
+              if (chain.checkOnly) {
+                // Never issue a stream URL, allocate cache space or alter
+                // saved progress during an idle, metadata-only check.
+                await dispose(s);
+                trace(s, 'matched', { deepCheck: deep, hint: c.quality });
+                return { matched: true };
+              }
+              s.captions = captions(s, files);
+              source = s.engine.stream(s.file.id);
+            }
+            if (deep) source.deepCheck = true;
           }
           s.stage(c.infoHash || c.cacheId ? 'cache' : 'delivery');
           s.cache = await storage().open({
@@ -1015,7 +1117,7 @@ export function broker(
           // Let a prepared window feed the decoder directly on a new session.
           await prepare(s, s.cache.source, {
             ...choice,
-            bridge: prior.bytes >= 16 * 1024 ** 2 || choice.bridge,
+            bridge: Boolean(reconnect) || prior.bytes >= 16 * 1024 ** 2 || choice.bridge,
             deferSample: !stamp && !preparing,
           });
           if (preparing && !s.cache.status().cacheable) throw fault('CACHE');
@@ -1023,14 +1125,14 @@ export function broker(
         s.signal.throwIfAborted();
         s.cache.describe({
           duration: s.duration,
-          quality: s.quality,
+          quality: s.inputQuality || s.quality,
           transport: preparing ? 'prepare' : mode(s),
         });
         s.language = s.audio.find((t) => t.id === s.selectedAudio).language;
         s.checkedAt = clock();
         s.rows = early.all ?? rows;
 
-        const stats = await s.engine?.status().catch(() => null);
+        const stats = s.reconnecting ? null : await s.engine?.status().catch(() => null);
         if (stats) {
           s.peers = stats.peers;
           s.swarmMbps = stats.speed == null ? null : (stats.speed * 8) / 1e6;
@@ -1063,7 +1165,11 @@ export function broker(
         s.signal.throwIfAborted();
         signal.throwIfAborted();
         const { position, ...details } = resolution;
-        trace(s, preparing ? 'preparing' : 'ready', details);
+        if (delayed) {
+          chain.excluded = chain.excluded.filter((key) => key !== c.key);
+          chain.transfers.delete(c.transferKey);
+        }
+        trace(s, preparing ? 'preparing' : 'ready', { ...details, deepCheck: deep });
         s.session = token();
         s.request = typeof req.request === 'string' && req.request.length <= 100 ? req.request : undefined;
         s.used = Date.now();
@@ -1092,7 +1198,10 @@ export function broker(
             ? 'LIMIT'
             : 'CANCEL'
           : classify(error, stage);
-        const timedOut = s.signal.aborted && !signal.aborted;
+        const timedOut = !signal.aborted && (
+          s.signal.aborted || error.name === 'TimeoutError' || (grouped && code === 'METADATA')
+        );
+        const quickTimeout = noteTimeout(c, code, timedOut, deep);
         if (!Object.hasOwn(messages, code)) code = stage === 'TRANSPORT' ? 'CONVERT' : 'PROBE';
         if (code === 'TIMELINE') {
           restartKey ??= c.key;
@@ -1106,6 +1215,8 @@ export function broker(
         if (code === 'QUALITY' && video && !qualityFor(video.width, video.height)) code = 'BELOW_FLOOR';
         trace(s, 'failed', {
           code,
+          quickTimeout,
+          deepCheck: deep,
           width: video?.width,
           height: video?.height,
           stage,
@@ -1119,16 +1230,16 @@ export function broker(
           ...metrics,
         });
         signal.throwIfAborted();
-        chain.excluded.push(c.key);
+        if (!chain.excluded.includes(c.key)) chain.excluded.push(c.key);
         if (c.transferKey) chain.transfers.add(c.transferKey);
         if (code === 'FILTER') filtered = true;
         if (code !== 'TIMELINE' && code !== 'FILTER') {
-          health.observe(s, 'failure', { ...metrics, code });
+          health.observe(s, 'failure', { ...metrics, code, quickTimeout });
         }
         if (grouped && code === 'ENGINE' && error.engineReason === 'shortlist') {
           // A build that cannot isolate peers still supports ordinary single-source playback.
           chain.single = true;
-          chain.excluded.pop();
+          chain.excluded = chain.excluded.filter((key) => key !== c.key);
           chain.transfers.delete(c.transferKey);
           attempts = queue();
           continue;
@@ -1165,6 +1276,19 @@ export function broker(
 
   function report(s, body) {
     let { event } = body;
+    if (event === 'interruption') {
+      const reasons = ['video', 'clock', 'waiting', 'network', 'error', 'early-end', 'replay', 'expired'];
+      if (!reasons.includes(body.reason)) return;
+      if (s.lastInterruption && Date.now() - s.lastInterruption < 500) return;
+      s.lastInterruption = Date.now();
+      const details = { ...data(s), reason: body.reason };
+      for (const key of ['stageMs', 'buffer', 'dropped', 'frames', 'startMs', 'mediaError', 'playerError']) {
+        const value = body[key];
+        if (Number.isFinite(value) && value >= 0 && value < 1e8) details[key] = value;
+      }
+      trace(s, event, details);
+      return;
+    }
     if (
       !['loaded', 'first', 'sustained', 'stall', 'failure', 'seek', 'audio', 'gap', 'clock-stall'].includes(
         event,
@@ -1173,6 +1297,7 @@ export function broker(
       return;
     if (s.reported.has(event) && !['stall', 'seek', 'gap', 'clock-stall'].includes(event)) return;
     s.reported.add(event);
+    const values = data(s);
     if (event === 'gap' && s.reported.has('first') && (!s.lastGap || Date.now() - s.lastGap > 1000)) {
       s.lastGap = Date.now();
       health.observe(s, 'stall', values);
@@ -1182,7 +1307,6 @@ export function broker(
       s.finishSample().catch(() => {});
       s.finishSample = null;
     }
-    const values = data(s);
     if (event === 'seek') values.userSeek = body.userSeek === true;
     for (const k of ['buffer', 'dropped', 'frames', 'startMs']) {
       if (Number.isFinite(body[k]) && body[k] >= 0 && body[k] < 1e8) values[k] = body[k];
@@ -1294,8 +1418,9 @@ export function broker(
           throw fault(signal.aborted ? 'CANCEL' : 'PROVIDER');
         }
       }
-      if (path === 'play' || path === 'prepare') {
-        const preparing = path === 'prepare';
+      const checkOnly = Boolean(shared && path === 'check-saved');
+      if (path === 'play' || path === 'prepare' || checkOnly) {
+        const preparing = checkOnly || path === 'prepare';
         if (sync?.busy) await sync.stop();
         if (!body[restoring] && pending) {
           job.status = 'cancelled';
@@ -1314,21 +1439,23 @@ export function broker(
           body.previous === active.session &&
           body.recover === true &&
           progressKey(media) === progressKey(active.media);
+        const requestBudget = checkOnly ? Math.min(60000, prepareBudget) : preparing ? prepareBudget : budget;
         const chain = continuation
           ? active.chain
           : {
               used: 0,
               start: Date.now(),
-              limit: maxAttempts,
+              limit: checkOnly ? Math.min(3, maxAttempts) : maxAttempts,
               trace: token().slice(0, 12),
-              until: Date.now() + budget,
+              checkOnly,
+              until: Date.now() + requestBudget,
               excluded: [],
               origins: new Set(),
               transfers: new Set(),
               engineErrors: 0,
             };
         health.trace(chain.trace, 'request', {
-          mode: preparing ? 'prepare' : 'play',
+          mode: checkOnly ? 'precheck' : preparing ? 'prepare' : 'play',
           automatic: !body.key || Boolean(body.recover),
           quality: body.quality,
           recover: Boolean(body.recover),
@@ -1413,7 +1540,7 @@ export function broker(
             trace(s, 'network', { ...statsNow, transferCode: s.cache?.errorCode });
             if (s.reported.has('first')) health.observe(s, 'network', statsNow);
           };
-          if (s.engine)
+          if (s.engine && !s.reconnecting)
             s.engine
               .status()
               .then(snapshot, () => snapshot(null))

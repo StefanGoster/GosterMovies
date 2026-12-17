@@ -87,7 +87,7 @@ async function listen(server) {
   return server.address().port;
 }
 
-export async function seed(files, { metadata = false } = {}) {
+export async function seed(files, { metadata = false, metadataDelayMs = 0, unchokeDelayMs = 0 } = {}) {
   const data = Buffer.concat(Object.values(files));
   const size = 256 * 1024,
     pieces = [];
@@ -132,7 +132,13 @@ export async function seed(files, { metadata = false } = {}) {
       if (!started) {
         if (pending.length < 68) return;
         if (!pending.subarray(28, 48).equals(digest)) return socket.destroy();
-        socket.write(Buffer.concat([message(5, bits), message(1)]));
+        // Delay unchoking independently of file-list availability.
+        if (unchokeDelayMs) {
+          socket.write(message(5, bits));
+          setTimeout(() => {
+            if (!socket.destroyed && !closed) socket.write(message(1));
+          }, unchokeDelayMs).unref();
+        } else socket.write(Buffer.concat([message(5, bits), message(1)]));
         // BEP 10 extended handshake and BEP 9 metadata. No .torrent is
         // supplied to the engine in hash-only tests.
         if (metadata)
@@ -155,15 +161,20 @@ export async function seed(files, { metadata = false } = {}) {
             const piece = Number(/5:piecei(\d+)e/.exec(body)?.[1]);
             const pos = piece * 16384;
             if (!Number.isSafeInteger(pos) || pos >= raw.length) return socket.destroy();
-            socket.write(
-              message(
-                20,
-                Buffer.from([remoteID]),
-                bencode({ msg_type: 1, piece, total_size: raw.length }),
-                raw.subarray(pos, pos + 16384),
-              ),
-            );
-            metadataBlocks++;
+            const send = () => {
+              if (socket.destroyed || closed) return;
+              socket.write(
+                message(
+                  20,
+                  Buffer.from([remoteID]),
+                  bencode({ msg_type: 1, piece, total_size: raw.length }),
+                  raw.subarray(pos, pos + 16384),
+                ),
+              );
+              metadataBlocks++;
+            };
+            if (metadataDelayMs) setTimeout(send, metadataDelayMs).unref();
+            else send();
           }
           continue;
         }

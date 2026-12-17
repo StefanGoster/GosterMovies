@@ -517,7 +517,7 @@
       pendingSave = true; takeHome.disabled = true; inspo.disabled = true; takeHome.textContent = 'Taking home…'; detailStatus.textContent = 'Adding this title to your library…';
       try {
         const result = await options.onTakeHome(Object.assign({}, movie, { poster: poster(movie) || movie.poster }));
-        if (!result || result.success !== true || result.saved !== true || !result.entry || typeof result.entry.id !== 'string') throw new Error('The title was not saved. Please try again.');
+        if (!result || result.success !== true || result.saved !== true || !result.entry || typeof result.entry.id !== 'string') throw new Error(result?.message || 'The title was not saved. Please try again.');
         const entry = result.entry;
         setCatalog(catalog.filter(item => item.id !== entry.id).concat(entry));
         unconfirmed.delete(movieKey(movie));
@@ -536,7 +536,7 @@
       takeHome.disabled = true; inspo.disabled = true; inspo.textContent = 'Saving inspiration…'; detailStatus.textContent = 'Adding this title to your inspiration…';
       try {
         const result = await options.onInspo(Object.assign({}, movie, { poster: poster(movie) || movie.poster }));
-        if (!result || result.success !== true || result.saved !== true || !result.entry || typeof result.entry.id !== 'string') throw new Error('The inspiration was not saved. Please try again.');
+        if (!result || result.success !== true || result.saved !== true || !result.entry || typeof result.entry.id !== 'string') throw new Error(result?.message || 'The inspiration was not saved. Please try again.');
         const entry = result.entry;
         setCatalog(catalog.filter(item => item.id !== entry.id).concat(entry));
         unconfirmedInspo.delete(movieKey(movie)); confirmedInspo.add(entry.id); if (movie.imdbId) confirmedInspo.add(movie.imdbId);

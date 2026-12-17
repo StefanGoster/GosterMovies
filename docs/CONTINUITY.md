@@ -1,0 +1,23 @@
+# Playback reliability handoff
+
+The integration branch is [codex/playback-reliability](https://github.com/StefanGoster/GosterMovies/tree/codex/playback-reliability). Keep the original streaming checkpoint and main unchanged.
+
+## Start or switch assistants
+
+Use a single writer at a time. In the same checkout, open Claude Code and ask it to continue from this file and AGENTS.md. Run `npm run handoff` to compare HEAD with the running PC, count changes and review tracking status. Run `git fetch origin codex/playback-reliability` to refresh the remote reference. Review `git status -sb`, `git log -5 --oneline`, `git diff` and `git diff --cached` locally. A matching host header identifies the commit at launch. Changes on disk can still differ.
+
+For a fresh review copy, use `git clone --branch codex/playback-reliability https://github.com/StefanGoster/GosterMovies.git` and `npm ci`. Follow [the PC guide](PC.md) for runtime dependencies. GitHub contains the software and synthetic tests. Only the installed Windows checkout has the owner's library, credentials, cache and runtime. Leave them in place. No AI credentials or new GitHub integrations are needed for a local handoff.
+
+## Where to pick up
+
+- The broker and health modules handle deadlines and source ranking. The engine supplies file lists. Cache metadata allows the same partial selection to start from verified blocks during reconnection. Check exact file identity before attaching new bytes. The 90 GB media budget, 720p fallback and separate English preference supersede the earliest plan.
+- The mobile watchdog and recovery requests live in `dist/playback.js`. The same-release AVC repair path is in `server/media.mjs`. Check the event order, chosen track and displayed resume point before changing the player. A decoder error can occur with plenty of network runway.
+- Store actions save one additive selection on the PC via `server/library.mjs`. The existing revision protocol pulls the change into the browser. Keep all notes and reactions.
+- `tools/setup-tailscale.ps1`, `server/tailscale.mjs` and the separate proxy listener implement private access. Keep the old LAN identity until real Wi-Fi and cellular tests pass. Do not enable Funnel or proxy the desktop port.
+- Pending device checks include Safari on iPhone and iPad, cellular handoff, a pause in the background, an interrupted stream, seek, audio changes and library saves. If the owner has confirmed these checks, retire the old LAN endpoint and have them remove only its specific profile on iOS. Recheck playback afterward.
+
+## Verification and release
+
+Run `npm test`, `npm run test:pc`, `npm run test:mobile-save`, `npm run test:mobile-recovery` and `npm run test:source-diagnosis`. Use the other PC scripts for changes to downloads, HDR, the controller or paused playback. Keep a verified private backup before storage work. Document automated, physical-device and outstanding checks separately.
+
+Stage explicit source, docs and test paths. Review `git diff --cached --stat`, then the full staged content for privacy. Use ordinary commits and a non-forced push to the feature branch. Check `git ls-remote origin refs/heads/codex/playback-reliability` against HEAD. When playback, preparation and updates are idle, restart only the installed GosterMovies host. Verify the page, served scripts and build header at [the PC address](http://127.0.0.1:8080/). Never restart unrelated Node processes.

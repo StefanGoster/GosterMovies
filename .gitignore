@@ -121,6 +121,10 @@ timeline-v*.json
 firewall*.json
 config.json
 home-device.json
+tailscale-device.json
+paired-nodes.json
+CLAUDE.local.md
+.claude/settings.local.json
 home.cer
 prepare-v1.json
 library.json

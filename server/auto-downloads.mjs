@@ -100,18 +100,34 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
       }
     }
   }
-  async function pick(watching, signal) {
+  async function pick(watching, signal, capabilities) {
     const progress = db.items();
     const entries = db.snapshot().entries;
     const current = watching?.media ?? progress[0];
     const seen = new Set();
     const queue = [];
+    let preview;
     function offer(m) {
       if (!m || (complete(db.progress(m)) && m.episode)) return;
       const key = progressKey(m);
       if (seen.has(key) || (retry.get(key) || 0) > Date.now()) return;
       seen.add(key);
-      if (!storage().candidates(m).length) queue.push({ id: m.id, season: m.season, episode: m.episode });
+      const cached = storage().candidates(m);
+      const target = { id: m.id, season: m.season, episode: m.episode };
+      if (!cached.length) {
+        queue.push(target);
+        return;
+      }
+      // Only when saved titles are prepared and playback is idle. Check
+      // higher tiers without evicting or replacing a ready-to-play file.
+      const quality = capabilities?.uhd ? '4k' : '1080p';
+      if (
+        !preview &&
+        !watching &&
+        entries[m.id]?.value.watchlist &&
+        !cached.some((row) => row.quality === quality || row.quality === '4k') &&
+        (retry.get('check:' + key) || 0) <= Date.now()
+      ) preview = { ...target, quality, check: true };
     }
     if (current?.episode) {
       const series = mediaFor(current.id, current);
@@ -135,6 +151,7 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
       }
       if (queue.length >= 16) break;
     }
+    if (!queue.length && preview) queue.push(preview);
     return queue;
   }
   async function run({ request, capabilities }, signal) {
@@ -147,7 +164,7 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
       state = 'Sync paused. No space left in the media cache.';
       return;
     }
-    const queue = await pick(watching, signal);
+    const queue = await pick(watching, signal, capabilities);
     signal.throwIfAborted();
     const selected = queue[0];
     if (!selected) {
@@ -155,6 +172,21 @@ export function autoDownloads({ storage, db, guide, worker, foreground }) {
       return;
     }
     if (!enabled() || foreground().busy || foreground().watching !== watching) return;
+    if (selected.check) {
+      const key = 'check:' + progressKey(selected);
+      state = 'Checking higher-quality file lists…';
+      try {
+        await worker.api('check-saved', { ...selected, capabilities, request }, signal);
+        retry.set(key, Date.now() + 6 * 3600000);
+        state = 'Found a possible upgrade. Quality is checked at playback.';
+      } catch {
+        if (!signal.aborted) {
+          retry.set(key, Date.now() + 30 * 60000);
+          state = 'No higher-quality match yet. Your saved copy is unchanged.';
+        }
+      }
+      return;
+    }
     target = selected;
     state = selected.episode ? 'Syncing an episode.' : 'Syncing Saved for Later.';
     try {

@@ -151,6 +151,7 @@
   margin-top: .45rem;
 }
 #pcPairDetails code {
+  overflow-wrap: anywhere;
   font: 500 .92em/1.4 Consolas, monospace;
   color: var(--green);
   user-select: all;

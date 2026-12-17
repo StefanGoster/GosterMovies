@@ -8,12 +8,13 @@ function fault(code, message) {
 }
 const identityError = () =>
   fault('CACHE_IDENTITY', 'The source changed. Reopen it to validate the new version.');
-const timeLimit = (signal) => AbortSignal.any([signal, AbortSignal.timeout(18_000)]);
+const timeLimit = (signal, startup) =>
+  AbortSignal.any([signal, AbortSignal.timeout(startup ? 45_000 : 18_000)]);
 
 // A provider cannot redirect a range request, alter broker headers, or make us
 // concatenate chunks from two HTTP representations. A strong ETag and URI are
 // required for HTTP cache reuse. TorrServer uses the verified hash/file tuple.
-function transfer(source, start, end, signal, validator) {
+function transfer(source, start, end, signal, validator, startup = false) {
   const url = new URL(source.url);
   if (
     !['http:', 'https:'].includes(url.protocol) ||
@@ -28,7 +29,7 @@ function transfer(source, start, end, signal, validator) {
     const req = (url.protocol === 'https:' ? https : http).get(
       url,
       {
-        signal: timeLimit(signal),
+        signal: timeLimit(signal, startup),
         headers: {
           ...source.headers,
           Range: 'bytes=' + start + '-' + end,
@@ -309,12 +310,15 @@ export class CacheLease {
     const size = this.cache.length(r, n);
     const start = n * r.meta.block;
     const end = start + size - 1;
+    const source = this.upstream.connect ? await this.upstream.connect() : this.upstream;
+    this.signal.throwIfAborted();
     const { response, at, connectMs } = await transfer(
-      this.upstream,
+      source,
       start,
       end,
       this.signal,
       this.validator,
+      this.upstream.deepCheck && this.networkBytes === 0,
     );
     try {
       const headers = response.headers;
