@@ -24,6 +24,12 @@ async function fixture(t, settings = {}) {
   const srv = http.createServer(async (req, res) => {
     const [start, end] = req.headers.range.slice(6).split('-').map(Number);
     state.requests.push([start, end, req.headers['if-match']]);
+    if (state.hold && start !== end) {
+      const { started, release } = state.hold;
+      state.hold = null;
+      started.resolve();
+      await release.promise;
+    }
     if (state.delay) await wait(state.delay);
     if (state.etag) res.setHeader('ETag', state.etag);
     if (req.headers['if-match'] && req.headers['if-match'] !== state.etag) return res.writeHead(412).end();
@@ -63,10 +69,11 @@ function blocks(root) {
     .map((n) => join(root, n));
 }
 
-test('30 GB ownership, unrelated files, second writer, closed cache and unsafe roots', (t) => {
+test('90 GB ownership, unrelated files, second writer, closed cache and unsafe roots', (t) => {
   const d = dir(t);
   const cache = new MediaCache(d);
-  assert.equal(cache.status().quota, 30_000_000_000);
+  assert.equal(cache.status().quota, 90_000_000_000);
+  assert.throws(() => new MediaCache(d, { quotaBytes: CACHE_QUOTA + 1 }), RangeError);
   assert.equal(CACHE_QUOTA, cache.status().quota);
   const busy = new MediaCache(d);
   assert.equal(busy.active, false);
@@ -80,6 +87,158 @@ test('30 GB ownership, unrelated files, second writer, closed cache and unsafe r
   refused.clear();
   assert.deepEqual(readdirSync(foreign), ['private.json']);
   return Promise.all([busy.close(), cache.close(), refused.close()]);
+});
+
+test('Increasing the quota retains ownership, preferences and interrupted transfer identity', async (t) => {
+  const { cache, root, args, state } = await fixture(t, { quotaBytes: 30_000_000_000 });
+  const marker = join(root, '.goster-cache-v1');
+  const owner = readFileSync(marker, 'utf8');
+  cache.retention(7);
+  const lease = await cache.open(args);
+  lease.describe({ duration: 8, quality: '1080p' });
+  await get(lease, 0, 3);
+  await cache.close();
+  const previous = blocks(root);
+  const expanded = new MediaCache(root, { blockBytes: 4, freeBytes: () => 120_000_000_000 });
+  t.after(() => expanded.close());
+  assert.equal(expanded.status().available, 90_000_000_000 - 4);
+  assert.equal(expanded.status().retentionDays, 7);
+  assert.equal(readFileSync(marker, 'utf8'), owner);
+  assert.deepEqual(blocks(root), previous);
+  assert.equal(expanded.interrupted({ key: args.candidate.key, identity: lease.identity }).bytes, 4);
+  const resumed = await expanded.open(args);
+  assert.equal(resumed.identity, lease.identity);
+  assert.deepEqual(await get(resumed, 0, 3), state.data.subarray(0, 4));
+  assert.equal(resumed.status().networkBytes, 0);
+});
+
+test('Download mode defaults safely for legacy preferences and persists alongside retention', async (t) => {
+  const { cache, make, root } = await fixture(t);
+  const prefs = cache.path('preferences.json');
+  assert.equal(cache.downloadMode, 'prepare');
+  await cache.close();
+  writeFileSync(prefs, JSON.stringify({ days: 7 }));
+  const legacy = make();
+  assert.equal(legacy.status().downloadMode, 'prepare');
+  assert.equal(legacy.downloads('current').retentionDays, 7);
+  await legacy.close();
+  const current = make();
+  assert.equal(current.downloadMode, 'current');
+  assert.equal(current.retention(17).downloadMode, 'current');
+  assert.equal(current.downloads('saved').retentionDays, 17);
+  assert.throws(() => current.downloads('anything'));
+  await current.close();
+  const saved = make();
+  assert.equal(saved.downloadMode, 'saved');
+  assert.equal(saved.status().retentionDays, 17);
+  saved.downloads('prepare');
+  await saved.close();
+  assert.equal(make().downloadMode, 'prepare');
+  assert.ok(!readdirSync(root).some((f) => f.endsWith('.part')));
+});
+
+test('Current-title fill runs once from the playhead, wraps and respects verified blocks', async (t) => {
+  const { cache, args, state } = await fixture(t);
+  const lease = await cache.open(args);
+  lease.describe({ duration: 8, quality: '1080p' });
+  await get(lease, 4, 7);
+  await lease.ahead({ paused: true });
+  assert.equal(lease.status().bytes, 4);
+  cache.downloads('current');
+  lease.progress(4);
+  await lease.ahead({ buffer: 2 });
+  assert.equal(lease.status().bytes, 4);
+  const run = lease.ahead({ buffer: 16 });
+  assert.equal(lease.ahead({ buffer: 16 }), run);
+  await run;
+  assert.equal(lease.status().complete, true);
+  assert.equal(lease.status().preparing, false);
+  assert.deepEqual(state.requests.slice(1).map(([lo]) => lo), [4, 8, 12, 0]);
+  await lease.ahead({ paused: true });
+  assert.equal(state.requests.length, 5);
+});
+
+test('Paused fill follows seeks, shares foreground reads and backs off when playback resumes', async (t) => {
+  const { cache, args, state } = await fixture(t);
+  cache.downloads('saved');
+  const lease = await cache.open(args);
+  lease.describe({ duration: 8, quality: '1080p' });
+  state.delay = 30;
+  const run = lease.ahead({ paused: true, position: 0 });
+  const foreground = get(lease, 0, 3);
+  lease.ahead({ paused: true, position: 6 });
+  assert.deepEqual(await foreground, state.data.subarray(0, 4));
+  await run;
+  assert.deepEqual(state.requests.slice(1).map(([lo]) => lo), [0, 12, 4, 8]);
+  await lease.close();
+  const next = await cache.open({ ...args, media: { ...args.media, episode: 3 } });
+  next.describe({ duration: 8, quality: '1080p' });
+  const paused = next.ahead({ paused: true });
+  next.ahead({ paused: false, buffer: 0 });
+  await paused;
+  assert.equal(next.status().bytes, 4);
+  const more = next.ahead({ paused: true });
+  cache.downloads('prepare');
+  await more;
+  assert.equal(next.status().bytes, 8);
+});
+
+test('Speculative fill pauses for slow delivery and does not take over a foreground request', async (t) => {
+  const { cache, args, state } = await fixture(t);
+  cache.downloads('current');
+  const lease = await cache.open(args);
+  lease.describe({ duration: 0.01, quality: '1080p' });
+  state.delay = 25;
+  const foreground = lease.piece(0);
+  await lease.ahead({ buffer: 16 });
+  await foreground;
+  await lease.ahead({ buffer: 16 });
+  assert.equal(lease.status().bytes, 4);
+  await lease.ahead({ paused: true });
+  assert.equal(lease.status().complete, true);
+});
+
+test('Saved jobs never evict other media while filling or reading through the probe gateway', async (t) => {
+  const { cache, args, state } = await fixture(t, { quotaBytes: 8 });
+  const existing = await cache.open(args);
+  await get(existing, 0, 3);
+  await existing.close();
+  const job = await cache.open({ ...args, media: { ...args.media, episode: 3 }, saved: true });
+  const result = await job.prepare();
+  assert.equal(result.bytes, 4);
+  assert.match(result.warning, /Storage limit/);
+  const requests = state.requests.length;
+  await assert.rejects(job.piece(1), { code: 'CACHE_FULL' });
+  assert.equal(state.requests.length, requests);
+  await job.close();
+  assert.equal(cache.status().items.length, 2);
+  const foreground = await cache.open({ ...args, media: { ...args.media, episode: 5 } });
+  await get(foreground, 0, 3);
+  assert.equal(foreground.status().bytes, 4);
+  assert.equal(cache.status().used, 8);
+});
+
+test('Saved transfers yield if playback takes the last available block mid-download', { timeout: 8000 }, async (t) => {
+  const { cache, args, state } = await fixture(t, { quotaBytes: 4 });
+  const job = await cache.open({ ...args, saved: true });
+  const foreground = await cache.open({ ...args, media: { ...args.media, episode: 3 } });
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  state.hold = { started, release };
+  const filling = job.prepare();
+  try {
+    await started.promise;
+    await get(foreground, 0, 3);
+    await foreground.close();
+  } finally {
+    release.resolve();
+  }
+  const result = await filling;
+  assert.equal(result.bytes, 0);
+  assert.match(result.warning, /Storage limit/);
+  await job.close();
+  assert.deepEqual(cache.status().items.map((i) => i.episode), [3]);
+  assert.equal(cache.status().reserved, 0);
 });
 
 test('HTTP strong identity, playback from a partial, restart, resume, offline, and no stored URL', async (t) => {
@@ -372,7 +531,7 @@ test('The PC protects a separate 10 GB private allowance before accepting media 
   t.after(() => cache.close());
   cache.protectPrivate(info);
   assert.equal(cache.status().available, 102);
-  assert.equal(cache.status().quota, 30_000_000_000);
+  assert.equal(cache.status().quota, 90_000_000_000);
   assert.match(cache.room(103), /Low disk/);
   cache.clear();
   assert.equal(readFileSync(data, 'utf8'), '{}');

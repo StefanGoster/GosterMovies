@@ -35,8 +35,8 @@ const source = createServer(async (req, res) => {
   });
   res.end(video.subarray(lo, hi + 1));
 });
-const start = (config) =>
-  startHost({ port: 0, directory, config, testing: { cacheOptions: { blockBytes: 512 * 1024 } } });
+const start = (config, library = directory) =>
+  startHost({ port: 0, directory: library, config, testing: { cacheOptions: { blockBytes: 512 * 1024 } } });
 const cache = () => host.player.api('cache');
 const progress = () => page.evaluate(() => gmApi('progress'));
 const idle = () => until(() => !host.player.busy);
@@ -133,9 +133,9 @@ try {
       .locator('#pcSettingsDialog progress')
       .first()
       .evaluate((el) => el.max),
-    30_000_000_000,
+    90_000_000_000,
   );
-  await page.locator('#pcSettingsDialog select').selectOption('7');
+  await page.locator('#cacheRetention').selectOption('7');
   await until(async () => (await cache()).retentionDays === 7);
   await page.getByRole('button', { name: 'Cancel preparation' }).click();
   await page.waitForSelector(job, { state: 'hidden' });
@@ -245,7 +245,7 @@ try {
   host = await start({});
   await openPage();
   await settings();
-  assert.equal(await page.locator('#pcSettingsDialog select').inputValue(), '7');
+  assert.equal(await page.locator('#cacheRetention').inputValue(), '7');
   await page.locator('#pcSettingsDialog summary').click();
   assert.match(
     await page.locator('#pcSettingsDialog li').filter({ hasText: 'S1 E2' }).innerText(),
@@ -288,6 +288,68 @@ try {
   assert.equal(requests.length, count);
   assert.deepEqual(errors, []);
   console.log('Offline 1080p English playback verified; cleared cache preserved episode progress');
+
+  // Isolate the watchlist from the earlier series, whose next episode
+  // would otherwise have priority. The real tab owns and renews this job.
+  await page.close();
+  await host.close();
+  const syncStart = requests.length;
+  hold = false;
+  delay = 95;
+  host = await start({
+    localOrigins: [origin],
+    sources: [{ ...movie, label: 'Saved movie 1080p', url: origin + '/saved' }],
+  }, join(directory, 'saved-flow'));
+  await openPage();
+  await detail('Insomnia');
+  await page.click('#detailWatchlist');
+  await until(async () => (await host.player.api('archive')).entries[movie.id]?.value.watchlist);
+  const watchlist = await host.player.api('archive');
+  await page.click('#filmDialog [data-close]');
+  await settings();
+  assert.equal(await page.inputValue('#downloadMode'), 'prepare');
+  assert.equal(requests.length, syncStart);
+  await page.selectOption('#downloadMode', 'saved');
+  await until(async () => (await cache()).preparation?.bytes > 0);
+  delay = 350; // Keep the transfer active across cache meter refreshes.
+  await page.waitForSelector(job);
+  assert.match(await page.locator(job).innerText(), /Syncing.*Insomnia.*1080p/);
+  const syncing = await cache();
+  assert.equal(syncing.preparation.saved, true);
+  assert.equal(syncing.preparation.id, movie.id);
+  assert.equal(syncing.preparation.total, video.length);
+  const firstBytes = await meter();
+  assert.ok(firstBytes > 0 && firstBytes < video.length);
+  await page.waitForFunction((n) => document.querySelector('.pc-job progress').value > n, firstBytes);
+  await page.close();
+  await idle();
+  const interrupted = await cache();
+  assert.equal(interrupted.downloadMode, 'saved');
+  assert.equal(interrupted.preparation, null);
+  assert.ok(interrupted.used > firstBytes && interrupted.used < video.length);
+  assert.equal(interrupted.items[0].pinned, false);
+  const stopped = requests.length;
+  await wait(500);
+  assert.equal(requests.length, stopped);
+  await openPage();
+  await until(async () => (await cache()).preparation?.bytes > interrupted.used);
+  await settings();
+  assert.equal(await page.inputValue('#downloadMode'), 'saved');
+  const resumed = await cache();
+  assert.equal(resumed.preparation.id, movie.id);
+  assert.equal(resumed.items[0].key, interrupted.items[0].key);
+  assert.ok(resumed.preparation.networkBytes < resumed.preparation.bytes);
+  await page.getByRole('button', { name: 'Stop sync' }).click();
+  await idle();
+  await page.waitForSelector(job, { state: 'hidden' });
+  assert.equal(await page.inputValue('#downloadMode'), 'prepare');
+  assert.equal((await cache()).downloadMode, 'prepare');
+  assert.ok(requests.length > stopped && requests.slice(syncStart).every((path) => path === '/saved'));
+  assert.deepEqual(await host.player.api('archive'), watchlist);
+  assert.deepEqual(await progress(), { items: [] });
+  assert.deepEqual(errors, []);
+  console.log('Saved for later tab sync stopped on close and resumed with cached bytes', interrupted.used);
+  console.log('Stop sync reset the download mode without changing the watchlist or playback progress');
 } finally {
   await browser?.close();
   await host?.close();

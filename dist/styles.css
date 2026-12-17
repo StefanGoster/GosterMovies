@@ -1260,3 +1260,45 @@ body.tv-mode .brand-logo,body.tv-mode .brand-wordmark{width:8.4rem;height:auto}
   .cinema-backdrop-outgoing{display:none}
   .poster-wrap::after,.tonight-art::after,.feature-switch-art::after{transition:none}
 }
+
+/* Controller shortcuts are reachable in both display modes. */
+body.pad-hints .tv-control-help { opacity: 1; transform: none; }
+body.pad-hints:not(.tv-mode) .tv-control-help {
+  position: fixed; z-index: 35; display: flex; bottom: 1rem; left: 50%;
+  transform: translateX(-50%); width: max-content; max-width: 94vw;
+  padding: .65rem .9rem; border: 1px solid #ffffff26; border-radius: .8rem;
+  pointer-events: none; color: #eceff5; background: #12151ef5; font-size: .82rem;
+}
+body.pad-hints:not(.tv-mode) #tvControllerStatus { display: none; }
+#tvTip {
+  position: fixed; inset: 13% auto auto 50%; transform: translateX(-50%);
+  z-index: 110; padding: .6em 1em; border-radius: 2em; border: 1px solid #ffffff26;
+  background: #10131bf2; color: white; font-size: .95rem; font-weight: 600;
+  box-shadow: 0 .5rem 2rem #0006; pointer-events: none; text-align: center;
+}
+#tvHelp kbd { margin-left: auto; }
+#tvShortcuts {
+  width: min(95vw, 47rem); max-height: 94dvh; overflow: auto; padding: clamp(16px, 3.5vh, 2rem);
+  background: linear-gradient(145deg, #222633, #11131a 75%); color: #f4f5fa;
+  border: 1px solid #ffffff29; border-radius: 1rem;
+}
+#tvShortcuts h2 { margin: 0; font-size: clamp(22px, 3.4vh, 1.75rem); letter-spacing: -.035em; }
+#tvShortcuts p { color: #c0c4d0; margin: .4em 0 1em; font-size: clamp(14px, 2.2vh, .95rem); }
+.tv-help-grid { display: grid; gap: 0 1.6rem; grid-template-columns: repeat(2, 1fr); font-size: clamp(14px, 2.05vh, .96rem); }
+.tv-help-grid section { border-top: 1px solid #ffffff24; padding: .7em 0; }
+.tv-help-grid h3 { margin: 0 0 .5em; font-size: 1em; font-weight: 650; color: #ffb4bd; }
+.tv-help-grid section div { display: flex; align-items: center; gap: .65em; padding: .24em 0; }
+#tvShortcuts kbd, #tvHelp kbd {
+  background: #ffffff0d; border: 1px solid #ffffff40; border-bottom-width: 2px;
+  border-radius: .4em; padding: .28em .5em; text-align: center;
+  min-width: 2.2em; color: white; font: 650 .86em/1.25 var(--sans); white-space: nowrap;
+}
+#tvShortcuts footer {
+  display: flex; gap: .8rem; justify-content: flex-end; position: sticky; bottom: 0;
+  background: #14161f; border-top: 1px solid #ffffff24; padding: .7rem .2rem .2rem;
+}
+@media(max-width: 680px) {
+  .tv-help-grid { grid-template-columns: 1fr; }
+  .tv-control-keys > span:nth-child(3), .tv-control-keys > span:nth-child(4), .tv-control-keys > span:nth-child(5) { display: none; }
+  #tvShortcuts footer .button { min-width: 0; white-space: normal; }
+}

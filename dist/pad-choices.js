@@ -21,6 +21,7 @@
         playPicture: 'Picture range',
         playSound: 'Source audio',
         playerSubtitles: 'Subtitles',
+        downloadMode: 'Automatic downloads',
       }[select.id] || 'Keep cached files';
     const cancel = document.createElement('button');
     cancel.textContent = 'Back';

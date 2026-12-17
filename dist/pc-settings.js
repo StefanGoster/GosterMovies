@@ -84,11 +84,39 @@
   files.append(summary, list);
   const keep = node('label', 'Keep for ');
   const retention = node('select');
+  retention.id = 'cacheRetention';
   retention.disabled = true;
   for (const days of [7, 30, 90, 0])
     retention.add(new Option(days ? days + ' days' : 'Until space is needed', days));
   retention.onchange = () => cacheRequest({ action: 'retention', days: Number(retention.value) });
   keep.append(retention);
+  const downloads = node('div', '', 'pc-downloads');
+  const downloadLabel = node('label', 'Automatic downloads');
+  const downloadMode = node('select');
+  downloadMode.id = 'downloadMode';
+  downloadMode.disabled = true;
+  downloadMode.add(new Option('Prepare only', 'prepare'));
+  downloadMode.add(new Option('While watching', 'current'));
+  downloadMode.add(new Option('Always sync', 'saved'));
+  const explanations = {
+    prepare: 'Playback buffers normally. Use Prepare to download ahead.',
+    current: 'Download the rest of the movie or episode during playback and pauses.',
+    saved: 'Download while watching and queue the next episode. Starting it clears the previous video if 97% watched. When idle, download Saved for later one title at a time.',
+  };
+  const description = node('p');
+  description.id = 'downloadDescription';
+  downloadMode.setAttribute('aria-describedby', description.id);
+  const sync = status();
+  let confirmedMode = 'prepare';
+  downloadMode.onchange = () => {
+    if (changing) {
+      downloadMode.value = confirmedMode;
+      return;
+    }
+    cacheRequest({ action: 'downloads', mode: downloadMode.value });
+  };
+  downloadLabel.append(downloadMode);
+  downloads.append(downloadLabel, description, sync);
   const clear = button('Clear cache', () => {
     confirmClear.hidden = false;
     clear.hidden = true;
@@ -113,12 +141,13 @@
   cacheSection.append(
     row(usage, available),
     quota,
+    row(keep, clear),
+    confirmClear,
+    downloads,
     progress,
     cacheMessage,
     cacheError,
     files,
-    row(keep, clear),
-    confirmClear,
     dataPanel,
     node(
       'p',
@@ -141,7 +170,90 @@
   preference.append(auto, 'Install updates automatically when idle');
   updateSection.append(row(node('h3', 'App updates'), version), updateMessage, row(check, apply), preference);
   dialog.append(header, cacheSection, updateSection);
+  if (local) setupDevices();
   document.body.append(dialog);
+
+  function setupDevices() {
+    const section = node('section');
+    const show = button('Connect phone or iPad', reveal);
+    const hide = button('Hide details', () => clear(true));
+    const note = status();
+    const panel = node('div');
+    show.id = 'pcPair';
+    hide.id = 'pcPairHide';
+    panel.id = 'pcPairDetails';
+    panel.hidden = true;
+    show.setAttribute('aria-controls', panel.id);
+    section.append(row(node('h3', 'Home Wi-Fi'), show), note, panel);
+    dialog.append(section);
+    let expiry, generation = 0;
+
+    function clear(restore = false) {
+      const open = !panel.hidden || show.disabled;
+      generation++;
+      clearTimeout(expiry);
+      panel.hidden = true;
+      panel.replaceChildren();
+      note.textContent = '';
+      show.hidden = show.disabled = false;
+      if (open) gmApi('devices', { action: 'hide' }, AbortSignal.timeout(5000)).catch(() => {});
+      if (restore && dialog.open) show.focus();
+    }
+    const field = (id, text) => {
+      const value = node('code', text);
+      value.id = 'pcPair' + id;
+      return value;
+    };
+    async function reveal() {
+      const request = ++generation;
+      show.disabled = true;
+      note.textContent = 'Checking home access…';
+      try {
+        const data = await gmApi('devices', { action: 'pair' }, AbortSignal.timeout(15000));
+        if (request !== generation || !dialog.open) return;
+        if (!data.enabled) {
+          note.textContent = 'Home access is unavailable. Check the PC setup and Wi-Fi connection.';
+          return;
+        }
+        const remaining = data.expires - Date.now();
+        if (!(remaining > 0 && Number.isFinite(remaining))) throw Error();
+        const until = new Date(data.expires).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        const credentials = node('div', '', 'pc-pair-login');
+        credentials.append(
+          node('span', 'Username'), field('Username', data.username),
+          node('span', 'Password'), field('Password', data.password),
+        );
+        panel.append(
+          node('strong', '1 · Download the certificate'),
+          node('p', 'On the same home Wi-Fi, open this address in Safari. Only the public certificate is available here.'),
+          field('Cert', data.certificateUrl),
+          node('strong', '2 · Check the fingerprint'),
+          node('p', 'In Settings → Profile Downloaded, open the certificate details. Stop if the SHA-256 fingerprint differs from this one.'),
+          field('Fingerprint', data.fingerprint),
+          node('p', 'After checking, install the profile. Enable it in Settings → General → About → Certificate Trust Settings.'),
+          node('strong', '3 · Sign in through Safari'),
+          field('Url', data.url),
+          credentials,
+          row(node('span', 'Setup closes at ' + until + '. Keep the PC awake.'), hide),
+        );
+        note.textContent = '';
+        show.hidden = true;
+        panel.hidden = false;
+        hide.focus({ preventScroll: true });
+        panel.scrollIntoView({ block: 'center', behavior: 'instant' });
+        expiry = setTimeout(() => clear(panel.contains(document.activeElement)), remaining);
+      } catch {
+        if (request === generation) {
+          clear();
+          note.textContent = 'Could not open device setup. Try again while connected to your home network.';
+        }
+      } finally {
+        if (request === generation) show.disabled = false;
+      }
+    }
+    dialog.addEventListener('close', () => clear());
+    window.addEventListener('pagehide', () => clear());
+  }
 
   function bytes(n) {
     if (n < 1000) return n + ' B';
@@ -189,13 +301,24 @@
     if (![...retention.options].some((o) => Number(o.value) === data.retentionDays))
       retention.add(new Option(data.retentionDays + ' days', data.retentionDays));
     retention.value = data.retentionDays;
+    confirmedMode = Object.hasOwn(explanations, data.downloadMode) ? data.downloadMode : 'prepare';
+    downloadMode.value = confirmedMode;
+    downloadMode.disabled = !local;
+    description.textContent =
+      explanations[confirmedMode] + (local ? ' Closing the tab stops downloads except manual background preparations.' : ' Change this setting on the PC.');
+    const preparation = data.preparation || data.items.find((item) => item.preparing);
+    const job = preparation || data.watching;
+    sync.textContent = data.syncMessage && data.syncMessage !== job?.message ? data.syncMessage : '';
     clear.disabled = !data.used;
-    const job = data.preparation || data.items.find((item) => item.preparing);
     progress.hidden = !job;
     if (job) {
-      jobTitle.textContent = [job.background ? 'Preparing in background' : 'Preparing', mediaName(job)]
-        .filter(Boolean)
-        .join(' · ');
+      const activity = !preparation
+        ? job.complete ? 'Fully cached' : 'Playing'
+        : job.saved ? 'Syncing' : job.background ? 'Preparing in background' : 'Preparing';
+      jobTitle.textContent = [activity, mediaName(job)].filter(Boolean).join(' · ');
+      jobMeter.setAttribute('aria-label', preparation ? 'Preparation progress' : 'Playback cache progress');
+      cancel.hidden = !preparation;
+      cancel.textContent = job.saved ? 'Stop sync' : 'Cancel preparation';
       if (job.total) {
         jobMeter.max = job.total;
         jobMeter.value = job.bytes;
@@ -203,6 +326,7 @@
       const partial = job.total > data.quota;
       jobInfo.textContent = [
         job.message,
+        job.resumeOnStartup && 'Resume after restart enabled',
         fraction(job),
         partial && 'Partial cache only',
         job.runway > 0 && 'About ' + duration(job.runway) + ' buffered ahead',
@@ -211,7 +335,7 @@
         .filter(Boolean)
         .join(' · ');
     }
-    cacheMessage.textContent = data.message || '';
+    cacheMessage.textContent = data.message && data.message !== sync.textContent ? data.message : '';
     cacheError.textContent = job?.warning || data.warning || '';
     files.hidden = !data.items.length;
     summary.textContent = 'Cached files (' + data.items.length + ')';
@@ -246,9 +370,13 @@
     try {
       const result = await gmApi('cache', body, AbortSignal.timeout(12000));
       if (read !== cacheRead) return;
+      const previousMode = confirmedMode;
       renderCache(result);
+      if (body && confirmedMode !== previousMode && ['downloads', 'cancel'].includes(body.action))
+        window.dispatchEvent(new Event('gm-download-mode'));
       if (!progress.hidden) delay = 1500;
     } catch {
+      if (body?.action === 'downloads') downloadMode.value = confirmedMode;
       if (read === cacheRead)
         cacheError.textContent = body
           ? 'Could not change the cache. Check the current settings and try again.'

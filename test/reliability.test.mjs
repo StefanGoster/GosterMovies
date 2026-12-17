@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -10,6 +10,7 @@ import { startHost } from '../server/main.mjs';
 import { prioritize } from '../server/broker.mjs';
 import { Timelines } from '../server/resume.mjs';
 import { Health } from '../server/health.mjs';
+import { following } from '../server/auto-downloads.mjs';
 import { library } from '../server/library.mjs';
 import { sample, seed } from './seed.mjs';
 
@@ -61,10 +62,11 @@ async function launch(t, directory, config, testing = {}) {
 let fixture;
 async function source(t, paths) {
   const video = await (fixture ??= sample({ duration: 36 }));
-  const state = { delay: 0, requests: [], offline: false };
+  const state = { delay: 0, requests: [], ranges: [], etag: '"v1"', offline: false };
   const server = createServer(async (req, res) => {
     const path = req.url.split('?')[0];
     state.requests.push(path);
+    state.ranges.push(req.headers.range);
     if (state.offline || path === '/gone') return res.writeHead(404).end();
     if (state.delay) await wait(state.delay);
     const body = path === '/bad' ? Buffer.alloc(256) : video;
@@ -77,7 +79,7 @@ async function source(t, paths) {
       'Accept-Ranges': 'bytes',
       'Content-Length': hi - lo + 1,
       'Content-Range': 'bytes ' + lo + '-' + hi + '/' + body.length,
-      ETag: '"v1"',
+      ETag: state.etag,
     });
     if (path === '/edition' && hi === body.length - 1) {
       const changed = Buffer.from(body.subarray(lo, hi + 1));
@@ -283,6 +285,272 @@ test(
     assert.deepEqual(await third.api('progress'), saved);
   },
 );
+
+test(
+  'An empty general index automatically finds the highest ranked RuTracker match and plays the exact episode',
+  hostTest,
+  async (t) => {
+    const directory = temp(t);
+    const video = await (fixture ??= sample({ duration: 36 }));
+    const peer = await seed({ 'Breaking.Bad.S01E02.1080p.mkv': video }, { metadata: true });
+    t.after(() => peer.close());
+    const baseUrl = 'https://torrentio.strem.fun';
+    const nativeFetch = globalThis.fetch;
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      if (new URL(url).origin !== baseUrl) return nativeFetch(url, options);
+      calls.push(url.pathname);
+      return Response.json({
+        streams: url.pathname.includes('providers=rutracker')
+          ? [
+              {
+                infoHash: 'a'.repeat(40),
+                name: '720p',
+                title: 'Breaking.Bad.S01E02\n👤 400 ⚙️ RuTracker\nEnglish',
+              },
+              { infoHash: 'b'.repeat(40), name: '1080p', title: 'Breaking.Bad.S01E03\n👤 99 ⚙️ RuTracker' },
+              {
+                infoHash: peer.hash,
+                name: '1080p',
+                title: 'Breaking.Bad.S01E02\n👤 12 ⚙️ RuTracker\nEnglish',
+              },
+            ]
+          : [],
+      });
+    });
+    const { api, host, read } = await launch(
+      t,
+      directory,
+      { addons: [{ name: 'Torrentio', baseUrl }] },
+      {
+        fixtures: new Map(),
+        engineOptions: { trackers: [peer.announce] },
+      },
+    );
+    const result = await api('play', request);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1], '/providers=rutracker/stream/series/tt0903747:1:2.json');
+    assert.equal(result.quality, '1080p');
+    assert.equal(result.selectedAudio, 2);
+    assert.equal(host.player.active.indexer, 'RuTracker');
+    assert.equal(host.player.active.media.episode, 2);
+    assert.match((await read(result.url)).toString(), /#EXTM3U/);
+    await api('stop', { session: result.session });
+    assert.equal(host.player.busy, false);
+  },
+);
+
+test('Episode advance crosses a verified season boundary, skips no gaps and stops at the finale', async () => {
+  const guide = async () => ({
+    episodes: [
+      { season: 1, episode: 2 },
+      { season: 2, episode: 1 },
+    ],
+  });
+  const signal = new AbortController().signal;
+  const next = await following(episode, guide, signal);
+  assert.deepEqual(next, { ...episode, season: 2, episode: 1 });
+  assert.ok(!(await following(next, guide, signal)));
+  assert.ok(
+    !(await following(episode, async () => ({ episodes: [episode, { season: 1, episode: 4 }] }), signal)),
+  );
+  assert.deepEqual(await following(episode, null, signal), { ...episode, episode: 3 });
+});
+
+test(
+  'Always sync prepares only the immediate next episode during cached playback and safely retires watched media',
+  hostTest,
+  async (t) => {
+    const directory = temp(t);
+    const { config, video, state } = await source(t, ['/current']);
+    config.sources.push(
+      ...[3, 4].map((n) => ({
+        ...episode,
+        episode: n,
+        url: config.localOrigins[0] + '/' + n,
+        label: '1080p English',
+      })),
+    );
+    const { api, host } = await launch(t, directory, config);
+    const pulse = () => api('sync-downloads', { request: 'watchlist-test', capabilities: caps });
+    assert.equal((await api('cache')).downloadMode, 'prepare');
+    await api('prepare', { ...request, background: true });
+    await until(() => !host.player.busy);
+    const first = await api('play', request);
+    await api('event', { session: first.session, event: 'first' });
+    await pulse();
+    assert.deepEqual([...new Set(state.requests)], ['/current']);
+    await api('cache', { action: 'downloads', mode: 'saved' });
+    await pulse();
+    await until(async () => (await api('cache')).items.some((i) => i.episode === 3 && i.complete));
+    assert.equal(host.player.active.session, first.session);
+    assert.deepEqual((await api('progress')).items, []);
+    await pulse();
+    assert.deepEqual([...new Set(state.requests)], ['/current', '/3']);
+    assert.equal((await api('cache')).used, video.length * 2);
+    await api('stop', { session: first.session, position: 35.95, revision: 0 });
+    const prior = await api('progress');
+    const next = await api('play', { ...request, episode: 3 });
+    assert.equal((await api('cache')).items.length, 2);
+    await api('event', { session: next.session, event: 'first' });
+    assert.deepEqual(
+      (await api('cache')).items.map((i) => i.episode),
+      [3],
+    );
+    assert.deepEqual(await api('progress'), prior);
+    await api('stop', { session: next.session });
+  },
+);
+
+test(
+  'Play preempts Saved for Later, and cancelling sync leaves a resumable part and the archive intact',
+  hostTest,
+  async (t) => {
+    const directory = temp(t);
+    const { config, state } = await source(t, ['/current']);
+    const film = { id: 'insomnia-2002' };
+    config.sources.push({ ...film, url: config.localOrigins[0] + '/movie', label: '1080p' });
+    const { host, api } = await launch(t, directory, config, { cacheOptions: { blockBytes: 512 * 1024 } });
+    const before = await api('archive', {
+      entries: [{ ...film, revision: 0, watchlist: true, status: 'unmarked', rating: null }],
+    });
+    await api('cache', { action: 'downloads', mode: 'saved' });
+    state.delay = 35;
+    const body = { request: 'saved-fixture-1', capabilities: caps };
+    await api('sync-downloads', body);
+    assert.equal((await api('cache')).preparation.saved, true);
+    const play = await api('play', request);
+    await api('sync-downloads', body);
+    assert.equal(host.player.active.session, play.session);
+    assert.equal((await api('cache')).preparation, null);
+    await api('stop', { session: play.session });
+    await api('sync-downloads', body);
+    assert.equal((await api('cache')).preparation.id, film.id);
+    const result = await api('cache', { action: 'cancel' });
+    assert.equal(result.downloadMode, 'prepare');
+    assert.equal(host.player.busy, false);
+    assert.ok(result.items.some((i) => i.id === film.id && i.bytes > 0 && !i.complete && !i.pinned));
+    assert.deepEqual((await api('archive')).entries, before.entries);
+    assert.deepEqual((await api('progress')).items, []);
+  },
+);
+
+async function interruptPrepare(t, { optIn = true, cancel = false } = {}) {
+  const directory = temp(t);
+  const record = join(directory, 'prepare-v1.json');
+  const { config, video, state } = await source(t, ['/original']);
+  const testing = {
+    resumeDelayMs: 30,
+    cacheOptions: { blockBytes: 512 * 1024, quotaBytes: video.length + 1 },
+  };
+  config.playback.attemptMs = 10000;
+  state.delay = 30;
+  library(directory).remember(episode, { key: 'old', duration: 36, language: 'eng' }, 14, 0);
+  const first = await launch(t, directory, config, testing);
+  const progress = await first.api('progress');
+  await first.api('prepare', {
+    ...request,
+    request: 'prepare-fixture',
+    background: true,
+    ...(optIn && { resumeOnStartup: true }),
+    arbitrary: 'https://example.invalid/private',
+  });
+  const filling = await first.api('cache');
+  assert.equal(filling.preparation.background, true);
+  assert.ok(filling.items[0].contiguous >= testing.cacheOptions.blockBytes);
+  assert.ok(filling.used < video.length);
+  const { key, identity } = first.host.player.active;
+  if (cancel) await first.api('cache', { action: 'cancel' });
+  await first.host.close();
+  assert.equal(existsSync(record), optIn && !cancel);
+  if (optIn && !cancel) {
+    const saved = readFileSync(record, 'utf8');
+    assert.ok(saved.includes(key) && saved.includes(identity));
+    assert.doesNotMatch(saved, /https?:|127\.0\.0\.1|opaque|synthetic|example\.invalid|arbitrary|\/original/);
+  }
+  state.delay = 0;
+  state.requests.length = state.ranges.length = 0;
+  const restart = (resumeDelayMs = testing.resumeDelayMs) =>
+    launch(t, directory, config, { ...testing, resumeDelayMs });
+  return { state, config, restart, record, progress, key, size: video.length, used: filling.used };
+}
+
+test('Opted-in Prepare resumes once, reuses verified blocks and preserves progress', hostTest, async (t) => {
+  const { restart, record, state, progress, key, size } = await interruptPrepare(t);
+  const second = await restart();
+  const complete = await until(async () => {
+    const view = await second.api('cache');
+    return view.job?.status === 'ready' && !second.host.player.busy && view;
+  }, 12000);
+  assert.equal(complete.used, size);
+  assert.equal(complete.reserved, 0);
+  assert.equal(complete.items.length, 1);
+  assert.equal(complete.items[0].key, key);
+  assert.equal(complete.items[0].episode, episode.episode);
+  assert.ok(complete.items[0].complete && !complete.items[0].pinned);
+  assert.deepEqual([...new Set(state.requests)], ['/original']);
+  assert.ok(state.ranges.includes('bytes=0-0'), 'Revalidate the same HTTP representation');
+  assert.ok(
+    state.ranges.some((range) => range !== 'bytes=0-0'),
+    'Fetch remaining blocks',
+  );
+  assert.ok(!state.ranges.some((range) => /^bytes=0-[1-9]/.test(range)), 'Reuse the verified first block');
+  assert.deepEqual(await second.api('progress'), progress);
+  assert.equal(existsSync(record), false);
+  await second.host.close();
+  state.requests.length = 0;
+  const third = await restart();
+  await wait(250);
+  assert.equal((await third.api('cache')).job, null);
+  assert.equal(third.host.player.busy, false);
+  assert.deepEqual(state.requests, []);
+  assert.deepEqual(await third.api('progress'), progress);
+});
+
+for (const [name, options] of [
+  ['ordinary background without opt-in', { optIn: false }],
+  ['active job cancelled before shutdown', { cancel: true }],
+  ['pending job cancelled before the startup delay elapses', {}],
+]) {
+  test('Prepare does not restart after ' + name, hostTest, async (t) => {
+    const { restart, state, record, progress, used } = await interruptPrepare(t, options);
+    if (existsSync(record)) {
+      const pending = await restart(1000);
+      await pending.api('cache', { action: 'cancel' });
+      assert.equal(existsSync(record), false);
+      await wait(1100);
+      assert.equal(pending.host.player.busy, false);
+      await pending.host.close();
+    }
+    const next = await restart();
+    await wait(250);
+    const cached = await next.api('cache');
+    assert.equal(next.host.player.busy, false);
+    assert.ok(cached.used >= used && !cached.items[0].complete && !cached.items[0].pinned);
+    assert.equal(cached.reserved, 0);
+    assert.deepEqual(state.requests, []);
+    assert.deepEqual(await next.api('progress'), progress);
+  });
+}
+
+for (const change of ['release', 'validator']) {
+  test('Startup Prepare fails closed on a changed ' + change, hostTest, async (t) => {
+    const { restart, config, state, progress, key, used } = await interruptPrepare(t);
+    if (change === 'validator') state.etag = '"v2"';
+    else config.sources[0].url = config.sources[0].url.replace('/original', '/replacement');
+    const next = await restart();
+    if (change === 'validator') await until(() => state.requests.length > 0);
+    else await wait(250);
+    await until(() => !next.host.player.busy);
+    assert.deepEqual(state.ranges, change === 'validator' ? ['bytes=0-0'] : []);
+    const cached = await next.api('cache');
+    assert.equal(cached.items.length, 1);
+    assert.equal(cached.items[0].key, key);
+    assert.ok(cached.used >= used && !cached.items[0].complete && !cached.items[0].pinned);
+    assert.equal(cached.reserved, 0);
+    assert.deepEqual(await next.api('progress'), progress);
+  });
+}
 
 test('Unknowns, cooldowns, recovery, profile isolation, expiry, and bounded history', (t) => {
   const directory = temp(t);

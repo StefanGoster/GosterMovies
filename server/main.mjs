@@ -1,3 +1,4 @@
+import { homeHTTPS } from './home-https.mjs';
 import { homedir } from 'node:os';
 import { createUpdater } from './updates.mjs';
 import http from 'node:http';
@@ -75,7 +76,9 @@ export async function startHost({ directory = join(root, '.private'), port = 808
   const local = !testing && port === 8080 && directory === join(root, '.private');
   const player = broker(config, db, {
     directory,
+    catalogSearch,
     protectData: local,
+    resumeDelayMs: local ? 8000 : undefined,
     cacheDirectory: local ? join(homedir(), 'GosterMovies-Cache') : join(directory, 'test-cache'),
     ...testing,
   });
@@ -88,7 +91,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       process.exit(0);
     },
   });
-  const key = randomBytes(32).toString('hex');
+  let devices;
   const servers = [];
   async function listen(tls) {
     const remote = Boolean(tls);
@@ -105,7 +108,12 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           minVersion: 'TLSv1.2',
         })
       : http.createServer();
-    const cookie = 'gm_session=' + key;
+    const cookie = 'gm_session=' + randomBytes(32).toString('hex');
+    if (tls?.allow)
+      server.prependListener('connection', (socket) => {
+        if (!socket.remoteAddress?.startsWith(tls.bind.slice(0, tls.bind.lastIndexOf('.') + 1)))
+          socket.destroy();
+      });
     let origin, hostname;
     server.on('request', async (req, res) => {
       res.setHeader('X-GosterMovies-Build', updates.installed);
@@ -119,6 +127,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       );
       const fail = (code) => res.writeHead(code).end();
       try {
+        if (tls?.allow && !(await tls.allow(req.socket.remoteAddress))) return fail(403);
         const h = req.headers;
         const navigation =
           req.method === 'GET' &&
@@ -223,16 +232,27 @@ export async function startHost({ directory = join(root, '.private'), port = 808
             if (!res.writableFinished) abort.abort();
           });
           const body = req.method === 'GET' ? undefined : await json(req);
-          if (remote && path === 'updates') return fail(403);
+          if (
+            remote &&
+            (path === 'devices' ||
+              path === 'updates' ||
+              path === 'sync-downloads' ||
+              (path === 'cache' && body?.action === 'downloads'))
+          )
+            return fail(403);
           if (updates.switching && body) return fail(503);
           const result =
-            path === 'updates'
-              ? body
-                ? await updates.command(body)
-                : updates.status()
-              : path === 'search'
-                ? await catalogSearch(body, abort.signal)
-                : await player.api(path, body, abort.signal);
+            path === 'devices'
+              ? devices
+                ? await devices.command(body)
+                : { enabled: false }
+              : path === 'updates'
+                ? body
+                  ? await updates.command(body)
+                  : updates.status()
+                : path === 'search'
+                  ? await catalogSearch(body, abort.signal)
+                  : await player.api(path, body, abort.signal);
           if (abort.signal.aborted && result.session) await player.api('stop', { session: result.session });
           res.setHeader('Content-Type', 'application/json');
           return res.end(JSON.stringify(result));
@@ -270,6 +290,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     return origin;
   }
   async function close() {
+    await devices?.close();
     for (const srv of servers) {
       srv.close();
       srv.closeAllConnections();
@@ -280,6 +301,8 @@ export async function startHost({ directory = join(root, '.private'), port = 808
   try {
     const origin = await listen();
     if (config.tls) await listen(config.tls);
+    else if (local) devices = homeHTTPS(directory, listen);
+    player.restore();
     return { origin, close, player };
   } catch (error) {
     await close();

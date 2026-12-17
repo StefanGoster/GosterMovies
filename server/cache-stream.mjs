@@ -75,6 +75,7 @@ export function directOnly(source, warning) {
     status: () => ({ cacheable: false, warning, bytes: 0, complete: false }),
     describe() {},
     progress() {},
+    ahead() {},
     async close() {},
     async prepare() {
       throw fault('CACHE_VALIDATOR', warning);
@@ -98,12 +99,13 @@ function contiguous(r, offset) {
   return Math.max(0, bytes);
 }
 export class CacheLease {
-  constructor(cache, r, upstream, validator, signal) {
+  constructor(cache, r, upstream, validator, signal, saved = false) {
     this.cache = cache;
     this.record = r;
     this.identity = r.meta.identity;
     this.upstream = upstream;
     this.validator = validator;
+    this.saved = saved;
     this.controller = new AbortController();
     this.signal = AbortSignal.any([this.controller.signal, signal]);
     this.path = '/' + randomBytes(24).toString('hex');
@@ -152,7 +154,8 @@ export class CacheLease {
     if (meta.duration) meta.finished = position >= meta.duration * 0.97;
     // Native HLS consumes verified pieces internally. Mirror only a bounded
     // near-playhead window of the selected file through the same engine.
-    if (!this.native || !this.upstream || !meta.duration || r.preparing || this.warming || r.warning) return;
+    if (!this.native || !this.upstream || !meta.duration || r.preparing || this.warming || this.filling || r.warning)
+      return;
     const start = this.offset();
     const window = Math.min(24 * 1024 ** 2, Math.ceil((16 * meta.total) / meta.duration));
     this.warming = this.fill(start, Math.min(meta.total, start + window), false)
@@ -162,6 +165,62 @@ export class CacheLease {
       .finally(() => {
         this.warming = null;
       });
+  }
+  ahead({ paused, buffer, position } = {}) {
+    if (this.saved || !this.upstream || this.signal.aborted || this.cache.downloadMode === 'prepare') return;
+    // A paused seek changes the cache target, never the watch history.
+    if (Number.isFinite(position) && position >= 0) this.position = position;
+    this.heartbeat = {
+      at: performance.now(),
+      paused: paused === true,
+      buffer: Number.isFinite(buffer) ? buffer : 0,
+    };
+    if (!this.filling && !(this.retryAfter > this.heartbeat.at)) {
+      this.filling = this.fillAhead()
+        .catch(() => {
+          // A speculative request cannot signal a playback failure.
+          this.retryAfter = performance.now() + 30_000;
+        })
+        .finally(() => {
+          this.filling = null;
+        });
+    }
+    return this.filling;
+  }
+  async fillAhead() {
+    if (this.warming) await this.warming;
+    const r = this.record;
+    const { block, total, duration } = r.meta;
+    if (!duration) return;
+    const count = Math.ceil(total / block);
+    let start, cursor;
+    while (
+      !this.signal.aborted &&
+      this.cache.downloadMode !== 'prepare' &&
+      !this.cache.preparing &&
+      !this.pending.size &&
+      !r.warning &&
+      r.bytes < total
+    ) {
+      // Renewed by the six-second heartbeat. The player owns all foreground
+      // reads, including when it needs an in-flight speculative block.
+      const { at, paused, buffer } = this.heartbeat;
+      const elapsed = (performance.now() - at) / 1000;
+      if (elapsed > 10) return;
+      if (!paused) {
+        if (buffer - elapsed < 8) return;
+        const last = this.samples.at(-1);
+        if (last && last.size * 1000 < (1.25 * total * (last.end - last.at)) / duration) return;
+      }
+      const current = Math.floor(this.offset() / block);
+      if (current !== start) start = cursor = current;
+      while (cursor < start + count && r.chunks.has(cursor % count)) cursor++;
+      if (cursor >= start + count) return;
+      const n = cursor++ % count;
+      if (this.cache.room(this.cache.length(r, n), false)) return;
+      await this.piece(n);
+      if (!r.chunks.has(n)) return;
+    }
   }
   status() {
     const r = this.record,
@@ -236,7 +295,7 @@ export class CacheLease {
       this.signal.throwIfAborted();
       if (r.chunks.has(n)) continue;
       if (!preparing && (r.preparing || Math.abs(this.offset() - start) > block * 3)) return;
-      const warning = this.cache.room(this.cache.length(r, n));
+      const warning = this.cache.room(this.cache.length(r, n), !this.saved);
       if (warning) {
         this.cache.warn(r, warning);
         return;
@@ -291,7 +350,7 @@ export class CacheLease {
       this.samples.push({ at, end: performance.now(), first, size });
       if (this.samples.length > 12) this.samples.shift();
       this.signal.throwIfAborted();
-      await this.cache.store(r, n, data, this.signal);
+      await this.cache.store(r, n, data, this.signal, !this.saved);
       return data;
     } finally {
       response.destroy();
@@ -305,6 +364,15 @@ export class CacheLease {
       return cached;
     }
     if (!this.upstream) throw fault('CACHE_DAMAGED', 'A cached media block needs to be fetched again.');
+    // A saved-title job also reads through the local gateway while probing.
+    // Check space before fetching, then recheck at reservation after transfer.
+    if (this.saved) {
+      const warning = this.cache.room(this.cache.length(this.record, n), false);
+      if (warning) {
+        this.cache.warn(this.record, warning);
+        throw fault('CACHE_FULL', warning);
+      }
+    }
     return this.download(n);
   }
   piece(n) {
@@ -365,7 +433,7 @@ export class CacheLease {
         this.controller.abort();
         this.server.close();
         this.server.closeAllConnections();
-        await Promise.allSettled([...this.pending.values(), this.warming]);
+        await Promise.allSettled([...this.pending.values(), this.warming, this.filling]);
         const r = this.record;
         this.cache.save(r);
         r.pins--;

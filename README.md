@@ -30,7 +30,7 @@ See [PC setup and verification](docs/PC.md) for first installation, history tran
 
 When integrating this UI into an existing PC checkout, follow [UI handoff](docs/UI-HANDOFF.md). Preserve the working server, player, episodes, private library, and playback progress. The PC host registers new catalog metadata through its local authenticated API; a metadata addition is separate from pressing Play.
 
-The PC version now includes bounded retries and private source history, **Prepare movie** and **Prepare episode**, a managed 30 GB cache, scene-aware resume, and an idle-only updater. Open **Cache & updates** from the library menu. External availability still varies. See [Windows setup and operation](docs/PC.md) and the [acceptance requirements](docs/PLAYBACK-RELIABILITY.md).
+The PC version now includes bounded retries and private source history, **Prepare movie** and **Prepare episode**, a managed 90 GB cache with optional Saved for Later and next-episode downloads, home HTTPS access, scene-aware resume, and an idle-only updater. Open **Cache & updates** from the library menu. External availability still varies. See [Windows setup and operation](docs/PC.md) and the [acceptance requirements](docs/PLAYBACK-RELIABILITY.md).
 
 ## Recommended TV setup and controls
 

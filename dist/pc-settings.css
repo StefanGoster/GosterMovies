@@ -81,6 +81,20 @@
   border-radius: 0.7rem;
   background: #a6dab90f;
 }
+#pcSettingsDialog .pc-job button {
+  justify-self: center;
+}
+#pcSettingsDialog .pc-downloads {
+  border-top: 1px solid var(--line);
+  padding-top: .6rem;
+}
+#pcSettingsDialog .pc-downloads p {
+  margin-top: .45rem;
+  line-height: 1.45;
+}
+#pcSettingsDialog .pc-downloads [role=status] {
+  color: var(--green);
+}
 #pcSettingsDialog summary,
 #pcSettingsDialog label {
   min-height: var(--control);
@@ -123,4 +137,35 @@
 }
 #pcSettingsDialog .button {
   white-space: normal;
+}
+#pcPairDetails {
+  display: grid;
+  gap: .38rem;
+  padding: .85rem;
+  line-height: 1.35;
+  background: #a6dab90a;
+  border: 1px solid var(--line2);
+  border-radius: .8rem;
+}
+#pcPairDetails strong:not(:first-child) {
+  margin-top: .45rem;
+}
+#pcPairDetails code {
+  font: 500 .92em/1.4 Consolas, monospace;
+  color: var(--green);
+  user-select: all;
+}
+#pcPairDetails #pcPairFingerprint {
+  font-size: .81em;
+  word-break: break-all;
+}
+#pcPairDetails .pc-pair-login {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .25rem 1rem;
+  padding-block: .5rem;
+  border-block: 1px solid var(--line);
+}
+#pcPairDetails .pc-row {
+  margin-top: .22rem;
 }

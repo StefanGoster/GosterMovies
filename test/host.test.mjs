@@ -12,7 +12,25 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startHost } from '../server/main.mjs';
 import { library, movies } from '../server/library.mjs';
 import { analyze, qualityFor } from '../server/media.mjs';
+import { onSubnet } from '../server/home-https.mjs';
 import { sample } from './seed.mjs';
+
+test('Home HTTPS permits only private clients on the selected IPv4 /24', () => {
+  assert.equal(onSubnet('192.168.6.2', '192.168.6.30'), true);
+  assert.equal(onSubnet('172.16.75.9', '172.16.75.25'), true);
+  for (const address of [
+    '192.168.60.12',
+    '192.168.6.255',
+    '192.168.6.0',
+    '127.0.0.1',
+    '::1',
+    '::ffff:192.168.6.2',
+    '10.3.1.4',
+    '203.0.113.1',
+  ])
+    assert.equal(onSubnet('192.168.6.2', address), false);
+  assert.equal(onSubnet('203.0.113.2', '203.0.113.4'), false);
+});
 
 function temp(t) {
   const dir = mkdtempSync(join(tmpdir(), 'gm-qa-'));
@@ -207,5 +225,51 @@ test(
       });
     assert.equal(await request(), 401);
     assert.equal(await request('goster:' + password), 200);
+    const cookie = await new Promise((resolve, reject) =>
+      https
+        .get(
+          {
+            hostname: tls.host,
+            port,
+            ca: readFileSync(cert),
+            auth: 'goster:' + password,
+          },
+          (r) => {
+            r.resume();
+            resolve(r.headers['set-cookie'][0].split(';')[0]);
+          },
+        )
+        .once('error', reject),
+    );
+    assert.equal(
+      (await fetch(h.origin + '/api/archive', { headers: { cookie, 'X-GosterMovies': '1' } })).status,
+      401,
+    );
+    const remote = (path) =>
+      new Promise((resolve, reject) => {
+        const req = https.request(
+          {
+            hostname: tls.host,
+            port,
+            path: '/api/' + path,
+            ca: readFileSync(cert),
+            auth: 'goster:' + password,
+            method: 'POST',
+            headers: {
+              cookie,
+              'X-GosterMovies': '1',
+              Origin: 'https://' + tls.host + ':' + port,
+              'Content-Type': 'application/json',
+            },
+          },
+          (r) => {
+            r.resume();
+            resolve(r.statusCode);
+          },
+        );
+        req.once('error', reject);
+        req.end('{"action":"pair"}');
+      });
+    for (const path of ['devices', 'updates', 'sync-downloads']) assert.equal(await remote(path), 403);
   },
 );

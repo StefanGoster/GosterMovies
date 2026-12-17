@@ -1,5 +1,5 @@
 /* Desktop Chrome + the real PC broker, player and D-pad navigation.
-   Simulated gamepad, private HTTP media, error fixtures and intercepted external pages.
+   Simulated gamepad, private HTTP media, error fixtures and intercepted tracker requests.
    Does not claim a physical controller button was pressed. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -27,7 +27,13 @@ const source = createServer((req, res) => {
 let host, browser, page;
 const errors = [];
 const trackerRequests = [];
-const keys = { select: 0, back: 1, pause: 2, lb: 4, rb: 5, up: 12, down: 13, left: 14, right: 15 };
+const trackerPages = [];
+const episode = { id: 'breaking-bad-2008-series', season: 2, episode: 3 };
+let popups = 0;
+const keys = {
+  select: 0, back: 1, pause: 2, search: 3, lb: 4, rb: 5, lt: 6, rt: 7,
+  help: 8, menu: 9, audio: 10, subtitles: 11, up: 12, down: 13, left: 14, right: 15,
+};
 const focused = () => page.evaluate(() => document.activeElement.id);
 const playing = (minimum = 0.5) =>
   page.waitForFunction((n) => {
@@ -82,27 +88,40 @@ async function picker(title) {
   assert.equal(await page.locator('#padChoiceTitle').innerText(), title);
   assert.equal(await page.locator('#padChoices :focus').getAttribute('aria-pressed'), 'true');
 }
-async function trackerSearch(expected, prior) {
+async function tryTracker(expected, prior) {
   assert.equal(await focused(), 'playerRetry');
   await pulse('down');
   assert.equal(await focused(), 'playerTracker');
+  assert.equal(await page.locator('#playerTracker').innerText(), 'Try RuTracker');
   assert.equal(trackerRequests.length, prior, 'no lookup on failure or focus');
-  const opened = page.waitForEvent('popup');
-  const selecting = pulse('select');
-  const popup = await opened;
-  await popup.waitForLoadState();
-  const url = new URL(popup.url());
-  assert.equal(url.origin, 'https://rutracker.org');
-  assert.equal(url.pathname, '/forum/tracker.php');
-  assert.deepEqual([...url.searchParams], [['nm', expected]]);
-  assert.equal(await popup.evaluate(() => !window.opener && !document.referrer), true);
-  assert.deepEqual(trackerRequests.slice(prior), [url.href]);
-  await popup.close();
-  await page.bringToFront();
-  await selecting;
-  await pulse('up');
-  if ((await focused()) !== 'playerRetry') await pulse('left');
-  assert.equal(await focused(), 'playerRetry');
+  // No live index or user account. Simulate no release for the movie.
+  // For the episode, substitute our loopback provider after observing the
+  // original request so the PC host still plays the exact episode in-app.
+  await page.route('**/api/play', (route) => {
+    const body = route.request().postDataJSON();
+    if (!expected.episode)
+      return route.fulfill({ status: 422, json: { code: 'EMPTY', message: 'No fixture release.' } });
+    return route.continue({ postData: JSON.stringify({ ...body, trackerOnly: undefined }) });
+  }, { times: 1 });
+  const response = page.waitForResponse(host.origin + '/api/play');
+  await pulse('select');
+  assert.equal((await response).status(), expected.episode ? 200 : 422);
+  assert.equal(trackerRequests.length, prior + 1);
+  const { id, season, episode, quality, key, trackerOnly } = trackerRequests[prior];
+  assert.deepEqual({ id, season, episode }, { season: undefined, episode: undefined, ...expected });
+  assert.equal(trackerOnly, true);
+  assert.equal(quality, 'auto');
+  assert.equal(key, undefined);
+  if (expected.episode) {
+    await playing();
+    assert.equal(await page.locator('#playerTracker').isVisible(), false);
+  } else {
+    await page.waitForSelector('#playerRetry:visible');
+    assert.equal(await focused(), 'playerRetry');
+  }
+  assert.equal(popups, 0);
+  assert.deepEqual(trackerPages, []);
+  assert.equal(await page.locator('#playerDialog[open]').count(), 1);
 }
 async function tone(expected) {
   const hz = await page.evaluate(async () => {
@@ -132,6 +151,7 @@ try {
     sources: [
       { id, label: 'Primary 1080p', url: origin + '/one' },
       { id, label: 'Backup 1080p', url: origin + '/two' },
+      { ...episode, label: 'Episode 1080p', url: origin + '/episode' },
     ],
   };
   host = await startHost({ port: 0, directory, config, testing: {} });
@@ -144,22 +164,17 @@ try {
   await page.context().grantPermissions(['notifications'], { origin: host.origin });
   page.setDefaultTimeout(12000);
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('popup', () => popups++);
   page.context().on('request', (request) => {
-    if (new URL(request.url()).hostname === 'rutracker.org') trackerRequests.push(request.url());
+    if (new URL(request.url()).hostname === 'rutracker.org') trackerPages.push(request.url());
+    if (request.url() === host.origin + '/api/play' && request.postDataJSON().trackerOnly)
+      trackerRequests.push(request.postDataJSON());
   });
-  // Popups use the context route, including their first navigation.
+  // Block external pages even on an unexpected popup's first navigation.
   await page.context().route('**/*', (route) =>
     route.request().url().startsWith(host.origin + '/')
       ? route.continue()
-      : route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Search fixture</title>' }),
-  );
-  await page.route('**/*', (r) =>
-    r
-      .request()
-      .url()
-      .startsWith(host.origin + '/')
-      ? r.continue()
-      : r.abort(),
+      : route.abort(),
   );
   await page.goto(host.origin);
   await page.waitForFunction(() => window.gmSynced);
@@ -175,6 +190,44 @@ try {
     window.dispatchEvent(new Event('gamepadconnected'));
   });
   await page.waitForSelector('body.tv-mode');
+  // The first poll intentionally ignores buttons held while connecting.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const display = async (on) => {
+    assert.equal(await page.locator('html.tv-mode body.tv-mode').count(), Number(on));
+    assert.equal(await page.getAttribute('#tvModeToggle', 'aria-pressed'), String(on));
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('gostermovies:display:v1')).tv), on);
+  };
+  await page.focus('#homeFeatureDetails');
+  await pulse('menu');
+  await display(false);
+  assert.equal(await page.locator('#homeFeatureDetails.tv-focus:focus').count(), 1);
+  await pulse('help');
+  assert.equal(await focused(), 'tvHelpDone');
+  assert.match(await page.locator('#tvShortcuts').innerText(), /Menu \/ Start/);
+  await pulse('menu');
+  await display(true);
+  assert.equal(await focused(), 'tvHelpDone');
+  await pulse('back');
+  assert.equal(await focused(), 'homeFeatureDetails');
+  await page.keyboard.press('?');
+  await page.waitForSelector('#tvShortcuts[open]');
+  await pulse('help');
+  await page.waitForSelector('#tvShortcuts', { state: 'hidden' });
+  await page.click('#toolsMenu>summary');
+  await page.click('#tvHelp');
+  await pulse('back');
+  await pulse('search', 'select', 'search');
+  assert.equal(await page.inputValue('#tvSearchProxy'), 'a ');
+  await pulse('pause', 'pause', 'rt');
+  await page.waitForSelector('#tvSearchDialog', { state: 'hidden' });
+  assert.equal(await page.inputValue('#filmSearch'), '');
+  const first = page.locator('.home-rail .poster-button:visible').first();
+  await first.focus();
+  await pulse('rt');
+  assert.equal(await first.evaluate((node) => document.activeElement !== node), true);
+  await pulse('lt');
+  assert.equal(await first.evaluate((node) => document.activeElement === node), true);
+  console.log('TV toggled both ways, compact focus, help, controller keyboard and paging passed');
   for (const selector of ['#playQuality', '#playerQuality'])
     assert.deepEqual(await page.locator(selector + ' option').allTextContents(), ['Auto', '1080p', '4K', '720p']);
   // Request a combination absent from the 1080p fixture. Only an explicit
@@ -187,10 +240,16 @@ try {
   await play('Insomnia', async () => {
     assert.equal(await page.locator('#playFilterSummary').innerText(), 'Auto');
     await pulse('down', 'down', 'down');
+    assert.equal(await focused(), 'prepareResume');
+    await pulse('select');
+    assert.equal(await page.isChecked('#prepareBackground'), true);
+    await pulse('up', 'select');
+    assert.equal(await page.isChecked('#prepareResume'), false);
+    await pulse('down', 'down');
     assert.equal(await focused(), 'notifyReady');
     await pulse('select');
     assert.equal(await page.isChecked('#notifyReady'), true);
-    await pulse('select', 'up', 'up', 'up');
+    await pulse('select', 'up', 'up', 'up', 'up');
     assert.equal(await page.isChecked('#notifyReady'), false);
     assert.equal(await focused(), 'detailPlay');
     await pulse('right');
@@ -239,6 +298,23 @@ try {
   await tone(440);
   await pulse('pause');
   await page.waitForFunction(() => document.querySelector('#playerVideo').paused);
+  const session = host.player.active;
+  await pulse('lt');
+  assert.equal(await page.locator('#playerVideo').evaluate((v) => v.volume), 0.95);
+  await pulse('rt');
+  assert.equal(await page.locator('#playerVideo').evaluate((v) => v.volume), 1);
+  await pulse('subtitles');
+  assert.match(await page.locator('#tvTip').innerText(), /No subtitles/);
+  await pulse('audio');
+  assert.equal(await page.locator('#padChoiceTitle').innerText(), 'Audio');
+  await pulse('help', 'back');
+  assert.equal(await page.locator('#padChoices :focus').getAttribute('aria-pressed'), 'true');
+  await pulse('back');
+  await pulse('menu', 'menu');
+  assert.equal(await focused(), 'playerToggle');
+  assert.ok(host.player.active === session);
+  assert.equal(await page.locator('#playerVideo').evaluate((v) => v.paused), true);
+  console.log('Trigger volume, track pickers, nested help and paused mode toggling passed');
   await pulse('rb');
   await page.waitForFunction(() => document.querySelector('#playerVideo').currentTime >= 10);
   await pulse('lb');
@@ -358,7 +434,7 @@ try {
   assert.equal(await page.locator('#playerDialog .title-free:focus').count(), 1);
   await pulse('left');
   assert.equal(await focused(), 'playerRetry');
-  await trackerSearch('The Pledge 2001', 0);
+  await tryTracker({ id: 'the-pledge-2001' }, 0);
   await moveTo('playerStop', 'up');
   await pulse('select');
   await page.waitForSelector('#playerDialog', { state: 'hidden' });
@@ -371,25 +447,106 @@ try {
   }), { times: 1 });
   await play('Breaking Bad', async () => {
     await page.fill('#playSeason', '2');
+    await page.fill('#playEpisode', '3');
     await page.focus('#detailPlay');
   });
   await page.waitForSelector('#playerRetry:visible');
-  await trackerSearch('Breaking Bad сезон 2', 1);
+  await tryTracker(episode, 1);
   await pulse('back');
   await page.waitForSelector('#playerDialog', { state: 'hidden' });
   await pulse('back');
   await page.waitForSelector('#filmDialog', { state: 'hidden' });
-  console.log('Manual external search verified for movie and series. No automatic tracker visits');
+  console.log('In-app tracker retry, empty movie result and exact episode fixture playback passed. No popups.');
   await page.locator('#toolsMenu>summary').click();
   await page.locator('#pcSettings').click();
-  const retention = page.locator('#pcSettingsDialog select:enabled');
+  const retention = page.locator('#cacheRetention:enabled');
   await retention.focus();
   await picker('Keep cached files');
   await pulse('up', 'select');
   await page.waitForFunction(async () => (await gmApi('cache')).retentionDays === 7);
   assert.equal(await retention.inputValue(), '7');
+  const mode = page.locator('#downloadMode');
+  assert.equal(await mode.inputValue(), 'prepare');
+  assert.equal(await page.locator('#pcSettingsDialog select').first().getAttribute('id'), 'cacheRetention');
+  await pulse('down');
+  assert.equal(await focused(), 'downloadMode');
+  await picker('Automatic downloads');
+  await pulse('down', 'back');
+  assert.equal(await mode.inputValue(), 'prepare');
+  // Exercise status rendering without starting a real scheduler or network download.
+  const commands = [];
+  const snapshot = await host.player.api('cache');
+  let mock = snapshot;
+  const watching = { ...episode, quality: '1080p', bytes: 300, total: 1000, runway: 45 };
+  const mockCache = (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      commands.push(body);
+      mock = { ...snapshot, downloadMode: body.mode || 'prepare' };
+      if (body.mode === 'current') mock.watching = watching;
+      if (body.mode === 'saved') {
+        mock.preparation = { ...watching, saved: true };
+        mock.syncMessage = 'Saved for later · 2 queued';
+      }
+    }
+    return route.fulfill({ json: mock });
+  };
+  await page.route('**/api/cache', mockCache);
+  await page.evaluate(() => {
+    window.modeChanges = 0;
+    window.addEventListener('gm-download-mode', () => window.modeChanges++);
+  });
+  await picker('Automatic downloads');
+  await pulse('down', 'select');
+  await page.waitForFunction(() => window.modeChanges === 1);
+  assert.equal(await mode.inputValue(), 'current');
+  assert.match(await page.locator('.pc-job').innerText(), /S2 E3.*1080p[\s\S]*30%.*45 sec/);
+  assert.equal(await page.locator('.pc-job button').isVisible(), false);
+  await picker('Automatic downloads');
+  await pulse('down', 'select');
+  await page.waitForFunction(() => window.modeChanges === 2);
+  assert.equal(await mode.inputValue(), 'saved');
+  assert.match(await page.locator('.pc-downloads').innerText(), /next episode[\s\S]*2 queued/);
+  assert.match(await page.locator('.pc-job').innerText(), /Syncing.*S2 E3/);
+  await pulse('down');
+  assert.equal(await page.locator('.pc-job button:focus').count(), 1);
+  assert.equal(await page.locator('.pc-job button:focus').innerText(), 'Stop sync');
+  await pulse('select');
+  await page.waitForFunction(() => window.modeChanges === 3);
+  assert.equal(await mode.inputValue(), 'prepare');
+  assert.equal(await retention.inputValue(), '7');
+  assert.equal(await page.locator('.pc-job').isVisible(), false);
+  assert.deepEqual(commands, [
+    { action: 'downloads', mode: 'current' },
+    { action: 'downloads', mode: 'saved' },
+    { action: 'cancel' },
+  ]);
+  await page.unroute('**/api/cache', mockCache);
+  console.log('Download choices, playback cache status, Saved queue and Stop sync passed with fixture responses');
   await pulse('back');
   await page.waitForSelector('#pcSettingsDialog', { state: 'hidden' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('[data-shelf=store]').click();
+  const firstCase = page.locator('.store-case').first();
+  await firstCase.focus();
+  await pulse('rt');
+  assert.ok(await firstCase.evaluate((el) => el !== document.activeElement));
+  await pulse('lt');
+  assert.ok(await firstCase.evaluate((el) => el === document.activeElement));
+  await pulse('help');
+  assert.ok(await page.locator('#tvShortcuts').evaluate((el) => el.scrollHeight <= el.clientHeight + 1));
+  await pulse('back');
+  assert.ok(await firstCase.evaluate((el) => el === document.activeElement));
+  await pulse('rb', 'down');
+  await page.waitForSelector('.vibe-cloud:focus');
+  const mood = await page.locator('.vibe-cloud:focus').getAttribute('data-vibe');
+  await pulse('menu', 'help', 'back');
+  await display(false);
+  assert.equal(await page.locator('.vibe-cloud.tv-focus:focus').getAttribute('data-vibe'), mood);
+  await pulse('menu');
+  await display(true);
+  assert.equal(await page.locator('.vibe-cloud.tv-focus:focus').getAttribute('data-vibe'), mood);
+  console.log('Store paging, 720p shortcuts and VIBE focus across display modes passed');
   assert.deepEqual(errors, []);
   console.log(
     'Picker cancellation, audio, source, Back, Stop on unavailable title and cache retention passed',

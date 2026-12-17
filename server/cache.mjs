@@ -21,9 +21,10 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { CacheLease, validateOrigin, directOnly } from './cache-stream.mjs';
 
-export const CACHE_QUOTA = 30_000_000_000;
+export const CACHE_QUOTA = 90_000_000_000;
 const BLOCK = 2 * 1024 ** 2;
 const FLOOR = 2 * 1024 ** 3;
+const DOWNLOAD_MODES = new Set(['prepare', 'current', 'saved']);
 export const DATA_ALLOWANCE = 10_000_000_000;
 
 // Leave headroom for the private archive on the same drive. Count regular
@@ -153,6 +154,7 @@ export class MediaCache {
       });
     this.used = this.reserved = 0;
     this.retentionDays = 30;
+    this.downloadMode = 'prepare';
     this.records = new Map();
     this.leases = new Set();
     this.warning = '';
@@ -209,8 +211,9 @@ export class MediaCache {
     const prefs = this.path('preferences.json');
     if (existsSync(prefs)) {
       try {
-        const { days } = json(prefs);
+        const { days, downloadMode } = json(prefs);
         if (enabledDays(days)) this.retentionDays = days;
+        if (DOWNLOAD_MODES.has(downloadMode)) this.downloadMode = downloadMode;
       } catch {
         this.warning = 'Unreadable cache settings. Using 30 days.';
       }
@@ -256,7 +259,7 @@ export class MediaCache {
       r.chunks.set(n, { path, size, digest });
       r.bytes += size;
     }
-    // Hash each block before it is served. A cold launch should not read 30 GB.
+    // Hash each block before it is served to avoid reading the whole cache at startup.
     this.room(0);
   }
   length(r, n) {
@@ -287,6 +290,7 @@ export class MediaCache {
       reserved: this.reserved,
       freeSpace,
       retentionDays: this.retentionDays,
+      downloadMode: this.downloadMode,
       warning: this.warning,
       items,
     };
@@ -294,9 +298,17 @@ export class MediaCache {
   retention(days) {
     if (!enabledDays(days)) throw Error('Choose a retention of 0 to 365 days.');
     if (this.active) {
-      atomic(this.path('preferences.json'), { days });
+      atomic(this.path('preferences.json'), { days, downloadMode: this.downloadMode });
       this.retentionDays = days;
       this.prune();
+    }
+    return this.status();
+  }
+  downloads(mode) {
+    if (!DOWNLOAD_MODES.has(mode)) throw Error('Invalid download mode.');
+    if (this.active) {
+      atomic(this.path('preferences.json'), { days: this.retentionDays, downloadMode: mode });
+      this.downloadMode = mode;
     }
     return this.status();
   }
@@ -334,11 +346,11 @@ export class MediaCache {
     }
     return this.status();
   }
-  room(bytes) {
+  room(bytes, evict = true) {
     // All decisions and reservations occur in one JS turn. Other ongoing writes
     // keep their entire reservation until their atomic rename or failed cleanup.
     const need = () => this.used + this.reserved + bytes > this.quota;
-    if (need()) {
+    if (evict && need()) {
       const victims = [...this.records.values()]
         .filter((r) => !r.pins && !r.writing.size)
         .sort(
@@ -376,10 +388,10 @@ export class MediaCache {
     if (r.chunks.get(n) === item) this.drop(r, n);
     this.warn(r, 'A damaged block needs to be fetched again.');
   }
-  async store(r, n, data, signal) {
+  async store(r, n, data, signal, evict = true) {
     if (r.chunks.has(n) || r.writing.has(n) || data.length !== this.length(r, n)) return;
     const size = data.length;
-    const warning = this.room(size);
+    const warning = this.room(size, evict);
     if (warning) {
       this.warn(r, warning);
       return;
@@ -408,6 +420,12 @@ export class MediaCache {
     }
   }
 
+  interrupted({ identity, key }) {
+    const r = this.records.get(identity);
+    if (!this.active || !r?.bytes || r.meta.key !== key || !r.meta.quality || isComplete(r)) return;
+    const { imdb } = r.meta;
+    return { ...overview(r), imdb };
+  }
   candidates(media) {
     if (!this.active) return [];
     return [...this.records.values()]
@@ -426,7 +444,7 @@ export class MediaCache {
         score: 500,
       }));
   }
-  async open({ media, candidate, file, source, signal = new AbortController().signal }) {
+  async open({ media, candidate, file, source, signal = new AbortController().signal, saved = false }) {
     signal.throwIfAborted();
     let r, validator;
     const bypass = (warning) => directOnly(source, warning);
@@ -487,7 +505,7 @@ export class MediaCache {
     if (this.leases.size >= 4) throw Error('Too many active cache readers');
     r.pins++;
     this.save(r);
-    const lease = new CacheLease(this, r, source, validator, signal);
+    const lease = new CacheLease(this, r, source, validator, signal, saved);
     this.leases.add(lease);
     try {
       await lease.listen();

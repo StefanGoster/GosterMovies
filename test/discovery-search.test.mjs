@@ -18,6 +18,35 @@ const title = (id, type = 'movie', extra = {}) => ({
   ...extra,
 });
 
+test('A verified title and its ordered episode guide share one metadata request', async () => {
+  let calls = 0;
+  const imdbId = 'tt9998881',
+    type = 'series';
+  const search = createSearch({
+    now: () => Date.parse('2026-01-01'),
+    fetchImpl: async () => {
+      calls++;
+      return Response.json({
+        meta: title(imdbId, type, {
+          videos: [
+            { season: 1, episode: 2 },
+            { season: 1, episode: 1, released: '2025-01-01' },
+            { season: 1, episode: 3, released: '2027-01-01' },
+            { season: 0, episode: 1 },
+            null,
+          ],
+        }),
+      });
+    },
+  });
+  assert.equal((await search({ imdbId, type })).item.imdbId, imdbId);
+  assert.deepEqual((await search({ imdbId, type, guide: true })).episodes, [
+    { season: 1, episode: 1 },
+    { season: 1, episode: 2 },
+  ]);
+  assert.equal(calls, 1);
+});
+
 test('normal search merges movies and shows, pages an expiring snapshot and sends only a query to Cinemeta', async () => {
   let now = 0;
   const calls = [];

@@ -120,5 +120,8 @@ source-health*.json
 timeline-v*.json
 firewall*.json
 config.json
+home-device.json
+home.cer
+prepare-v1.json
 library.json
 **/update-backups/

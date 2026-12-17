@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { movies } from '../server/library.mjs';
 import ids from '../server/ids.json' with { type: 'json' };
-import { discover, lookup, selectFile } from '../server/sources.mjs';
+import { combineMovies, discover, lookup, selectFile, trackerOptions } from '../server/sources.mjs';
 
 const movie = lookup({ id: 'insomnia-2002' });
 const series = lookup({ id: 'breaking-bad-2008-series', season: 1, episode: 2 });
@@ -237,4 +237,110 @@ test('failed, oversized and untrusted adapters cannot block independent sources'
   assert.equal((await discover(movie, config)).length, 1);
   assert.equal(fetch.mock.calls.length, 3);
   await assert.rejects(discover(movie, config, AbortSignal.abort()), { name: 'AbortError' });
+});
+
+const stock = { addons: [{ name: 'Torrentio', baseUrl: 'https://torrentio.strem.fun/manifest.json' }] };
+const release = {
+  infoHash: hash,
+  name: 'Torrentio\n1080p',
+  title: 'Бессонница / Insomnia (2002) BluRay Rus Eng\n👤 21 💾 7.13 GB ⚙️ Rutracker\n🇷🇺 / 🇬🇧',
+};
+
+test('RuTracker uses one provider-filtered request and verifies the reported origin before merging', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      streams: [
+        release,
+        { ...release, infoHash: hash.toUpperCase() },
+        { ...release, infoHash: 'b'.repeat(40), title: 'Insomnia.2002.rutracker.org\n👤 64 ⚙️ RuTor' },
+        { ...release, infoHash: 'c'.repeat(40), title: release.title.replace('2002', '1997') },
+        { ...release, infoHash: 'd'.repeat(40), title: release.title + '\n👤 55 ⚙️ Other' },
+        { ...release, infoHash: 'e'.repeat(40), title: 'Insomnia (2002) RuTracker' },
+        { ...release, infoHash: 'f'.repeat(40), name: 'Torrentio\n480p' },
+        { ...release, infoHash: undefined, url: 'https://example.invalid/Insomnia.2002.mp4' },
+      ],
+    }),
+  );
+  const reports = [];
+  const rows = await trackerOptions(movie, stock, undefined, (v) => reports.push(v));
+  assert.equal(fetch.mock.callCount(), 1);
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url.href, 'https://torrentio.strem.fun/providers=rutracker/stream/movie/tt0278504.json');
+  assert.equal(options.credentials, 'omit');
+  assert.equal(options.redirect, 'error');
+  assert.deepEqual(options.headers, { Accept: 'application/json' });
+  assert.ok(options.signal instanceof AbortSignal);
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.equal(row.provider, 'Torrentio');
+  assert.equal(row.indexer, 'RuTracker');
+  assert.equal(row.seedHint, 21);
+  assert.equal(row.quality, '1080p');
+  assert.ok(row.english && row.russian);
+  assert.match(row.label, /RuTracker/);
+  assert.doesNotMatch(row.label, /Insomnia|Бессонница/);
+  assert.equal(reports[0].accepted, 1);
+  assert.equal(reports[0].rejected, 6);
+  assert.equal(reports[0].duplicates, 1);
+  assert.doesNotMatch(JSON.stringify(reports), /Insomnia|https:|[a-f\d]{40}/);
+  const primary = await discover(movie, stock);
+  assert.equal(combineMovies(primary, rows).length, primary.length);
+  assert.equal(primary.find((v) => v.transferKey === row.transferKey).key, row.key);
+});
+
+test('RuTracker requires an exact episode and still verifies the selected torrent file independently', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      streams: [2, 3].map((n) => ({
+        name: 'Torrentio\n720p',
+        infoHash: String(n).repeat(40),
+        title: 'Breaking.Bad.S01E0' + n + '\n👤 8 ⚙ RuTracker',
+      })),
+    }),
+  );
+  const rows = await trackerOptions(series, stock);
+  assert.equal(
+    fetch.mock.calls[0].arguments[0].href,
+    'https://torrentio.strem.fun/providers=rutracker/stream/series/tt0903747:1:2.json',
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].quality, '720p');
+  const wrong = file('Breaking.Bad.S01E03.720p.mkv');
+  const correct = file('Breaking.Bad.S01E02.720p.mkv', 2);
+  assert.throws(() => selectFile(series, rows[0], [wrong]));
+  assert.equal(selectFile(series, rows[0], [wrong, correct]), correct);
+});
+
+test('focused search never rewrites custom, account-bound or unconfigured feeds', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ streams: [release] }));
+  for (const baseUrl of [
+    'https://torrentio.strem.fun.invalid/manifest.json',
+    'https://account@torrentio.strem.fun/manifest.json',
+    'https://torrentio.strem.fun/private/manifest.json',
+    'https://torrentio.strem.fun/providers=yts/manifest.json',
+    'https://torrentio.strem.fun/manifest.json?private=1',
+    'http://torrentio.strem.fun/manifest.json',
+  ])
+    assert.deepEqual(await trackerOptions(movie, { addons: [{ name: 'Torrentio', baseUrl }] }), []);
+  assert.deepEqual(await trackerOptions(movie, { ...stock, rutracker: false }), []);
+  assert.deepEqual(await trackerOptions(movie, { rutracker: true }), []);
+  assert.deepEqual(await trackerOptions({ ...movie, imdb: 'tt0123456/private' }, stock), []);
+  assert.deepEqual(await trackerOptions({ ...movie, season: 1 }, stock), []);
+  assert.deepEqual(await trackerOptions({ ...series, episode: undefined }, stock), []);
+  await assert.rejects(trackerOptions(movie, stock, AbortSignal.abort()), { name: 'AbortError' });
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('focused search treats oversized and slow responses as unavailable', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ streams: [release], padding: 'x'.repeat(600000) }),
+  );
+  const reports = [];
+  const check = () => trackerOptions(movie, stock, undefined, (v) => reports.push(v.failure));
+  assert.deepEqual(await check(), []);
+  fetch.mock.mockImplementation(async () => {
+    throw new DOMException('Slow server', 'TimeoutError');
+  });
+  assert.deepEqual(await check(), []);
+  assert.deepEqual(reports, ['SIZE', 'TIMEOUT']);
 });

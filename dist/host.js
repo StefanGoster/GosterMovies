@@ -172,7 +172,7 @@
   heading.textContent = 'Playing from the PC';
   const instructions = document.createElement('p');
   instructions.textContent =
-    'Auto prefers supported 4K and 1080p, with 720p as a fallback. Choose a specific quality to require it. Choose Source for alternatives or Audio to switch languages. Play and Prepare send the title ID and episode to the configured providers. The free preset can also search RuTor by movie title and year after failed checks. Direct torrents expose your IP address to peers. Stop disconnects peers. The PC keeps verified video within a 30 GB limit. Use Prepare to fetch ahead, or Cache & updates to manage it.';
+    'Auto prefers supported 4K and 1080p, with 720p as a fallback. Choose a specific quality to require it. Choose Source for alternatives or Audio to switch languages. Play and Prepare send the title ID and episode to the configured providers. The free preset can also search RuTor by movie title and year after failed checks. Direct torrents expose your IP address to peers. Stop disconnects peers. The PC keeps verified video within a 90 GB limit. Use Prepare to fetch ahead, or Cache & updates to manage it.';
   playbackHelp.append(heading, instructions);
   help.after(playbackHelp);
   $('syncResolve').onclick = () => {

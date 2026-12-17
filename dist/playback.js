@@ -172,6 +172,7 @@
     const saved = recent.get(movie.id);
     if (!refreshOnly) {
       editedEpisode = false;
+      $('prepareResume').checked = false;
       resetFilters();
       $('playFilters').open = false;
     }
@@ -568,6 +569,10 @@
     session.pending = session.pending
       .then(async () => {
         const body = { session: session.session, paused: Boolean(session.paused), hidden: document.hidden };
+        if (session === current?.session && current.ready) {
+          body.buffer = secondsAhead();
+          body.playhead = video.currentTime;
+        }
         const position = session.progress;
         if (position > 0 && position !== session.saved && !session.conflict) {
           Object.assign(body, { position, revision: session.revision, frames: session.frames });
@@ -1009,9 +1014,11 @@
       ? 'Reconnecting to the PC…'
       : state.bridge
         ? 'Retrying with FFmpeg…'
-        : choice.recover
-          ? 'Trying another source…'
-          : 'Checking sources…';
+        : choice.trackerOnly
+          ? 'Checking RuTracker matches…'
+          : choice.recover
+            ? 'Trying another source…'
+            : 'Checking sources…';
     $('playerBuffer').textContent = '';
     quality.value = request.quality;
     source.replaceChildren();
@@ -1112,7 +1119,15 @@
       request.episode = custom ? +episode.value : saved?.episode || 1;
     }
     $('playerTitle').textContent = movie.title;
-    if (prepare) Object.assign(request, { preparing: true, background: $('prepareBackground').checked });
+    if (prepare) {
+      Object.assign(request, {
+        preparing: true,
+        background: $('prepareBackground').checked,
+        resumeOnStartup: $('prepareResume').checked,
+      });
+      // Permission to reconnect on startup is for this one job only.
+      $('prepareResume').checked = false;
+    }
     start(request);
   }
 
@@ -1175,8 +1190,61 @@
     }
   }
 
+  function syncWhileOpen() {
+    if (location.hostname !== '127.0.0.1') return;
+    const request = crypto.randomUUID();
+    let timer,
+      pending,
+      lastCaps,
+      changed = true,
+      enabled = false,
+      closed = false;
+    async function pulse() {
+      if (closed || pending) return;
+      clearTimeout(timer);
+      pending = new AbortController();
+      const { signal } = pending;
+      try {
+        if (!window.gmSynced) return;
+        if (changed || !enabled) {
+          changed = false;
+          enabled = (await api('cache', null, signal)).downloadMode === 'saved';
+          lastCaps = null;
+        }
+        if (!enabled || signal.aborted) return;
+        if (!lastCaps || Date.now() - lastCaps.at > 60000)
+          lastCaps = { at: Date.now(), value: await capabilities() };
+        if (!signal.aborted) {
+          const result = await api('sync-downloads', { request, capabilities: lastCaps.value }, signal);
+          if (result.disabled) enabled = false;
+        }
+      } catch {
+      } finally {
+        pending = null;
+        if (!closed) timer = setTimeout(pulse, changed || !window.gmSynced ? 1500 : enabled ? 6500 : 60000);
+      }
+    }
+    window.addEventListener('gm-download-mode', () => {
+      changed = true;
+      pulse();
+    });
+    window.addEventListener('pagehide', () => {
+      closed = true;
+      clearTimeout(timer);
+      pending?.abort();
+      if (enabled) api('cancel', { request }).catch(() => {});
+    });
+    window.addEventListener('pageshow', () => {
+      closed = false;
+      changed = true;
+      pulse();
+    });
+    timer = setTimeout(pulse, 1500);
+  }
+
   function init(callback) {
     repaint = callback;
+    syncWhileOpen();
     initAlerts();
     for (const field of [...Object.values(formats), $('playEnglish')]) field.onchange = summarizeFilters;
     $('playReset').onclick = resetFilters;
@@ -1188,21 +1256,9 @@
       free.hidden = true;
       $('playerTracker').before(free);
     }
-    // Only a deliberate click creates an external link. Provider data
-    // never determines the destination or adds parameters.
     $('playerTracker').onclick = () => {
       if (!current || $('playerTracker').hidden || !dialog.open) return;
-      const { season, year } = current.request;
-      const url = new URL('https://rutracker.org/forum/tracker.php');
-      url.searchParams.set(
-        'nm',
-        [$('playerTitle').textContent, season == null ? year : 'сезон ' + season].join(' ').trim(),
-      );
-      const link = document.createElement('a');
-      link.href = url.href;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.click();
+      start(current.request, { trackerOnly: true });
     };
     refresh();
     window.addEventListener('focus', () => {
@@ -1217,6 +1273,12 @@
     $('detailPlay').onclick = () => {
       if (detailMovie.type === 'series' && (!season.reportValidity() || !episode.reportValidity())) return;
       play(detailMovie, true);
+    };
+    $('prepareResume').onchange = () => {
+      if ($('prepareResume').checked) $('prepareBackground').checked = true;
+    };
+    $('prepareBackground').onchange = () => {
+      if (!$('prepareBackground').checked) $('prepareResume').checked = false;
     };
     $('detailPrepare').onclick = () => {
       if (detailMovie.type === 'series' && (!season.reportValidity() || !episode.reportValidity())) return;
@@ -1242,7 +1304,11 @@
       )
         skip(event.key === 'ArrowLeft' ? -10 : 10);
     });
-    video.onclick = $('playerToggle').onclick = toggle;
+    $('playerToggle').onclick = toggle;
+    video.onclick = (event) => {
+      if (event.pointerType === 'touch' && dialog.classList.contains('idle')) return wake();
+      toggle();
+    };
     $('playerBack').onclick = () => skip(-10);
     $('playerAhead').onclick = () => skip(10);
     seek.oninput = () => {
@@ -1270,10 +1336,12 @@
       $('playerMute').setAttribute('aria-label', silent ? 'Unmute' : 'Mute');
       $('playerVolume').value = video.muted ? 0 : video.volume;
     };
-    $('playerFullscreen').hidden = !document.fullscreenEnabled;
+    $('playerFullscreen').hidden =
+      !document.fullscreenEnabled && typeof video.webkitEnterFullscreen !== 'function';
     $('playerFullscreen').onclick = async () => {
       try {
         if (document.fullscreenElement) await document.exitFullscreen();
+        else if (!document.fullscreenEnabled && video.webkitEnterFullscreen) video.webkitEnterFullscreen();
         else await document.documentElement.requestFullscreen();
       } catch (_) {
         notice('Full screen is unavailable.');

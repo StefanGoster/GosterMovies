@@ -214,16 +214,34 @@ export function createSearch({ fetchImpl = fetch, now = Date.now } = {}) {
       if (!kinds.includes(type) || typeof imdbId !== 'string' || !imdb.test(imdbId))
         throw fail('Unknown catalog identity.');
       try {
-        const item = await read(
+        const { item, episodes } = await read(
           '/meta/' + type + '/' + imdbId + '.json',
           signal,
           (data) => {
             const full = normalize(data?.meta, type, imdbId);
             if (!full) throw Error('Catalog identity mismatch.');
-            return full;
+            const episodes = [];
+            if (type === 'series' && Array.isArray(data.meta.videos)) {
+              for (const video of data.meta.videos.slice(0, 10000)) {
+                const { season, episode, released } = video ?? {};
+                if (
+                  Number.isInteger(season) &&
+                  season > 0 &&
+                  season <= 999 &&
+                  Number.isInteger(episode) &&
+                  episode > 0 &&
+                  episode <= 9999 &&
+                  (!released || Date.parse(released) <= now())
+                )
+                  episodes.push({ season, episode });
+              }
+              episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
+            }
+            return { item: full, episodes };
           },
           true,
         );
+        if (body.guide === true) return { episodes };
         if (body.trailer === true) return { item, trailer: await trailer(item, signal) };
         return { item };
       } catch {

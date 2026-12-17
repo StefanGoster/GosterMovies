@@ -278,7 +278,13 @@ async function copyBytes(source, req, res, signal, rate, budget, webm) {
     });
     return pipeline(stream, bounded, res, { signal: active });
   }
-  if (!rate) return pipeline(stream, res, { signal: active });
+  if (!rate) {
+    // Backpressure is intentional when the browser is paused or has a full
+    // buffer. Time out an origin only while FFmpeg is asking for more data.
+    stream.on('pause', () => stream.socket?.setTimeout(0));
+    stream.on('resume', () => stream.socket?.setTimeout(15000));
+    return pipeline(stream, res, { signal: active });
+  }
   // Cap direct progressive reads to a short startup burst and playback speed.
   const start = Date.now();
   let bytes = 0;
@@ -441,12 +447,13 @@ function playlist(duration) {
 class Segments {
   constructor(session) {
     this.s = session;
+    this.incoming = new Map();
   }
   reset() {
     this.child?.kill();
     this.child = null;
-    this.hold?.destroy();
-    this.hold = null;
+    for (const { req } of this.incoming.values()) req.destroy();
+    this.incoming.clear();
     this.serial = null;
     this.last = null;
     this.pending?.reject(Error('Read interrupted'));
@@ -477,6 +484,9 @@ class Segments {
       '-1',
       '-c:v',
       'copy',
+      // Open GOPs can start a segment on a non-IDR picture. Supply SPS/PPS
+      // there too so the browser can parse that segment independently.
+      ...(s.videoCodec === 'h264' ? ['-bsf:v', 'h264_mp4toannexb,dump_extra=freq=keyframe'] : []),
       ...(s.stripDV ? ['-bsf:v', 'dovi_rpu=strip=1'] : []),
       ...(s.copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
       '-f',
@@ -494,51 +504,57 @@ class Segments {
     const child = (this.child = run('ffmpeg', args, s));
     this.next = n;
     child.once('close', () => {
-      if (this.child === child && !this.hold) {
+      if (this.child === child) {
         this.child = null;
-        this.pending?.reject(Error('Conversion failed'));
+        if (!this.incoming.has(this.next)) this.pending?.reject(Error('Conversion failed'));
       }
     });
   }
   async receive(req, res, serial, n) {
-    if (this.serial !== serial || this.next !== n || this.hold) return req.destroy();
-    this.hold = req;
-    if (!this.pending)
-      await new Promise((resolve) => {
-        this.resume = resolve;
-        req.once('close', resolve);
-      });
-    if (this.serial !== serial || !this.pending) return req.destroy();
+    // A short POST can fit entirely in the socket buffer. FFmpeg can then
+    // open another segment before Chrome requests the first one. Keep the
+    // sockets paused until requested, bounded independently of file size.
+    if (this.serial !== serial || n < this.next || n > this.next + 6 || this.incoming.has(n))
+      return req.destroy();
+    this.incoming.set(n, { req, res });
+    this.consume();
+  }
+  consume() {
+    const n = this.next;
+    const item = this.incoming.get(n);
     const pending = this.pending;
+    if (!item || !pending || item.reading) return;
+    item.reading = true;
+    this.read(item, n, pending).catch(() => {
+      if (this.pending === pending) this.reset();
+    });
+  }
+  async read({ req, res }, n, pending) {
     let size = 0;
     const parts = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > limit) {
-        this.reset();
-        return;
-      }
+      if (size > limit) throw Error('Segment too large');
       parts.push(chunk);
     }
-    if (this.serial !== serial) return;
+    if (this.pending !== pending) return;
     this.last = { n, parts, size };
+    this.incoming.delete(n);
     this.pending = null;
-    this.hold = null;
     this.next++;
     res.end();
     pending.resolve(this.last);
   }
   get(n) {
     if (this.last?.n === n) return Promise.resolve(this.last);
-    if (this.next !== n || !this.child) this.start(n);
+    if (this.next !== n || (!this.child && !this.incoming.has(n))) this.start(n);
     if (this.pending) return this.pending.promise;
     this.last = null;
     const pending = (this.pending = Promise.withResolvers());
     const timer = setTimeout(() => {
       if (this.pending === pending) this.reset();
     }, 22000);
-    this.resume?.();
-    this.resume = null;
+    this.consume();
     return pending.promise.finally(() => clearTimeout(timer));
   }
 }
@@ -612,11 +628,10 @@ export async function chooseTransport(s, request) {
   Object.assign(s, analyze(s.probe, request.capabilities || {}, request.quality, request));
   s.stage?.('transport');
   if (s.direct) return;
-  // Native UHD HEVC with multichannel E-AC-3 lost its clock on real seeks
-  // even with 20s buffered. Copy video through the range gateway in this case.
-  const track = s.probe.streams.find((t) => t.index === s.selectedAudio);
-  const bridge =
-    s.range !== 'SDR' || (s.videoCodec === 'hevc' && s.quality === '4k' && track?.codec_name === 'eac3');
+  // Reordered pictures at open GOP boundaries can leave holes in the native
+  // timeline. Keep the original PTS for HEVC and potentially reordered AVC.
+  const video = s.probe.streams.find((t) => t.index === s.videoIndex);
+  const bridge = s.range !== 'SDR' || s.videoCodec === 'hevc' || video?.has_b_frames !== 0;
   if (!bridge && !request.bridge && s.engine && s.probe.format.format_name.includes('matroska')) {
     try {
       const hls = await s.engine.hls(s.file.id, s.ordinal, s.signal);

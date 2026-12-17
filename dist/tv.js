@@ -102,7 +102,8 @@
     var direction = null;
     if (horizontal || vertical) direction = vertical ? (vertical > 0 ? 'down' : 'up') : (horizontal > 0 ? 'right' : 'left');
     else if (Math.max(Math.abs(x), Math.abs(y)) >= deadzone) direction = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
-    var actions = [[0, 'select'], [1, 'back'], [2, 'bookmark'], [3, 'search'], [4, 'previousShelf'], [5, 'nextShelf'], [9, 'tv']]
+    var actions = [[0, 'select'], [1, 'back'], [2, 'bookmark'], [3, 'search'], [4, 'previousShelf'], [5, 'nextShelf'],
+      [6, 'previousPage'], [7, 'nextPage'], [8, 'help'], [9, 'tv'], [10, 'audio'], [11, 'subtitles']]
       .filter(function (item) { return pressed(item[0]); }).map(function (item) { return item[1]; });
     return {direction: direction, actions: actions};
   }
@@ -135,6 +136,8 @@
     var repeater = createRepeater();
     var lastFocus = null;
     var ring = null;
+    var usingPad = false;
+    var hintTimer, tipTimer, shortcuts;
     var hoveredCard = null;
     var repairFrame = null;
     var dialogReturns = new WeakMap();
@@ -175,13 +178,36 @@
         if (label) label.textContent = enabled ? 'TV mode: On' : 'TV mode: Off';
         else toggle.textContent = enabled ? 'TV mode: On' : 'TV mode: Off';
       }
-      if (!enabled && ring) ring.classList.remove('tv-focus');
+      if (ring) ring.classList.toggle('tv-focus', enabled || usingPad);
+      if ($('tvQuickMode')) $('tvQuickMode').textContent = enabled ? 'Switch to desktop' : 'Switch to TV mode';
       if (save) {
         explicitPreference = enabled;
         try { window.localStorage.setItem(preferenceKey, JSON.stringify({version: 1, tv: enabled})); }
         catch (_) { say('TV display changed for this tab; this browser could not save the setting.'); }
       }
-      if (enabled) repairFocus();
+      if (enabled || usingPad) repairFocus();
+    }
+    function toggleMode() {
+      var active = document.activeElement;
+      setMode(!enabled, true);
+      if (active !== document.body && permitted(active)) focus(active);
+      else if (usingPad) focus(firstControl());
+      tell(enabled ? 'TV mode on' : 'Desktop mode');
+    }
+    function tell(message) {
+      // The player and nested dialogs are in the browser's top layer.
+      var tip = $('tvTip') || node('div', '', '');
+      tip.id = 'tvTip';
+      tip.setAttribute('role', 'status');
+      (topDialog() || document.body).append(tip);
+      tip.textContent = message;
+      clearTimeout(tipTimer);
+      tipTimer = setTimeout(() => tip.remove(), 1700);
+    }
+    function padHints() {
+      document.body.classList.add('pad-hints');
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => document.body.classList.remove('pad-hints'), 4300);
     }
     // A high-resolution PC monitor is not by itself a reason to enlarge the UI.
     function defaultMode() { return connected || (!window.gmApi && largeScreen.matches); }
@@ -241,9 +267,9 @@
       if (document.activeElement !== node) return false;
       if (ring && ring !== node) ring.classList.remove('tv-focus');
       ring = node;
-      if (enabled) ring.classList.add('tv-focus');
-      if (enabled && node.matches('.store-case')) revealCase(node);
-      else if (enabled && node.matches('.store-camera-button,.store-shelf-button')) {
+      if (enabled || usingPad) ring.classList.add('tv-focus');
+      if ((enabled || usingPad) && node.matches('.store-case')) revealCase(node);
+      else if ((enabled || usingPad) && node.matches('.store-camera-button,.store-shelf-button')) {
         var stage = node.closest('.store-scene-stage');
         var rect = stage.getBoundingClientRect();
         if (rect.top < 0 || rect.bottom > innerHeight - 120) stage.scrollIntoView({block:'center',behavior:'instant'});
@@ -299,10 +325,10 @@
     }
     function pageActive() { return !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus()); }
     function repairFocus() {
-      if (!enabled || !pageActive() || !lastFocus || !lostFocus() || repairFrame !== null) return;
+      if ((!enabled && !usingPad) || !pageActive() || !lastFocus || !lostFocus() || repairFrame !== null) return;
       repairFrame = requestAnimationFrame(function () {
         repairFrame = null;
-        if (!enabled || !lostFocus()) return;
+        if ((!enabled && !usingPad) || !lostFocus()) return;
         var description = lastFocus;
         if (description.dialog && !description.dialog.open) description = dialogReturns.get(description.dialog) || null;
         focus(locate(description));
@@ -409,8 +435,9 @@
           playSound: {up: stacked ? 'playPicture' : 'playFilterToggle', left: 'playPicture', down: stacked ? 'playEnglish' : 'playReset'},
           playEnglish: {up: stacked ? 'playSound' : 'playPicture', right: 'playReset', down: stacked ? 'playReset' : 'prepareBackground'},
           playReset: {up: stacked ? 'playEnglish' : 'playSound', left: 'playEnglish', down: 'prepareBackground'},
-          prepareBackground: {up: expanded ? (stacked ? 'playReset' : 'playEnglish') : 'playFilterToggle', down: 'notifyReady'},
-          notifyReady: {up: 'prepareBackground'}
+          prepareBackground: {up: expanded ? (stacked ? 'playReset' : 'playEnglish') : 'playFilterToggle', down: 'prepareResume'},
+          prepareResume: {up: 'prepareBackground', down: 'notifyReady'},
+          notifyReady: {up: 'prepareResume'}
         };
         var stepTo = filterPath[current.id]?.[direction];
         if (stepTo && focus($(stepTo))) return;
@@ -506,12 +533,109 @@
       var next = buttons[(Math.max(index, 0) + step + buttons.length) % buttons.length];
       next.click(); focus(next);
     }
+    function pageJump(step) {
+      var current = document.activeElement;
+      if (current.matches('.store-shelf-button,.store-camera-button')) {
+        var button = document.querySelector('.store-camera-button[data-page=' + (step < 0 ? 'prev' : 'next') + ']');
+        if (permitted(button)) {
+          // Changing the bank reuses the same cover buttons. Refocus the
+          // slot afterwards so the 3D selection highlights its new movie.
+          if (current.matches('.store-shelf-button')) button.focus({preventScroll: true});
+          button.click();
+          focus(permitted(current) ? current : document.querySelector('.store-shelf-button:not([hidden])') || button);
+          return;
+        }
+      }
+      var rail = current.closest('.home-rail,.catalog-rail');
+      var grid = current.closest('.movie-grid,.store-shelves');
+      var item = current.closest('.movie-card')?.querySelector('.poster-button') || current;
+      if (!rail && !grid) {
+        // From the header or feature, enter the first shelf directly.
+        var first = controls().find(el => el.matches('.poster-button,.store-case,.catalog-card'));
+        if (step > 0) focus(first);
+        else if (first) focus(firstControl());
+        return;
+      }
+      var items = Array.from((rail || grid).querySelectorAll('.poster-button,.catalog-card,.store-case')).filter(visible);
+      var index = items.indexOf(item);
+      if (index < 0 || items.length < 2) return;
+      var start = items[0].getBoundingClientRect();
+      var count;
+      if (rail) {
+        var stride = Math.abs(items[1].getBoundingClientRect().left - start.left);
+        count = Math.max(1, Math.floor(rail.clientWidth / (stride || start.width)));
+      } else {
+        var columns = items.findIndex(el => el.getBoundingClientRect().top > start.top + start.height / 2);
+        if (columns < 1) return;
+        var row = items[columns].getBoundingClientRect().top - start.top;
+        count = columns * Math.max(1, Math.floor((innerHeight - 160) / row));
+      }
+      focus(items[Math.max(0, Math.min(items.length - 1, index + count * step))]);
+    }
     function node(tag, className, text) {
       var element = document.createElement(tag);
       if (className) element.className = className;
       if (text !== undefined) element.textContent = text;
       if (tag === 'button') element.type = 'button';
       return element;
+    }
+    function toggleShortcuts() {
+      if (shortcuts.open) { shortcuts.close(); return; }
+      var menu = $('toolsMenu');
+      if (menu?.open) {
+        menu.open = false;
+        focus(menu.querySelector('summary'));
+      }
+      shortcuts.showModal();
+      focus($('tvHelpDone'));
+    }
+    function setupShortcuts() {
+      var link = node('button', 'menu-action', 'Controller shortcuts');
+      link.id = 'tvHelp';
+      link.append(node('kbd', '', '?'));
+      link.onclick = toggleShortcuts;
+      $('tvFullscreen')?.after(link);
+      for (var [key, text] of [['Menu', 'TV mode'], ['View', 'Shortcuts']]) {
+        var hint = node('span');
+        hint.append(node('kbd', '', key), text);
+        document.querySelector('.tv-control-keys')?.append(hint);
+      }
+      shortcuts = node('dialog', 'dialog');
+      shortcuts.id = 'tvShortcuts';
+      shortcuts.setAttribute('aria-labelledby', 'tvHelpTitle');
+      var heading = node('h2', '', 'Controller shortcuts');
+      heading.id = 'tvHelpTitle';
+      var groups = node('div', 'tv-help-grid');
+      function group(title, rows) {
+        var section = node('section');
+        section.append(node('h3', '', title));
+        for (var [key, label] of rows) {
+          var item = node('div');
+          item.append(node('kbd', '', key), label);
+          section.append(item);
+        }
+        groups.append(section);
+      }
+      group('Browse', [
+        ['A / B', 'Select / back'], ['X', 'Toggle watchlist'], ['Y', 'Search'],
+        ['LB / RB', 'Shelves or adjacent titles'], ['LT / RT', 'Page through covers']
+      ]);
+      group('Player', [
+        ['X', 'Play / pause'], ['Y', 'Full screen'], ['LB / RB', 'Skip 10 seconds'],
+        ['LT / RT', 'Volume down / up'], ['L3 / R3', 'Audio / subtitles if available']
+      ]);
+      group('Always available', [['Menu / Start', 'Toggle TV mode'], ['View / Select', 'Show or hide shortcuts']]);
+      group('On-screen keyboard', [['X / Y', 'Delete / space'], ['RT', 'Done or save note']]);
+      var footer = node('footer');
+      var mode = node('button', 'button secondary');
+      mode.id = 'tvQuickMode';
+      mode.onclick = toggleMode;
+      var done = node('button', 'button primary', 'Done');
+      done.id = 'tvHelpDone';
+      done.onclick = () => shortcuts.close();
+      footer.append(mode, done);
+      shortcuts.append(heading, node('p', '', 'Move with the D-pad or left stick. Click a stick for L3 or R3.'), groups, footer);
+      document.body.append(shortcuts);
     }
     function searchInput() {
       return document.body.classList.contains('store-view') && $('storeSearch') ? $('storeSearch') : $('filmSearch');
@@ -595,6 +719,11 @@
         searchDialog.close();
       }
       done.addEventListener('click', finish); actions.append(done);
+      searchDialog.shortcut = function (action) {
+        if (action === 'bookmark') edit('backspace');
+        else if (action === 'search') edit(' ');
+        else if (action === 'nextPage') finish();
+      };
       input.addEventListener('input', sync);
       input.addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); finish(); } });
       note.addEventListener('keydown', function (event) { if (event.key === 'Enter' && event.ctrlKey) { event.preventDefault(); finish(); } });
@@ -654,28 +783,57 @@
       frame = null; priming = true; buttonEdges.reset(); repeater.reset();
     }
     function updatePadStatus(list) {
+      var wasConnected = connected;
       connected = list.length > 0;
-      if (list.some(function (pad) { return pad.mapping === 'standard'; })) controllerText = 'Controller connected · A select · B back';
+      if (list.some(function (pad) { return pad.mapping === 'standard'; })) {
+        controllerText = 'Controller connected';
+        if (!wasConnected) padHints();
+      }
       else if (list.length) controllerText = 'Controller detected; standard mapping unavailable · Use keyboard';
       else if (typeof navigator.getGamepads === 'function' && !controllerText.includes('access unavailable')) controllerText = 'Controller: press a button to connect';
       status(); automaticMode();
     }
     function runAction(action) {
-      if (topDialog() === $('playerDialog')) {
-        var shortcuts = {previousShelf: 'playerBack', nextShelf: 'playerAhead', bookmark: 'playerToggle', search: 'playerFullscreen'};
-        if (shortcuts[action]) {
-          var control = $(shortcuts[action]);
+      var dialog = topDialog();
+      if (action === 'tv') return toggleMode();
+      if (action === 'help') return toggleShortcuts();
+      if (dialog && dialog === searchDialog && !['back','select'].includes(action)) return dialog.shortcut(action);
+      if (dialog && dialog.id === 'playerDialog') {
+        if (['previousPage','nextPage','audio','subtitles'].includes(action)) {
+          if (!dialog.classList.contains('ready') || dialog.classList.contains('confirming')) return;
+          if (action === 'audio' || action === 'subtitles') {
+            var track = $(action === 'audio' ? 'playerAudio' : 'playerSubtitles');
+            if (permitted(track)) globalThis.gmPadChoice?.(track);
+            else tell(action === 'audio' ? 'No alternate audio for this release' : 'No subtitles for this release');
+          } else {
+            var volume = $('playerVolume');
+            if (!permitted(volume)) return;
+            if (action === 'nextPage') volume.stepUp();
+            else volume.stepDown();
+            volume.dispatchEvent(new Event('input', { bubbles: true }));
+            tell('Volume ' + Math.round(volume.value * 100) + '%');
+          }
+          return;
+        }
+        var playerKeys = {previousShelf: 'playerBack', nextShelf: 'playerAhead', bookmark: 'playerToggle', search: 'playerFullscreen'};
+        if (playerKeys[action]) {
+          var control = $(playerKeys[action]);
           if (permitted(control)) control.click();
           return;
         }
       }
+      if (dialog?.id === 'filmDialog' && (action === 'previousShelf' || action === 'nextShelf')) {
+        var adjacent = $(action === 'previousShelf' ? 'previousFilm' : 'nextFilm');
+        if (permitted(adjacent) && !typing(document.activeElement)) adjacent.click();
+        return;
+      }
+      if (!dialog && (action === 'previousPage' || action === 'nextPage')) return pageJump(action === 'nextPage' ? 1 : -1);
       if (action === 'back') back();
       else if (action === 'search') openSearch(false);
       else if (action === 'select') select();
       else if (action === 'bookmark') bookmark();
       else if (action === 'previousShelf') shelf(-1);
       else if (action === 'nextShelf') shelf(1);
-      else if (action === 'tv') setMode(!enabled, true);
     }
     function poll(now) {
       frame = null;
@@ -690,10 +848,16 @@
         buttonEdges.prime(input.actions); repeater.next(input.direction, now); priming = false;
       } else {
         var edges = buttonEdges.next(input.actions);
-        var priority = ['back', 'search', 'tv', 'previousShelf', 'nextShelf', 'bookmark', 'select'];
+        var priority = ['back', 'help', 'tv', 'search', 'previousShelf', 'nextShelf', 'previousPage', 'nextPage', 'audio', 'subtitles', 'bookmark', 'select'];
         var action = priority.find(function (item) { return edges.includes(item); });
+        var move = repeater.next(input.direction, now);
+        if (move || action) {
+          usingPad = true;
+          if (ring) ring.classList.add('tv-focus');
+          if (!topDialog()) padHints();
+        }
         if (action) runAction(action);
-        if (repeater.next(input.direction, now) && !action) navigate(input.direction);
+        else if (move) navigate(input.direction);
       }
       frame = requestAnimationFrame(poll);
     }
@@ -713,8 +877,12 @@
       lastFocus = describe(target);
       if (ring && ring !== target) ring.classList.remove('tv-focus');
       ring = target;
-      if (enabled) ring.classList.add('tv-focus');
-      if (enabled && target.matches('.store-case')) revealCase(target);
+      if (enabled || usingPad) ring.classList.add('tv-focus');
+      if ((enabled || usingPad) && target.matches('.store-case')) revealCase(target);
+    });
+    document.addEventListener('pointerdown', function () {
+      usingPad = false;
+      if (!enabled && ring) ring.classList.remove('tv-focus');
     });
     document.addEventListener('pointerover', function (event) { hoveredCard = event.target.closest && event.target.closest('.movie-card,.tonight-card,.discovery-card'); });
     document.addEventListener('close', function (event) {
@@ -733,8 +901,14 @@
       }, 0);
     }, true);
     document.addEventListener('keydown', function (event) {
-      if (!enabled || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
       var active = document.activeElement;
+      if (event.key === '?' && !typing(active)) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        if (!event.repeat) toggleShortcuts();
+        return;
+      }
+      if (!enabled) return;
       var direction = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'}[event.key];
       if (direction && active && (active.matches('#playerDialog input, #detailPlayback input') ||
           (active.matches('#playerDialog select, #detailPlayback select') && (direction === 'left' || direction === 'right')))) {
@@ -754,7 +928,8 @@
         event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) back();
       }
     }, true);
-    if ($('tvModeToggle')) $('tvModeToggle').addEventListener('click', function () { setMode(!enabled, true); });
+    setupShortcuts();
+    if ($('tvModeToggle')) $('tvModeToggle').addEventListener('click', toggleMode);
     if ($('tvFullscreen')) $('tvFullscreen').addEventListener('click', fullscreen);
     document.addEventListener('fullscreenchange', fullscreenLabel);
     window.addEventListener('gamepadconnected', wake);
@@ -765,7 +940,7 @@
     window.addEventListener('pagehide', stopPolling);
     window.addEventListener('gostermovies:navigate', function (event) {
       hoveredCard = null;
-      if (!enabled || topDialog() || typing(document.activeElement)) return;
+      if ((!enabled && !usingPad) || topDialog() || typing(document.activeElement)) return;
       if ((event.detail && event.detail.home) || lostFocus()) focus(firstControl());
     });
     window.addEventListener('storage', function (event) {

@@ -24,6 +24,16 @@ const aliases = {
   tt0114369: ['Seven'],
 };
 
+function validEpisode(season, episode) {
+  return (
+    Number.isInteger(season) &&
+    season >= 0 &&
+    season <= 999 &&
+    Number.isInteger(episode) &&
+    episode >= 1 &&
+    episode <= 9999
+  );
+}
 export function lookup({ id, season, episode, type, year, imdb } = {}, catalog = []) {
   // Added titles come only from the private library's validated catalog.
   // Request-supplied names, IDs and years cannot create a playable identity.
@@ -49,15 +59,7 @@ export function lookup({ id, season, episode, type, year, imdb } = {}, catalog =
     if (season != null || episode != null) throw Error('Unexpected episode for a movie.');
     return { ...media };
   }
-  if (
-    !Number.isInteger(season) ||
-    season < 0 ||
-    season > 999 ||
-    !Number.isInteger(episode) ||
-    episode < 1 ||
-    episode > 9999
-  )
-    throw Error('Choose a season and episode.');
+  if (!validEpisode(season, episode)) throw Error('Choose a season and episode.');
   return { ...media, season, episode };
 }
 
@@ -400,7 +402,7 @@ function candidate(media, stream, config, addon, index) {
   };
 }
 
-async function streams(media, addon, signal, report) {
+async function streams(media, addon, signal, report, timeoutMs = 6500) {
   const url = webURL(addon?.baseUrl);
   if (!publicHTTPS(url) || url.search || (addon.name && typeof addon.name !== 'string')) return [];
   const video =
@@ -409,8 +411,9 @@ async function streams(media, addon, signal, report) {
       : [media.imdb, media.season, media.episode].join(':');
   url.pathname =
     url.pathname.replace(/(?:\/manifest\.json)?\/?$/, '') + '/stream/' + media.type + '/' + video + '.json';
-  const timeout = AbortSignal.timeout(6500);
+  const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetch(url, {
+    ...(addon === trackerFeed && { credentials: 'omit' }),
     redirect: 'error',
     headers: { Accept: 'application/json' },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -439,6 +442,68 @@ async function streams(media, addon, signal, report) {
   }
   report.received = list.length;
   return list.slice(0, 500);
+}
+
+function providerFailure(error, signal) {
+  if (signal?.aborted) return 'CANCEL';
+  if (error.name === 'TimeoutError') return 'TIMEOUT';
+  return error.name === 'SyntaxError' ? 'SCHEMA' : 'NETWORK';
+}
+
+// Only supplement the stock anonymous source. Never derive an endpoint from
+// an account URL, copy a token, or undo a user's custom provider selection.
+const trackerFeed = {
+  name: 'Torrentio',
+  baseUrl: 'https://torrentio.strem.fun/providers=rutracker/manifest.json',
+};
+const publicTorrentio = new Set([
+  'https://torrentio.strem.fun',
+  'https://torrentio.strem.fun/',
+  'https://torrentio.strem.fun/manifest.json',
+  trackerFeed.baseUrl,
+]);
+export async function trackerOptions(media, config = {}, signal, trace = () => {}) {
+  signal?.throwIfAborted();
+  if (
+    config.rutracker === false ||
+    !Array.isArray(config.addons) ||
+    !config.addons.slice(0, 8).some((addon) => publicTorrentio.has(addon?.baseUrl)) ||
+    !/^tt\d{7,10}$/.test(media?.imdb) ||
+    typeof media.title !== 'string' ||
+    !Number.isInteger(media.year)
+  )
+    return [];
+  const { type, season, episode } = media;
+  if (type === 'movie') {
+    if (season != null || episode != null) return [];
+  } else if (type !== 'series' || !validEpisode(season, episode)) return [];
+
+  const start = Date.now();
+  const report = { provider: trackerFeed.name, indexer: 'RuTracker' };
+  const rows = await streams(media, trackerFeed, signal, report, 4000).catch((error) => {
+    report.failure = providerFailure(error, signal);
+    return [];
+  });
+  signal?.throwIfAborted();
+  const accepted = [];
+  for (const [i, row] of rows.entries()) {
+    // A release name can mention another site. Require Torrentio's actual
+    // indexer field too, in case a feed ignores the providers filter.
+    if (typeof row?.title !== 'string' || row.title.length > 2048) continue;
+    const labels = row.title.split(/\r?\n/).filter((line) => line.includes('⚙'));
+    if (labels.length !== 1 || !/^👤\s*\d{1,8}[^⚙]*⚙️?\s*RuTracker\s*$/iu.test(labels[0])) continue;
+    const item = candidate(media, row, {}, trackerFeed, i);
+    if (item?.infoHash && item.indexer === 'RuTracker') accepted.push(item);
+  }
+  const options = merge([], [accepted]);
+  trace({
+    ...report,
+    ms: Date.now() - start,
+    accepted: options.length,
+    rejected: rows.length - accepted.length,
+    duplicates: accepted.length - options.length,
+  });
+  return options;
 }
 
 // WatchHub offers are external. Never send these through FFmpeg, follow
@@ -520,14 +585,8 @@ export async function discover(media, config = {}, signal, trace = () => {}, onB
     addons.map(async (addon, group) => {
       const start = Date.now();
       const report = { provider: String(addon?.name || 'Provider').slice(0, 35) };
-      const rows = await streams(media, addon, signal, report).catch((e) => {
-        report.failure = signal?.aborted
-          ? 'CANCEL'
-          : e.name === 'TimeoutError'
-            ? 'TIMEOUT'
-            : e.name === 'SyntaxError'
-              ? 'SCHEMA'
-              : 'NETWORK';
+      const rows = await streams(media, addon, signal, report).catch((error) => {
+        report.failure = providerFailure(error, signal);
         return [];
       });
       const normalized = rows.map((row, i) => candidate(media, row, config, addon, i)).filter(Boolean);

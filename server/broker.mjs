@@ -1,6 +1,16 @@
 import identities from './ids.json' with { type: 'json' };
 import { randomBytes } from 'node:crypto';
-import { lookup, discover, freeOptions, selectFile, fallbackMovies, combineMovies } from './sources.mjs';
+import {
+  lookup,
+  discover,
+  freeOptions,
+  selectFile,
+  fallbackMovies,
+  combineMovies,
+  trackerOptions,
+} from './sources.mjs';
+import { autoDownloads, releaseWatched } from './auto-downloads.mjs';
+import { preparationRecord } from './prepare-resume.mjs';
 import { Engine } from './engine.mjs';
 import { prepare, chooseTransport, qualityFor, output, dispose, Unavailable } from './media.mjs';
 import { Conflict, progressKey } from './library.mjs';
@@ -167,7 +177,8 @@ export function prioritize(rows, req, health, resume, partial, limit, skipped = 
       (audioMatch ? 60 : 0) +
       (req.englishOnly && english ? 25 : 0) +
       (c.dvHint && !caps.hdrCodecs?.dv?.length ? -18 : c.hdrHint && caps.hdr ? 5 : 0) +
-      (english ? 26 : russian ? 4 : c.multi ? 3 : 0) +
+      (english ? 48 : c.multi ? 7 : russian ? 2 : 0) +
+      (c.seedHint === 0 ? -18 : 0) +
       (record?.hasEnglish === false && !req.language ? -125 : 0) +
       (c.seedHint == null ? 0 : c.seedHint === 0 ? -14 : Math.min(14, Math.log2(c.seedHint + 1) * 2)) +
       c.score
@@ -210,6 +221,29 @@ export function prioritize(rows, req, health, resume, partial, limit, skipped = 
       }
     }
   }
+  // Include the best competitive RuTracker result early. Preserve the
+  // leader, explicit filters, known working releases and resolution tiers.
+  if (!req.key && !req.origins?.has('RuTracker') && attempts.length >= 3) {
+    const indexed = [...attempts, ...options]
+      .filter((c) => c.indexer === 'RuTracker' && c.seedHint !== 0 && c.quality !== '720p')
+      .sort((a, b) => scores.get(b) - scores.get(a))[0];
+    if (indexed && !attempts.slice(0, 3).includes(indexed)) {
+      const at = [2, 1].find((i) => {
+        const other = attempts[i];
+        return (
+          other.quality === indexed.quality &&
+          !other.cacheId &&
+          !history.get(other)?.sustained &&
+          scores.get(indexed) >= scores.get(other) - 15
+        );
+      });
+      if (at != null) {
+        const previous = attempts.indexOf(indexed);
+        if (previous >= 0) attempts[previous] = attempts[at];
+        attempts[at] = indexed;
+      }
+    }
+  }
   return attempts;
 }
 
@@ -224,6 +258,9 @@ export function broker(
     cacheDirectory,
     cacheOptions,
     protectData = false,
+    resumeDelayMs,
+    catalogSearch,
+    shared,
     EngineClass = Engine,
   } = {},
 ) {
@@ -235,16 +272,110 @@ export function broker(
     activity,
     job,
     jobMessage = '';
-  const health = new Health(directory),
-    timelines = new Timelines(directory);
-  const storage = () => {
-    if (!cache) {
-      cache = new MediaCache(cacheDirectory, cacheOptions);
-      if (protectData) cache.protectPrivate(privateStorage(directory));
-    }
-    return cache;
-  };
-  const maxAttempts = clamp(config.playback?.attempts, 16, 1, 32);
+  const record = directory && preparationRecord(directory);
+  const restoring = Symbol('restoring');
+  let pending,
+    resumeTimer,
+    shuttingDown = false;
+  function forget() {
+    clearTimeout(resumeTimer);
+    pending = null;
+    if (record && !record.clear()) jobMessage = 'Could not clear the startup job. Check private storage.';
+  }
+  function restore(delay = resumeDelayMs) {
+    if (shuttingDown || delay == null || !record || active || opening || pending) return;
+    const ticket = record.load();
+    if (!ticket) return;
+    const item = storage().interrupted(ticket);
+    if (!item) return forget();
+    const { id, season, episode, imdb, quality } = item;
+    pending = {
+      ...item,
+      background: true,
+      resumeOnStartup: true,
+      message: 'Waiting to reconnect to the same source…',
+    };
+    job = { status: 'working', key: ticket.key };
+    const prior = pending;
+    resumeTimer = setTimeout(async () => {
+      if (shuttingDown || prior !== pending) return;
+      if (active || opening || ticket.expires <= Date.now() || !storage().interrupted(ticket)) {
+        job = null;
+        return forget();
+      }
+      pending.message = 'Rechecking the same source…';
+      const next = record.save({ ...ticket, attempts: ticket.attempts + 1 });
+      try {
+        if (!next) throw fault('CACHE');
+        await player.api('prepare', {
+          id,
+          season,
+          episode,
+          imdb,
+          quality,
+          key: ticket.key,
+          background: true,
+          resumeOnStartup: true,
+          [restoring]: next,
+        });
+      } catch (error) {
+        if (shuttingDown || pending !== prior) return;
+        pending = null;
+        if (next?.attempts < 3 && ['PROVIDER', 'METADATA', 'ENGINE', 'DELIVERY'].includes(error.code)) {
+          last = null;
+          restore(30000);
+          if (pending) return;
+        }
+        job.status = 'failed';
+        jobMessage =
+          'Could not resume this download. Verified data stays on this PC. Press Prepare to retry.';
+        forget();
+      }
+    }, delay).unref();
+  }
+  const health = shared?.health ?? new Health(directory),
+    timelines = shared?.timelines ?? new Timelines(directory);
+  const storage =
+    shared?.storage ??
+    (() => {
+      if (!cache) {
+        cache = new MediaCache(cacheDirectory, cacheOptions);
+        if (protectData) cache.protectPrivate(privateStorage(directory));
+      }
+      return cache;
+    });
+  let sync;
+  function downloads() {
+    if (shared) throw Error('Nested sync worker');
+    return (sync ??= autoDownloads({
+      storage,
+      db,
+      guide: config.addons?.length ? catalogSearch : undefined,
+      worker: broker(config, db, {
+        directory,
+        fixtures,
+        engineOptions,
+        EngineClass,
+        ttl: 150000,
+        shared: { storage, health, timelines },
+      }),
+      foreground() {
+        const watching = active && !active.preparing ? active : null;
+        // Don't start an extra transfer until all bytes of the playing
+        // episode are local. No background probing during movie playback.
+        const allowNext =
+          watching?.media.episode &&
+          !watching.native &&
+          watching.reported.has('first') &&
+          watching.cache.status().complete;
+        return {
+          watching,
+          busy: Boolean(shuttingDown || opening || pending || closing || (active && !allowNext)),
+        };
+      },
+    }));
+  }
+  const maxAttempts = clamp(config.playback?.attempts, 24, 1, 32);
   const budget = clamp(config.playback?.budgetMs, 150000, 5000, 300000);
   const timeoutMs = clamp(config.playback?.attemptMs, 30000, 1000, 45000);
   const metadataMs = clamp(config.playback?.metadataMs, 8000, 1000, 30000);
@@ -258,6 +389,7 @@ export function broker(
   async function stop(s = active) {
     if (s && active === s) {
       active = null;
+      if (s.resumeOnStartup && !shuttingDown && !s.retryPrepare) forget();
       if (s.preparing && !s.done) {
         if (job) job.status = 'cancelled';
         jobMessage = 'Preparation stopped. Verified data stays on this PC.';
@@ -357,12 +489,24 @@ export function broker(
     const privateData = protectData ? privateStorage(directory) : undefined;
     if (privateData) storage().protectPrivate(privateData);
     const status = storage().status();
+    const automatic = sync?.info();
     if (job?.status === 'ready' && !status.items.some((i) => i.complete && i.key === job.key)) {
       job = null;
       jobMessage = '';
     }
     return {
       ...status,
+      syncMessage: automatic?.syncMessage,
+      watching:
+        active && !s
+          ? {
+              id: active.media.id,
+              season: active.media.season,
+              episode: active.media.episode,
+              quality: active.quality,
+              ...active.cache.status(),
+            }
+          : null,
       job: job ? { request: job.request, status: job.status } : null,
       privateData,
       message: jobMessage,
@@ -373,13 +517,24 @@ export function broker(
             episode: s.media.episode,
             quality: s.quality,
             background: s.background,
+            resumeOnStartup: s.resumeOnStartup,
             ...s.cache.status(),
           }
-        : null,
+        : (pending ?? automatic?.preparation ?? null),
     };
   };
-  function fill(s, stamp, background) {
+  function fill(s, stamp, req) {
     jobMessage = '';
+    const background = req.background === true;
+    pending = null;
+    if (background && req.resumeOnStartup === true) {
+      const ticket =
+        req[restoring] ||
+        record?.save({ key: s.key, identity: s.identity, fallback: s.provider === 'RuTor' });
+      s.resumeOnStartup = Boolean(ticket);
+      if (!ticket) jobMessage = 'Preparing now. Could not save this job for startup.';
+      else s.attempts = ticket.attempts;
+    }
     job = { request: s.request, key: s.key, status: 'working' };
     s.background = background;
     s.until = Date.now() + 4 * 3600000;
@@ -398,13 +553,22 @@ export function broker(
       .catch((error) => {
         if (active !== s) return;
         s.done = true;
-        job.status = 'failed';
+        s.retryPrepare = s.resumeOnStartup && s.attempts < 3 && classify(error, 'DELIVERY') === 'DELIVERY';
+        job.status = s.retryPrepare ? 'working' : 'failed';
         jobMessage = 'Preparation interrupted. Verified data was retained. Press Prepare to retry.';
         trace(s, 'prepare-error', { code: classify(error, 'DELIVERY') });
       })
-      .finally(() => stop(s))
+      .finally(async () => {
+        if (active !== s) return;
+        await stop(s);
+        if (s.retryPrepare) {
+          if (active || opening) return forget();
+          restore(30000);
+          if (pending) jobMessage = '';
+        }
+      })
       .catch(() => {});
-    return { session: s.session, background };
+    return { session: s.session, background, resumeOnStartup: s.resumeOnStartup };
   }
   async function open(media, req, signal, preparing, chain) {
     if (active?.preparing) await stop();
@@ -468,8 +632,11 @@ export function broker(
             !health.deferred(row, capabilities),
         ),
     };
-    let rows =
-      same && req.key === previous.key
+    const trackerOnly = req.trackerOnly === true && automatic && !bridge;
+    const providerReport = (report) => health.trace(traceId, 'provider', report);
+    let rows = trackerOnly
+      ? await trackerOptions(media, config, signal, providerReport)
+      : same && req.key === previous.key
         ? bridge && last?.id === progressKey(media) && last.rows.length
           ? [
               ...previous.rows.filter((c) => c.key === previous.key || c.cacheId),
@@ -479,6 +646,22 @@ export function broker(
             ]
           : previous.rows
         : await find(media, signal, traceId, false, automatic ? early : undefined);
+    const ticket = req[restoring];
+    if (ticket && !rows.some((c) => c.key === ticket.key)) {
+      const more =
+        ticket.fallback && config.rutor === true && media.type === 'movie'
+          ? await fallbackMovies(media, signal, providerReport)
+          : await trackerOptions(media, config, signal, providerReport);
+      rows = more.filter((c) => c.key === ticket.key);
+    }
+    if (trackerOnly && rows.length) {
+      // Keep the focused results addressable for audio, timeline and source changes.
+      last = {
+        id: progressKey(media),
+        rows: combineMovies(last?.id === progressKey(media) ? last.rows : [], rows),
+        until: Date.now() + 120000,
+      };
+    }
     const partial = new Set(
       storage()
         .status()
@@ -527,17 +710,19 @@ export function broker(
     const searchExtra = () => {
       if (
         !automatic ||
-        config.rutor !== true ||
+        trackerOnly ||
         chain.engineUnavailable ||
-        media.type !== 'movie' ||
         chain.fallback ||
         (last?.id === progressKey(media) && last.fallback)
       )
         return;
       chain.fallback = true;
-      extra = fallbackMovies(media, signal, (report) => health.trace(traceId, 'provider', report))
-        .catch(() => [])
-        .then((more) => (found = more));
+      const supplemental = [trackerOptions(media, config, signal, providerReport)];
+      if (config.rutor === true && media.type === 'movie')
+        supplemental.push(fallbackMovies(media, signal, providerReport));
+      extra = Promise.all(supplemental.map((p) => p.catch(() => []))).then(
+        (groups) => (found = groups.flat()),
+      );
     };
     while (chain.used < chain.limit) {
       signal.throwIfAborted();
@@ -550,7 +735,8 @@ export function broker(
         early.full = null;
         attempts = queue();
       }
-      if (!attempts.length || chain.excluded.length + skipped.size >= 2) searchExtra();
+      if (!attempts.length || chain.excluded.length + skipped.size >= 2 || attempts[0]?.quality === '720p')
+        searchExtra();
       if (
         extra &&
         (!early.full || early.all) &&
@@ -571,6 +757,30 @@ export function broker(
           early.all = rows;
           attempts = queue();
         }
+      }
+      // A long search can outlive a provider snapshot. Refresh once while
+      // checking the next release, keeping the same budget and exclusions.
+      if (
+        automatic &&
+        !trackerOnly &&
+        !chain.refreshed &&
+        !chain.engineUnavailable &&
+        config.addons?.length &&
+        chain.used >= Math.max(4, Math.floor(chain.limit / 2)) &&
+        Date.now() - chain.start > 20000
+      ) {
+        chain.refreshed = true;
+        early.full = find(media, signal, traceId, true).then((fresh) => {
+          const local = fresh.filter((c) => c.cacheId);
+          const unique = combineMovies(
+            fresh.filter((c) => !c.cacheId),
+            rows.filter((c) => !c.cacheId),
+          );
+          if (last?.id === progressKey(media)) last.rows = unique;
+          return (early.all = [...local, ...unique.filter((c) => !local.some((l) => l.key === c.key))]);
+        });
+        early.full.catch(() => {});
+        if (!attempts.length || attempts[0]?.quality === '720p') continue;
       }
       let c = attempts.shift();
       if (!c) break;
@@ -618,6 +828,15 @@ export function broker(
         stageTimer;
       const abort = () => s.controller.abort();
       const fastCheck = automatic && !reuse && attempts.length > 0;
+      // After two failed shortlists spend less time on unresponsive peers.
+      // Keep custom timeouts and the full allowance for known good copies.
+      const accelerate =
+        chain.used > 6 &&
+        !config.playback?.metadataMs &&
+        !partial.has(c.key) &&
+        c.key !== resume?.key &&
+        !health.lookup(c, capabilities)?.sustained;
+      const metadataWindow = accelerate ? 5000 : metadataMs;
       // Only compare the file lists of a few magnets in one engine. Never
       // interrupt a cached or exact resume opportunity for a faster alternate.
       const batch = [c];
@@ -644,13 +863,17 @@ export function broker(
         stage = name.toUpperCase();
         activity = { n: s.n, limit: chain.limit, stage: stages[name], skipped: skipped.size };
         trace(s, name, { stageMs });
-        if (fastCheck && name === 'metadata' && !grouped) stageTimer = setTimeout(abort, metadataMs);
+        if (automatic && !reuse && name === 'metadata' && !grouped && (fastCheck || accelerate))
+          stageTimer = setTimeout(abort, metadataWindow);
         if (grouped && name === 'metadata') activity.stage = 'Checking ' + batch.length + ' file lists';
         if (fastCheck && name === 'delivery' && c.infoHash)
-          stageTimer = setTimeout(() => {
-            const state = s.cache?.status();
-            if (state && !state.networkBytes && !state.bytes) abort();
-          }, 9500);
+          stageTimer = setTimeout(
+            () => {
+              const state = s.cache?.status();
+              if (state && !state.networkBytes && !state.bytes) abort();
+            },
+            accelerate ? 6500 : 9500,
+          );
       };
       const ms = Math.min(req.key ? Math.max(35000, timeoutMs) : timeoutMs, chain.until - Date.now());
       const timeout = setTimeout(abort, ms);
@@ -693,7 +916,7 @@ export function broker(
                 s.signal,
                 ready,
                 (i, list) => selectFile(media, batch[i], list),
-                metadataMs,
+                metadataWindow,
               );
               signal.throwIfAborted();
               s.signal.throwIfAborted();
@@ -768,8 +991,26 @@ export function broker(
             source = s.engine.stream(s.file.id);
           }
           s.stage(c.infoHash || c.cacheId ? 'cache' : 'delivery');
-          s.cache = await storage().open({ media, candidate: c, file: s.file, source, signal: s.signal });
+          s.cache = await storage().open({
+            media,
+            candidate: c,
+            file: s.file,
+            source,
+            signal: s.signal,
+            saved: Boolean(shared),
+          });
           s.identity = s.cache.identity;
+          if (ticket) {
+            // No browser, decoder probe or saved request parameters are needed:
+            // only the very same validated bytes can continue an old job.
+            if (s.identity !== ticket.identity || s.key !== ticket.key) throw fault('CACHE');
+            signal.throwIfAborted();
+            s.session = token();
+            s.quality = req.quality;
+            active = s;
+            trace(s, 'preparing', { recoveredFrom: 'startup' });
+            return fill(s, resume?.key === s.key ? stamp : 0, req);
+          }
           const prior = s.cache.status();
           // Let a prepared window feed the decoder directly on a new session.
           await prepare(s, s.cache.source, {
@@ -830,7 +1071,7 @@ export function broker(
         s.played = 0;
         s.reported = new Set();
         active = s;
-        if (preparing) return fill(s, position, req.background === true);
+        if (preparing) return fill(s, position, req);
         s.cache.progress(position);
         return {
           ...view(
@@ -932,6 +1173,11 @@ export function broker(
       return;
     if (s.reported.has(event) && !['stall', 'seek', 'gap', 'clock-stall'].includes(event)) return;
     s.reported.add(event);
+    if (event === 'gap' && s.reported.has('first') && (!s.lastGap || Date.now() - s.lastGap > 1000)) {
+      s.lastGap = Date.now();
+      health.observe(s, 'stall', values);
+    }
+    if (event === 'first') releaseWatched(storage(), db, s.media);
     if (event === 'first' && s.finishSample) {
       s.finishSample().catch(() => {});
       s.finishSample = null;
@@ -957,12 +1203,17 @@ export function broker(
     task?.controller.abort();
     await task?.done?.catch(() => {});
   }
-  return {
+  const player = {
+    restore,
+    async cancelPreparation() {
+      if (opening?.preparing) await cancel();
+      if (active?.preparing) await stop();
+    },
     get active() {
       return active;
     },
     get busy() {
-      return Boolean(active || opening || closing);
+      return Boolean(active || opening || closing || pending || sync?.busy);
     },
     async api(path, body, signal = new AbortController().signal) {
       if (path === 'catalog') {
@@ -973,13 +1224,36 @@ export function broker(
       if (path === 'progress' && !body)
         return { items: db.items().map(({ timeline, key, identity, sample, fileIndex, ...entry }) => entry) };
       if (path === 'activity') return activity || {};
+      if (path === 'sync-downloads' && !shared) {
+        if (storage().downloadMode !== 'saved' || shuttingDown) return { disabled: true };
+        return downloads().pulse(body, signal);
+      }
       if (path === 'cancel') {
+        if (typeof body.request === 'string' && sync) await sync.stop(body.request);
         if (body.request && opening?.request === body.request) await cancel();
         if (body.request && active?.request === body.request) await stop();
         return {};
       }
       if (path === 'cache') {
         if (body) jobMessage = '';
+        if (body?.action === 'downloads') {
+          storage().downloads(body.mode);
+          if (body.mode !== 'saved') await sync?.stop();
+          return cacheView();
+        }
+        if (
+          ((body?.action === 'cancel' && sync?.busy) || body?.action === 'clear') &&
+          storage().downloadMode === 'saved'
+        ) {
+          storage().downloads('prepare');
+          await sync?.stop();
+        }
+        if (pending && ['cancel', 'clear'].includes(body?.action)) {
+          job.status = 'cancelled';
+          jobMessage = 'Preparation stopped.';
+          forget();
+          if (opening?.preparing) await cancel();
+        }
         if (body?.action === 'cancel') {
           if (opening?.preparing) await cancel();
           if (active?.preparing) await stop();
@@ -1022,6 +1296,11 @@ export function broker(
       }
       if (path === 'play' || path === 'prepare') {
         const preparing = path === 'prepare';
+        if (sync?.busy) await sync.stop();
+        if (!body[restoring] && pending) {
+          job.status = 'cancelled';
+          forget();
+        }
         if (opening?.preparing) await cancel();
         if (opening) throw new Conflict('A source is already being checked. Please retry shortly.');
         let media;
@@ -1154,6 +1433,9 @@ export function broker(
             s.cache.progress(s.played);
             timelines.record(s, body.position, body.frames);
           }
+          if (path === 'heartbeat' && s.reported.has('first')) {
+            s.cache.ahead?.({ paused: s.paused, buffer: body.buffer, position: body.playhead });
+          }
           return { revision, buffer: s.cache.status() };
         } finally {
           if (path === 'stop') await stop(s);
@@ -1169,10 +1451,14 @@ export function broker(
       return output(s, name, req, res);
     },
     async close() {
+      shuttingDown = true;
+      clearTimeout(resumeTimer);
       clearInterval(timer);
+      await sync?.close();
       await cancel();
       await stop();
       await cache?.close();
     },
   };
+  return player;
 }
