@@ -101,12 +101,12 @@ try {
   assert.equal(requests.length, 0);
   assert.equal(await page.locator('#prepareBackground').isChecked(), false);
   await page.route('**/api/activity', (route) => route.fulfill({
-    json: { n: 1, skipped: 4, stage: 'Measuring delivery' },
+    json: { n: 1, skipped: 4, stage: 'Measuring delivery', next: 'checking', more: 6 },
   }), { times: 1 });
   await page.getByRole('button', { name: 'Prepare movie' }).click();
   await until(() => requests.length);
   await page.waitForFunction(() =>
-    /Auto skipped 4 recently failed sources.*Source 1.*Measuring delivery/.test(document.querySelector('#playerStatus').textContent),
+    /Auto skipped 4 recently failed sources.*Source 1.*Measuring delivery.*6 more connecting/.test(document.querySelector('#playerStatus').textContent),
   );
   await page.keyboard.press('Escape');
   await idle();

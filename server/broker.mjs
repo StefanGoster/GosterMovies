@@ -159,6 +159,15 @@ function data(s) {
   };
 }
 
+// Two releases a viewer would not tell apart by what was asked for: same
+// resolution, same English, HDR, Dolby Vision and surround hints.
+const alike = (a, b) =>
+  a.quality === b.quality &&
+  Boolean(a.english) === Boolean(b.english) &&
+  Boolean(a.hdrHint) === Boolean(b.hdrHint) &&
+  Boolean(a.dvHint) === Boolean(b.dvHint) &&
+  Boolean(a.audioHints?.length) === Boolean(b.audioHints?.length);
+
 // Well-shared releases answer sooner and download faster, and a handful of
 // seeders rarely delivers at all. Keep counting past a hundred, but never
 // enough to outweigh the resolution tier or an English track.
@@ -307,8 +316,16 @@ export function broker(
     closing,
     cache,
     activity,
+    backup = null,
     job,
     jobMessage = '';
+  // What the second engine has found so far, for the search status line.
+  const upcoming = () => {
+    if (!backup) return {};
+    if (backup.delivered) return { next: 'ready' };
+    if (backup.outcome) return backup.outcome.index === null ? {} : { next: 'answered' };
+    return { next: 'checking', more: backup.rows.length };
+  };
   const record = directory && preparationRecord(directory);
   const restoring = Symbol('restoring');
   let pending,
@@ -1001,7 +1018,8 @@ export function broker(
     // shortlist fetches its file lists in a second engine, so a failed
     // attempt does not cost a new race. The losers of that race still send
     // nothing. Only its winner is asked for one first block, so a silent
-    // release is known by the time the engine is needed.
+    // release is known by the time the engine is needed, and a release that
+    // does deliver can go ahead of an equal one that stays silent.
     const startStandby = (list, windowMs) => {
       const controller = new AbortController();
       const engine = new EngineClass({
@@ -1033,11 +1051,15 @@ export function broker(
             redirect: 'error',
             signal: controller.signal,
           });
-          await response.arrayBuffer();
+          const first = await response.arrayBuffer();
+          if (!response.ok || !first.byteLength || controller.signal.aborted) return;
+          standby.delivered = Date.now();
+          health.trace(traceId, 'standby-first', { elapsedMs: standby.delivered - standby.at });
         })
         .catch(() => {});
       standby.drop = () => {
         if (chain.standby === standby) chain.standby = null;
+        if (backup === standby) backup = null;
         clearTimeout(standby.timer);
         controller.abort();
         return Promise.resolve()
@@ -1047,7 +1069,7 @@ export function broker(
       // It must never outlive the attempt it was started for by long.
       standby.timer = setTimeout(standby.drop, windowMs + 45000);
       standby.timer.unref?.();
-      chain.standby = standby;
+      chain.standby = backup = standby;
       health.trace(traceId, 'standby', { batch: list.length, metadataMs: windowMs });
     };
     while (chain.used < chain.limit) {
@@ -1139,6 +1161,16 @@ export function broker(
       }
       const delayed = Boolean(secondPass?.length);
       const pendingRows = delayed ? secondPass : attempts;
+      if (chain.standby?.ahead) {
+        // These releases have had a head start in the second engine, beside
+        // alike ones that never answered. Race them first. Only the winner
+        // moves up: the others return to their place in `order`.
+        const lead = chain.standby.rows.map((row) => pendingRows.find((other) => other.infoHash === row.infoHash));
+        if (lead.every(Boolean)) {
+          chain.standby.order = [...pendingRows];
+          pendingRows.splice(0, pendingRows.length, ...lead, ...pendingRows.filter((row) => !lead.includes(row)));
+        }
+      }
       let c = pendingRows.shift();
       if (!c) break;
       if (chain.engineUnavailable && c.infoHash) continue;
@@ -1216,6 +1248,7 @@ export function broker(
         if (race && racing[0].infoHash === c.infoHash && raced === metadataWindow && same.every(Boolean)) {
           adopted = chain.standby;
           chain.standby = null;
+          if (backup === adopted) backup = null;
           clearTimeout(adopted.timer);
           // From here this attempt owns the engine and stops it like its own.
           s.engine = adopted.engine;
@@ -1249,15 +1282,28 @@ export function broker(
           stageTimer = setTimeout(abort, metadataWindow);
         if (grouped && name === 'metadata') activity.stage = 'Checking ' + batch.length + ' file lists';
         if (deep && name === 'metadata') activity.stage = 'Giving slower sources time to connect';
-        if (fastCheck && !deep && name === 'delivery' && c.infoHash)
-          stageTimer = setTimeout(
-            () => {
-              const state = s.cache?.status();
-              if (state && !state.networkBytes && !state.bytes) abort();
-            },
-            // A standby winner has already been asked for its first block.
-            Math.max(2500, 9500 - (adopted?.asked ? Date.now() - adopted.asked : 0)),
-          );
+        if (fastCheck && !deep && name === 'delivery' && c.infoHash) {
+          // A standby winner has already been asked for its first block.
+          const limit = Math.max(2500, 9500 - (adopted?.asked ? Date.now() - adopted.asked : 0));
+          const began = Date.now();
+          const watch = () => {
+            const state = s.cache?.status();
+            if (!state || state.networkBytes || state.bytes) return;
+            const waited = Date.now() - began;
+            // First to deliver wins among equals: the second engine's winner
+            // has sent its first block while this one has sent nothing.
+            const other = chain.standby;
+            const rival = other?.delivered && other.rows[other.outcome.index];
+            if (rival && alike(rival, c) && waited >= 1500) {
+              s.overtaken = other.ahead = true;
+              trace(s, 'overtaken', { elapsedMs: waited });
+              return abort();
+            }
+            if (waited >= limit) return abort();
+            stageTimer = setTimeout(watch, Math.min(500, limit - waited));
+          };
+          stageTimer = setTimeout(watch, Math.min(500, limit));
+        }
       };
       const allowance = deep ? 100000 : req.key ? Math.max(35000, timeoutMs) : timeoutMs;
       const ms = Math.min(allowance, chain.until - Date.now());
@@ -1375,10 +1421,10 @@ export function broker(
               // Pending peers lost the race. They are not failed transfers and can be used later.
               const keep = result.index ?? result.rejected[0].index;
               const finished = new Set([keep, ...result.rejected.map((r) => r.index)]);
-              const remaining = [
-                ...result.pending.map((i) => batch[i]),
-                ...pendingRows.filter((row) => !batch.includes(row)),
-              ];
+              const lost = result.pending.map((i) => batch[i]);
+              const remaining = adopted?.order
+                ? adopted.order.filter((row) => (batch.includes(row) ? lost.includes(row) : pendingRows.includes(row)))
+                : [...lost, ...pendingRows.filter((row) => !batch.includes(row))];
               if (delayed) secondPass = remaining;
               else attempts = remaining;
               for (const i of finished) chain.origins.add(batch[i].indexer || batch[i].provider);
@@ -1428,11 +1474,23 @@ export function broker(
                 hint: c.quality,
               });
               if (result.index !== null && result.pending.length) {
-                // The releases that lost this race stay next in line, ahead
-                // of what the standby engine was given. Race them there now,
-                // while the winner is tried.
-                chain.standby?.drop();
-                standbyNext(remaining, chain.limit - chain.used);
+                // The releases that lost this race stay next in line. When
+                // the standby engine has an answer from a release like the
+                // best of them, or is racing only such releases, let it go
+                // on: it has a head start. Otherwise race the losers there
+                // now, while the winner is tried.
+                const kept = chain.standby;
+                const answered = kept?.outcome && kept.rows[kept.outcome.index];
+                if (
+                  kept &&
+                  kept.rows.every((row) => remaining.includes(row)) &&
+                  (kept.outcome ? answered && alike(answered, lost[0]) : kept.rows.every((row) => alike(row, lost[0])))
+                )
+                  kept.ahead = true;
+                else {
+                  kept?.drop();
+                  standbyNext(remaining, chain.limit - chain.used);
+                }
               }
               if (result.index === null)
                 throw fault(result.rejected[0].code, { matches: result.rejected[0].matches });
@@ -1624,7 +1682,8 @@ export function broker(
         if (!chain.excluded.includes(c.key)) chain.excluded.push(c.key);
         if (c.transferKey) chain.transfers.add(c.transferKey);
         if (code === 'FILTER') filtered = true;
-        if (code !== 'TIMELINE' && code !== 'FILTER') {
+        // A release that was only overtaken has not shown that it is dead.
+        if (code !== 'TIMELINE' && code !== 'FILTER' && !s.overtaken) {
           health.observe(s, 'failure', { ...metrics, code, quickTimeout });
         }
         if (grouped && code === 'ENGINE' && error.engineReason === 'shortlist') {
@@ -1755,7 +1814,7 @@ export function broker(
       if (path === 'archive') return body ? db.sync(body) : db.snapshot();
       if (path === 'progress' && !body)
         return { items: db.items().map(({ timeline, key, identity, sample, fileIndex, ...entry }) => entry) };
-      if (path === 'activity') return activity || sync?.activity() || {};
+      if (path === 'activity') return activity ? { ...activity, ...upcoming() } : sync?.activity() || {};
       if (path === 'warm' && !shared) {
         // Opening a title lets the PC find and connect a source before Play.
         if (config.playback?.warm === false) return { disabled: true };

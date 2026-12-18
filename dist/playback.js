@@ -740,6 +740,12 @@
               state.manual ? 'Selected source' : skipped(task.skipped) || 'Auto',
               !state.manual && task.n && 'Source ' + task.n,
               task.stage,
+              // What the second engine has lined up behind this source.
+              task.next === 'ready'
+                ? 'next source ready'
+                : task.next === 'answered'
+                  ? 'next source answering'
+                  : task.next === 'checking' && task.more + ' more connecting',
             ]) + '…';
       } catch {
       } finally {
