@@ -65,6 +65,13 @@ test('actual image, device, HDR and audio govern eligibility', () => {
   assert.equal(qualityFor(1920, 800), '1080p');
   assert.equal(qualityFor(1280, 720), '720p');
   assert.equal(qualityFor(3840, 1600), '4k');
+  // Cropped widescreen encodes keep their tier. An ultrawide 1440p capture is not 4K.
+  assert.equal(qualityFor(3832, 1600), '4k');
+  assert.equal(qualityFor(3840, 1390), '4k');
+  assert.equal(qualityFor(3440, 1440), '1080p');
+  assert.equal(qualityFor(1916, 796), '1080p');
+  assert.equal(qualityFor(1272, 528), '720p');
+  assert.equal(qualityFor(1024, 426), null);
   const video = {
     codec_type: 'video',
     codec_name: 'h264',

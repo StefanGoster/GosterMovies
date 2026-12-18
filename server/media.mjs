@@ -28,10 +28,12 @@ const input = [
 export class Unavailable extends Error {
   status = 422;
 }
+// Widescreen releases crop the black bars and often a few columns too, so a
+// 4K film can be 3832x1600 or 3840x1390 and a 1080p one 1916x796.
 export function qualityFor(w, h) {
-  if ((w >= 3840 && h >= 1440) || (w >= 2880 && h >= 2160)) return '4k';
-  if ((w >= 1920 && h >= 720) || (w >= 1440 && h >= 1080)) return '1080p';
-  if ((w >= 1280 && h >= 500) || (w >= 960 && h >= 720)) return '720p';
+  if ((w >= 3600 && h >= 1300) || (w >= 2880 && h >= 2160)) return '4k';
+  if ((w >= 1800 && h >= 650) || (w >= 1440 && h >= 1080)) return '1080p';
+  if ((w >= 1200 && h >= 440) || (w >= 960 && h >= 720)) return '720p';
   return null;
 }
 function language(track) {
@@ -859,23 +861,27 @@ export async function prepare(s, source, request) {
   });
   if (s.preparing) {
     s.measurement = measured;
+    // A title-page check stands in for Play, so it holds a source to the same speed.
+    if (request.warm && tooSlow(s, request)) {
+      s.stage?.('delivery');
+      throw new Unavailable('Delivery is too slow for this source.');
+    }
     return;
   }
   await startPrepared(s, request, measured);
+}
+function tooSlow(s, request) {
+  const bitrate = (s.rate * 8) / 1e6;
+  const ready = s.cache?.status();
+  const runway = ready?.runway ?? (ready?.contiguous || 0) / s.rate;
+  const network = request.capabilities?.mbps || Infinity;
+  return !ready?.complete && runway < 30 && Math.min(s.mbps ?? Infinity, network) < bitrate * 1.12;
 }
 // A live Prepare already measured and probed this exact stream. Keep its
 // engine, gateway and in-flight blocks, but recheck the playing device.
 export async function startPrepared(s, request, measured = s.measurement) {
   delete s.measurement;
-  const bitrate = (s.rate * 8) / 1e6;
-  const ready = s.cache?.status();
-  const runway = ready?.runway ?? (ready?.contiguous || 0) / s.rate;
-  const network = request.capabilities?.mbps || Infinity;
-  if (
-    !ready?.complete &&
-    runway < 30 &&
-    Math.min(s.mbps ?? Infinity, network) < bitrate * 1.12
-  ) {
+  if (tooSlow(s, request)) {
     s.stage?.('delivery');
     throw new Unavailable('Delivery is too slow for this source.');
   }

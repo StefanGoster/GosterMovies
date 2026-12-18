@@ -159,6 +159,14 @@ function data(s) {
   };
 }
 
+// Well-shared releases answer sooner and download faster, and a handful of
+// seeders rarely delivers at all. Keep counting past a hundred, but never
+// enough to outweigh the resolution tier or an English track.
+function seeded(count) {
+  if (count == null) return 0;
+  if (count === 0) return -14;
+  return Math.min(30, Math.log2(count + 1) * 3) - (count < 5 ? 12 : 0);
+}
 export function prioritize(rows, req, health, resume, partial, limit, skipped = new Set()) {
   const caps = req.capabilities || {};
   const preferred = req.quality === 'auto' ? (caps.uhd ? '4k' : '1080p') : req.quality;
@@ -209,7 +217,7 @@ export function prioritize(rows, req, health, resume, partial, limit, skipped = 
       (english ? 48 : c.multi ? 7 : russian ? 2 : 0) +
       (c.seedHint === 0 ? -18 : 0) +
       (record?.hasEnglish === false && !req.language ? -125 : 0) +
-      (c.seedHint == null ? 0 : c.seedHint === 0 ? -14 : Math.min(14, Math.log2(c.seedHint + 1) * 2)) +
+      seeded(c.seedHint) +
       c.score
     );
   }
@@ -503,7 +511,10 @@ export function broker(
       // Background Chrome can delay JS timers past the normal heartbeat
       // deadline. A paused tab renews its lease while open. Closing the tab
       // still stops immediately, and a crashed browser cannot pin it forever.
-      const lease = active.paused ? Math.max(ttl, 15 * 60000) : active.hidden ? Math.max(ttl, 150000) : ttl;
+      // A title-page session only lives while that page keeps asking for it.
+      const lease = active.warm && active.preparing
+        ? 45000
+        : active.paused ? Math.max(ttl, 15 * 60000) : active.hidden ? Math.max(ttl, 150000) : ttl;
       if (Date.now() - active.used > lease || Date.now() > active.until) stop().catch(() => {});
     },
     Math.min(5000, ttl),
@@ -635,8 +646,22 @@ export function broker(
     s.background = background;
     s.until = Date.now() + 4 * 3600000;
     if (background) s.used = s.until;
+    let window;
+    if (req.warm === true) {
+      // Opening a title fetches about a minute of video, never the whole
+      // file. The source then stays connected for Play for up to ten minutes.
+      const { total } = s.cache.status();
+      window = Math.min(768 * 1024 ** 2, Math.max(72 * 1024 ** 2, Math.ceil((75 * total) / s.duration)));
+      s.warm = {
+        quality: req.quality,
+        picture: req.picture ?? 'auto',
+        sound: req.sound ?? 'auto',
+        englishOnly: req.englishOnly === true,
+      };
+      s.until = Date.now() + 10 * 60000;
+    }
     s.cache
-      .prepare(stamp)
+      .prepare(stamp, window)
       .then((result) => {
         if (active !== s || !s.preparing) return;
         s.done = true;
@@ -649,6 +674,7 @@ export function broker(
       .catch((error) => {
         if (active !== s || !s.preparing) return;
         s.done = true;
+        s.interrupted = true;
         s.retryPrepare = s.resumeOnStartup && s.attempts < 3 && classify(error, 'DELIVERY') === 'DELIVERY';
         job.status = s.retryPrepare ? 'working' : 'failed';
         jobMessage = 'Preparation interrupted. Verified data was retained. Press Prepare to retry.';
@@ -656,6 +682,7 @@ export function broker(
       })
       .finally(async () => {
         if (active !== s || !s.preparing) return;
+        if (s.warm && !s.interrupted) return;
         await stop(s);
         if (s.retryPrepare) {
           if (active || opening) return forget();
@@ -697,6 +724,14 @@ export function broker(
     signal.throwIfAborted();
     const displaced = handoff(req, preparing);
     if (displaced) await stop(displaced);
+    if (!preparing && !shared && !active && sync && !req.recover && req.trackerOnly !== true) {
+      // The title page may already have this film checked and connected.
+      // Play continues on that live source instead of connecting again.
+      const warmed = await sync.claim(media, req, signal);
+      if (warmed && (active || signal.aborted)) await dispose(warmed);
+      else if (warmed) active = warmed;
+      signal.throwIfAborted();
+    }
     if (sync?.busy) await sync.stop();
     signal.throwIfAborted();
     if (active?.preparing && progressKey(active.media) !== progressKey(media)) await stop();
@@ -769,7 +804,10 @@ export function broker(
     const preferred =
       !trackerOnly && !chain.checkOnly && !req.recover && (!previous || previous.preparing) &&
       storage().preferred(media, req.quality, stamp && !previous?.preparing ? resume : null);
-    const pin = preferred && (!req.key || req.key === preferred.key) ? preferred : null;
+    const warmed = !preparing && previous?.warm && previous.preparing ? previous : null;
+    const pin = warmed
+      ? { key: warmed.key, identity: warmed.identity }
+      : preferred && (!req.key || req.key === preferred.key) ? preferred : null;
     const early = {
       accept: (batch) => {
         if (pin) return batch.some((row) => row.key === pin.key);
@@ -852,8 +890,10 @@ export function broker(
     // overall attempt count and wall-clock deadline, even across recoveries.
     const slow = new Set();
     let secondPass;
+    // Prepare waits for slow sources. A title-page check races like Play does.
+    const patient = preparing && req.warm !== true;
     const noteTimeout = (row, code, timedOut, deep) => {
-      if (!automatic || preparing || custom || deep || !timedOut || !row.infoHash) return false;
+      if (!automatic || patient || custom || deep || !timedOut || !row.infoHash) return false;
       if (!['METADATA', 'DELIVERY'].includes(code)) return false;
       slow.add(row.transferKey);
       return true;
@@ -872,7 +912,7 @@ export function broker(
             key: bridge ? undefined : req.key,
             exclude: chain.excluded,
             origins: chain.origins,
-            deepCheck: preparing,
+            deepCheck: patient,
             revisit,
           },
           health,
@@ -1060,6 +1100,8 @@ export function broker(
         jobMessage = '';
         s.background = s.resumeOnStartup = false;
         delete s.until;
+        delete s.warm;
+        s.cache.saved = false;
       }
       Object.assign(s, {
         caps: req.capabilities || {},
@@ -1085,7 +1127,7 @@ export function broker(
         observed?.selection?.metadataMs >= metadataMs ||
         (observed?.sustained && observed.firstByteMs >= 9500)
       );
-      const deep = Boolean(c.infoHash && !custom && (delayed || preparing || reconnect || slowStart));
+      const deep = Boolean(c.infoHash && !custom && (delayed || patient || reconnect || slowStart));
       s.deepCheck = deep;
       const metadataWindow = deep ? (preparing ? 45000 : 40000) : metadataMs;
       // Only compare the file lists of a few magnets in one engine. Never
@@ -1342,7 +1384,8 @@ export function broker(
           candidate: c,
           duration: s.duration,
           quality: s.inputQuality || s.quality,
-          transport: preparing ? 'prepare' : mode(s),
+          // Only an explicit Prepare marks its copy as the viewer's choice.
+          transport: preparing ? (req.warm === true ? 'warm' : 'prepare') : mode(s),
         });
         s.language = s.audio.find((t) => t.id === s.selectedAudio).language;
         s.checkedAt = clock();
@@ -1561,6 +1604,23 @@ export function broker(
     get active() {
       return active;
     },
+    get activity() {
+      return activity;
+    },
+    // Hand a connected title-page session to the foreground player as it is.
+    release(id, req = {}) {
+      const s = active;
+      if (!shared || !s?.warm || !s.preparing || opening || closing || progressKey(s.media) !== id) return null;
+      const { quality = 'auto', picture = 'auto', sound = 'auto', englishOnly = false, key } = req;
+      if (
+        (key && key !== s.key) ||
+        (quality !== 'auto' && quality !== (s.inputQuality || s.quality)) ||
+        picture !== s.warm.picture || sound !== s.warm.sound || englishOnly !== s.warm.englishOnly
+      )
+        return null;
+      active = null;
+      return s;
+    },
     get busy() {
       return Boolean(active || opening || closing || pending || sync?.busy);
     },
@@ -1572,7 +1632,36 @@ export function broker(
       if (path === 'archive') return body ? db.sync(body) : db.snapshot();
       if (path === 'progress' && !body)
         return { items: db.items().map(({ timeline, key, identity, sample, fileIndex, ...entry }) => entry) };
-      if (path === 'activity') return activity || {};
+      if (path === 'activity') return activity || sync?.activity() || {};
+      if (path === 'warm' && !shared) {
+        // Opening a title lets the PC find and connect a source before Play.
+        if (config.playback?.warm === false) return { disabled: true };
+        if (shuttingDown || active || opening || pending || closing) return { busy: true };
+        const { quality = 'auto', picture = 'auto', sound = 'auto', englishOnly = false } = body ?? {};
+        let media;
+        try {
+          media = lookup(body, db.catalog());
+        } catch {
+          return {};
+        }
+        if (
+          !['720p', '1080p', '4k', 'auto'].includes(quality) ||
+          !['auto', 'sdr', 'hdr', 'hdr10', 'hlg', 'dv'].includes(picture) ||
+          !['auto', 'dolby', 'ac3', 'eac3', 'truehd'].includes(sound) ||
+          typeof englishOnly !== 'boolean'
+        )
+          return {};
+        const saved = db.progress(media);
+        const resume = saved?.position > 0 && saved.position < saved.duration ? saved : null;
+        const { id, season, episode } = media;
+        return downloads().warm({
+          request: body.request,
+          capabilities: body.capabilities,
+          selected: { id, season, episode },
+          filters: { quality, picture, sound, englishOnly },
+          cached: () => Boolean(storage().hint(media, resume, quality)),
+        });
+      }
       if (path === 'next-episode' && !shared) {
         const s = active;
         if (!s || s.preparing || s.session !== body?.session) throw new Unavailable('Session expired.');
@@ -1613,7 +1702,8 @@ export function broker(
           if (job && progressKey(job) === progressKey(media)) return { item: job, preparing: true };
           const saved = db.progress(media);
           const resume = saved?.position > 0 && saved.position < saved.duration ? saved : null;
-          return { item: storage().hint(media, resume) };
+          const item = storage().hint(media, resume);
+          return { item, unavailable: (!item && sync?.unavailable(media)) || undefined };
         }
         if (body) jobMessage = '';
         if (body?.action === 'downloads') {
@@ -1678,6 +1768,9 @@ export function broker(
       const checkOnly = Boolean(shared && path === 'check-saved');
       if (path === 'play' || path === 'prepare' || checkOnly) {
         const preparing = checkOnly || path === 'prepare';
+        // Only the PC's own worker may ask for a title-page check.
+        const warm = Boolean(shared && preparing && body?.warm === true);
+        if (body && !warm) delete body.warm;
         let media;
         try {
           media = lookup(body, db.catalog());
@@ -1721,7 +1814,9 @@ export function broker(
           body.previous === active.session &&
           body.recover === true &&
           progressKey(media) === progressKey(active.media);
-        const requestBudget = checkOnly ? Math.min(60000, prepareBudget) : preparing ? prepareBudget : budget;
+        const requestBudget = checkOnly
+          ? Math.min(60000, prepareBudget)
+          : preparing && !warm ? prepareBudget : budget;
         const chain = continuation
           ? active.chain
           : {
@@ -1737,7 +1832,7 @@ export function broker(
               engineErrors: 0,
             };
         health.trace(chain.trace, 'request', {
-          mode: checkOnly ? 'precheck' : preparing ? 'prepare' : 'play',
+          mode: checkOnly ? 'precheck' : warm ? 'warm' : preparing ? 'prepare' : 'play',
           automatic: !body.key || Boolean(body.recover),
           quality: body.quality,
           recover: Boolean(body.recover),

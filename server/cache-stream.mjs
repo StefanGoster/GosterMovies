@@ -273,7 +273,8 @@ export class CacheLease {
       errorCode: this.errorCode,
     };
   }
-  async prepare(position = 0) {
+  // A byte limit keeps only an opening window, for a title that may never be played.
+  async prepare(position = 0, limit = Infinity) {
     this.signal.throwIfAborted();
     if (this.cache.preparing) throw fault('CACHE_BUSY', 'One preparation is already running.');
     this.cache.preparing = this;
@@ -285,8 +286,8 @@ export class CacheLease {
       const start = this.offset();
       // For files larger than the quota keep the head and probing ranges,
       // then protect a partial window around the saved position.
-      await this.fill(start, r.meta.total, true);
-      if (start > 0 && !r.warning) await this.fill(0, start, true);
+      await this.fill(start, Math.min(r.meta.total, start + limit), true);
+      if (start > 0 && !r.warning && limit === Infinity) await this.fill(0, start, true);
       this.signal.throwIfAborted();
     } finally {
       r.preparing = false;

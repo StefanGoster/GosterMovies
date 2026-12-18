@@ -166,9 +166,47 @@
     summarizeFilters();
   }
 
-  // Ask the PC only about local bytes. Opening details must never contact a provider.
+  // With the viewer's consent, an open title lets the PC find and connect a
+  // source before Play. Repeating the request keeps that source connected.
+  // Leaving the title lets it go. Play takes it over.
+  const warm = $('playWarm');
+  const warmRequest = crypto.randomUUID();
+  let warmKey, warmTimer, refreshHint;
+  function leaveWarm(release = true) {
+    clearTimeout(warmTimer);
+    if (warmKey && release) api('cancel', { request: warmRequest }).catch(() => {});
+    warmKey = warmTimer = null;
+  }
+  function warmUp(query) {
+    const request = { ...query, ...filters() };
+    delete request.action;
+    const key = JSON.stringify(request);
+    // The title's own dialog opens a moment after its details are filled in.
+    if (!warm.checked || dialog.open) return leaveWarm(!dialog.open);
+    if (warmKey === key) return;
+    leaveWarm();
+    warmKey = key;
+    const ask = async () => {
+      if (warmKey !== key) return;
+      if (!warm.checked || !$('filmDialog').open || dialog.open || document.hidden) return leaveWarm(!dialog.open);
+      let next = 15000;
+      try {
+        const body = { ...request, capabilities: await capabilities(), request: warmRequest };
+        if (warmKey !== key) return;
+        const result = await api('warm', body, AbortSignal.timeout(8000));
+        if (warmKey !== key) return;
+        if (result.warming || result.unavailable) refreshHint?.();
+        // Nothing to hold when a copy is cached, the check found nothing or it is switched off on the PC.
+        if (result.cached || result.unavailable || result.disabled) next = 0;
+      } catch { /* The check is optional. Play still searches. */ }
+      if (warmKey === key && next) warmTimer = setTimeout(ask, next);
+    };
+    warmTimer = setTimeout(ask, 1200);
+  }
+
+  // The status line only reads what the PC already holds or is checking.
   let cacheCheck, cacheTimer;
-  function showPrepared(movie) {
+  function showPrepared(movie, look = true) {
     clearTimeout(cacheTimer);
     cacheCheck?.abort();
     const line = $('preparedSource');
@@ -180,27 +218,38 @@
       ...(series && { season: +season.value, episode: +episode.value }),
     };
     const update = async () => {
+      clearTimeout(cacheTimer);
       if (check.signal.aborted || !$('filmDialog').open || document.hidden) return;
       try {
-        const { item, preparing } = await api('cache', query,
+        const { item, preparing, unavailable } = await api('cache', query,
           AbortSignal.any([check.signal, AbortSignal.timeout(6000)]));
         if (check.signal.aborted) return;
         if (!item) {
-          line.hidden = true;
+          line.textContent = 'No source answered just now. Play will look again.';
+          line.hidden = !unavailable;
           return;
         }
-        const amount = item.total ? Math.floor(item.bytes * 100 / item.total) + '%' : '';
-        const state = item.selecting ? 'Finding a source on the PC…' : preparing ? 'Preparing' :
-          item.complete ? 'Ready on this PC' : 'Partially cached';
-        line.textContent = describe([
-          state, episodeLabel(item), item.quality === '4k' ? '4K' : item.quality,
-          !item.complete && amount, !item.selecting && 'Auto prefers this copy',
-        ]);
+        const quality = item.quality === '4k' ? '4K' : item.quality;
+        if (item.warm) {
+          line.textContent = describe([
+            item.quality ? 'Ready to start' : 'Checking sources on the PC…', episodeLabel(item), quality,
+          ]);
+        } else {
+          const amount = item.total ? Math.floor(item.bytes * 100 / item.total) + '%' : '';
+          const state = item.selecting ? 'Finding a source on the PC…' : preparing ? 'Preparing' :
+            item.complete ? 'Ready on this PC' : 'Partially cached';
+          line.textContent = describe([
+            state, episodeLabel(item), quality,
+            !item.complete && amount, !item.selecting && 'Auto prefers this copy',
+          ]);
+        }
         line.hidden = false;
-        if (preparing) cacheTimer = setTimeout(update, 4000);
+        if (preparing) cacheTimer = setTimeout(update, item.warm && !item.quality ? 2000 : 4000);
       } catch { /* The cache hint is optional. Play can still reconnect. */ }
     };
+    refreshHint = update;
     cacheTimer = setTimeout(update, 120);
+    if (look) warmUp(query);
   }
 
   // Keep the viewer's choices per browser. A phone may have a different
@@ -210,7 +259,7 @@
   const nextButton = $('playerNextEpisode');
   const nextCard = $('playerNextCard');
   function episodePreferences() {
-    for (const input of [autoplay, prefetch]) {
+    for (const input of [autoplay, prefetch, warm]) {
       const key = 'gostermovies:' + input.id + ':v1';
       try {
         input.checked = localStorage.getItem(key) !== 'off';
@@ -471,9 +520,9 @@
   }
 
   function dimensions(width, height) {
-    if ((width >= 3840 && height >= 1440) || (width >= 2880 && height >= 2160)) return '4k';
-    if ((width >= 1920 && height >= 720) || (width >= 1440 && height >= 1080)) return '1080p';
-    if ((width >= 1280 && height >= 500) || (width >= 960 && height >= 720)) return '720p';
+    if ((width >= 3600 && height >= 1300) || (width >= 2880 && height >= 2160)) return '4k';
+    if ((width >= 1800 && height >= 650) || (width >= 1440 && height >= 1080)) return '1080p';
+    if ((width >= 1200 && height >= 440) || (width >= 960 && height >= 720)) return '720p';
     return null;
   }
 
@@ -1822,8 +1871,24 @@
     initAlerts();
     episodePreferences();
     nextButton.onclick = $('playerNext').onclick = () => playNext(current);
-    for (const field of [...Object.values(formats), $('playEnglish')]) field.onchange = summarizeFilters;
-    $('playReset').onclick = resetFilters;
+    for (const field of [...Object.values(formats), $('playEnglish')])
+      field.onchange = () => {
+        summarizeFilters();
+        if (detailMovie && $('filmDialog').open && !dialog.open) showPrepared(detailMovie);
+      };
+    warm.addEventListener('change', () => {
+      if (detailMovie && $('filmDialog').open && !dialog.open) showPrepared(detailMovie);
+    });
+    // Play owns the source once the player is open, whatever closes next.
+    $('filmDialog').addEventListener('close', () => leaveWarm(!dialog.open));
+    window.addEventListener('pagehide', () => leaveWarm());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) leaveWarm();
+    });
+    $('playReset').onclick = () => {
+      resetFilters();
+      if (detailMovie && $('filmDialog').open && !dialog.open) showPrepared(detailMovie);
+    };
     free = window.GosterTitleExtras?.freeButton(
       () => current && { ...current.request, title: $('playerTitle').textContent },
       'button secondary',
@@ -1852,7 +1917,10 @@
     };
     $('pcSettingsDialog')?.addEventListener('close', checkDetails);
     document.addEventListener('visibilitychange', checkDetails);
-    dialog.addEventListener('close', checkDetails);
+    // After the player closes, show what is on the PC without looking again.
+    dialog.addEventListener('close', () => {
+      if (detailMovie && $('filmDialog').open && !document.hidden) showPrepared(detailMovie, false);
+    });
     $('detailPlay').onclick = () => {
       if (detailMovie.type === 'series' && (!season.reportValidity() || !episode.reportValidity())) return;
       play(detailMovie, true);

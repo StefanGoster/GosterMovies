@@ -471,7 +471,8 @@
           playReset: {up: stacked ? 'playEnglish' : 'playSound', left: 'playEnglish', down: 'prepareBackground'},
           prepareBackground: {up: expanded ? (stacked ? 'playReset' : 'playEnglish') : 'playFilterToggle', down: 'prepareResume'},
           prepareResume: {up: 'prepareBackground', down: 'notifyReady'},
-          notifyReady: {up: 'prepareResume'}
+          notifyReady: {up: 'prepareResume', down: 'playWarm'},
+          playWarm: {up: 'notifyReady'}
         };
         if (permitted($('playAutoplay'))) {
           filterPath.playAutoplay = {up: filterPath.prepareBackground.up, down: 'playPrefetch'};
@@ -483,7 +484,7 @@
         }
         var stepTo = filterPath[current.id]?.[direction];
         if (stepTo && focus($(stepTo))) return;
-        if (current.id === 'notifyReady' && direction === 'down' && focus($('filmDialog').querySelector('.title-trailer'))) return;
+        if (current.id === 'playWarm' && direction === 'down' && focus($('filmDialog').querySelector('.title-trailer'))) return;
       }
       if (current.matches('#playerDialog input[type=range], #detailPlayback input[type=number]') && (direction === 'left' || direction === 'right') === (current.id === 'playerSeek')) {
         var amount = current.id === 'playerSeek' ? 10 : 1;

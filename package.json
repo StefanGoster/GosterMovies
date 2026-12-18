@@ -27,6 +27,7 @@
     "test:notifications": "node test/notifications-pc.mjs",
     "test:pad": "node test/pad-pc.mjs",
     "test:prepare": "node test/prepare-pc.mjs",
+    "test:warm": "node test/warm-pc.mjs",
     "test:discovery": "node test/discovery-pc.mjs",
     "test:sync": "node test/sync.mjs"
   },

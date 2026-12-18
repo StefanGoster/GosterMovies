@@ -17,7 +17,7 @@ Press **Menu / Start** to switch between TV and desktop. **View / Select** or **
 - Audio selection is independent of quality. Auto prefers the main English track, followed by Russian and then the available default. English-only is a strict filter. **Audio** changes the actual selected track. Resume remembers the selected language for that title or episode. **Subtitles (CC)** appears when the release has any. Matching UTF-8 WebVTT and SRT sidecars up to 1 MiB are available on demand. Text tracks inside the file (SubRip, ASS, WebVTT and MP4 text) are read thirty seconds at a time around the playback position, so turning them on never downloads the rest of the film. The choice carries over when the same title reopens with another source or audio track. Picture-based disc subtitles (PGS, VobSub) cannot be shown.
 - **Pause** keeps the current frame in memory and holds your playback session across app and tab switches. The paused picture is never saved to disk. Returning to a paused tab does not start playback. Press **Play** to continue. The PC releases a paused session after 15 minutes without any heartbeat if the browser crashes, sleeps or freezes completely. A live paused tab renews that window. Reloading or closing the page still releases playback. Run `npm run test:pause` with Chrome to exercise this behavior.
 - Seek on the timeline, use **J / K / L** to go back, pause or go forward, and use **Stop** to release the stream. Continue Watching requires elapsed playback. The four manual viewing states remain independent.
-- Direct peer connections expose your address and the requested torrent hash to other participants. Only use media you have permission to access. Source queries send the requested IMDb ID and episode to configured providers for Play, Prepare, Find alternatives, enabled next-episode caching or Always sync. Ordinary browsing and watchlist edits alone start no media transfers.
+- Direct peer connections expose your address and the requested torrent hash to other participants. Only use media you have permission to access. Source queries send the requested IMDb ID and episode to configured providers for Play, Prepare, Find alternatives, enabled next-episode caching, Always sync or an opened title with **Check sources as soon as I open a title** checked. With that option off, ordinary browsing starts no media transfers. Watchlist edits alone never do.
 
 ### RU
 
@@ -30,6 +30,12 @@ Opening a preview leaves the private archive unchanged. Play, Prepare or saving 
 Open a title and press **Play** on the screen you want to use. If the previous player stopped checking in and requesting media for at least 45 seconds, Play can release it automatically. Pausing or switching apps alone still keeps the player available to resume.
 
 If the other session was active recently, choose **Play here** to stop it and start this title from the PC’s last saved position, or **Cancel** to leave the other screen alone. If you requested preparation instead, **Stop and prepare** requires confirmation. A late save, retry, episode countdown or Stop from the displaced session cannot change the new player. An abrupt disconnect can lose the last few seconds since the previous save.
+
+### Source check when a title opens
+
+**Check sources as soon as I open a title** is on by default and each browser remembers its choice. About a second after a title or episode opens, the PC looks for a source the way Play would, connects the first one that passes the file, speed and format checks and fetches roughly the first minute of video. The line under Play shows **Checking sources on the PC**, then **Ready to start** with the quality, or says that no source answered. Play then continues on that connected source. If the check is still running, Play joins it. Different quality, picture, sound or English choices start a normal search.
+
+Closing the title, changing the episode or leaving the page lets the source go. A connected source is held for at most ten minutes. The check never runs during playback or Prepare, never replaces a copy already on the PC and never moves a saved resume release. It goes ahead of the Saved for Later queue, which carries on afterwards. Up to 4 GB of unplayed openings are kept so a second look starts at once. Older ones are dropped first, and all of them when the cache is short of room. Watched or prepared copies are never dropped by this. A title with no answer is not checked again for ten minutes. Play still searches when pressed. Set `"warm": false` under `"playback"` in the private configuration to switch the check off for every browser.
 
 ### Next episode
 
@@ -182,6 +188,8 @@ The [reliability requirements](PLAYBACK-RELIABILITY.md) supersede the old remova
 - Run `npm test` and the `test:pc`, `test:timing`, `test:pause`, `test:prepare`, `test:pad`, `test:sync`, `test:notifications`, `test:discovery` and `test:hdr` scripts. The timing fixture uses NVENC for 4K where available and supports `--software` for 1080p.
 
 ### Slow starters and mobile recovery
+
+Cropped widescreen pictures keep their tier: 3832×1600 and 3840×1390 count as 4K and 1916×796 as 1080p. An ultrawide 3440×1440 picture is still 1080p. Seed counts weigh more within a tier, and fewer than five seeders count against a release. Neither lifts a lower resolution above a higher one. Run `npm run test:warm` with Chrome for the title-page check.
 
 Auto keeps the quick grouped file-list checks. A short metadata or delivery timeout can earn one longer retry for up to three candidates within the original attempt and time budgets. Exact file mismatches stay excluded. Prepare and Always sync use a larger search window. Always sync can check better tiers when saved titles are ready and playback is idle. A partial cache can start from verified bytes while the engine reconnects. The live file identity must match before reading new data. Cached file selections cannot replace missing peer metadata for uncached ranges.
 

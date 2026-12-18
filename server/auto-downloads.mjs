@@ -60,6 +60,22 @@ export function releaseWatched(storage, db, media) {
 // lease this same worker for one verified successor, never the watchlist.
 export function autoDownloads({ storage, db, guide, worker, foreground, nextEpisode }) {
   const retry = new Map();
+  // Title-page checks that found no source, by title and until when.
+  const verdicts = new Map();
+  // Openings fetched for titles that were then never played. A second look
+  // starts at once, but only a few gigabytes of them are kept.
+  const openings = new Set();
+  function trim(keep = 4 * 1024 ** 3) {
+    const cache = storage();
+    // Anything since prepared or watched belongs to the viewer and stays.
+    const watched = new Set(db.items().map(progressKey));
+    let held = 0;
+    for (const identity of [...openings].reverse()) {
+      const r = cache.records.get(identity);
+      if (!r?.bytes || r.meta.preparedAt || watched.has(progressKey(r.meta))) openings.delete(identity);
+      else if (!r.pins && (held += r.bytes) > keep && cache.evict(r)) openings.delete(identity);
+    }
+  }
   let owner,
     controller,
     task,
@@ -68,7 +84,14 @@ export function autoDownloads({ storage, db, guide, worker, foreground, nextEpis
   function enabled(session) {
     return storage().downloadMode === 'saved' || session?.prefetch === true;
   }
+  function settle() {
+    if (!target?.warm || task) return;
+    if (worker.active) return void openings.add(worker.active.identity);
+    target = undefined;
+    state = '';
+  }
   function info() {
+    settle();
     if (!enabled() && !target) return {};
     const current = worker.active;
     return {
@@ -77,7 +100,9 @@ export function autoDownloads({ storage, db, guide, worker, foreground, nextEpis
         ? {
             ...target,
             saved: enabled(),
-            message: current ? (foreground().watching ? 'Next episode' : 'Saved for Later') : 'Finding a source…',
+            message: target.warm
+              ? current ? 'Ready to start' : 'Checking sources…'
+              : current ? (foreground().watching ? 'Next episode' : 'Saved for Later') : 'Finding a source…',
             quality: current?.quality,
             ...current?.cache.status(),
           }
@@ -209,7 +234,80 @@ export function autoDownloads({ storage, db, guide, worker, foreground, nextEpis
       target = undefined;
     }
   }
+  // An open title page leases the worker to find and connect one source, so
+  // Play can start on it at once. Repeating the call keeps the lease.
+  async function warm({ request, capabilities, selected, filters, cached }) {
+    settle();
+    if (typeof request !== 'string' || !/^[a-z0-9-]{12,80}$/i.test(request)) return {};
+    const key = progressKey(selected);
+    if (task || worker.busy) {
+      if (target?.warm) {
+        if (owner !== request || progressKey(target) !== key) return { busy: true };
+        if (worker.active) worker.active.used = Date.now();
+        return { warming: true, ready: Boolean(worker.active) };
+      }
+      // The title in front of the viewer goes before the Saved for Later
+      // queue, which carries on at its next turn. A next episode keeps its place.
+      if (foreground().busy || foreground().watching || verdicts.get(key) > Date.now() || cached())
+        return { busy: true };
+      await stop();
+      if (task || worker.busy) return { busy: true };
+    }
+    if (verdicts.get(key) > Date.now()) return { unavailable: true };
+    const { busy, watching } = foreground();
+    if (busy || watching) return { busy: true };
+    if (cached()) return { cached: true };
+    trim();
+    // Too little room for a useful opening. Give the older ones up first.
+    if (storage().status().available < Math.min(96 * 1024 ** 2, storage().quota / 4)) trim(0);
+    if (storage().status().available < storage().block) return { busy: true };
+    owner = request;
+    controller = new AbortController();
+    const { signal } = controller;
+    target = { ...selected, warm: true };
+    state = 'Getting a title ready to play.';
+    const run = worker
+      .api('prepare', { ...selected, ...filters, capabilities, request, warm: true }, signal)
+      .then(
+        () => verdicts.delete(key),
+        (error) => {
+          // Only a search that came back empty is worth telling the viewer about.
+          if (signal.aborted || /^CACHE/.test(error?.code)) return;
+          if (verdicts.size > 200) verdicts.clear();
+          verdicts.set(key, Date.now() + 10 * 60000);
+        },
+      )
+      .finally(() => {
+        if (task === run) task = null;
+      });
+    task = run;
+    return { warming: true };
+  }
+  // Play for the same title takes over the connected source. While the check
+  // is still choosing one, wait for it instead of starting a second search.
+  async function claim(media, req, signal) {
+    const key = progressKey(media);
+    if (!target?.warm || progressKey(target) !== key) return null;
+    if (task) {
+      const left = Promise.withResolvers();
+      signal.addEventListener('abort', left.resolve, { once: true });
+      try {
+        await Promise.race([task, left.promise]);
+      } finally {
+        signal.removeEventListener('abort', left.resolve);
+      }
+      if (signal.aborted || !target?.warm || progressKey(target) !== key) return null;
+    }
+    const s = worker.release(key, req);
+    if (!s) return null;
+    // A played copy is the viewer's from here on.
+    openings.delete(s.identity);
+    owner = target = undefined;
+    state = '';
+    return s;
+  }
   async function pulse(body, signal, session) {
+    settle();
     if (!enabled(session) || !/^[a-z0-9-]{12,80}$/i.test(body.request)) return {};
     if (worker.active) {
       if (owner === body.request) worker.active.used = Date.now();
@@ -245,6 +343,10 @@ export function autoDownloads({ storage, db, guide, worker, foreground, nextEpis
     info,
     stop,
     pulse,
+    warm,
+    claim,
+    activity: () => (target?.warm && task ? worker.activity : null),
+    unavailable: (media) => verdicts.get(progressKey(media)) > Date.now(),
     async close() {
       await stop();
       await worker.close();
