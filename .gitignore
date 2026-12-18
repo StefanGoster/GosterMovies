@@ -129,4 +129,9 @@ CLAUDE.local.md
 home.cer
 prepare-v1.json
 library.json
+# Shot notebook: saved frames and their index, and any exported copy
+shots.json
+Shots.json
+shots/
+Shots/
 **/update-backups/

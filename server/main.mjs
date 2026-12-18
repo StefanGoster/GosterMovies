@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 import { broker } from './broker.mjs';
 import { library } from './library.mjs';
+import { shotNotebook } from './shots.mjs';
 import { cleanupEngines } from './engine.mjs';
 import { createSearch, searchCatalog } from './discovery.mjs';
 import { fetchArtwork } from './artwork.mjs';
@@ -43,6 +44,8 @@ const allowed = new Set([
   'host.js',
   'catalog-search.js',
   'catalog-search.css',
+  'shots.js',
+  'shots.css',
   'catalog.js',
   'discovery.js',
   'discovery-data.js',
@@ -95,6 +98,15 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       process.exit(0);
     },
   });
+  // The shot notebook is optional. A damaged index never keeps the films from playing.
+  let shots = null;
+  try {
+    shots = shotNotebook(directory, {
+      catalog: () => db.catalog(),
+      exportDirectory: config.shots?.exportDirectory,
+      ...testing?.shots,
+    });
+  } catch { /* Left as it is on disk. The page reports the notebook as unavailable. */ }
   let devices, tail;
   const servers = [];
   async function listen(tls, proxy = false) {
@@ -207,6 +219,15 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           res.setHeader('Content-Type', 'model/gltf-binary');
           return res.end(readFileSync(file));
         }
+        // Saved frames are private, behind the same gates as the rest of the library.
+        if (name.startsWith('shots/') && req.method === 'GET') {
+          const picture = shots?.picture(name.slice(6));
+          if (!picture) return fail(404);
+          res.setHeader('Content-Length', picture.length);
+          res.setHeader('Content-Type', 'image/jpeg');
+          res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+          return res.end(picture);
+        }
         if (allowed.has(name) && req.method === 'GET') {
           const file =
             name === 'vendor/shaka.js'
@@ -265,7 +286,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           const path = name.slice(4);
           if (
             req.method === 'GET' &&
-            !['archive', 'progress', 'catalog', 'cache', 'updates', 'activity'].includes(path)
+            !['archive', 'progress', 'catalog', 'cache', 'updates', 'activity', 'shots'].includes(path)
           )
             return fail(405);
           const abort = new AbortController();
@@ -282,6 +303,17 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           )
             return fail(403);
           if (updates.switching && body) return fail(503);
+          if (path === 'shots') {
+            // Saving reads the frame from the session that is playing. Export is the PC's alone.
+            const answer = !shots
+              ? { unavailable: true }
+              : body
+                ? await shots.command(body, { session: player.active, local: !remote, signal: abort.signal })
+                : shots.list();
+            if (abort.signal.aborted) return;
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(answer));
+          }
           if (path === 'store-pick') {
             const receipt = db.savePick(body);
             res.setHeader('Content-Type', 'application/json');

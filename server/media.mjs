@@ -11,7 +11,7 @@ import { fault } from './health.mjs';
 const MiB = 1024 ** 2;
 const SEG = 6;
 const limit = 96 * MiB;
-const input = [
+export const input = [
   '-v',
   'error',
   '-protocol_whitelist',

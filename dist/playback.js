@@ -377,6 +377,7 @@
       $('detailPrimewire').classList.replace('primary', 'secondary');
     }
     showPrepared(movie);
+    window.GosterShots?.title(movie);
     const resume = saved && sameEpisode(saved, { season: +season.value, episode: +episode.value });
     $('detailPlay').querySelector('span').textContent = resume ? 'Resume ' + clock(saved.position) : 'Play';
   }
@@ -1146,6 +1147,16 @@
         if (session.progress && !state.first) {
           state.first = performance.now();
           report(state, 'first');
+          // A saved shot asked for its own moment. Go there as a viewer's seek
+          // would, and keep the resume scene out of sight until it arrives.
+          const shown = () => dialog.classList.remove('to-shot');
+          if (state.from != null && state.from < session.duration - 2 && Math.abs(state.from - video.currentTime) > 2) {
+            state.userSeek = true;
+            video.addEventListener('seeked', shown, { once: true });
+            setTimeout(shown, 5000);
+            video.currentTime = state.from;
+          } else shown();
+          state.from = null;
           if (state.request.type === 'series' && state.request.season > 0)
             state.nextCheck = checkNext(state);
         }
@@ -1491,7 +1502,10 @@
       interruptions: choice.recover ? old?.interruptions || [] : [],
       mobile: navigator.maxTouchPoints > 0 || Boolean(window.ManagedMediaSource),
       held: previous && old.held,
+      // Kept across a retry of the same request, until the first picture.
+      from: startAt ?? (old?.request === request ? old.from : null),
     };
+    startAt = null;
     current = state;
     if (previous && choice.audio !== undefined && choice.audio !== old.session.selectedAudio) {
       state.language = old.session.audio.find((item) => item.id === choice.audio)?.language;
@@ -1940,10 +1954,13 @@
       details(detailMovie, true);
     };
     dialog.addEventListener('close', stop);
+    dialog.addEventListener('close', () => dialog.classList.remove('to-shot'));
     dialog.onpointermove = dialog.onfocusin = dialog.onkeydown = wake;
     dialog.addEventListener('keydown', (event) => {
       if (videoFullscreen(current)) return;
       if (event.target.tagName === 'SELECT' || event.altKey || event.ctrlKey || event.metaKey) return;
+      // A note is being typed. Its letters and spaces are not player keys.
+      if (event.target.matches('input[type="text"], textarea')) return;
       if ((event.code === 'Space' && event.target.tagName !== 'BUTTON') || event.key === 'k') {
         event.preventDefault();
         if (!event.repeat) toggle();
@@ -2004,10 +2021,30 @@
     source.onchange = chooseSource;
   }
 
+  // Start a title at a moment saved in the shot notebook, through ordinary Play.
+  let startAt = null;
+  function playAt(movie, { season: s, episode: e, position }) {
+    if (dialog.open || !Number.isFinite(position)) return;
+    closeAlert();
+    leavePreparation(false);
+    const request = { id: movie.id, type: movie.type || 'movie', year: movie.year, ...automaticFilters };
+    if (request.type === 'series') Object.assign(request, { season: s, episode: e });
+    $('playerTitle').textContent = movie.title;
+    startAt = position;
+    dialog.classList.add('to-shot');
+    start(request);
+  }
   window.GosterPlayback = {
     init,
     details,
     play,
+    playAt,
+    // The moment on screen, while a title is really playing.
+    now() {
+      const session = current?.session;
+      if (!session?.session || !current.first || !dialog.open || !dialog.classList.contains('ready')) return null;
+      return { session: session.session, position: Math.min(video.currentTime, session.duration) };
+    },
     recent: () => [...recent.keys()],
     fraction: (id) => recent.get(id).position / recent.get(id).duration,
     caption(id) {

@@ -523,7 +523,7 @@
       var current = document.activeElement;
       if (!permitted(current) || current === document.body) { focus(firstControl()); return; }
       if (current.id === 'filmSearch' || current.id === 'storeSearch' || current.id === 'ruSearch') { openSearch(false, current); return; }
-      if (current.matches('#filmDialog textarea:not([readonly])')) { openSearch(false,current); return; }
+      if (current.matches('#filmDialog textarea:not([readonly]), #shotDialog textarea')) { openSearch(false,current); return; }
       if (current.tagName === 'SELECT') {
         if (globalThis.gmPadChoice?.(current)) return;
         var options = Array.from(current.options).filter(function (option) { return !option.disabled && !(option.parentElement.tagName === 'OPTGROUP' && option.parentElement.disabled); });
@@ -789,7 +789,7 @@
       if (!target) return;
       var editing = target.tagName === 'TEXTAREA';
       var dialog = topDialog();
-      if (dialog && dialog.id !== 'filmDialog' && dialog !== searchDialog) { say('Close this panel before searching.'); return; }
+      if (dialog && dialog.id !== 'filmDialog' && dialog !== searchDialog && !(editing && dialog.id === 'shotDialog')) { say('Close this panel before searching.'); return; }
       if (dialog && dialog.id === 'filmDialog' && !editing) dialog.close();
       if (!searchDialog) makeSearch();
       if (searchDialog.open) { focus(keyboardTyping ? $('tvSearchProxy') : searchDialog.querySelector('.tv-key')); return; }

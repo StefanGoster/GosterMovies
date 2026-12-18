@@ -252,7 +252,7 @@ test(
       (await fetch(h.origin + '/api/archive', { headers: { cookie, 'X-GosterMovies': '1' } })).status,
       401,
     );
-    const remote = (path) =>
+    const remote = (path, body = '{"action":"pair"}') =>
       new Promise((resolve, reject) => {
         const req = https.request(
           {
@@ -275,8 +275,11 @@ test(
           },
         );
         req.once('error', reject);
-        req.end('{"action":"pair"}');
+        req.end(body);
       });
     for (const path of ['devices', 'updates', 'sync-downloads']) assert.equal(await remote(path), 403);
+    // A phone or tablet can read the shot notebook. Copying it to a folder is the PC's alone.
+    assert.equal(await remote('shots', '{"action":"folder"}'), 200);
+    assert.equal(await remote('shots', '{"action":"export"}'), 422);
   },
 );
