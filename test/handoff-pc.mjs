@@ -9,6 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { startHost } from '../server/main.mjs';
 import { sample } from './seed.mjs';
+import { noPad } from './no-pad.mjs';
 
 const bytes = await sample({ duration: 35, tracks: ['eng'] });
 const directory = mkdtempSync(join(tmpdir(), 'gm-handoff-'));
@@ -29,6 +30,7 @@ async function device(touch) {
     viewport: touch ? { width: 390, height: 844 } : { width: 1540, height: 910 },
   });
   page.setDefaultTimeout(15000);
+  await noPad(page);
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());

@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { isIP } from 'node:net';
 import { rutorStreams } from './rutor.mjs';
+
+// How many configured feeds are asked for one title.
+const FEEDS = 12;
 import { movies } from './library.mjs';
 import ids from './ids.json' with { type: 'json' };
 
@@ -491,7 +494,7 @@ export async function trackerOptions(media, config = {}, signal, trace = () => {
   if (
     config.rutracker === false ||
     !Array.isArray(config.addons) ||
-    !config.addons.slice(0, 8).some((addon) => publicTorrentio.has(addon?.baseUrl)) ||
+    !config.addons.slice(0, FEEDS).some((addon) => publicTorrentio.has(addon?.baseUrl)) ||
     !/^tt\d{7,10}$/.test(media?.imdb) ||
     typeof media.title !== 'string' ||
     !Number.isInteger(media.year)
@@ -596,7 +599,7 @@ function commonsSource(media) {
 
 export async function discover(media, config = {}, signal, trace = () => {}, onBatch) {
   signal?.throwIfAborted();
-  const addons = Array.isArray(config.addons) ? config.addons.slice(0, 8) : [];
+  const addons = Array.isArray(config.addons) ? config.addons.slice(0, FEEDS) : [];
   const local = Array.isArray(config.sources) ? config.sources : [];
   const groups = [];
   const host = local.map((s, i) => candidate(media, s, config, null, i)).filter(Boolean);

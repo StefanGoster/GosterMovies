@@ -971,6 +971,85 @@ export function broker(
         (groups) => (found = groups.flat()),
       );
     };
+    const groupable = (row) =>
+      Boolean(row.infoHash) &&
+      (!stamp || row.key !== resume?.key) &&
+      !fixtures?.has(row.infoHash) &&
+      !chain.single &&
+      typeof EngineClass.prototype.openMany === 'function';
+    // Only compare the file lists of a few magnets in one engine.
+    const shortlist = (first, rest, room) => {
+      const found = [first];
+      for (const other of rest) {
+        if (found.length >= SHORTLIST || found.length >= room || !other.infoHash) break;
+        if ((first.quality === '720p') !== (other.quality === '720p')) break;
+        if (fixtures?.has(other.infoHash) || found.some((row) => row.infoHash === other.infoHash)) continue;
+        found.push(other);
+      }
+      return found;
+    };
+    // A matched slow starter can receive a longer first check on the next
+    // visit. Unknown sources still race within the short initial deadline.
+    const slowStarter = (row) => {
+      const observed = health.lookup(row, capabilities);
+      return (
+        !observed?.code &&
+        (observed?.selection?.metadataMs >= metadataMs || (observed?.sustained && observed.firstByteMs >= 9500))
+      );
+    };
+    // While one attempt races or waits for its first bytes, the next
+    // shortlist fetches its file lists in a second engine, so a failed
+    // attempt does not cost a new race. The losers of that race still send
+    // nothing. Only its winner is asked for one first block, so a silent
+    // release is known by the time the engine is needed.
+    const startStandby = (list, windowMs) => {
+      const controller = new AbortController();
+      const engine = new EngineClass({
+        gst: true,
+        trackers: config.trackers || [],
+        ...engineOptions,
+        localOnly: Boolean(fixtures),
+      });
+      const standby = { rows: list, windowMs, engine, controller, at: Date.now(), started: false };
+      standby.result = engine.openMany(
+        list.map((row) => ({ hash: row.infoHash })),
+        controller.signal,
+        () => {
+          standby.started = true;
+          standby.onReady?.();
+        },
+        (i, files) => selectFile(media, list[i], files),
+        windowMs,
+      );
+      standby.result
+        .then(async (result) => {
+          standby.outcome = result;
+          if (result.index === null || controller.signal.aborted || typeof engine.stream !== 'function') return;
+          const file = selectFile(media, list[result.index], result.files);
+          const { url, headers } = engine.stream(file.id);
+          standby.asked = Date.now();
+          const response = await fetch(url, {
+            headers: { ...headers, Range: 'bytes=0-65535' },
+            redirect: 'error',
+            signal: controller.signal,
+          });
+          await response.arrayBuffer();
+        })
+        .catch(() => {});
+      standby.drop = () => {
+        if (chain.standby === standby) chain.standby = null;
+        clearTimeout(standby.timer);
+        controller.abort();
+        return Promise.resolve()
+          .then(() => engine.stop())
+          .catch(() => {});
+      };
+      // It must never outlive the attempt it was started for by long.
+      standby.timer = setTimeout(standby.drop, windowMs + 45000);
+      standby.timer.unref?.();
+      chain.standby = standby;
+      health.trace(traceId, 'standby', { batch: list.length, metadataMs: windowMs });
+    };
     while (chain.used < chain.limit) {
       signal.throwIfAborted();
       if (Date.now() >= chain.until) break;
@@ -1120,37 +1199,44 @@ export function broker(
       const abort = () => s.controller.abort();
       const fastCheck = automatic && !reuse && pendingRows.length > 0;
       const reconnect = !preparing && !reuse && partial.has(c.key) && storage().reconnect(media, c);
-      const observed = health.lookup(c, capabilities);
-      // A matched slow starter can receive a longer first check on the next
-      // visit. Unknown sources still race within the short initial deadline.
-      const slowStart = !observed?.code && (
-        observed?.selection?.metadataMs >= metadataMs ||
-        (observed?.sustained && observed.firstByteMs >= 9500)
-      );
-      const deep = Boolean(c.infoHash && !custom && (delayed || patient || reconnect || slowStart));
+      const deep = Boolean(c.infoHash && !custom && (delayed || patient || reconnect || slowStarter(c)));
       s.deepCheck = deep;
       const metadataWindow = deep ? (preparing ? 45000 : 40000) : metadataMs;
-      // Only compare the file lists of a few magnets in one engine. Never
-      // interrupt a cached or exact resume opportunity for a faster alternate.
-      const batch = [c];
-      if (
-        fastCheck &&
-        !reconnect &&
-        c.infoHash &&
-        (!stamp || c.key !== resume?.key) &&
-        !fixtures?.has(c.infoHash) &&
-        !chain.single &&
-        typeof EngineClass.prototype.openMany === 'function'
-      ) {
-        for (const other of pendingRows) {
-          if (batch.length >= SHORTLIST || batch.length >= chain.limit - chain.used + 1 || !other.infoHash)
-            break;
-          if ((c.quality === '720p') !== (other.quality === '720p')) break;
-          if (fixtures?.has(other.infoHash) || batch.some((row) => row.infoHash === other.infoHash)) continue;
-          batch.push(other);
-        }
+      // Never interrupt a cached or exact resume opportunity for a faster alternate.
+      const race = fastCheck && !reconnect && groupable(c);
+      let batch = race ? shortlist(c, pendingRows, chain.limit - chain.used + 1) : [c];
+      // This shortlist may already be racing in the standby engine. Take it
+      // over only for exactly these releases and this deadline.
+      let adopted = null;
+      if (chain.standby) {
+        const { rows: racing, windowMs: raced } = chain.standby;
+        const same = racing
+          .slice(1)
+          .map((row) => pendingRows.find((other) => other.infoHash === row.infoHash));
+        if (race && racing[0].infoHash === c.infoHash && raced === metadataWindow && same.every(Boolean)) {
+          adopted = chain.standby;
+          chain.standby = null;
+          clearTimeout(adopted.timer);
+          // From here this attempt owns the engine and stops it like its own.
+          s.engine = adopted.engine;
+          batch = [c, ...same];
+        } else chain.standby.drop();
       }
       const grouped = batch.length > 1;
+      // `queue` is what the next attempt would start from, `room` how many tries it may use.
+      const standbyNext = (queue, room) => {
+        if (config.playback?.standby === false) return;
+        // A background preparation is in no hurry and keeps to one engine.
+        if (!fastCheck || patient || reconnect || tryingPin || chain.checkOnly || chain.engineUnavailable || c.cacheId)
+          return;
+        const [first, ...others] = queue;
+        if (!first || !groupable(first) || partial.has(first.key) || room < 2 || chain.until - Date.now() < 15000)
+          return;
+        const next = shortlist(first, others, room);
+        if (next.length < 2) return;
+        const longer = !custom && (delayed || slowStarter(first));
+        startStandby(next, longer ? (preparing ? 45000 : 40000) : metadataMs);
+      };
       const windowMs = grouped || fastCheck || deep ? metadataWindow : 30000;
       s.stage = (name) => {
         clearTimeout(stageTimer);
@@ -1164,10 +1250,14 @@ export function broker(
         if (grouped && name === 'metadata') activity.stage = 'Checking ' + batch.length + ' file lists';
         if (deep && name === 'metadata') activity.stage = 'Giving slower sources time to connect';
         if (fastCheck && !deep && name === 'delivery' && c.infoHash)
-          stageTimer = setTimeout(() => {
-            const state = s.cache?.status();
-            if (state && !state.networkBytes && !state.bytes) abort();
-          }, 9500);
+          stageTimer = setTimeout(
+            () => {
+              const state = s.cache?.status();
+              if (state && !state.networkBytes && !state.bytes) abort();
+            },
+            // A standby winner has already been asked for its first block.
+            Math.max(2500, 9500 - (adopted?.asked ? Date.now() - adopted.asked : 0)),
+          );
       };
       const allowance = deep ? 100000 : req.key ? Math.max(35000, timeoutMs) : timeoutMs;
       const ms = Math.min(allowance, chain.until - Date.now());
@@ -1210,12 +1300,14 @@ export function broker(
             };
           if (c.infoHash) {
             s.stage('engine');
-            s.engine = new EngineClass({
-              gst: true,
-              trackers: config.trackers || [],
-              ...engineOptions,
-              localOnly: Boolean(fixtures),
-            });
+            s.engine =
+              adopted?.engine ??
+              new EngineClass({
+                gst: true,
+                trackers: config.trackers || [],
+                ...engineOptions,
+                localOnly: Boolean(fixtures),
+              });
             const ready = () => {
               trace(s, 'engine-ready', s.engine.startup);
               s.stage('metadata');
@@ -1246,13 +1338,33 @@ export function broker(
               });
               source = { connect: () => live };
             } else if (grouped) {
-              const result = await s.engine.openMany(
-                batch.map((row) => ({ hash: row.infoHash })),
-                s.signal,
-                ready,
-                (i, list) => selectFile(media, batch[i], list),
-                metadataWindow,
-              );
+              let racing;
+              if (adopted) {
+                // This race began in the standby engine during the last attempt.
+                const end = () => adopted.controller.abort();
+                s.signal.addEventListener('abort', end, { once: true });
+                if (s.signal.aborted) end();
+                trace(s, 'adopted', { batch: batch.length, elapsedMs: Date.now() - adopted.at });
+                if (adopted.started) ready();
+                else adopted.onReady = ready;
+                racing = adopted.result;
+              } else
+                racing = s.engine.openMany(
+                  batch.map((row) => ({ hash: row.infoHash })),
+                  s.signal,
+                  ready,
+                  (i, list) => selectFile(media, batch[i], list),
+                  metadataWindow,
+                );
+              // Assume every release of this race uses up one try. A race
+              // already won with others still pending gets its standby below.
+              const known = adopted?.outcome;
+              if (!known || known.index === null || !known.pending.length)
+                standbyNext(
+                  pendingRows.filter((row) => !batch.includes(row)),
+                  chain.limit - chain.used - batch.length + 1,
+                );
+              const result = await racing;
               signal.throwIfAborted();
               s.signal.throwIfAborted();
               trace(s, 'shortlist', {
@@ -1315,16 +1427,27 @@ export function broker(
                 indexer: c.indexer,
                 hint: c.quality,
               });
+              if (result.index !== null && result.pending.length) {
+                // The releases that lost this race stay next in line, ahead
+                // of what the standby engine was given. Race them there now,
+                // while the winner is tried.
+                chain.standby?.drop();
+                standbyNext(remaining, chain.limit - chain.used);
+              }
               if (result.index === null)
                 throw fault(result.rejected[0].code, { matches: result.rejected[0].matches });
               files = result.files;
-            } else
-              files = await s.engine.open(
+            } else {
+              const opening = s.engine.open(
                 { hash: c.infoHash, torrent: fixtures?.get(c.infoHash) },
                 s.signal,
                 ready,
                 windowMs,
               );
+              opening.catch(() => {});
+              standbyNext(pendingRows, chain.limit - chain.used);
+              files = await opening;
+            }
             if (!reconnect) {
               const elapsed = Date.now() - stageStart;
               s.stage('file');
@@ -1878,7 +2001,10 @@ export function broker(
         const deadline = AbortSignal.timeout(Math.max(1, chain.until - Date.now()));
         const linked = AbortSignal.any([signal, controller.signal, deadline]);
         try {
-          task.done = open(media, body, linked, preparing, chain);
+          task.done = open(media, body, linked, preparing, chain).finally(() => {
+            // The search is over either way. Its standby race has no further use.
+            chain.standby?.drop();
+          });
           const result = await task.done;
           return result;
         } catch (error) {

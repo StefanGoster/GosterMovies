@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
+import { noPad } from './no-pad.mjs';
 import { startHost } from '../server/main.mjs';
 import { sample } from './seed.mjs';
 
@@ -34,6 +35,7 @@ async function openDevice(touch = false) {
     viewport: touch ? { width: 390, height: 844 } : { width: 1540, height: 910 },
     hasTouch: touch, isMobile: touch,
   });
+  await noPad(page);
   page.setDefaultTimeout(15000);
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/*', (route) => {
