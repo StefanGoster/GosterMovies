@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 const require = createRequire(import.meta.url);
 const stock = require('../dist/store-stock.js');
@@ -34,15 +35,26 @@ test('the plan files every film once by genre, A to Z, with recent films on the 
   assert.equal(stock.plan(stock.movies, [stock.movies[5]]).staff[0], stock.movies[5]);
 });
 
-test('a long shelf holds extra copies side by side and a short one keeps the whole alphabet', () => {
-  const films = stock.movies.slice(0, 10);
-  const row = stock.fill(films, 24);
-  assert.equal(row.length, 24);
-  assert.deepEqual(row.filter((movie, i) => movie !== row[i - 1]), films);
+// The public catalog stands on the same shelves.
+const sandbox = { window: {} };
+runInNewContext(readFileSync(new URL('../dist/data.js', import.meta.url), 'utf8') + '\n;window.films = window.FILM_CATALOG?.movies;', sandbox);
+const shop = [...stock.movies, ...sandbox.window.films.filter((movie) => inEra(movie, 'all') && !stock.movies.some((other) => other.title === movie.title && other.year === movie.year))];
+
+test('no film stands twice on a shelf, and every shelf is full', () => {
+  // How many cases each run of shelves holds; the new wall also feeds its middle.
+  const places = { new: 144, nineties: 108, thousands: 108, staff: 96, ...Object.fromEntries(GENRES.map((name) => [name, 96])) };
+  for (const films of [shop, stock.movies.slice(0, 300)]) {
+    const floor = stock.plan(films, films.slice(0, 5));
+    for (const [name, size] of Object.entries(places)) {
+      const row = stock.fill(floor[name], size);
+      assert.equal(new Set(row).size, row.length, name);
+      assert.equal(new Set(row.map((movie) => movie.title.toLowerCase() + movie.year)).size, row.length, name);
+      if (films === shop) assert.equal(row.length, size, name + ' is full');
+    }
+  }
   const thinned = stock.fill(stock.movies, 20);
-  assert.equal(thinned.length, 20);
   assert.equal(new Set(thinned).size, 20);
-  assert.deepEqual(stock.fill([films[0]], 3), [films[0], films[0], films[0]]);
+  assert.equal(stock.fill(stock.movies.slice(0, 3), 9).length, 3);
   assert.equal(stock.fill([], 5).length, 0);
 });
 

@@ -100,7 +100,7 @@
 
     let destroyed = false;
     let clerk;
-    let active = true;
+    let active = true, arrived = false;
     let contextAvailable = true;
     let compiled = false;
     let inViewport = true;
@@ -519,14 +519,25 @@
       shape.closePath();
       const geometry = own(new THREE.ShapeGeometry(shape, 8));
       const map = texture(1536, 384, (ctx, cw, ch) => {
-        ctx.fillStyle = '#ffd346'; ctx.fillRect(0, 0, cw, ch);
-        ctx.fillStyle = '#123d7c'; ctx.fillRect(cw * 0.035, ch * 0.095, cw * 0.93, ch * 0.81);
-        ctx.strokeStyle = '#ffd346'; ctx.lineWidth = 4;
-        ctx.strokeRect(cw * 0.052, ch * 0.15, cw * 0.896, ch * 0.70);
+        // The border follows the notched ends, so it never breaks off there.
+        // Widths are in wall units, or the stretched sign would thicken them.
+        const tall = cw * h / w, outline = () => {
+          ctx.beginPath();
+          ctx.moveTo(0, tall); ctx.lineTo(cw, tall); ctx.lineTo(cw, tall * 0.7);
+          ctx.quadraticCurveTo(cw * 0.85, tall * 0.5, cw, tall * 0.3);
+          ctx.lineTo(cw, 0); ctx.lineTo(0, 0); ctx.lineTo(0, tall * 0.3);
+          ctx.quadraticCurveTo(cw * 0.15, tall * 0.5, 0, tall * 0.7); ctx.closePath();
+        };
+        ctx.fillStyle = '#123d7c'; ctx.fillRect(0, 0, cw, ch);
+        ctx.save(); ctx.scale(1, ch / tall); ctx.lineJoin = 'miter';
+        for (const [color, width] of [['#ffd346', 78], ['#123d7c', 60], ['#ffd346', 52]]) {
+          outline(); ctx.strokeStyle = color; ctx.lineWidth = width * Math.min(1, tall / 290); ctx.stroke();
+        }
+        ctx.restore();
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillStyle = '#ffdc4d';
         ctx.font = '900 160px Arial, sans-serif';
-        ctx.fillText('GOSTBUSTERS', cw / 2, ch * 0.43, cw * 0.79);
+        ctx.fillText('GOSTBUSTERS', cw / 2, ch * 0.43, cw * 0.74);
         ctx.font = '700 43px Arial, sans-serif';
         ctx.fillText('V I D E O   C L U B', cw / 2, ch * 0.735, cw * 0.59);
       });
@@ -539,6 +550,13 @@
       mesh.rotation.y = ry;
       mesh.scale.set(w, h, 1);
       scene.add(mesh);
+      // A real board behind the print: its thickness catches light and shadow.
+      const board = new THREE.Mesh(own(new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 8 })), material('#d9a81f', { roughness: 0.5 }));
+      board.position.set(x - Math.sin(ry) * 0.042, y, z - Math.cos(ry) * 0.042);
+      board.rotation.y = ry;
+      board.scale.set(w, h, 1);
+      board.castShadow = board.receiveShadow = true;
+      scene.add(board);
     }
 
     // A place on a shelf: which run it belongs to, and its turn from A to Z.
@@ -838,10 +856,10 @@
       sheet(2.66, 0.008, 3.49, 1.04, 1.66, shadowMaterial, 0, -Math.PI / 2);
       box(2.76, 0.575, 3.49, 0.44, 1.15, 0.84, navy, 0, true);
       const snacks = [
-        ['POPS!', '#d23f33'],
-        ['TWISTS', '#872d51'],
-        ['CRUNCH', '#e2a72a'],
-        ['MINTS', '#009590'],
+        ['SKITTLES', '#c8202c'],
+        ['TWIZZLERS', '#8f1d2c'],
+        ['M&M’S', '#5a3420'],
+        ['JUNIOR MINTS', '#0c7a56'],
       ];
       const wrappers = snacks.map(([name, color]) =>
         basic(
@@ -1284,18 +1302,14 @@
       const across = sharp ? 12 : 6, atlasWidth = cellW * across;
       const smallW = sharp ? 144 : cellW / 3, smallH = smallW * 1.5, columns = atlasWidth / smallW;
       const large = BANK + FRAMES, largeH = Math.ceil(large / across) * cellH;
-      const most = Math.max(1, Math.min(sharp ? 32 : 28, Math.floor((limit - largeH) / smallH))) * columns;
+      const most = Math.max(1, Math.min(sharp ? 42 : 48, Math.floor((limit - largeH) / smallH))) * columns;
       const at = (i) => i < large
         ? [(i % across) * cellW, Math.floor(i / across) * cellH, cellW, cellH]
         : [((i - large) % columns) * smallW, largeH + Math.floor((i - large) / columns) * smallH, smallW, smallH];
 
       // Smaller graphics memory carries fewer titles, spread over all shelves.
       const everything = Object.values(around).flat(), allowed = new Set();
-      const lists = Object.entries(around).filter(([zone, list]) => zone !== 'posters' && list.length).map(([, list]) => list);
-      for (let i = 0; i < MAX_CASES * 4 && allowed.size < most; i++) {
-        for (const list of lists) if (i < list.length && allowed.size < most) allowed.add(keyOf(list[(i * 7919) % list.length]));
-      }
-      const fill = window.GosterStoreStock?.fill || ((list, places) => Array.from({ length: list.length ? places : 0 }, (_, i) => list[i % list.length]));
+      const fill = window.GosterStoreStock?.fill || ((list, places) => list.slice(0, places));
       const zones = new Map();
       for (const slot of slots) {
         slot.movie = null;
@@ -1303,12 +1317,29 @@
         if (!zones.has(slot.zone)) zones.set(slot.zone, []);
         zones.get(slot.zone).push(slot);
       }
+      // The new-release wall keeps spares for films that stand in its middle.
+      const needs = (zone) => (zones.get(zone)?.length || 0) + (zone === 'new' ? BANK : 0);
+      const lists = Object.entries(around).filter(([zone, list]) => zone !== 'posters' && list.length)
+        .map(([zone, list]) => list.length > needs(zone) ? fill(list, needs(zone)) : list);
+      for (let i = 0; i < MAX_CASES * 4 && allowed.size < most; i++) {
+        for (const list of lists) if (i < list.length && allowed.size < most) allowed.add(keyOf(list[(i * 7919) % list.length]));
+      }
       const index = new Map();
+      let wall = null;
+      const cellFor = (movie) => {
+        const key = keyOf(movie);
+        if (!index.has(key)) {
+          index.set(key, cells.length);
+          cells.push({ movie, url: poster(movie), rect: at(cells.length), loaded: false });
+        }
+        return index.get(key);
+      };
       cells = Array.from({ length: large }, (_, i) => ({ movie: null, url: '', rect: at(i), loaded: false }));
       for (const [zone, places] of zones) {
         const framed = zone === 'posters';
         let list = around[zone]?.length ? around[zone] : everything;
         if (!framed) list = list.filter((movie) => allowed.has(keyOf(movie)));
+        if (zone === 'new') { wall = { places, list }; list.forEach(cellFor); }
         places.sort((a, b) => a.order - b.order);
         const row = fill(list, places.length);
         places.forEach((slot, i) => {
@@ -1320,12 +1351,7 @@
             Object.assign(cells[slot.cell], { movie, url: poster(movie) });
             return;
           }
-          const key = keyOf(movie);
-          if (!index.has(key)) {
-            index.set(key, cells.length);
-            cells.push({ movie, url: poster(movie), rect: at(cells.length), loaded: false });
-          }
-          slot.cell = index.get(key);
+          slot.cell = cellFor(movie);
         });
       }
       for (const slot of bankSlots) slot.cell = slot.focusIndex;
@@ -1343,20 +1369,24 @@
       }, true);
 
       placements = slots.filter((slot) => slot.focusIndex !== null || slot.movie);
+      if (wall) wall.places = wall.places.filter((slot) => slot.movie);
       const count = placements.length;
       const bodies = own(new THREE.InstancedMesh(tray, caseBodyMaterial, count), true);
       // Plain rental boxes wait behind each cover, as they did on the shelf.
       const copies = own(new THREE.InstancedMesh(cube, rentalMaterial, count), true);
       const plastics = ['#e9e6da', '#1c4c9c', '#e9e6da', '#23262b', '#d8d4c5'].map((color) => new THREE.Color(color));
       const positions = new Float32Array(count * 12), normals = new Float32Array(count * 12), uv = new Float32Array(count * 8), indices = [];
-      placements.forEach((slot, i) => {
-        slot.placement = i;
-        const sin = Math.sin(slot.ry), cos = Math.cos(slot.ry);
+      const print = (slot) => {
         const [cx, cy, cw, ch] = cells[slot.cell].rect;
         const u0 = (cx + 2) / atlasWidth, u1 = (cx + cw - 2) / atlasWidth;
         const v0 = 1 - (cy + ch - 2) / atlasHeight, v1 = 1 - (cy + 2) / atlasHeight;
+        uv.set([u0, v0, u1, v0, u1, v1, u0, v1], slot.placement * 8);
+      };
+      placements.forEach((slot, i) => {
+        slot.placement = i;
+        const sin = Math.sin(slot.ry), cos = Math.cos(slot.ry);
         for (let k = 0; k < 4; k++) normals.set([sin, 0, cos], i * 12 + k * 3);
-        uv.set([u0, v0, u1, v0, u1, v1, u0, v1], i * 8);
+        print(slot);
         indices.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
         copies.setColorAt(i, plastics[(slot.order * 7 + i) % plastics.length]);
       });
@@ -1418,6 +1448,18 @@
         pendingCells.push(cell.rect);
       };
       turnCover.done = () => {
+        // A film in the middle of the wall does not stand beside itself as well.
+        if (wall) {
+          const name = (movie) => String(movie.title).toLowerCase() + movie.year;
+          const middle = new Set(bankSlots.filter((slot) => slot.movie).map((slot) => name(slot.movie)));
+          const rest = wall.list.filter((movie) => !middle.has(name(movie)));
+          const row = fill(rest, wall.places.length);
+          wall.places.forEach((slot, i) => {
+            if (row[i]) { slot.movie = row[i]; slot.cell = cellFor(row[i]); print(slot); }
+            put(slot, Boolean(row[i]));
+          });
+          geometry.getAttribute('uv').needsUpdate = true;
+        }
         for (const mesh of [copies, bodies]) mesh.instanceMatrix.needsUpdate = true;
         geometry.getAttribute('position').needsUpdate = true;
         // Covers of the shelf that just left no longer need to load.
@@ -1626,6 +1668,16 @@
     function lockPointer() {
       if (coarsePointer.matches || walk.source === 'pad' || !canvas.requestPointerLock) return;
       try { canvas.requestPointerLock()?.catch?.(() => {}); } catch (_) { /* Dragging still turns the view. */ }
+    }
+
+    // Coming into the store means walking in, unless somebody is already typing
+    // or reading a card.
+    function arrive() {
+      if (arrived || !compiled) return;
+      arrived = true;
+      if (document.querySelector('dialog[open]') || document.activeElement?.matches('input,textarea,select')) return;
+      explore.focus({ preventScroll: true });
+      enterWalk(false);
     }
 
     function enterWalk(pointerUsed) {
@@ -2145,10 +2197,11 @@
         active = Boolean(value);
         sound?.set(active);
         if (!active) {
+          arrived = false;
           leaveWalk();
           finishTransition(); unhighlight();
           cancelAnimationFrame(frame); frame = 0;
-        } else { loadClerk(); resize(); pumpImages(revision); invalidate(); }
+        } else { loadClerk(); resize(); pumpImages(revision); invalidate(); arrive(); }
       },
       destroy,
     };

@@ -1,6 +1,7 @@
 /* The small things that date the shop: a drinks cooler, an arcade cabinet,
    a trolley of returned tapes, cards on the shelf edges, cardboard hanging
-   from the ceiling and paper taped to the glass. All names are invented. */
+   from the ceiling and paper taped to the glass. Brand names are lettered in
+   plain type, without anybody's logo. */
 (() => {
   'use strict';
 
@@ -14,7 +15,7 @@
       const light = ctx.createLinearGradient(0, 0, w, 0);
       light.addColorStop(0, '#f4faff'); light.addColorStop(0.5, '#b9c9d4'); light.addColorStop(1, '#f4faff');
       ctx.fillStyle = light; ctx.fillRect(0, 0, w, h);
-      const kinds = [['#c8261f', '#f7f1e2', 'FIZZ'], ['#1c4fa8', '#f1c22c', 'BLUE'], ['#2f8f46', '#f6f3d8', 'LIME'], ['#e0701a', '#fff3c8', 'ORNGE'], ['#5b2a74', '#f3d7ff', 'GRAPE'], ['#e9e6da', '#3a78b8', 'WATER']];
+      const kinds = [['#c8141c', '#f9f5ee', 'Coca-Cola'], ['#1c4fa8', '#f4f4f4', 'PEPSI'], ['#1f8f4a', '#f6f3d8', 'Sprite'], ['#e8701a', '#16407f', 'FANTA'], ['#6d1a24', '#f6e9e0', 'Dr Pepper'], ['#b7dc2f', '#c4261c', 'Mtn Dew'], ['#dfeaf2', '#b3261e', 'EVIAN']];
       for (let row = 0; row < 5; row++) {
         const floor = h * (0.19 + row * 0.2), tall = h * 0.158;
         ctx.fillStyle = '#4b565e'; ctx.fillRect(0, floor, w, h * 0.011);
@@ -78,8 +79,8 @@
     for (const y of [0.2, 1.76]) box(cx + 0.35, y, cz, 0.035, 0.045, 0.685, steel);
     box(cx + 0.385, 1.0, cz + 0.28, 0.03, 0.42, 0.026, black);
     sheet(cx + 0.334, 1.885, cz, 0.68, 0.19, lit(texture(512, 144, (ctx, w, h) => {
-      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#3f9be0'); g.addColorStop(1, '#0f3f86'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-      centred(ctx, 'ICE COLD', w / 2, h * 0.54, 'italic 900 100px Arial', '#f7fbff', w * 0.9);
+      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#e0242b'); g.addColorStop(1, '#a50f16'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      centred(ctx, 'Coca-Cola', w / 2, h * 0.54, 'italic 700 104px Georgia', '#fbf7f2', w * 0.9);
     }), 1.2), Math.PI / 2);
     for (let i = 0; i < 6; i++) box(cx + 0.332, 0.135, cz - 0.25 + i * 0.1, 0.008, 0.05, 0.06, black);
 
@@ -89,7 +90,7 @@
     const art = texture(256, 512, (ctx, w, h) => {
       ctx.fillStyle = '#16182e'; ctx.fillRect(0, 0, w, h);
       ['#e2452f', '#f0a42a', '#f2d74a', '#39a6a0'].forEach((color, i) => { ctx.strokeStyle = color; ctx.lineWidth = 17; ctx.beginPath(); ctx.moveTo(-20, h * 0.62 + i * 25); ctx.bezierCurveTo(w * 0.5, h * 0.6 + i * 25, w * 0.35, h * 0.2 + i * 25, w + 20, h * 0.08 + i * 25); ctx.stroke(); });
-      ctx.save(); ctx.translate(w * 0.42, h * 0.8); ctx.rotate(-0.12); centred(ctx, 'MOTH', 0, 0, 'italic 900 64px Arial', '#f7eed2'); centred(ctx, 'ATTACK', 0, 52, 'italic 900 44px Arial', '#f0a42a'); ctx.restore();
+      ctx.save(); ctx.translate(w * 0.42, h * 0.8); ctx.rotate(-0.12); centred(ctx, 'GALAGA', 0, 0, 'italic 900 54px Arial', '#f7eed2', 190); centred(ctx, 'MIDWAY', 0, 46, '900 26px Arial', '#f0a42a'); ctx.restore();
     });
     art.wrapS = art.wrapT = THREE.RepeatWrapping; art.repeat.set(1.15, 0.525);
     const cabinet = own(new THREE.ExtrudeGeometry(profile, { depth: 0.62, bevelEnabled: false }));
@@ -104,8 +105,8 @@
     turnX(sheet(ax, 1.287, az - 0.534, 0.5, 0.4, lit(texture(448, 384, game(random)), 1.25), Math.PI), -0.25);
     sheet(ax, 1.78, az - 0.664, 0.56, 0.19, lit(texture(512, 176, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2a1c5e'); g.addColorStop(1, '#c23a2c'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-      ctx.lineWidth = 12; ctx.strokeStyle = '#1b1030'; ctx.font = 'italic 900 88px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.strokeText('MOTH ATTACK', w / 2, h * 0.54, w * 0.92);
-      centred(ctx, 'MOTH ATTACK', w / 2, h * 0.54, 'italic 900 88px Arial', '#ffd94a', w * 0.92);
+      ctx.lineWidth = 12; ctx.strokeStyle = '#1b1030'; ctx.font = 'italic 900 88px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.strokeText('GALAGA', w / 2, h * 0.54, w * 0.92);
+      centred(ctx, 'GALAGA', w / 2, h * 0.54, 'italic 900 88px Arial', '#ffd94a', w * 0.92);
     }), 1.4), Math.PI);
     box(ax - 0.14, 1.07, az - 0.7, 0.018, 0.11, 0.018, steel); box(ax - 0.14, 1.135, az - 0.7, 0.045, 0.045, 0.045, red);
     for (const [dx, color] of [[0.05, red], [0.13, yellow], [0.21, blue]]) box(ax + dx, 1.032, az - 0.7, 0.038, 0.03, 0.038, color);

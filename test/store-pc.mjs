@@ -30,9 +30,14 @@ async function open(options = {}, graphics = true) {
   await page.waitForFunction(() => window.gmSynced);
   return page;
 }
-async function enter(page) {
+// The store opens in walking mode. Most checks start from the buttons instead.
+async function enter(page, walking = false) {
   await page.locator('[data-shelf=store]').first().evaluate((el) => el.click());
   await page.waitForSelector('.store-scene-stage.is-three-ready');
+  await page.waitForSelector('.store-scene.is-walking');
+  if (walking) return;
+  await page.evaluate(() => document.querySelector('.store-walk-stop').click());
+  await page.waitForFunction(() => !document.querySelector('.store-scene.is-walking'));
 }
 // Real audio contexts, kept where the checks can read them.
 const hear = (page) => page.addInitScript(() => {

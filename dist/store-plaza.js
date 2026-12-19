@@ -1,6 +1,7 @@
 /* The lot outside GOSTBUSTERS: a wet evening in a small Pacific Northwest
    town. Cedar shingles, timber posts and river rock, an espresso hut, a fuel
-   stop, firs and a snow-covered volcano. All names here are invented.
+   stop, firs and a snow-covered volcano. Brands of the time are lettered in
+   plain type and their usual colours, without anybody's logo.
    Everything is drawn from fixed seeds. A second, upside-down copy of the lot
    lies under the asphalt, which lets it through where it is wet. */
 (() => {
@@ -314,7 +315,7 @@
       } else if (kind === 'photo') {
         fill('#f5c21e', l, t, r - l, (b - t) * 0.16);
         ctx.fillStyle = '#b3261e'; ctx.font = '900 ' + h * 0.05 + 'px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('1 HOUR PRINTS', w / 2, t + (b - t) * 0.08, w * 0.5);
+        ctx.fillText('KODAK FILM', w / 2, t + (b - t) * 0.08, w * 0.5);
         for (let k = 0; k < 40; k++) fill(mix('#36566e', '#d9a66c', random()), l + ((r - l) * ((k % 10) + 0.14)) / 10, t + (b - t) * (0.22 + Math.floor(k / 10) * 0.12), (r - l) / 13, (b - t) * 0.09);
         fill('#d7d2c4', w * 0.24, h * 0.64, w * 0.52, h * 0.15); fill('#2e4a6b', w * 0.24, h * 0.76, w * 0.52, h * 0.05);
       } else {
@@ -468,12 +469,21 @@
     }
     const sign = (text, color, w = 1024, h = 160, style) => shown(texture(w, h, letters(text, color, style)), 1.25, { transparent: true, depthWrite: false });
 
-    // Sky all the way round the part that can be seen.
-    const dome = own(new THREE.CylinderGeometry(66, 66, 68, 72, 1, true, (-105 * Math.PI) / 180, (240 * Math.PI) / 180));
+    // Sky all the way round the part that can be seen. The side window looks
+    // back along the wall, so it carries on, mirrored, to behind the shop.
+    const dome = own(new THREE.CylinderGeometry(66, 66, 68, 72, 1, true, (-105 * Math.PI) / 180, (295 * Math.PI) / 180));
     const heaven = texture(light ? 2048 : 4096, light ? 512 : 1024, sky);
     // The last row of cloud carries on overhead.
-    heaven.repeat.y = 1.7;
+    heaven.wrapS = THREE.MirroredRepeatWrapping;
+    heaven.repeat.set(295 / 240, 1.7);
     const air = shown(heaven, 0.92, { side: THREE.BackSide, fog: false });
+    // Overhead the last row of cloud draws together, for anybody at the glass looking up.
+    const lid = own(new THREE.CylinderGeometry(0.05, 66, 26, 72, 1, true, (-105 * Math.PI) / 180, (295 * Math.PI) / 180));
+    const row = lid.getAttribute('uv');
+    for (let i = 0; i < row.count; i++) row.setY(i, 1);
+    const over = new THREE.Mesh(lid, air);
+    over.position.y = 76.9;
+    scene.add(over);
     for (const flip of mirrored ? [1, -1] : [1]) {
       const mesh = new THREE.Mesh(dome, air);
       mesh.position.y = flip > 0 ? 30 : 2 * GROUND - 30;
@@ -520,9 +530,9 @@
           #include <colorspace_fragment>
         }`,
     }));
-    const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(120, 80)), ground);
+    const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(130, 140)), ground);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(14, GROUND, 26);
+    floor.position.set(10, GROUND, -2);
     floor.renderOrder = -1;
     scene.add(floor);
 
@@ -538,7 +548,7 @@
     for (const x of [-1.6, 1.6]) { both(x, 0.42, 9.7, 0.15, 0.96, 0.15, yellow); box(x, 0.7, 9.7, 0.16, 0.09, 0.16, dark); }
 
     // Beside the doors: newspaper boxes and a bin.
-    [['#2a568c', 'THE RIVER DAILY'], ['#a8332a', 'FREE AUTO FINDER'], ['#d9a52a', 'VALLEY WEEKLY']].forEach(([color, text], i) => {
+    [['#2a568c', 'THE SEATTLE TIMES'], ['#a8332a', 'AUTO TRADER'], ['#d9a52a', 'SEATTLE WEEKLY']].forEach(([color, text], i) => {
       const x = -6.7 + i * 0.56;
       box(x, 0.24, 9.2, 0.08, 0.5, 0.08, dark); box(x, 0.8, 9.2, 0.46, 0.62, 0.4, solid(color, 0.45));
       quad([[x + 0.2, 0.55, 8.99], [x - 0.2, 0.55, 8.99], [x - 0.2, 1.05, 8.99], [x + 0.2, 1.05, 8.99]], whole, shown(texture(192, 240, (ctx, w, h) => {
@@ -551,8 +561,8 @@
 
     // --- The strip across the lot ---
     const strip = frame(3, 27.4, Math.PI), units = [
-      ['PINE STREET PIZZA', '#ffb03a', 'food', '#c9a26a'], ['CEDAR TERIYAKI', '#ff5a3c', 'food', '#b9b08c'], ['SOUND RECORDS & CDS', '#58d7ff', 'records', '#8c8aa0'],
-      ['COIN LAUNDRY', '#fff2d0', 'laundry', '#c8d2c8'], ['1 HOUR PHOTO', '#ffd23a', 'photo', '#cfc9b6'], ['TIMBER HARDWARE', '#8dff9a', 'goods', '#b79f7a'],
+      ['PIZZA HUT', '#ff4a38', 'food', '#c9a26a'], ['TACO TIME', '#ffb03a', 'food', '#b9b08c'], ['TOWER RECORDS', '#ffd21f', 'records', '#8c8aa0'],
+      ['MAYTAG LAUNDRY', '#7fb4ff', 'laundry', '#c8d2c8'], ['KODAK 1 HOUR PHOTO', '#ffc21a', 'photo', '#cfc9b6'], ['ACE HARDWARE', '#ff5048', 'goods', '#b79f7a'],
     ];
     const wide = 6.3, reach = (units.length * wide) / 2;
     strip.box(0, 2.1, -3.1, reach * 2, 4.4, 5.9, dark);
@@ -593,8 +603,8 @@
     const vend = -reach + 2.4 * wide;
     strip.box(vend, 1.0, 0.45, 0.95, 1.8, 0.7, blue);
     strip.wall(vend - 0.42, 0.2, vend + 0.42, 1.82, 0.82, shown(texture(192, 368, (ctx, w, h) => {
-      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#f2f6ff'); g.addColorStop(1, '#7fb4f0'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-      ctx.save(); ctx.translate(w * 0.4, h * 0.5); ctx.rotate(-1.3); ctx.fillStyle = '#c4281f'; ctx.font = 'italic 900 74px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('COLD POP', 0, 0, h * 0.86); ctx.restore();
+      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2f6fd0'); g.addColorStop(1, '#0d2f78'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.save(); ctx.translate(w * 0.4, h * 0.5); ctx.rotate(-1.3); ctx.fillStyle = '#f6f8fc'; ctx.font = 'italic 900 92px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('PEPSI', 0, 0, h * 0.86); ctx.restore();
       ctx.fillStyle = '#28323f'; ctx.fillRect(w * 0.76, h * 0.2, w * 0.17, h * 0.42); ctx.fillStyle = '#e8eef5'; for (let k = 0; k < 7; k++) ctx.fillRect(w * 0.79, h * (0.22 + k * 0.056), w * 0.11, h * 0.034);
     }), 1.15));
     for (const u of [-4.7, 8.2]) {
@@ -621,7 +631,7 @@
       ctx.fillStyle = '#3a2419'; ctx.beginPath(); ctx.arc(w * 0.76, h * 0.38, 29, Math.PI, 0); ctx.fill(); ctx.fillStyle = '#4b2e1c'; ctx.fillRect(0, h * 0.9, w, h * 0.1);
     }), 1.05));
     hut.box(0, 1.06, 1.2, 2.2, 0.06, 0.42, timber); hut.box(0, 2.24, 1.3, 2.4, 0.06, 0.6, green);
-    hut.box(0, 3.35, 1.0, 2.7, 0.62, 0.07, dark); hut.wall(-1.3, 3.08, 1.3, 3.62, 1.06, sign('ESPRESSO', '#ffcf70'));
+    hut.box(0, 3.35, 1.0, 2.7, 0.62, 0.07, dark); hut.wall(-1.3, 3.08, 1.3, 3.62, 1.06, sign('STARBUCKS COFFEE', '#5fe0a0'));
     hut.wall(0.98, 1.2, 1.4, 1.95, 1.03, shown(texture(128, 224, (ctx, w, h) => {
       ctx.fillStyle = '#1d2622'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#efe7d0'; ctx.font = '700 17px Arial';
       ['LATTE', 'MOCHA', 'DRIP', 'CHAI', 'COCOA', 'SCONES'].forEach((t, k) => { ctx.fillText(t, 10, 40 + k * 31, 62); ctx.fillText(['1.95', '2.25', '.95', '2.10', '1.25', '1.10'][k], 82, 40 + k * 31, 38); });
@@ -630,27 +640,27 @@
 
     // --- Fuel stop beyond the side window ---
     const fuel = frame(27.5, 3.5, -Math.PI / 2);
-    fuel.box(0, 4.75, 0, 11, 0.75, 7.4, white); fuel.box(0, 4.62, 0, 11.06, 0.16, 7.46, green); fuel.box(0, 4.98, 0, 11.06, 0.07, 7.46, yellow);
-    fuel.wall(-2.4, 4.5, 2.4, 5.08, 3.75, sign('EVERGREEN FUEL', '#f7fff2', 1024, 128, 'italic 900'));
+    fuel.box(0, 4.75, 0, 11, 0.75, 7.4, white); fuel.box(0, 4.62, 0, 11.06, 0.16, 7.46, red); fuel.box(0, 4.98, 0, 11.06, 0.12, 7.46, blue);
+    fuel.wall(-2.4, 4.5, 2.4, 5.08, 3.75, sign('CHEVRON', '#8fc0ff', 1024, 128, '900'));
     for (const u of [-3.6, 0, 3.6]) for (const d of [-2, 0, 2]) fuel.box(u, 4.355, d, 1.3, 0.04, 0.6, cool);
     for (const u of [-3.3, 3.3]) {
       fuel.box(u, 2.2, 0, 0.32, 4.6, 0.32, white); fuel.box(u, 0, 0, 3.4, 0.22, 1.3, curb);
       for (const e of [-1, 1]) {
-        fuel.box(u + e, 0.92, 0, 0.62, 1.65, 0.5, white); fuel.box(u + e, 1.6, 0, 0.65, 0.3, 0.53, green); fuel.box(u + e, 0.3, 0, 0.65, 0.4, 0.53, dark);
+        fuel.box(u + e, 0.92, 0, 0.62, 1.65, 0.5, white); fuel.box(u + e, 1.6, 0, 0.65, 0.3, 0.53, blue); fuel.box(u + e, 0.3, 0, 0.65, 0.4, 0.53, dark);
         fuel.wall(u + e - 0.22, 1.0, u + e + 0.22, 1.35, 0.262, shown(texture(96, 80, (ctx, w, h) => { ctx.fillStyle = '#19211c'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#f2b23a'; ctx.font = '700 26px monospace'; ctx.fillText('12.40', 8, 32); ctx.fillText(' 8.92', 8, 66); }), 1.1));
         fuel.box(u + e + 0.36, 0.95, 0.1, 0.07, 0.36, 0.1, dark);
       }
     }
-    fuel.box(0, 1.6, -7.8, 10, 3.4, 4, white); fuel.box(0, 3.2, -5.7, 10.1, 0.5, 0.3, green);
+    fuel.box(0, 1.6, -7.8, 10, 3.4, 4, white); fuel.box(0, 3.2, -5.7, 10.1, 0.5, 0.3, blue);
     fuel.wall(-4.4, 0.4, 4.4, 2.7, -5.78, shown(texture(768, 208, interior('goods', '#d9d6c4', 77)), 1));
     for (const u of [-4.4, -2.2, 0, 2.2, 4.4]) fuel.box(u, 1.55, -5.74, 0.08, 2.3, 0.1, metal);
-    fuel.wall(-1.6, 2.98, 1.6, 3.42, -5.53, sign('FOOD MART', '#fff6d8', 512, 80));
+    fuel.wall(-1.6, 2.98, 1.6, 3.42, -5.53, sign('EXTRA MILE', '#fff6d8', 512, 80));
     // Its price sign, at prices nobody has seen since.
     const price = frame(18.2, 8.7, -2.0);
     for (const u of [-0.85, 0.85]) price.box(u, 1.6, 0, 0.14, 3.4, 0.14, metal);
-    price.box(0, 4.0, 0, 2.1, 2.3, 0.3, green);
+    price.box(0, 4.0, 0, 2.1, 2.3, 0.3, blue);
     price.wall(-0.98, 2.9, 0.98, 5.1, 0.16, shown(texture(384, 432, (ctx, w, h) => {
-      ctx.fillStyle = '#17513a'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#f4f1e2'; ctx.textAlign = 'center'; ctx.font = 'italic 900 52px Arial'; ctx.fillText('EVERGREEN', w / 2, 66, w * 0.88);
+      ctx.fillStyle = '#123f86'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#c8232c'; ctx.fillRect(0, 82, w, 8); ctx.fillStyle = '#f4f1e2'; ctx.textAlign = 'center'; ctx.font = '900 58px Arial'; ctx.fillText('CHEVRON', w / 2, 66, w * 0.88);
       [['REGULAR', '1.19'], ['PLUS', '1.29'], ['SUPREME', '1.37']].forEach(([grade, cost], k) => {
         const y = 96 + k * 108;
         ctx.fillStyle = '#f4f1e2'; ctx.fillRect(18, y, w - 36, 94); ctx.fillStyle = '#1c2420'; ctx.textAlign = 'left';
@@ -671,7 +681,7 @@
       ctx.fillStyle = '#2b2019'; ctx.fillRect(0, 0, w, h);
       const row = (y, tall, back, ink, text, style) => { ctx.fillStyle = back; ctx.fillRect(12, y, w - 24, tall); ctx.fillStyle = ink; ctx.font = style; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, w / 2, y + tall / 2 + 2, w - 56); };
       row(12, 78, '#e9dfc4', '#2f4a39', 'CEDAR RIVER PLAZA', '900 44px Georgia'); row(102, 116, '#174a96', '#ffd23e', 'GOSTBUSTERS', 'italic 900 68px Arial');
-      [['PINE STREET PIZZA', '#b5381f'], ['CEDAR TERIYAKI', '#23262b'], ['SOUND RECORDS', '#1f5f7c'], ['COIN LAUNDRY', '#2d6a4d'], ['TIMBER HARDWARE', '#6b4a2a']].forEach(([t, c], k) => row(230 + k * 59, 51, '#f1ead6', c, t, '900 33px Arial'));
+      [['PIZZA HUT', '#c22a1c'], ['TACO TIME', '#2d6a4d'], ['TOWER RECORDS', '#c81f1f'], ['MAYTAG LAUNDRY', '#1c4684'], ['ACE HARDWARE', '#c8232c']].forEach(([t, c], k) => row(230 + k * 59, 51, '#f1ead6', c, t, '900 33px Arial'));
     }), 1.08));
     pylon.slope(-1.8, 1.8, 5.33, 0.5, 5.95, 0, roof, 1.7);
 
@@ -708,6 +718,31 @@
     wire.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
     scene.add(new THREE.LineSegments(wire, own(new THREE.LineBasicMaterial({ color: '#20272e' }))));
 
+    // --- Behind the shop: a coin-op car wash and the cedar fence ---
+    const wash = frame(17.6, -16.5, 0);
+    const bay = shown(texture(512, 384, (ctx, w, h) => {
+      const glow = ctx.createLinearGradient(0, 0, 0, h); glow.addColorStop(0, '#e4eef0'); glow.addColorStop(1, '#8fa3aa'); ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#7f949c'; for (let y = 0; y < h; y += 24) ctx.fillRect(0, y, w, 2);
+      for (let row = 0; row < 16; row++) for (let x = (row % 2) * 24; x < w; x += 48) ctx.fillRect(x, row * 24, 2, 24);
+      ctx.fillStyle = '#2a568c'; ctx.fillRect(0, h * 0.56, w, 34);
+      ctx.fillStyle = '#2b3238'; ctx.fillRect(w * 0.7, h * 0.28, 70, 96); ctx.fillStyle = '#ffd23a'; ctx.fillRect(w * 0.7 + 8, h * 0.28 + 8, 54, 26);
+      ctx.strokeStyle = '#22262b'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(w * 0.2, 0); ctx.bezierCurveTo(w * 0.12, h * 0.5, w * 0.34, h * 0.75, w * 0.24, h * 0.3); ctx.stroke();
+    }), 0.8);
+    wash.box(0, -0.02, -2.6, 13.4, 0.16, 7, curb);
+    for (const u of [-6.3, -2.1, 2.1, 6.3]) { wash.box(u, 1.45, -3, 0.42, 2.8, 6, white); wash.box(u, 0.42, 0.02, 0.48, 0.74, 0.1, blue); }
+    for (const u of [-4.2, 0, 4.2]) {
+      wash.wall(u - 1.89, 0.06, u + 1.89, 2.85, -5.8, bay, 1);
+      wash.box(u, 2.8, -2.6, 0.16, 0.05, 3.4, cool);
+    }
+    wash.box(0, 3.3, -3, 13.2, 0.92, 6.3, white); wash.box(0, 2.93, 0.2, 13.24, 0.12, 0.06, blue); wash.box(0, 3.82, -3, 13.4, 0.12, 6.5, dark);
+    const named = [wash.at(-3.6, 2.99, 0.2), wash.at(3.6, 2.99, 0.2), wash.at(3.6, 3.74, 0.2), wash.at(-3.6, 3.74, 0.2)];
+    facing(named, whole, sign('BROWN BEAR CAR WASH', '#ffcf70', 1024, 112), [0, 0, 1]);
+    for (const [x0, x1] of [[8.6, 10.8], [24.4, 41]]) {
+      const fence = frame(0, -18.4, 0);
+      fence.wall(x0, -0.1, x1, 1.82, 0, plank, 1.6); fence.box((x0 + x1) / 2, 1.85, 0, x1 - x0, 0.06, 0.16, timber);
+      for (let x = x0; x <= x1; x += 2.2) fence.box(x, 0.92, 0.07, 0.12, 2, 0.1, timber);
+    }
+
     // --- Trees ---
     const place = new THREE.Object3D();
     const trees = [0, 1, 2].map((k) => {
@@ -735,6 +770,7 @@
     }
     for (let i = 0; i < 64; i++) tree(38 + random() * 16, -42 + i * 1.15 + random() * 1.5, 9 + random() * 10);
     for (let i = 0; i < 13; i++) tree(-18 - random() * 8, 6 + i * 2.1 + random(), 9 + random() * 8);
+    for (let i = 0; i < 26; i++) { tree(3 + i * 1.5 + random(), -25 - random() * 5, 9 + random() * 8); tree(2 + i * 1.6 + random(), -33 - random() * 9, 12 + random() * 9); }
     tree(-13.4, 13.6, 4.2); tree(20.4, 20.4, 4.8);
     trees.forEach(({ mat, list }) => {
       const mesh = own(new THREE.InstancedMesh(card, mat, list.length));
@@ -798,8 +834,8 @@
       const lower = new THREE.Shape();
       lower.moveTo(-half, 0.3);
       for (const [u, y] of [[-half + 0.02, k.tail], [k.rear, k.belt], [k.base, k.belt], [half - 0.12, k.nose], [half, k.nose - 0.16], [half, 0.3]]) lower.lineTo(u, y);
-      lower.lineTo(axle + arch, 0.3); lower.absarc(axle, 0.3, arch, 0, Math.PI, false);
-      lower.lineTo(-axle + arch, 0.3); lower.absarc(-axle, 0.3, arch, 0, Math.PI, false);
+      lower.lineTo(axle + arch, 0.3); lower.absarc(axle, k.wheel, arch, 0, Math.PI, false); lower.lineTo(axle - arch, 0.3);
+      lower.lineTo(-axle + arch, 0.3); lower.absarc(-axle, k.wheel, arch, 0, Math.PI, false); lower.lineTo(-axle - arch, 0.3);
       lower.closePath();
       const upper = new THREE.Shape();
       upper.moveTo(k.rear, k.belt - 0.02); upper.lineTo(k.back, k.roof); upper.lineTo(k.fore, k.roof); upper.lineTo(k.base, k.belt - 0.02); upper.closePath();
@@ -816,9 +852,18 @@
         solidOf(upper, 1.3, 0.055, (u, y) => 1 - Math.max(0, y - k.belt) * 0.2),
       ];
     }
-    const tyre = own(new THREE.CylinderGeometry(1, 1, 0.2, 22)), hub = own(new THREE.CylinderGeometry(0.62, 0.56, 0.21, 16));
+    const tyre = own(new THREE.CylinderGeometry(1, 1, 0.2, 36)), hub = own(new THREE.CylinderGeometry(0.62, 0.56, 0.21, 28));
     tyre.rotateX(Math.PI / 2); hub.rotateX(Math.PI / 2);
     const wheels = [];
+    const plates = ['482 KTR', '917 HBD', '355 NWX'].map((number) => shown(texture(192, 80, (ctx, w, h) => {
+      ctx.fillStyle = '#e9eef0'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#9fb6cc'; ctx.beginPath(); ctx.moveTo(w * 0.2, h); ctx.lineTo(w * 0.5, h * 0.34); ctx.lineTo(w * 0.8, h); ctx.fill();
+      ctx.textAlign = 'center'; ctx.fillStyle = '#b3261e'; ctx.font = '900 17px Arial'; ctx.fillText('WASHINGTON', w / 2, 19);
+      ctx.fillStyle = '#1c3f7c'; ctx.font = '900 42px Arial'; ctx.fillText(number, w / 2, 62, w * 0.9);
+    }), 0.5));
+    const badges = Object.fromEntries([['sedan', 'HONDA'], ['wagon', 'VOLVO'], ['wheeler', 'JEEP'], ['pickup', 'FORD']].map(([name, text]) => [name, shown(texture(256, 64, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h); ctx.font = '900 54px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#d5dadd'; ctx.fillText(text, w / 2, h * 0.54, w * 0.94);
+    }), 0.6, { transparent: true, depthWrite: false })]));
     const cars = [
       [4.13, 12.9, Math.PI / 2, 'wagon', '#2c5a48'], [-4.12, 12.95, Math.PI / 2, 'sedan', '#c9ccc9'], [-9.6, 12.8, -Math.PI / 2, 'pickup', '#7c2b26'],
       [12.3, 1.38, 0, 'wheeler', '#27364a'], [12.4, -4.1, Math.PI, 'sedan', '#8a3436'], [1.95, 21.3, -Math.PI / 2, 'wheeler', '#a98e5c'],
@@ -851,7 +896,7 @@
         part(k.base - 0.22, k.belt + 0.1, e * 0.93, 0.12, 0.14, 0.2, rubber);
         if (k.rails) part((k.back + k.fore) / 2, k.roof + 0.09, e * 0.58, k.fore - k.back - 0.2, 0.035, 0.04, rubber);
         part(half + 0.052, k.nose - 0.2, e * 0.55, 0.05, 0.12, 0.3, head); part(half + 0.05, k.nose - 0.2, e * 0.745, 0.06, 0.11, 0.07, amber); part(-half - 0.05, k.tail - 0.2, e * 0.63, 0.05, k.rails || k.bed ? 0.3 : 0.15, k.bed ? 0.14 : 0.24, tail);
-        for (const end of [-1, 1]) wheels.push([at(end * axle, 0.3, e * 0.76), angle, k.wheel]);
+        for (const end of [-1, 1]) wheels.push([at(end * axle, k.wheel, e * 0.76), angle, k.wheel]);
       }
       for (const front of [true, false]) {
         const e = front ? 1 : -1, a = slant(y0, front) + e * 0.068, b = slant(y1, front) + e * 0.068;
@@ -859,6 +904,9 @@
         part(e * (half + 0.02), 0.43, 0, 0.14, 0.17, 1.72, rubber);
       }
       part(half + 0.052, k.nose - 0.2, 0, 0.04, 0.12, 0.76, rubber); for (const y of [0.17, 0.2, 0.23]) part(half + 0.066, k.nose - y, 0, 0.03, 0.008, 0.74, alloy); part(-half - 0.1, 0.5, 0, 0.02, 0.13, 0.31, white);
+      const behind = [-c, 0, s], panel = (u, y, d, wide, tall, mat) => facing([at(u, y - tall / 2, d + wide / 2), at(u, y - tall / 2, d - wide / 2), at(u, y + tall / 2, d - wide / 2), at(u, y + tall / 2, d + wide / 2)], whole, mat, behind);
+      panel(-half - 0.114, 0.5, 0, 0.3, 0.12, plates[Math.abs(Math.round(x * 7 + z)) % plates.length]);
+      panel(-half - 0.078, k.tail - (k.bed ? 0.3 : 0.12), kind === 'wheeler' ? 0.42 : 0, k.bed ? 0.8 : 0.3, k.bed ? 0.2 : 0.075, badges[kind]);
       if (k.bed) { part((-half + k.rear) / 2, k.belt + 0.07, 0, k.rear + half - 0.2, 0.02, 1.4, rubber); part(k.rear - 0.35, k.belt + 0.2, 0, 0.5, 0.26, 1.35, alloy); }
       if (kind === 'wheeler') part(-half - 0.11, 0.86, 0.1, 0.18, 0.6, 0.6, rubber);
     }
