@@ -24,6 +24,17 @@ test('every stable ID has a distinct IMDb match and resolves its canonical filen
   assert.equal(series.imdb, 'tt0903747');
 });
 
+test('catalog entries that carry an IMDb identity agree with the identity list and name their artwork by it', () => {
+  const carried = movies.filter((item) => item.imdbId);
+  assert.ok(carried.length);
+  for (const item of carried) {
+    assert.equal(item.imdbId, ids[item.id]);
+    assert.equal(item.poster, 'https://images.metahub.space/poster/small/' + item.imdbId + '/img');
+    assert.equal(item.posterSource, 'https://v3-cinemeta.strem.io/meta/' + item.type + '/' + item.imdbId + '.json');
+    assert.ok(item.description && item.cast.length && item.recognition.length === 3);
+  }
+});
+
 test('reject invented IDs, remakes and missing or malformed episodes', () => {
   for (const invalid of [
     { id: '__proto__' },

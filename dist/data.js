@@ -5430,6 +5430,2171 @@ window.FILM_CATALOG = {
         "Tomb of Himiko"
       ],
       "added": true
+    },
+    {
+      "id": "stir-of-echoes-1999",
+      "imdbId": "tt0164181",
+      "title": "Stir of Echoes",
+      "year": 1999,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0164181/img",
+      "source": "https://en.wikipedia.org/wiki/Stir_of_Echoes",
+      "description": "Kevin Bacon plays Tom Witzky, a Chicago lineman who lets his sister-in-law (Illeana Douglas) hypnotize him at a neighborhood party. Afterwards he sees flashes of a missing teenage girl, and his young son seems to talk to her too. Kathryn Erbe plays his wife as Tom starts tearing up the house and the yard looking for an answer.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Stir_of_Echoes",
+      "cast": [
+        "Kevin Bacon",
+        "Kathryn Erbe",
+        "Illeana Douglas"
+      ],
+      "recognition": [
+        "Party hypnosis gone wrong",
+        "Digging up the backyard",
+        "Working-class Chicago block"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0164181.json"
+    },
+    {
+      "id": "signs-2002",
+      "imdbId": "tt0286106",
+      "title": "Signs",
+      "year": 2002,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0286106/img",
+      "source": "https://en.wikipedia.org/wiki/Signs_(film)",
+      "description": "Mel Gibson plays Graham Hess, a former priest raising two children on a Pennsylvania farm with his brother Merrill (Joaquin Phoenix). A huge crop circle appears in the cornfield, and news reports show the same thing around the world. Most of the film stays inside the farmhouse: a baby monitor picking up signals, glasses of water left around the rooms and a family waiting in the cellar.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Signs_(film)",
+      "cast": [
+        "Mel Gibson",
+        "Joaquin Phoenix",
+        "Rory Culkin"
+      ],
+      "recognition": [
+        "Crop circles in the corn",
+        "Baby monitor signals",
+        "Boarded-up farmhouse"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0286106.json"
+    },
+    {
+      "id": "smilla-s-sense-of-snow-1997",
+      "imdbId": "tt0120152",
+      "title": "Smilla's Sense of Snow",
+      "year": 1997,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0120152/img",
+      "source": "https://en.wikipedia.org/wiki/Smilla%27s_Sense_of_Snow_(film)",
+      "description": "Julia Ormond plays Smilla Jaspersen, a Greenland-born scientist living alone in Copenhagen. When a neighbor's young boy falls from a snowy rooftop, she reads his footprints and refuses to accept it was an accident. Gabriel Byrne plays the quiet mechanic downstairs, and the trail leads from a mining company's archives to a ship heading for the Greenland ice.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Smilla%27s_Sense_of_Snow_(film)",
+      "cast": [
+        "Julia Ormond",
+        "Gabriel Byrne",
+        "Richard Harris"
+      ],
+      "recognition": [
+        "Footprints on a snowy roof",
+        "Wintry Copenhagen",
+        "Voyage to the Greenland ice"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0120152.json"
+    },
+    {
+      "id": "the-sweet-hereafter-1997",
+      "imdbId": "tt0120255",
+      "title": "The Sweet Hereafter",
+      "year": 1997,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0120255/img",
+      "source": "https://en.wikipedia.org/wiki/The_Sweet_Hereafter_(film)",
+      "description": "Ian Holm plays Mitchell Stephens, a lawyer who arrives in a small British Columbia town after a school bus slides onto a frozen lake. He goes door to door persuading grieving parents to join a lawsuit, while calls from his own troubled daughter follow him. Sarah Polley plays Nicole, a surviving teenager whose testimony decides the case.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Sweet_Hereafter_(film)",
+      "cast": [
+        "Ian Holm",
+        "Sarah Polley",
+        "Bruce Greenwood"
+      ],
+      "recognition": [
+        "School bus on a frozen lake",
+        "Lawyer going door to door",
+        "Snowbound mountain town"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0120255.json"
+    },
+    {
+      "id": "cape-fear-1991",
+      "imdbId": "tt0101540",
+      "title": "Cape Fear",
+      "year": 1991,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0101540/img",
+      "source": "https://en.wikipedia.org/wiki/Cape_Fear_(1991_film)",
+      "description": "Robert De Niro plays Max Cady, released after fourteen years in prison and convinced his lawyer buried a report that could have helped him. Nick Nolte plays that lawyer, Sam Bowden, whose family Cady begins to circle in a North Carolina town, always just inside the law. Jessica Lange and Juliette Lewis co-star; tattoos, a school theater and a houseboat on the river mark Martin Scorsese's remake.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Cape_Fear_(1991_film)",
+      "cast": [
+        "Robert De Niro",
+        "Nick Nolte",
+        "Jessica Lange"
+      ],
+      "recognition": [
+        "Tattooed ex-convict Max Cady",
+        "Houseboat in the storm",
+        "The lawyer's buried report"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0101540.json"
+    },
+    {
+      "id": "misery-1990",
+      "imdbId": "tt0100157",
+      "title": "Misery",
+      "year": 1990,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0100157/img",
+      "source": "https://en.wikipedia.org/wiki/Misery_(film)",
+      "description": "James Caan plays novelist Paul Sheldon, who crashes his car in a Colorado blizzard after finishing a new manuscript. Annie Wilkes (Kathy Bates), a former nurse who calls herself his number one fan, pulls him out and nurses him in her remote farmhouse. When she learns he has killed off her favorite character, the roads stay closed and the phone stays out. Richard Farnsworth plays the local sheriff.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Misery_(film)",
+      "cast": [
+        "James Caan",
+        "Kathy Bates",
+        "Richard Farnsworth"
+      ],
+      "recognition": [
+        "Number one fan",
+        "Snowed-in farmhouse",
+        "Typewriter with a missing key"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0100157.json"
+    },
+    {
+      "id": "twin-peaks-1990-series",
+      "imdbId": "tt0098936",
+      "title": "Twin Peaks",
+      "year": 1990,
+      "type": "series",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0098936/img",
+      "source": "https://en.wikipedia.org/wiki/Twin_Peaks",
+      "description": "Kyle MacLachlan plays FBI agent Dale Cooper, sent to a Washington logging town after homecoming queen Laura Palmer is found wrapped in plastic. He works with Sheriff Harry Truman (Michael Ontkean) and dictates notes to an unseen Diane. Cherry pie, the Double R Diner, the Great Northern Hotel and a red-curtained room set the tone of David Lynch and Mark Frost's series.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Twin_Peaks",
+      "cast": [
+        "Kyle MacLachlan",
+        "Michael Ontkean",
+        "Sheryl Lee",
+        "Mädchen Amick"
+      ],
+      "recognition": [
+        "Who killed Laura Palmer",
+        "Coffee and cherry pie",
+        "The Red Room"
+      ],
+      "added": true,
+      "endYear": 1991,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt0098936.json"
+    },
+    {
+      "id": "true-detective-2014-series",
+      "imdbId": "tt2356777",
+      "title": "True Detective",
+      "year": 2014,
+      "type": "series",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt2356777/img",
+      "source": "https://en.wikipedia.org/wiki/True_Detective",
+      "description": "Matthew McConaughey and Woody Harrelson play Louisiana detectives Rust Cohle and Marty Hart in the first season, questioned in 2012 about a ritual murder they investigated in 1995. The story moves between the two timelines across cane fields, refineries and revival tents. Each later season is a new case with a new cast.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/True_Detective",
+      "cast": [
+        "Matthew McConaughey",
+        "Woody Harrelson",
+        "Michelle Monaghan"
+      ],
+      "recognition": [
+        "Rust Cohle and Marty Hart",
+        "Louisiana bayou case",
+        "Two timelines, one interview room"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt2356777.json"
+    },
+    {
+      "id": "sherlock-holmes-2009",
+      "imdbId": "tt0988045",
+      "title": "Sherlock Holmes",
+      "year": 2009,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0988045/img",
+      "source": "https://en.wikipedia.org/wiki/Sherlock_Holmes_(2009_film)",
+      "description": "Robert Downey Jr. plays Holmes and Jude Law plays Watson in Guy Ritchie's Victorian London. They arrest Lord Blackwood (Mark Strong) in the middle of a ritual murder; after his hanging he appears to rise from the tomb, and a secret order inside Parliament begins to panic. Rachel McAdams plays Irene Adler, and a half-built Tower Bridge hosts the finale.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Sherlock_Holmes_(2009_film)",
+      "cast": [
+        "Robert Downey Jr.",
+        "Jude Law",
+        "Rachel McAdams"
+      ],
+      "recognition": [
+        "Lord Blackwood's return",
+        "Half-built Tower Bridge",
+        "Bare-knuckle Holmes"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0988045.json"
+    },
+    {
+      "id": "sleepy-hollow-1999",
+      "imdbId": "tt0162661",
+      "title": "Sleepy Hollow",
+      "year": 1999,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0162661/img",
+      "source": "https://en.wikipedia.org/wiki/Sleepy_Hollow_(film)",
+      "description": "Johnny Depp plays Ichabod Crane, a New York constable in 1799 who trusts science and instruments of his own design. He is sent upstate to Sleepy Hollow, where the town elders say a headless horseman is taking heads. Christina Ricci plays Katrina Van Tassel. Tim Burton fills it with fog, a twisted tree and a web of wills and family secrets.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Sleepy_Hollow_(film)",
+      "cast": [
+        "Johnny Depp",
+        "Christina Ricci",
+        "Miranda Richardson"
+      ],
+      "recognition": [
+        "The Headless Horseman",
+        "The Tree of the Dead",
+        "Constable Crane's instruments"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0162661.json"
+    },
+    {
+      "id": "the-mummy-returns-2001",
+      "imdbId": "tt0209163",
+      "title": "The Mummy Returns",
+      "year": 2001,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0209163/img",
+      "source": "https://en.wikipedia.org/wiki/The_Mummy_Returns",
+      "description": "Brendan Fraser and Rachel Weisz return as Rick and Evelyn O'Connell, now married and living in London with their son Alex in 1933. The boy puts on the Bracelet of Anubis, which shows the way to a lost oasis, and a cult revives Imhotep to face the Scorpion King. John Hannah and Oded Fehr are back; a double-decker bus chase and a dirigible carry the adventure.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Mummy_Returns",
+      "cast": [
+        "Brendan Fraser",
+        "Rachel Weisz",
+        "John Hannah"
+      ],
+      "recognition": [
+        "Bracelet of Anubis",
+        "London bus chase",
+        "The Scorpion King's oasis"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0209163.json"
+    },
+    {
+      "id": "the-lost-city-of-z-2016",
+      "imdbId": "tt1212428",
+      "title": "The Lost City of Z",
+      "year": 2016,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt1212428/img",
+      "source": "https://en.wikipedia.org/wiki/The_Lost_City_of_Z_(film)",
+      "description": "Charlie Hunnam plays Percy Fawcett, a British officer sent in 1906 to map a river border between Bolivia and Brazil. He finds pottery deep in the jungle and becomes convinced an ancient city lies beyond. Robert Pattinson plays his aide Henry Costin, Sienna Miller his wife Nina and Tom Holland his son Jack, across several expeditions and the First World War.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Lost_City_of_Z_(film)",
+      "cast": [
+        "Charlie Hunnam",
+        "Robert Pattinson",
+        "Sienna Miller"
+      ],
+      "recognition": [
+        "Amazon river survey",
+        "Pottery in the jungle",
+        "Royal Geographical Society"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1212428.json"
+    },
+    {
+      "id": "pi-1998",
+      "imdbId": "tt0138704",
+      "title": "Pi",
+      "year": 1998,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0138704/img",
+      "source": "https://en.wikipedia.org/wiki/Pi_(film)",
+      "description": "Sean Gullette plays Max Cohen, a mathematician in a Chinatown apartment filled with a homemade computer. He believes the stock market follows a pattern, and a 216-digit number his machine prints before crashing draws a Wall Street firm and a group of Kabbalah scholars to his door. Mark Margolis plays his old teacher. Darren Aronofsky shot it in grainy black and white.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Pi_(film)",
+      "cast": [
+        "Sean Gullette",
+        "Mark Margolis",
+        "Ben Shenkman"
+      ],
+      "recognition": [
+        "The 216-digit number",
+        "Homemade supercomputer",
+        "Black-and-white New York"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0138704.json"
+    },
+    {
+      "id": "knowing-2009",
+      "imdbId": "tt0448011",
+      "title": "Knowing",
+      "year": 2009,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0448011/img",
+      "source": "https://en.wikipedia.org/wiki/Knowing_(film)",
+      "description": "Nicolas Cage plays John Koestler, an MIT astrophysics professor whose son brings home a sheet of numbers from a school time capsule sealed in 1959. John realizes the digits list the dates, death tolls and coordinates of disasters, and a few have not happened yet. Rose Byrne plays the daughter of the girl who wrote them.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Knowing_(film)",
+      "cast": [
+        "Nicolas Cage",
+        "Rose Byrne",
+        "Chandler Canterbury"
+      ],
+      "recognition": [
+        "Time capsule number sheet",
+        "Dates and coordinates",
+        "Silent strangers in the woods"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0448011.json"
+    },
+    {
+      "id": "dark-2017-series",
+      "imdbId": "tt5753856",
+      "title": "Dark",
+      "year": 2017,
+      "type": "series",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt5753856/img",
+      "source": "https://en.wikipedia.org/wiki/Dark_(TV_series)",
+      "description": "In the German town of Winden, a boy disappears near the caves beside a nuclear power plant, and the search exposes ties between four families going back decades. Louis Hofmann plays Jonas Kahnwald, who finds maps, a strange device and a passage under the forest. The same symbol, a triquetra, keeps turning up on doors and in notebooks.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Dark_(TV_series)",
+      "cast": [
+        "Louis Hofmann",
+        "Oliver Masucci",
+        "Karoline Eichhorn",
+        "Lisa Vicari"
+      ],
+      "recognition": [
+        "The Winden caves",
+        "Triquetra symbol",
+        "Yellow raincoat"
+      ],
+      "added": true,
+      "endYear": 2020,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt5753856.json"
+    },
+    {
+      "id": "lost-2004-series",
+      "imdbId": "tt0411008",
+      "title": "Lost",
+      "year": 2004,
+      "type": "series",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0411008/img",
+      "source": "https://en.wikipedia.org/wiki/Lost_(TV_series)",
+      "description": "Oceanic Flight 815 breaks apart over a Pacific island, and the survivors, among them a surgeon, a fugitive, a con man and a man who could not walk before the crash, find they are not alone there. A buried hatch, a string of six numbers and the stations of the Dharma Initiative turn survival into a long mystery.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Lost_(TV_series)",
+      "cast": [
+        "Matthew Fox",
+        "Evangeline Lilly",
+        "Josh Holloway",
+        "Terry O'Quinn"
+      ],
+      "recognition": [
+        "Oceanic Flight 815",
+        "The hatch and the numbers",
+        "Dharma Initiative stations"
+      ],
+      "added": true,
+      "endYear": 2010,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt0411008.json"
+    },
+    {
+      "id": "chinatown-1974",
+      "imdbId": "tt0071315",
+      "title": "Chinatown",
+      "year": 1974,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0071315/img",
+      "source": "https://en.wikipedia.org/wiki/Chinatown_(1974_film)",
+      "description": "Jack Nicholson plays J.J. Gittes, a Los Angeles private detective in 1937 hired to follow the chief engineer of the water department. The woman who hired him turns out to be an impostor, the engineer turns up drowned in the middle of a drought, and the real Evelyn Mulwray (Faye Dunaway) wants answers. John Huston plays her father, Noah Cross.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Chinatown_(1974_film)",
+      "cast": [
+        "Jack Nicholson",
+        "Faye Dunaway",
+        "John Huston"
+      ],
+      "recognition": [
+        "Bandaged nose",
+        "Water and drought in 1937 Los Angeles",
+        "Orange groves and reservoirs"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0071315.json"
+    },
+    {
+      "id": "changeling-2008",
+      "imdbId": "tt0824747",
+      "title": "Changeling",
+      "year": 2008,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0824747/img",
+      "source": "https://en.wikipedia.org/wiki/Changeling_(film)",
+      "description": "Angelina Jolie plays Christine Collins, a telephone supervisor in 1928 Los Angeles whose nine-year-old son vanishes. Months later the police present her with a boy she says is not hers, and have her committed when she keeps saying so. John Malkovich plays a radio preacher who takes up her case, and a detective follows a lead to a chicken ranch in Wineville.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Changeling_(film)",
+      "cast": [
+        "Angelina Jolie",
+        "John Malkovich",
+        "Jeffrey Donovan"
+      ],
+      "recognition": [
+        "The wrong boy returned",
+        "1928 Los Angeles",
+        "The Wineville ranch"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0824747.json"
+    },
+    {
+      "id": "in-the-valley-of-elah-2007",
+      "imdbId": "tt0478134",
+      "title": "In the Valley of Elah",
+      "year": 2007,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0478134/img",
+      "source": "https://en.wikipedia.org/wiki/In_the_Valley_of_Elah",
+      "description": "Tommy Lee Jones plays Hank Deerfield, a retired military police sergeant whose son goes missing days after returning from Iraq. He drives to the base in New Mexico and starts his own inquiry, working with a local detective (Charlize Theron) who is sidelined by her colleagues. Damaged videos on his son's phone hold part of the story. Susan Sarandon plays Hank's wife.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/In_the_Valley_of_Elah",
+      "cast": [
+        "Tommy Lee Jones",
+        "Charlize Theron",
+        "Susan Sarandon"
+      ],
+      "recognition": [
+        "Recovered phone videos",
+        "Army base town",
+        "A father's own investigation"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0478134.json"
+    },
+    {
+      "id": "mississippi-burning-1988",
+      "imdbId": "tt0095647",
+      "title": "Mississippi Burning",
+      "year": 1988,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0095647/img",
+      "source": "https://en.wikipedia.org/wiki/Mississippi_Burning",
+      "description": "Gene Hackman and Willem Dafoe play FBI agents Anderson and Ward, sent to a Mississippi county in 1964 after three civil rights workers disappear. Ward goes by the book with hundreds of agents; Anderson, a former local sheriff, talks to people in barbershops and kitchens. Frances McDormand plays a deputy's wife who knows more than she can safely say.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Mississippi_Burning",
+      "cast": [
+        "Gene Hackman",
+        "Willem Dafoe",
+        "Frances McDormand"
+      ],
+      "recognition": [
+        "Mississippi, 1964",
+        "Mismatched FBI partners",
+        "Search of the swamp"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0095647.json"
+    },
+    {
+      "id": "witness-1985",
+      "imdbId": "tt0090329",
+      "title": "Witness",
+      "year": 1985,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0090329/img",
+      "source": "https://en.wikipedia.org/wiki/Witness_(1985_film)",
+      "description": "Harrison Ford plays John Book, a Philadelphia detective whose only witness to a murder in a train station is an eight-year-old Amish boy. When the boy points to a photograph inside the police station itself, Book takes him and his mother Rachel (Kelly McGillis) back to their farm in Lancaster County and hides there, wounded.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Witness_(1985_film)",
+      "cast": [
+        "Harrison Ford",
+        "Kelly McGillis",
+        "Lukas Haas"
+      ],
+      "recognition": [
+        "Amish boy at the station",
+        "Barn raising",
+        "Detective in hiding"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0090329.json"
+    },
+    {
+      "id": "jack-reacher-2012",
+      "imdbId": "tt0790724",
+      "title": "Jack Reacher",
+      "year": 2012,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0790724/img",
+      "source": "https://en.wikipedia.org/wiki/Jack_Reacher_(film)",
+      "description": "Tom Cruise plays Jack Reacher, a former military police investigator with no address and no luggage. After a sniper kills five people on a Pittsburgh riverfront, the suspect writes down only one request: get Jack Reacher. Rosamund Pike plays the defense lawyer, and the evidence looks a little too perfect. Werner Herzog plays the man behind it.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Jack_Reacher_(film)",
+      "cast": [
+        "Tom Cruise",
+        "Rosamund Pike",
+        "Richard Jenkins"
+      ],
+      "recognition": [
+        "Pittsburgh riverfront shooting",
+        "Too-perfect evidence",
+        "Drifter investigator"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0790724.json"
+    },
+    {
+      "id": "mindhunter-2017-series",
+      "imdbId": "tt5290382",
+      "title": "Mindhunter",
+      "year": 2017,
+      "type": "series",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt5290382/img",
+      "source": "https://en.wikipedia.org/wiki/Mindhunter_(TV_series)",
+      "description": "Jonathan Groff and Holt McCallany play FBI agents Holden Ford and Bill Tench, who in the late 1970s begin interviewing imprisoned killers to understand how they think. With psychologist Wendy Carr (Anna Torv) they build a method in a basement office at Quantico. Tape recorders, prison visiting rooms and long road trips define the series.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Mindhunter_(TV_series)",
+      "cast": [
+        "Jonathan Groff",
+        "Holt McCallany",
+        "Anna Torv",
+        "Cameron Britton"
+      ],
+      "recognition": [
+        "Prison interviews",
+        "Basement office at Quantico",
+        "Late-1970s FBI"
+      ],
+      "added": true,
+      "endYear": 2019,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt5290382.json"
+    },
+    {
+      "id": "luther-2010-series",
+      "imdbId": "tt1474684",
+      "title": "Luther",
+      "year": 2010,
+      "type": "series",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt1474684/img",
+      "source": "https://en.wikipedia.org/wiki/Luther_(TV_series)",
+      "description": "Idris Elba plays John Luther, a London detective chief inspector whose instinct for how murderers think keeps him close to the edge of his own rules. In the first episode he meets Alice Morgan (Ruth Wilson), a brilliant suspect who becomes something between a nemesis and an ally. A grey tweed coat and night-time London streets are the look.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Luther_(TV_series)",
+      "cast": [
+        "Idris Elba",
+        "Ruth Wilson",
+        "Warren Brown",
+        "Dermot Crowley"
+      ],
+      "recognition": [
+        "DCI John Luther",
+        "Alice Morgan",
+        "Grey coat, London nights"
+      ],
+      "added": true,
+      "endYear": 2019,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt1474684.json"
+    },
+    {
+      "id": "bosch-2014-series",
+      "imdbId": "tt3502248",
+      "title": "Bosch",
+      "year": 2014,
+      "type": "series",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt3502248/img",
+      "source": "https://en.wikipedia.org/wiki/Bosch_(TV_series)",
+      "description": "Titus Welliver plays Harry Bosch, a Los Angeles homicide detective from Michael Connelly's novels. Each season follows a few cases at once, starting with bones found in the Hollywood Hills while Bosch stands trial over a shooting. Jazz records, a house on stilts over the city and his partner Jerry Edgar (Jamie Hector) are fixtures.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Bosch_(TV_series)",
+      "cast": [
+        "Titus Welliver",
+        "Jamie Hector",
+        "Amy Aquino",
+        "Lance Reddick"
+      ],
+      "recognition": [
+        "Hollywood Homicide",
+        "House above the city",
+        "Michael Connelly's detective"
+      ],
+      "added": true,
+      "endYear": 2021,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt3502248.json"
+    },
+    {
+      "id": "frequency-2000",
+      "imdbId": "tt0186151",
+      "title": "Frequency",
+      "year": 2000,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0186151/img",
+      "source": "https://en.wikipedia.org/wiki/Frequency_(2000_film)",
+      "description": "Jim Caviezel plays John Sullivan, a New York detective who switches on his late father's ham radio during an unusual aurora in 1999. The voice that answers is his father Frank (Dennis Quaid), a firefighter, speaking from 1969, one day before the warehouse fire that killed him. Saving him changes other things, and a string of unsolved murders gets longer.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Frequency_(2000_film)",
+      "cast": [
+        "Dennis Quaid",
+        "Jim Caviezel",
+        "Andre Braugher"
+      ],
+      "recognition": [
+        "Ham radio across thirty years",
+        "Aurora over Queens",
+        "The 1969 World Series"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0186151.json"
+    },
+    {
+      "id": "vanilla-sky-2001",
+      "imdbId": "tt0259711",
+      "title": "Vanilla Sky",
+      "year": 2001,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0259711/img",
+      "source": "https://en.wikipedia.org/wiki/Vanilla_Sky",
+      "description": "Tom Cruise plays David Aames, a New York publishing heir who tells his story from behind a mask to a prison psychologist (Kurt Russell). He meets Sofia (Penélope Cruz) at his birthday party; the next morning a jealous friend, Julie (Cameron Diaz), offers him a ride. After the crash, what he remembers and what happened stop matching.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Vanilla_Sky",
+      "cast": [
+        "Tom Cruise",
+        "Penélope Cruz",
+        "Cameron Diaz"
+      ],
+      "recognition": [
+        "Empty Times Square",
+        "The mask",
+        "Life after the crash"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0259711.json"
+    },
+    {
+      "id": "flightplan-2005",
+      "imdbId": "tt0408790",
+      "title": "Flightplan",
+      "year": 2005,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0408790/img",
+      "source": "https://en.wikipedia.org/wiki/Flightplan",
+      "description": "Jodie Foster plays Kyle Pratt, an aircraft engineer flying from Berlin to New York with her six-year-old daughter after her husband's death. She wakes mid-flight to find the girl gone, no one on board remembers seeing her, and the passenger list has no record. Peter Sarsgaard plays the air marshal and Sean Bean the captain.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Flightplan",
+      "cast": [
+        "Jodie Foster",
+        "Peter Sarsgaard",
+        "Sean Bean"
+      ],
+      "recognition": [
+        "Missing child mid-flight",
+        "The jet she helped design",
+        "Heart drawn on the window"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0408790.json"
+    },
+    {
+      "id": "lucky-number-slevin-2006",
+      "imdbId": "tt0425210",
+      "title": "Lucky Number Slevin",
+      "year": 2006,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0425210/img",
+      "source": "https://en.wikipedia.org/wiki/Lucky_Number_Slevin",
+      "description": "Josh Hartnett plays Slevin, who arrives at a friend's New York apartment and is mistaken for him by two rival crime bosses living in towers across the street from each other. The Boss (Morgan Freeman) wants a killing done; the Rabbi (Ben Kingsley) wants a debt paid. Lucy Liu plays the neighbor, and Bruce Willis a hitman who keeps appearing.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Lucky_Number_Slevin",
+      "cast": [
+        "Josh Hartnett",
+        "Bruce Willis",
+        "Lucy Liu",
+        "Morgan Freeman"
+      ],
+      "recognition": [
+        "Mistaken identity",
+        "Two towers, two bosses",
+        "The Kansas City Shuffle"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0425210.json"
+    },
+    {
+      "id": "source-code-2011",
+      "imdbId": "tt0945513",
+      "title": "Source Code",
+      "year": 2011,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0945513/img",
+      "source": "https://en.wikipedia.org/wiki/Source_Code",
+      "description": "Jake Gyllenhaal plays Colter Stevens, an Army pilot who wakes on a Chicago commuter train in another man's body. Eight minutes later the train explodes, and he is back in a capsule, told he will keep reliving those minutes until he finds the bomber. Michelle Monaghan plays the passenger across from him and Vera Farmiga the officer on the screen.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Source_Code",
+      "cast": [
+        "Jake Gyllenhaal",
+        "Michelle Monaghan",
+        "Vera Farmiga"
+      ],
+      "recognition": [
+        "Eight minutes on a train",
+        "Chicago commuter line",
+        "Capsule briefing"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0945513.json"
+    },
+    {
+      "id": "predestination-2014",
+      "imdbId": "tt2397535",
+      "title": "Predestination",
+      "year": 2014,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt2397535/img",
+      "source": "https://en.wikipedia.org/wiki/Predestination_(film)",
+      "description": "Ethan Hawke plays an agent who travels through time to stop crimes before they happen, on his last assignment: a bomber he has never caught. Working undercover as a bartender in 1970s New York, he hears the life story of a customer (Sarah Snook) who promises it is the strangest he will ever hear. Based on a Robert A. Heinlein story.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Predestination_(film)",
+      "cast": [
+        "Ethan Hawke",
+        "Sarah Snook",
+        "Noah Taylor"
+      ],
+      "recognition": [
+        "A stranger's story at the bar",
+        "Violin-case time machine",
+        "The Fizzle Bomber"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt2397535.json"
+    },
+    {
+      "id": "basic-2003",
+      "imdbId": "tt0264395",
+      "title": "Basic",
+      "year": 2003,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0264395/img",
+      "source": "https://en.wikipedia.org/wiki/Basic_(2003_film)",
+      "description": "John Travolta plays Tom Hardy, a DEA agent and former Ranger called to a base in Panama after a training exercise in a hurricane leaves a sergeant (Samuel L. Jackson) and most of his team missing. Two survivors tell stories that do not match, and each retelling changes the last. Connie Nielsen plays the Army investigator.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Basic_(2003_film)",
+      "cast": [
+        "John Travolta",
+        "Connie Nielsen",
+        "Samuel L. Jackson"
+      ],
+      "recognition": [
+        "Hurricane training exercise",
+        "Conflicting survivor stories",
+        "Panama base"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0264395.json"
+    },
+    {
+      "id": "mr-robot-2015-series",
+      "imdbId": "tt4158110",
+      "title": "Mr. Robot",
+      "year": 2015,
+      "type": "series",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt4158110/img",
+      "source": "https://en.wikipedia.org/wiki/Mr._Robot",
+      "description": "Rami Malek plays Elliot Alderson, a New York cybersecurity engineer who hacks the people around him at night. A man called Mr. Robot (Christian Slater) recruits him into a group planning to erase the debt records of the conglomerate Elliot's own firm protects. Elliot narrates, and he is not always sure what he is seeing.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Mr._Robot",
+      "cast": [
+        "Rami Malek",
+        "Christian Slater",
+        "Carly Chaikin",
+        "Portia Doubleday"
+      ],
+      "recognition": [
+        "fsociety",
+        "Coney Island arcade",
+        "Unreliable narrator in a hoodie"
+      ],
+      "added": true,
+      "endYear": 2019,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt4158110.json"
+    },
+    {
+      "id": "jfk-1991",
+      "imdbId": "tt0102138",
+      "title": "JFK",
+      "year": 1991,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0102138/img",
+      "source": "https://en.wikipedia.org/wiki/JFK_(film)",
+      "description": "Kevin Costner plays Jim Garrison, the New Orleans district attorney who reopens the Kennedy assassination three years after the Warren Report. His staff rebuilds Dealey Plaza as a model, tracks down witnesses and brings businessman Clay Shaw (Tommy Lee Jones) to trial. Oliver Stone mixes film stocks and newsreel; Donald Sutherland appears as an informant on a park bench.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/JFK_(film)",
+      "cast": [
+        "Kevin Costner",
+        "Tommy Lee Jones",
+        "Gary Oldman"
+      ],
+      "recognition": [
+        "Garrison's investigation",
+        "The Zapruder film in court",
+        "Informant on a park bench"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0102138.json"
+    },
+    {
+      "id": "all-the-president-s-men-1976",
+      "imdbId": "tt0074119",
+      "title": "All the President's Men",
+      "year": 1976,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0074119/img",
+      "source": "https://en.wikipedia.org/wiki/All_the_President%27s_Men_(film)",
+      "description": "Robert Redford and Dustin Hoffman play Washington Post reporters Bob Woodward and Carl Bernstein. A 1972 burglary at the Watergate complex looks minor until a name in an address book leads toward the White House. Phone calls, door-knocking at night, library slips and meetings with a source in a parking garage make up the work. Jason Robards plays editor Ben Bradlee.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/All_the_President%27s_Men_(film)",
+      "cast": [
+        "Robert Redford",
+        "Dustin Hoffman",
+        "Jason Robards"
+      ],
+      "recognition": [
+        "Watergate break-in",
+        "Parking garage source",
+        "Washington Post newsroom"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0074119.json"
+    },
+    {
+      "id": "three-days-of-the-condor-1975",
+      "imdbId": "tt0073802",
+      "title": "Three Days of the Condor",
+      "year": 1975,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0073802/img",
+      "source": "https://en.wikipedia.org/wiki/Three_Days_of_the_Condor",
+      "description": "Robert Redford plays Joe Turner, who reads books for a small CIA office in New York disguised as a literary society. He steps out for lunch and returns to find everyone dead. With no field training, he calls headquarters, is nearly killed at the meeting, and hides in the apartment of a stranger (Faye Dunaway). Max von Sydow plays a courteous assassin.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Three_Days_of_the_Condor",
+      "cast": [
+        "Robert Redford",
+        "Faye Dunaway",
+        "Max von Sydow"
+      ],
+      "recognition": [
+        "A reader, not a field agent",
+        "The lunch run that saved him",
+        "Codename Condor"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0073802.json"
+    },
+    {
+      "id": "minority-report-2002",
+      "imdbId": "tt0181689",
+      "title": "Minority Report",
+      "year": 2002,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0181689/img",
+      "source": "https://en.wikipedia.org/wiki/Minority_Report",
+      "description": "Tom Cruise plays John Anderton, head of a Washington police unit in 2054 that arrests murderers before they act, using three psychics floating in a pool. Then the system names him as the next killer of a man he has never met. He runs, with a Justice Department auditor (Colin Farrell) behind him, to find out whether the visions can be wrong.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Minority_Report",
+      "cast": [
+        "Tom Cruise",
+        "Colin Farrell",
+        "Samantha Morton"
+      ],
+      "recognition": [
+        "Precrime",
+        "Gesture-controlled screens",
+        "Eye scanners everywhere"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0181689.json"
+    },
+    {
+      "id": "runaway-jury-2003",
+      "imdbId": "tt0313542",
+      "title": "Runaway Jury",
+      "year": 2003,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0313542/img",
+      "source": "https://en.wikipedia.org/wiki/Runaway_Jury",
+      "description": "John Cusack plays Nick Easter, who gets himself seated on the jury of a New Orleans lawsuit against a gun manufacturer. Gene Hackman plays Rankin Fitch, a consultant running surveillance on every juror for the defense, and Dustin Hoffman the widow's lawyer. Then a woman (Rachel Weisz) calls both sides offering the verdict for a price.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Runaway_Jury",
+      "cast": [
+        "John Cusack",
+        "Gene Hackman",
+        "Dustin Hoffman",
+        "Rachel Weisz"
+      ],
+      "recognition": [
+        "A jury for sale",
+        "Fitch's surveillance room",
+        "New Orleans courthouse"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0313542.json"
+    },
+    {
+      "id": "tinker-tailor-soldier-spy-2011",
+      "imdbId": "tt1340800",
+      "title": "Tinker Tailor Soldier Spy",
+      "year": 2011,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt1340800/img",
+      "source": "https://en.wikipedia.org/wiki/Tinker_Tailor_Soldier_Spy_(film)",
+      "description": "Gary Oldman plays George Smiley, forced out of British intelligence in 1973 and quietly brought back to find a Soviet mole among the four men at the top. He works from a hotel room, reading stolen files and replaying old conversations. Colin Firth, Tom Hardy, Benedict Cumberbatch and John Hurt appear in a London of brown offices and soundproof rooms.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Tinker_Tailor_Soldier_Spy_(film)",
+      "cast": [
+        "Gary Oldman",
+        "Colin Firth",
+        "Tom Hardy",
+        "Benedict Cumberbatch"
+      ],
+      "recognition": [
+        "A mole at the top of the Circus",
+        "Chess pieces with faces",
+        "1970s London"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1340800.json"
+    },
+    {
+      "id": "the-hunt-for-red-october-1990",
+      "imdbId": "tt0099810",
+      "title": "The Hunt for Red October",
+      "year": 1990,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0099810/img",
+      "source": "https://en.wikipedia.org/wiki/The_Hunt_for_Red_October_(film)",
+      "description": "Sean Connery plays Marko Ramius, captain of a new Soviet submarine with a silent drive, who sails for the American coast without orders in 1984. The Soviet fleet is told to sink him. CIA analyst Jack Ryan (Alec Baldwin) argues that Ramius means to defect, and has to get aboard an American submarine to prove it.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Hunt_for_Red_October_(film)",
+      "cast": [
+        "Sean Connery",
+        "Alec Baldwin",
+        "Scott Glenn"
+      ],
+      "recognition": [
+        "Silent caterpillar drive",
+        "Jack Ryan's hunch",
+        "Sonar duel in the Atlantic"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0099810.json"
+    },
+    {
+      "id": "in-the-line-of-fire-1993",
+      "imdbId": "tt0107206",
+      "title": "In the Line of Fire",
+      "year": 1993,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0107206/img",
+      "source": "https://en.wikipedia.org/wiki/In_the_Line_of_Fire",
+      "description": "Clint Eastwood plays Frank Horrigan, a Secret Service agent who was on the detail in Dallas in 1963. Thirty years later a man who knows that history (John Malkovich) starts phoning him to describe his plan to kill the current president. Rene Russo plays a fellow agent as Frank insists on returning to protective duty.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/In_the_Line_of_Fire",
+      "cast": [
+        "Clint Eastwood",
+        "John Malkovich",
+        "Rene Russo"
+      ],
+      "recognition": [
+        "The agent who was in Dallas",
+        "Phone calls from the assassin",
+        "Running beside the motorcade"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0107206.json"
+    },
+    {
+      "id": "person-of-interest-2011-series",
+      "imdbId": "tt1839578",
+      "title": "Person of Interest",
+      "year": 2011,
+      "type": "series",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt1839578/img",
+      "source": "https://en.wikipedia.org/wiki/Person_of_Interest_(TV_series)",
+      "description": "Jim Caviezel plays John Reese, a presumed-dead former CIA officer recruited by a reclusive billionaire programmer, Harold Finch (Michael Emerson). Finch built a surveillance machine for the government that also predicts ordinary violent crimes, giving only a social security number each time. They work out of an abandoned library.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Person_of_Interest_(TV_series)",
+      "cast": [
+        "Jim Caviezel",
+        "Michael Emerson",
+        "Taraji P. Henson",
+        "Kevin Chapman"
+      ],
+      "recognition": [
+        "The Machine",
+        "A number: victim or perpetrator",
+        "Finch's library"
+      ],
+      "added": true,
+      "endYear": 2016,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt1839578.json"
+    },
+    {
+      "id": "homeland-2011-series",
+      "imdbId": "tt1796960",
+      "title": "Homeland",
+      "year": 2011,
+      "type": "series",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt1796960/img",
+      "source": "https://en.wikipedia.org/wiki/Homeland_(TV_series)",
+      "description": "Claire Danes plays Carrie Mathison, a CIA officer told by a source that an American prisoner of war has been turned. When Marine sergeant Nicholas Brody (Damian Lewis) is rescued after eight years, she watches him from her living room while everyone else welcomes a hero. Mandy Patinkin plays her mentor, Saul Berenson.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Homeland_(TV_series)",
+      "cast": [
+        "Claire Danes",
+        "Damian Lewis",
+        "Mandy Patinkin",
+        "Morena Baccarin"
+      ],
+      "recognition": [
+        "Carrie's wall of evidence",
+        "The returned Marine",
+        "Saul Berenson"
+      ],
+      "added": true,
+      "endYear": 2020,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt1796960.json"
+    },
+    {
+      "id": "the-burbs-1989",
+      "imdbId": "tt0096734",
+      "title": "The 'Burbs",
+      "year": 1989,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0096734/img",
+      "source": "https://en.wikipedia.org/wiki/The_%27Burbs",
+      "description": "Tom Hanks plays Ray Peterson, who decides to spend his week off at home on a quiet cul-de-sac. The new neighbors, the Klopeks, never come outside by day, dig in their yard at night and run something loud in the basement. With a paranoid friend (Rick Ducommun) and a military veteran next door (Bruce Dern), Ray begins a stakeout, while Carrie Fisher plays his unconvinced wife.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_%27Burbs",
+      "cast": [
+        "Tom Hanks",
+        "Bruce Dern",
+        "Carrie Fisher"
+      ],
+      "recognition": [
+        "The Klopeks next door",
+        "Cul-de-sac stakeout",
+        "Digging in the yard at night"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0096734.json"
+    },
+    {
+      "id": "clue-1985",
+      "imdbId": "tt0088930",
+      "title": "Clue",
+      "year": 1985,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0088930/img",
+      "source": "https://en.wikipedia.org/wiki/Clue_(film)",
+      "description": "Six strangers with color-coded aliases are invited to a New England mansion on a stormy night in 1954, where the butler Wadsworth (Tim Curry) explains they are all being blackmailed. The lights go out, a body is found, and the weapons from the board game are in play. Madeline Kahn, Christopher Lloyd and Michael McKean are among the guests; the film was released with three different endings.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Clue_(film)",
+      "cast": [
+        "Tim Curry",
+        "Madeline Kahn",
+        "Christopher Lloyd"
+      ],
+      "recognition": [
+        "Board-game suspects",
+        "Wadsworth the butler",
+        "Three endings"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0088930.json"
+    },
+    {
+      "id": "big-fish-2003",
+      "imdbId": "tt0319061",
+      "title": "Big Fish",
+      "year": 2003,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0319061/img",
+      "source": "https://en.wikipedia.org/wiki/Big_Fish",
+      "description": "Billy Crudup plays Will Bloom, who comes home to Alabama as his father Edward (Albert Finney) is dying. Edward has always told his life as tall tales: a witch with a glass eye, a giant, a circus and a hidden town called Spectre. Ewan McGregor plays the young Edward as Will tries to find the man inside the stories. Tim Burton directs.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Big_Fish",
+      "cast": [
+        "Ewan McGregor",
+        "Albert Finney",
+        "Billy Crudup"
+      ],
+      "recognition": [
+        "Tall tales of Edward Bloom",
+        "The town of Spectre",
+        "Field of daffodils"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0319061.json"
+    },
+    {
+      "id": "hugo-2011",
+      "imdbId": "tt0970179",
+      "title": "Hugo",
+      "year": 2011,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0970179/img",
+      "source": "https://en.wikipedia.org/wiki/Hugo_(film)",
+      "description": "Asa Butterfield plays Hugo Cabret, an orphan who lives inside the walls of a Paris railway station in 1931 and keeps its clocks running. He is repairing a mechanical man his father left unfinished, and the missing heart-shaped key belongs to the goddaughter (Chloë Grace Moretz) of a toy-shop owner (Ben Kingsley) with a forgotten past in early cinema.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Hugo_(film)",
+      "cast": [
+        "Asa Butterfield",
+        "Chloë Grace Moretz",
+        "Ben Kingsley"
+      ],
+      "recognition": [
+        "Automaton with a heart-shaped key",
+        "Life behind the station clocks",
+        "The early films of Georges Méliès"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0970179.json"
+    },
+    {
+      "id": "the-goonies-1985",
+      "imdbId": "tt0089218",
+      "title": "The Goonies",
+      "year": 1985,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0089218/img",
+      "source": "https://en.wikipedia.org/wiki/The_Goonies",
+      "description": "A group of kids in Astoria, Oregon, about to lose their homes to developers, find a Spanish map in an attic that points to the treasure of the pirate One-Eyed Willy. The trail begins under a closed restaurant where a family of criminals is hiding. Sean Astin, Josh Brolin, Corey Feldman and Ke Huy Quan go through booby-trapped tunnels to a hidden ship.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Goonies",
+      "cast": [
+        "Sean Astin",
+        "Josh Brolin",
+        "Corey Feldman",
+        "Ke Huy Quan"
+      ],
+      "recognition": [
+        "One-Eyed Willy's map",
+        "Booby-trapped tunnels",
+        "Astoria, Oregon"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0089218.json"
+    },
+    {
+      "id": "moonrise-kingdom-2012",
+      "imdbId": "tt1748122",
+      "title": "Moonrise Kingdom",
+      "year": 2012,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt1748122/img",
+      "source": "https://en.wikipedia.org/wiki/Moonrise_Kingdom",
+      "description": "On a New England island in 1965, twelve-year-old Sam leaves his scout camp and Suzy leaves her parents' lighthouse home, following a plan made in letters. A scoutmaster (Edward Norton), the island policeman (Bruce Willis) and her parents (Bill Murray and Frances McDormand) search as a storm approaches. Wes Anderson frames it with maps, binoculars and a portable record player.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Moonrise_Kingdom",
+      "cast": [
+        "Jared Gilman",
+        "Kara Hayward",
+        "Bruce Willis",
+        "Edward Norton"
+      ],
+      "recognition": [
+        "Khaki Scouts",
+        "Runaways on an island",
+        "The storm of 1965"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1748122.json"
+    },
+    {
+      "id": "mud-2012",
+      "imdbId": "tt1935179",
+      "title": "Mud",
+      "year": 2012,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt1935179/img",
+      "source": "https://en.wikipedia.org/wiki/Mud_(2012_film)",
+      "description": "Two Arkansas boys, Ellis and Neckbone, find a boat stuck in a tree on an island in the Mississippi and a man living in it. Mud (Matthew McConaughey) says he is waiting for his girlfriend Juniper (Reese Witherspoon) and needs help getting the boat down. Men are looking for him in town. Tye Sheridan plays Ellis.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Mud_(2012_film)",
+      "cast": [
+        "Matthew McConaughey",
+        "Tye Sheridan",
+        "Reese Witherspoon"
+      ],
+      "recognition": [
+        "Boat in a tree",
+        "Mississippi river island",
+        "Two boys and a fugitive"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1935179.json"
+    },
+    {
+      "id": "stranger-things-2016-series",
+      "imdbId": "tt4574334",
+      "title": "Stranger Things",
+      "year": 2016,
+      "type": "series",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt4574334/img",
+      "source": "https://en.wikipedia.org/wiki/Stranger_Things",
+      "description": "In Hawkins, Indiana, in 1983, twelve-year-old Will Byers vanishes on his way home from a game of Dungeons & Dragons. His friends search on bicycles and meet a girl with a shaved head who says little; his mother (Winona Ryder) strings up Christmas lights to talk to him; the police chief (David Harbour) looks at the government laboratory outside town.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Stranger_Things",
+      "cast": [
+        "Winona Ryder",
+        "David Harbour",
+        "Millie Bobby Brown",
+        "Finn Wolfhard"
+      ],
+      "recognition": [
+        "Hawkins, 1983",
+        "Christmas-light alphabet",
+        "Kids on bicycles"
+      ],
+      "added": true,
+      "endYear": 2025,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt4574334.json"
+    },
+    {
+      "id": "only-murders-in-the-building-2021-series",
+      "imdbId": "tt11691774",
+      "title": "Only Murders in the Building",
+      "year": 2021,
+      "type": "series",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt11691774/img",
+      "source": "https://en.wikipedia.org/wiki/Only_Murders_in_the_Building",
+      "description": "Steve Martin, Martin Short and Selena Gomez play three residents of the Arconia, an Upper West Side apartment building, who barely know each other but love the same true-crime podcast. When a neighbor dies during a fire alarm, they start their own show and investigate the building's residents.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Only_Murders_in_the_Building",
+      "cast": [
+        "Steve Martin",
+        "Martin Short",
+        "Selena Gomez"
+      ],
+      "recognition": [
+        "The Arconia",
+        "True-crime podcast",
+        "Amateur sleuth neighbors"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt11691774.json"
+    },
+    {
+      "id": "fargo-2014-series",
+      "imdbId": "tt2802850",
+      "title": "Fargo",
+      "year": 2014,
+      "type": "series",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt2802850/img",
+      "source": "https://en.wikipedia.org/wiki/Fargo_(TV_series)",
+      "description": "Each season of Noah Hawley's anthology tells a new crime story in the snowbound Midwest in the spirit of the Coen brothers' film. The first, set in 2006, puts a drifter (Billy Bob Thornton) in the path of a timid insurance salesman (Martin Freeman) in Bemidji, Minnesota, with a deputy (Allison Tolman) piecing it together.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Fargo_(TV_series)",
+      "cast": [
+        "Billy Bob Thornton",
+        "Martin Freeman",
+        "Allison Tolman",
+        "Colin Hanks"
+      ],
+      "recognition": [
+        "A new case each season",
+        "Minnesota winter",
+        "Deputy Molly Solverson"
+      ],
+      "added": true,
+      "endYear": 2024,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt2802850.json"
+    },
+    {
+      "id": "pirates-of-the-caribbean-the-curse-of-the-black-pearl-2003",
+      "imdbId": "tt0325980",
+      "title": "Pirates of the Caribbean: The Curse of the Black Pearl",
+      "year": 2003,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0325980/img",
+      "source": "https://en.wikipedia.org/wiki/Pirates_of_the_Caribbean:_The_Curse_of_the_Black_Pearl",
+      "description": "Johnny Depp plays Captain Jack Sparrow, who arrives in Port Royal without a ship or a crew. When the governor's daughter Elizabeth Swann (Keira Knightley) is carried off by the crew of the Black Pearl, blacksmith Will Turner (Orlando Bloom) frees Sparrow to go after her. The pirates want a gold medallion she wears, the last piece of an Aztec treasure that cursed them. Geoffrey Rush plays Captain Barbossa.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Pirates_of_the_Caribbean:_The_Curse_of_the_Black_Pearl",
+      "cast": [
+        "Johnny Depp",
+        "Orlando Bloom",
+        "Keira Knightley",
+        "Geoffrey Rush"
+      ],
+      "recognition": [
+        "Aztec gold medallion",
+        "Skeleton crew in moonlight",
+        "Captain Jack Sparrow"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0325980.json"
+    },
+    {
+      "id": "sherlock-holmes-a-game-of-shadows-2011",
+      "imdbId": "tt1515091",
+      "title": "Sherlock Holmes: A Game of Shadows",
+      "year": 2011,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt1515091/img",
+      "source": "https://en.wikipedia.org/wiki/Sherlock_Holmes:_A_Game_of_Shadows",
+      "description": "Robert Downey Jr. and Jude Law return as Holmes and Watson in 1891. Holmes has linked bombings, a dead industrialist and an arms empire to one man, the mathematics professor James Moriarty (Jared Harris). With a fortune teller (Noomi Rapace) searching for her brother, they cross France and Germany to a peace conference at a castle above the Reichenbach Falls.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Sherlock_Holmes:_A_Game_of_Shadows",
+      "cast": [
+        "Robert Downey Jr.",
+        "Jude Law",
+        "Jared Harris",
+        "Noomi Rapace"
+      ],
+      "recognition": [
+        "Professor Moriarty",
+        "Chess game on the balcony",
+        "Reichenbach Falls"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1515091.json"
+    },
+    {
+      "id": "the-mummy-tomb-of-the-dragon-emperor-2008",
+      "imdbId": "tt0859163",
+      "title": "The Mummy: Tomb of the Dragon Emperor",
+      "year": 2008,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0859163/img",
+      "source": "https://en.wikipedia.org/wiki/The_Mummy:_Tomb_of_the_Dragon_Emperor",
+      "description": "Brendan Fraser returns as Rick O'Connell, retired in 1946 England with Evelyn (Maria Bello). Their grown son Alex has dug up the tomb of China's first emperor (Jet Li), cursed with his army into terracotta. A diamond that points the way to Shangri-La brings the family to Shanghai, the Himalayas and the Great Wall. Michelle Yeoh plays the sorceress who cast the curse.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Mummy:_Tomb_of_the_Dragon_Emperor",
+      "cast": [
+        "Brendan Fraser",
+        "Jet Li",
+        "Maria Bello",
+        "Michelle Yeoh"
+      ],
+      "recognition": [
+        "Terracotta army",
+        "Road to Shangri-La",
+        "Shanghai, 1946"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0859163.json"
+    },
+    {
+      "id": "stargate-1994",
+      "imdbId": "tt0111282",
+      "title": "Stargate",
+      "year": 1994,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0111282/img",
+      "source": "https://en.wikipedia.org/wiki/Stargate_(film)",
+      "description": "James Spader plays Daniel Jackson, an Egyptologist laughed out of a lecture hall for his theories about the pyramids. The Air Force shows him a huge stone ring dug up at Giza in 1928, and he works out that its symbols are constellations forming an address. Kurt Russell plays Colonel Jack O'Neil, who leads the team through to a desert world ruled by Ra.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Stargate_(film)",
+      "cast": [
+        "Kurt Russell",
+        "James Spader",
+        "Jaye Davidson"
+      ],
+      "recognition": [
+        "The ring from Giza",
+        "Constellations as coordinates",
+        "Desert world of Ra"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0111282.json"
+    },
+    {
+      "id": "the-league-of-extraordinary-gentlemen-2003",
+      "imdbId": "tt0311429",
+      "title": "The League of Extraordinary Gentlemen",
+      "year": 2003,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0311429/img",
+      "source": "https://en.wikipedia.org/wiki/The_League_of_Extraordinary_Gentlemen_(film)",
+      "description": "Sean Connery plays Allan Quatermain, called out of retirement in Africa in 1899 to lead a team of figures from Victorian fiction: Captain Nemo, Mina Harker, an invisible man, Dorian Gray, Tom Sawyer and Dr. Jekyll. A masked man called the Fantom is using advanced weapons to push Europe toward war, and the trail runs from London to Venice aboard the Nautilus.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_League_of_Extraordinary_Gentlemen_(film)",
+      "cast": [
+        "Sean Connery",
+        "Naseeruddin Shah",
+        "Peta Wilson",
+        "Stuart Townsend"
+      ],
+      "recognition": [
+        "Allan Quatermain",
+        "The Nautilus in Venice",
+        "Heroes of Victorian novels"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0311429.json"
+    },
+    {
+      "id": "van-helsing-2004",
+      "imdbId": "tt0338526",
+      "title": "Van Helsing",
+      "year": 2004,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0338526/img",
+      "source": "https://en.wikipedia.org/wiki/Van_Helsing_(film)",
+      "description": "Hugh Jackman plays Gabriel Van Helsing, a monster hunter with no memory of his past who works for a secret order based under the Vatican. He is sent to Transylvania to protect Anna Valerious (Kate Beckinsale), the last of a family sworn to destroy Count Dracula (Richard Roxburgh). Frankenstein's creature, werewolves and Dracula's brides all figure in the plan.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Van_Helsing_(film)",
+      "cast": [
+        "Hugh Jackman",
+        "Kate Beckinsale",
+        "Richard Roxburgh"
+      ],
+      "recognition": [
+        "Secret order under the Vatican",
+        "Transylvania",
+        "Automatic crossbow"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0338526.json"
+    },
+    {
+      "id": "now-you-see-me-2013",
+      "imdbId": "tt1670345",
+      "title": "Now You See Me",
+      "year": 2013,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt1670345/img",
+      "source": "https://en.wikipedia.org/wiki/Now_You_See_Me_(film)",
+      "description": "Four street magicians each receive a tarot card and an address. A year later, as the Four Horsemen, they appear to rob a Paris bank from a Las Vegas stage and shower the audience with the money. Mark Ruffalo plays the FBI agent chasing them, Morgan Freeman a man who makes a living exposing tricks. Jesse Eisenberg, Woody Harrelson, Isla Fisher and Dave Franco play the Horsemen.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Now_You_See_Me_(film)",
+      "cast": [
+        "Jesse Eisenberg",
+        "Mark Ruffalo",
+        "Woody Harrelson",
+        "Isla Fisher"
+      ],
+      "recognition": [
+        "The Four Horsemen",
+        "Tarot card invitations",
+        "The Eye"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1670345.json"
+    },
+    {
+      "id": "journey-to-the-center-of-the-earth-2008",
+      "imdbId": "tt0373051",
+      "title": "Journey to the Center of the Earth",
+      "year": 2008,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0373051/img",
+      "source": "https://en.wikipedia.org/wiki/Journey_to_the_Center_of_the_Earth_(2008_theatrical_film)",
+      "description": "Brendan Fraser plays Trevor Anderson, a volcanologist whose brother vanished years ago. In a box of his brother's things he finds a copy of Jules Verne's novel full of handwritten notes, and takes his nephew Sean (Josh Hutcherson) to Iceland to follow them. With a mountain guide, Hannah (Anita Briem), they fall into a volcanic shaft and find the book was closer to a field guide.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Journey_to_the_Center_of_the_Earth_(2008_theatrical_film)",
+      "cast": [
+        "Brendan Fraser",
+        "Josh Hutcherson",
+        "Anita Briem"
+      ],
+      "recognition": [
+        "Annotated Jules Verne novel",
+        "Icelandic volcano",
+        "Mine cart ride"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0373051.json"
+    },
+    {
+      "id": "prince-of-persia-the-sands-of-time-2010",
+      "imdbId": "tt0473075",
+      "title": "Prince of Persia: The Sands of Time",
+      "year": 2010,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0473075/img",
+      "source": "https://en.wikipedia.org/wiki/Prince_of_Persia:_The_Sands_of_Time_(film)",
+      "description": "Jake Gyllenhaal plays Dastan, a street orphan adopted by the king of Persia. During the capture of the holy city of Alamut he picks up a dagger with a glass handle full of sand; pressing its jewel turns time back a few moments. Framed for the king's death, he flees with the city's princess, Tamina (Gemma Arterton). Ben Kingsley plays his uncle Nizam.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Prince_of_Persia:_The_Sands_of_Time_(film)",
+      "cast": [
+        "Jake Gyllenhaal",
+        "Gemma Arterton",
+        "Ben Kingsley"
+      ],
+      "recognition": [
+        "The Dagger of Time",
+        "Holy city of Alamut",
+        "Rooftop running"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0473075.json"
+    },
+    {
+      "id": "the-librarian-quest-for-the-spear-2004",
+      "imdbId": "tt0412915",
+      "title": "The Librarian: Quest for the Spear",
+      "year": 2004,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0412915/img",
+      "source": "https://en.wikipedia.org/wiki/The_Librarian:_Quest_for_the_Spear",
+      "description": "Noah Wyle plays Flynn Carsen, a perpetual student with twenty-two degrees who answers an invitation to interview at the Metropolitan Public Library. The job is guarding a hidden collection that includes Excalibur and the Ark of the Covenant. When a piece of the Spear of Destiny is stolen, he is sent to the Amazon and the Himalayas with a bodyguard, Nicole (Sonya Walger). Bob Newhart plays Judson.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Librarian:_Quest_for_the_Spear",
+      "cast": [
+        "Noah Wyle",
+        "Sonya Walger",
+        "Bob Newhart"
+      ],
+      "recognition": [
+        "The hidden collection",
+        "Spear of Destiny",
+        "Twenty-two degrees"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0412915.json"
+    },
+    {
+      "id": "jungle-cruise-2021",
+      "imdbId": "tt0870154",
+      "title": "Jungle Cruise",
+      "year": 2021,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0870154/img",
+      "source": "https://en.wikipedia.org/wiki/Jungle_Cruise_(film)",
+      "description": "Emily Blunt plays Lily Houghton, a botanist who steals an arrowhead from a London society in 1916 and travels to Brazil with her brother (Jack Whitehall). She hires riverboat skipper Frank Wolff (Dwayne Johnson) to take her up the Amazon to find a tree whose petals are said to cure anything. A German prince in a submarine and cursed conquistadors are after it too.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Jungle_Cruise_(film)",
+      "cast": [
+        "Dwayne Johnson",
+        "Emily Blunt",
+        "Jack Whitehall"
+      ],
+      "recognition": [
+        "The Tears of the Moon",
+        "Riverboat La Quila",
+        "Cursed conquistadors"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0870154.json"
+    },
+    {
+      "id": "the-lost-city-2022",
+      "imdbId": "tt13320622",
+      "title": "The Lost City",
+      "year": 2022,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt13320622/img",
+      "source": "https://en.wikipedia.org/wiki/The_Lost_City_(2022_film)",
+      "description": "Sandra Bullock plays Loretta Sage, a widowed romance novelist who puts real archaeology into her books. A billionaire (Daniel Radcliffe) kidnaps her to translate a fragment pointing to a tomb on an Atlantic island. Her cover model Alan (Channing Tatum) decides to rescue her himself, and the two end up crossing the jungle in a sequined jumpsuit and very little else.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Lost_City_(2022_film)",
+      "cast": [
+        "Sandra Bullock",
+        "Channing Tatum",
+        "Daniel Radcliffe"
+      ],
+      "recognition": [
+        "Romance novelist in the jungle",
+        "The Crown of Fire",
+        "Sequined jumpsuit"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt13320622.json"
+    },
+    {
+      "id": "atlantis-the-lost-empire-2001",
+      "imdbId": "tt0230011",
+      "title": "Atlantis: The Lost Empire",
+      "year": 2001,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0230011/img",
+      "source": "https://en.wikipedia.org/wiki/Atlantis:_The_Lost_Empire",
+      "description": "In 1914, Milo Thatch (voiced by Michael J. Fox) works in a museum boiler room and studies dead languages. An eccentric millionaire hands him the Shepherd's Journal, a book said to give the way to Atlantis, and pays for an expedition aboard a giant submarine. Disney's animated adventure borrows its angular look from comic artist Mike Mignola.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Atlantis:_The_Lost_Empire",
+      "cast": [
+        "Michael J. Fox",
+        "James Garner",
+        "Cree Summer"
+      ],
+      "recognition": [
+        "The Shepherd's Journal",
+        "Submarine Ulysses",
+        "Crystal-powered city"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0230011.json"
+    },
+    {
+      "id": "hellboy-2004",
+      "imdbId": "tt0167190",
+      "title": "Hellboy",
+      "year": 2004,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0167190/img",
+      "source": "https://en.wikipedia.org/wiki/Hellboy_(2004_film)",
+      "description": "In 1944, Allied soldiers interrupt a Nazi occult ritual on a Scottish island and find a small red creature with a stone right hand. Sixty years later Hellboy (Ron Perlman) works for a secret bureau that investigates the paranormal, when the sorcerer from that night, Rasputin, returns. Selma Blair plays Liz Sherman and John Hurt the professor who raised him. Guillermo del Toro directs.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Hellboy_(2004_film)",
+      "cast": [
+        "Ron Perlman",
+        "Selma Blair",
+        "John Hurt"
+      ],
+      "recognition": [
+        "Right Hand of Doom",
+        "A portal opened in 1944",
+        "Secret paranormal bureau"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0167190.json"
+    },
+    {
+      "id": "the-rundown-2003",
+      "imdbId": "tt0327850",
+      "title": "The Rundown",
+      "year": 2003,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0327850/img",
+      "source": "https://en.wikipedia.org/wiki/The_Rundown",
+      "description": "Dwayne Johnson plays Beck, a retrieval expert who wants out of the business and takes one last job: bring his boss's son Travis (Seann William Scott) home from the Brazilian Amazon. Travis is hunting a golden idol, and the mining town there belongs to a man called Hatcher (Christopher Walken). Rosario Dawson plays the barkeeper with her own interest in the idol.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Rundown",
+      "cast": [
+        "Dwayne Johnson",
+        "Seann William Scott",
+        "Christopher Walken",
+        "Rosario Dawson"
+      ],
+      "recognition": [
+        "One last retrieval",
+        "The golden idol",
+        "Amazon mining town"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0327850.json"
+    },
+    {
+      "id": "warehouse-13-2009-series",
+      "imdbId": "tt1132290",
+      "title": "Warehouse 13",
+      "year": 2009,
+      "type": "series",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt1132290/img",
+      "source": "https://en.wikipedia.org/wiki/Warehouse_13",
+      "description": "Secret Service agents Pete Lattimer (Eddie McClintock) and Myka Bering (Joanne Kelly) are reassigned without explanation to a huge storage building in the South Dakota badlands. It holds objects with strange properties collected over centuries, and their job is to find the ones still out in the world. Saul Rubinek plays the caretaker, Artie Nielsen.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Warehouse_13",
+      "cast": [
+        "Eddie McClintock",
+        "Joanne Kelly",
+        "Saul Rubinek",
+        "Allison Scagliotti"
+      ],
+      "recognition": [
+        "Endless aisles of artifacts",
+        "South Dakota badlands",
+        "Snag it, bag it, tag it"
+      ],
+      "added": true,
+      "endYear": 2014,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt1132290.json"
+    },
+    {
+      "id": "blood-treasure-2019-series",
+      "imdbId": "tt7712598",
+      "title": "Blood & Treasure",
+      "year": 2019,
+      "type": "series",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt7712598/img",
+      "source": "https://en.wikipedia.org/wiki/Blood_%26_Treasure",
+      "description": "Matt Barr plays Danny McNamara, a former FBI agent who now works on stolen antiquities, and Sofia Pernas plays Lexi Vaziri, a thief with a grudge against him. They team up to stop a terrorist who pays for attacks with plundered treasure, starting with the lost tomb of Antony and Cleopatra and moving between Rome, Egypt and the Alps.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Blood_%26_Treasure",
+      "cast": [
+        "Matt Barr",
+        "Sofia Pernas",
+        "James Callis",
+        "Katia Winter"
+      ],
+      "recognition": [
+        "Tomb of Antony and Cleopatra",
+        "Antiquities expert and thief",
+        "Globe-trotting chase"
+      ],
+      "added": true,
+      "endYear": 2022,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt7712598.json"
+    },
+    {
+      "id": "mission-impossible-1996",
+      "imdbId": "tt0117060",
+      "title": "Mission: Impossible",
+      "year": 1996,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0117060/img",
+      "source": "https://en.wikipedia.org/wiki/Mission:_Impossible_(film)",
+      "description": "Tom Cruise plays Ethan Hunt, whose team is wiped out during an operation in Prague meant to catch a traitor selling a list of undercover agents. As the only survivor he is the suspect. To draw out the real mole he recruits two disavowed agents (Ving Rhames and Jean Reno) and breaks into a vault at CIA headquarters, hanging from a wire. Brian De Palma directs.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Mission:_Impossible_(film)",
+      "cast": [
+        "Tom Cruise",
+        "Jon Voight",
+        "Emmanuelle Béart",
+        "Ving Rhames"
+      ],
+      "recognition": [
+        "Wire drop into the vault",
+        "The NOC list",
+        "Train in the Channel Tunnel"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0117060.json"
+    },
+    {
+      "id": "eagle-eye-2008",
+      "imdbId": "tt1059786",
+      "title": "Eagle Eye",
+      "year": 2008,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt1059786/img",
+      "source": "https://en.wikipedia.org/wiki/Eagle_Eye",
+      "description": "Shia LaBeouf plays Jerry Shaw, a copy-shop clerk who comes home to find his apartment full of weapons and his bank account full of money. A woman's voice on the phone tells him the FBI will arrive in thirty seconds. The same voice is directing a single mother (Michelle Monaghan), and it can control traffic lights, cranes and trains. Billy Bob Thornton plays the agent in pursuit.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Eagle_Eye",
+      "cast": [
+        "Shia LaBeouf",
+        "Michelle Monaghan",
+        "Billy Bob Thornton",
+        "Rosario Dawson"
+      ],
+      "recognition": [
+        "The voice on the phone",
+        "Signs and screens giving orders",
+        "Two strangers on the run"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1059786.json"
+    },
+    {
+      "id": "shooter-2007",
+      "imdbId": "tt0822854",
+      "title": "Shooter",
+      "year": 2007,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0822854/img",
+      "source": "https://en.wikipedia.org/wiki/Shooter_(2007_film)",
+      "description": "Mark Wahlberg plays Bob Lee Swagger, a former Marine sniper living alone in the Wyoming mountains. A colonel (Danny Glover) asks him to work out how someone could shoot the president from more than a mile away, so it can be prevented. Swagger scouts the site in Philadelphia, and when the shot comes he is the one blamed. Michael Peña plays a rookie FBI agent who notices what does not fit.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Shooter_(2007_film)",
+      "cast": [
+        "Mark Wahlberg",
+        "Michael Peña",
+        "Danny Glover",
+        "Kate Mara"
+      ],
+      "recognition": [
+        "Bob Lee Swagger",
+        "A shot from a mile away",
+        "Framed in Philadelphia"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0822854.json"
+    },
+    {
+      "id": "body-of-lies-2008",
+      "imdbId": "tt0758774",
+      "title": "Body of Lies",
+      "year": 2008,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0758774/img",
+      "source": "https://en.wikipedia.org/wiki/Body_of_Lies_(film)",
+      "description": "Leonardo DiCaprio plays Roger Ferris, a CIA officer hunting a bombing network across Iraq and Jordan. His boss Ed Hoffman (Russell Crowe) runs the operation by phone from suburban Virginia while taking his children to school. Ferris needs the head of Jordanian intelligence, Hani Salaam (Mark Strong), who asks for one thing: never lie to him. Ridley Scott directs.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Body_of_Lies_(film)",
+      "cast": [
+        "Leonardo DiCaprio",
+        "Russell Crowe",
+        "Mark Strong"
+      ],
+      "recognition": [
+        "Orders by phone from Virginia",
+        "Hani Salaam of Amman",
+        "Drone view from above"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0758774.json"
+    },
+    {
+      "id": "the-sum-of-all-fears-2002",
+      "imdbId": "tt0164184",
+      "title": "The Sum of All Fears",
+      "year": 2002,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0164184/img",
+      "source": "https://en.wikipedia.org/wiki/The_Sum_of_All_Fears_(film)",
+      "description": "Ben Affleck plays a young Jack Ryan, a CIA analyst who once wrote a paper on the man who has just become president of Russia. CIA director Bill Cabot (Morgan Freeman) brings him along to Moscow. Meanwhile a bomb lost in the desert in 1973 has been dug up and sold, and it is on its way to Baltimore on the day of the championship game.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Sum_of_All_Fears_(film)",
+      "cast": [
+        "Ben Affleck",
+        "Morgan Freeman",
+        "James Cromwell",
+        "Liev Schreiber"
+      ],
+      "recognition": [
+        "Young Jack Ryan",
+        "A bomb lost in 1973",
+        "Baltimore stadium"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0164184.json"
+    },
+    {
+      "id": "vantage-point-2008",
+      "imdbId": "tt0443274",
+      "title": "Vantage Point",
+      "year": 2008,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0443274/img",
+      "source": "https://en.wikipedia.org/wiki/Vantage_Point_(film)",
+      "description": "At a summit in Salamanca, Spain, the American president is shot as he steps up to speak, and a bomb goes off in the square. The film replays the same minutes from the positions of a Secret Service agent back on duty (Dennis Quaid), a tourist with a camcorder (Forest Whitaker), a television producer (Sigourney Weaver) and others, each adding a piece.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Vantage_Point_(film)",
+      "cast": [
+        "Dennis Quaid",
+        "Matthew Fox",
+        "Forest Whitaker",
+        "Sigourney Weaver"
+      ],
+      "recognition": [
+        "The same minutes, replayed",
+        "Plaza Mayor, Salamanca",
+        "A tourist's camcorder"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0443274.json"
+    },
+    {
+      "id": "the-adjustment-bureau-2011",
+      "imdbId": "tt1385826",
+      "title": "The Adjustment Bureau",
+      "year": 2011,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt1385826/img",
+      "source": "https://en.wikipedia.org/wiki/The_Adjustment_Bureau",
+      "description": "Matt Damon plays David Norris, a New York politician who meets a dancer, Elise (Emily Blunt), on the night he loses a Senate race. Men in hats then work to keep the two apart, and when he catches them at it they explain that there is a plan and he has left it. Their notebooks show moving maps of decisions, and ordinary doors open onto other parts of the city.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Adjustment_Bureau",
+      "cast": [
+        "Matt Damon",
+        "Emily Blunt",
+        "Anthony Mackie",
+        "Terence Stamp"
+      ],
+      "recognition": [
+        "Men in hats",
+        "Doors across New York",
+        "The plan in a notebook"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1385826.json"
+    },
+    {
+      "id": "salt-2010",
+      "imdbId": "tt0944835",
+      "title": "Salt",
+      "year": 2010,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0944835/img",
+      "source": "https://en.wikipedia.org/wiki/Salt_(2010_film)",
+      "description": "Angelina Jolie plays Evelyn Salt, a CIA officer interviewing a Russian defector who walks in off the street. He says a sleeper agent will kill the Russian president during a funeral in New York, and that the agent's name is Evelyn Salt. She runs. Liev Schreiber plays her colleague and Chiwetel Ejiofor the counterintelligence officer chasing her.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Salt_(2010_film)",
+      "cast": [
+        "Angelina Jolie",
+        "Liev Schreiber",
+        "Chiwetel Ejiofor"
+      ],
+      "recognition": [
+        "Named by a defector",
+        "Escape across moving trucks",
+        "Sleeper agents"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0944835.json"
+    },
+    {
+      "id": "safe-house-2012",
+      "imdbId": "tt1599348",
+      "title": "Safe House",
+      "year": 2012,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt1599348/img",
+      "source": "https://en.wikipedia.org/wiki/Safe_House_(2012_film)",
+      "description": "Ryan Reynolds plays Matt Weston, a junior CIA officer who looks after an empty safe house in Cape Town and wants a real posting. Then Tobin Frost (Denzel Washington), a legendary officer who went rogue years ago, walks into the American consulate and is brought to him for questioning. Gunmen hit the house within hours, and Weston has to move his guest across the city alone.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Safe_House_(2012_film)",
+      "cast": [
+        "Denzel Washington",
+        "Ryan Reynolds",
+        "Vera Farmiga",
+        "Brendan Gleeson"
+      ],
+      "recognition": [
+        "Tobin Frost",
+        "Cape Town safe house",
+        "A file everyone wants"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1599348.json"
+    },
+    {
+      "id": "law-abiding-citizen-2009",
+      "imdbId": "tt1197624",
+      "title": "Law Abiding Citizen",
+      "year": 2009,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt1197624/img",
+      "source": "https://en.wikipedia.org/wiki/Law_Abiding_Citizen",
+      "description": "Gerard Butler plays Clyde Shelton, whose wife and daughter are killed in a home invasion in Philadelphia. Prosecutor Nick Rice (Jamie Foxx) makes a deal that lets one of the killers go free early to protect his conviction rate. Ten years later Shelton is arrested for a murder, and from inside his cell people connected to the case keep dying on schedule.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Law_Abiding_Citizen",
+      "cast": [
+        "Gerard Butler",
+        "Jamie Foxx",
+        "Colm Meaney"
+      ],
+      "recognition": [
+        "Deals from a prison cell",
+        "Philadelphia City Hall",
+        "Ten years of planning"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1197624.json"
+    },
+    {
+      "id": "fringe-2008-series",
+      "imdbId": "tt1119644",
+      "title": "Fringe",
+      "year": 2008,
+      "type": "series",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt1119644/img",
+      "source": "https://en.wikipedia.org/wiki/Fringe_(TV_series)",
+      "description": "Anna Torv plays FBI agent Olivia Dunham, assigned to a string of unexplained events her bosses call the Pattern. To make sense of them she has scientist Walter Bishop (John Noble) released from a psychiatric hospital into the care of his son Peter (Joshua Jackson), and reopens his old laboratory in a Harvard basement. The corporation Massive Dynamic keeps turning up.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Fringe_(TV_series)",
+      "cast": [
+        "Anna Torv",
+        "Joshua Jackson",
+        "John Noble",
+        "Lance Reddick"
+      ],
+      "recognition": [
+        "The Pattern",
+        "Harvard basement lab",
+        "Massive Dynamic"
+      ],
+      "added": true,
+      "endYear": 2013,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt1119644.json"
+    },
+    {
+      "id": "the-x-files-1993-series",
+      "imdbId": "tt0106179",
+      "title": "The X-Files",
+      "year": 1993,
+      "type": "series",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0106179/img",
+      "source": "https://en.wikipedia.org/wiki/The_X-Files",
+      "description": "David Duchovny plays FBI agent Fox Mulder, who works unexplained cases from a basement office and believes his sister was abducted. Gillian Anderson plays Dana Scully, a doctor assigned to evaluate his work scientifically. Single cases alternate with a long story about men inside the government who know more than they admit.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_X-Files",
+      "cast": [
+        "David Duchovny",
+        "Gillian Anderson",
+        "Mitch Pileggi",
+        "William B. Davis"
+      ],
+      "recognition": [
+        "Mulder and Scully",
+        "Basement office poster",
+        "The Cigarette Smoking Man"
+      ],
+      "added": true,
+      "endYear": 2018,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt0106179.json"
+    },
+    {
+      "id": "deja-vu-2006",
+      "imdbId": "tt0453467",
+      "title": "Déjà Vu",
+      "year": 2006,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0453467/img",
+      "source": "https://en.wikipedia.org/wiki/D%C3%A9j%C3%A0_Vu_(2006_film)",
+      "description": "Denzel Washington plays Doug Carlin, an ATF agent investigating the bombing of a New Orleans ferry. A federal team invites him to use a surveillance system that shows any place in the area exactly four days and six hours earlier, with no rewind. He uses it to follow a woman (Paula Patton) whose body was found before the explosion. Tony Scott directs.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/D%C3%A9j%C3%A0_Vu_(2006_film)",
+      "cast": [
+        "Denzel Washington",
+        "Paula Patton",
+        "Val Kilmer",
+        "Jim Caviezel"
+      ],
+      "recognition": [
+        "New Orleans ferry",
+        "A window four days back",
+        "Chase across two times"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0453467.json"
+    },
+    {
+      "id": "paycheck-2003",
+      "imdbId": "tt0338337",
+      "title": "Paycheck",
+      "year": 2003,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0338337/img",
+      "source": "https://en.wikipedia.org/wiki/Paycheck_(film)",
+      "description": "Ben Affleck plays Michael Jennings, an engineer who takes secret jobs and has his memory of them erased afterwards. After a three-year contract he goes to collect his pay and learns he signed it away in exchange for an envelope of twenty ordinary objects: a bus ticket, a paper clip, a pair of sunglasses. Each turns out to be exactly what he needs next. Uma Thurman co-stars.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Paycheck_(film)",
+      "cast": [
+        "Ben Affleck",
+        "Uma Thurman",
+        "Aaron Eckhart"
+      ],
+      "recognition": [
+        "Envelope of twenty objects",
+        "Erased memory",
+        "Philip K. Dick story"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0338337.json"
+    },
+    {
+      "id": "ocean-s-eleven-2001",
+      "imdbId": "tt0240772",
+      "title": "Ocean's Eleven",
+      "year": 2001,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0240772/img",
+      "source": "https://en.wikipedia.org/wiki/Ocean%27s_Eleven",
+      "description": "George Clooney plays Danny Ocean, out of prison for less than a day when he starts recruiting. The plan is to empty the shared vault of three Las Vegas casinos on the night of a boxing match, and all three belong to Terry Benedict (Andy Garcia), who is now seeing Danny's ex-wife (Julia Roberts). Brad Pitt and Matt Damon lead the crew of eleven.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Ocean%27s_Eleven",
+      "cast": [
+        "George Clooney",
+        "Brad Pitt",
+        "Matt Damon",
+        "Julia Roberts"
+      ],
+      "recognition": [
+        "Three casinos, one vault",
+        "Fight night at the Bellagio",
+        "A crew of eleven"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0240772.json"
+    },
+    {
+      "id": "the-italian-job-2003",
+      "imdbId": "tt0317740",
+      "title": "The Italian Job",
+      "year": 2003,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0317740/img",
+      "source": "https://en.wikipedia.org/wiki/The_Italian_Job_(2003_film)",
+      "description": "A crew led by Charlie Croker (Mark Wahlberg) lifts a safe full of gold bars out of a Venetian palazzo, and one of their own (Edward Norton) takes it from them in the Alps. A year later they find him in Los Angeles and bring in a safecracker (Charlize Theron) with her own reason to help. The plan involves the city's traffic system and three Mini Coopers.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Italian_Job_(2003_film)",
+      "cast": [
+        "Mark Wahlberg",
+        "Charlize Theron",
+        "Edward Norton",
+        "Jason Statham"
+      ],
+      "recognition": [
+        "Mini Coopers in the subway",
+        "Venice safe heist",
+        "Los Angeles gridlock"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0317740.json"
+    },
+    {
+      "id": "the-thomas-crown-affair-1999",
+      "imdbId": "tt0155267",
+      "title": "The Thomas Crown Affair",
+      "year": 1999,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0155267/img",
+      "source": "https://en.wikipedia.org/wiki/The_Thomas_Crown_Affair_(1999_film)",
+      "description": "Pierce Brosnan plays Thomas Crown, a New York financier who steals a Monet from the Metropolitan Museum because he is bored. Rene Russo plays Catherine Banning, the insurance investigator who decides within a day that he did it and sets out to prove it while dating him. Denis Leary plays the detective watching both of them.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Thomas_Crown_Affair_(1999_film)",
+      "cast": [
+        "Pierce Brosnan",
+        "Rene Russo",
+        "Denis Leary"
+      ],
+      "recognition": [
+        "A Monet missing from the Met",
+        "Men in bowler hats",
+        "Thief and investigator"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0155267.json"
+    },
+    {
+      "id": "leverage-2008-series",
+      "imdbId": "tt1103987",
+      "title": "Leverage",
+      "year": 2008,
+      "type": "series",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt1103987/img",
+      "source": "https://en.wikipedia.org/wiki/Leverage_(American_TV_series)",
+      "description": "Timothy Hutton plays Nathan Ford, a former insurance investigator who used to catch thieves and now leads four of them: a grifter, a hacker, a hitter and a thief. Each episode they take on a company or official that has ruined an ordinary person, and run a con to take it back.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Leverage_(American_TV_series)",
+      "cast": [
+        "Timothy Hutton",
+        "Gina Bellman",
+        "Christian Kane",
+        "Beth Riesgraf"
+      ],
+      "recognition": [
+        "Grifter, hacker, hitter, thief",
+        "A con every episode",
+        "Stealing from the powerful"
+      ],
+      "added": true,
+      "endYear": 2012,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt1103987.json"
     }
   ]
 };

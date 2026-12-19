@@ -3194,5 +3194,5 @@
     return item ? item.source : movie && (movie.posterSource || movie.source) || '';
   }
   return Object.freeze({poster: poster, srcset: srcset, texture: texture, source: source,
-    entries: entries, coverage: Object.freeze({verified: Object.keys(entries).length, total: 252, provider: 'TMDB'})});
+    entries: entries, coverage: Object.freeze({verified: Object.keys(entries).length, total: 340, provider: 'TMDB'})});
 });

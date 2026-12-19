@@ -37,6 +37,8 @@ The PC shortcut at [Connect phone or iPad](http://127.0.0.1:8080/#connect) gener
 
 ## RU and episode handoff
 
+The main catalog was extended on 18 December 2026 with 88 titles. A new title needs an entry in `dist/data.js` and one in `server/ids.json`, and normally a runtime and backdrop in `dist/discovery-data.js`. New entries carry `imdbId`, so `dist/artwork.js` can build their MetaHub artwork without a TMDB record. The catalog uses the original release year, which can be a year before the one Cinemeta gives. When checking an identity, ask Cinemeta with the right format: a series ID requested as a movie returns an unrelated film. Leave out titles without a small poster. Many older or rarer RU titles have no full-size poster, and the pages already fall back.
+
 The public RU list lives in `dist/ru-data.js`. Do not seed it into personal archives. The player registers an individual preview on demand. Both the host and the client use this same file for identity and original-year matching. Keep the poster proxy restricted to exact provider hosts and paths.
 
 Next episode uses the active session and an episode guide. A foreground heartbeat can keep one successor warm on mobile without starting the watchlist queue. Browser autoplay and prefetch are independent, with automatic playback after a five-second countdown. Manual Next saves the partial position. Run `npm run test:ru` and `npm run test:next` for the isolated browser scenarios. Additional checks on physical Apple devices should include exiting native video, tapping Next and returning to fullscreen.
