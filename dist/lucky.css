@@ -8,9 +8,6 @@
   white-space: nowrap;
   box-shadow: 0 2px #092344;
 }
-.store-counter:has(.lucky-draw) .store-counter-note {
-  display: none;
-}
 dialog.lucky-ticket {
   padding: 0;
   background: #fff4d2;

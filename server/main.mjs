@@ -51,6 +51,8 @@ const allowed = new Set([
   'discovery-data.js',
   'artwork.js',
   'video-store.js',
+  'store-surfaces.js',
+  'store-finish.js',
   'video-store-3d.js',
   'cinema.js',
   'video-store.css',

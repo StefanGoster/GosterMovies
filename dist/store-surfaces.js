@@ -1,0 +1,288 @@
+/* Painted surfaces for the GOSTBUSTERS room. Every map is drawn here from a
+   fixed seed: carpet, entry tile, ceiling board, shelf labels and wear. The
+   shading adds that wear in world space, so one small map covers every rail,
+   shelf and wall without stretching. */
+(() => {
+  'use strict';
+
+  function dice(seed) {
+    return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  }
+
+  // Draw a mark again across each edge, so a repeated map has no seams.
+  function wrapped(ctx, x, y, reach, w, h, draw) {
+    for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) {
+      if (x + dx < -reach || x + dx > w + reach || y + dy < -reach || y + dy > h + reach) continue;
+      ctx.save();
+      ctx.translate(x + dx, y + dy);
+      draw();
+      ctx.restore();
+    }
+  }
+
+  // Red: fine speckle. Green: scratches. Blue: broad, soft blotches.
+  function wear(ctx, w, h) {
+    const random = dice(77);
+    const data = ctx.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      data.data[i * 4] = 96 + random() * 64;
+      data.data[i * 4 + 1] = 0;
+      data.data[i * 4 + 2] = 128;
+      data.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(data, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 150; i++) {
+      const length = 12 + random() * 110, angle = (random() - 0.5) * (i % 5 ? 0.7 : 3), light = Math.round(50 + random() * 170);
+      wrapped(ctx, random() * w, random() * h, 130, w, h, () => {
+        ctx.rotate(angle);
+        ctx.fillStyle = 'rgb(0,' + light + ',0)';
+        ctx.fillRect(0, 0, length, 0.6 + random());
+      });
+    }
+    for (let i = 0; i < 46; i++) {
+      const size = 30 + random() * 105, dark = i % 2;
+      ctx.globalCompositeOperation = dark ? 'multiply' : 'lighter';
+      wrapped(ctx, random() * w, random() * h, size, w, h, () => {
+        const blot = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+        blot.addColorStop(0, dark ? 'rgb(255,255,178)' : 'rgb(0,0,46)');
+        blot.addColorStop(1, dark ? 'rgb(255,255,255)' : 'rgb(0,0,0)');
+        ctx.fillStyle = blot;
+        ctx.fillRect(-size, -size, size * 2, size * 2);
+      });
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Hard-wearing nineties contract carpet: navy loop pile and small confetti.
+  function carpet(ctx, w, h) {
+    const random = dice(2003);
+    ctx.fillStyle = '#2b3d60';
+    ctx.fillRect(0, 0, w, h);
+    const pile = ['#1f2d4a', '#394f78', '#48608a', '#1a2640', '#31456c'];
+    for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) {
+      ctx.globalAlpha = 0.28 + random() * 0.5;
+      ctx.fillStyle = pile[Math.floor(random() * pile.length)];
+      ctx.fillRect(x + random() * 1.4, y + random() * 1.4, 3.4, 2.8);
+    }
+    const flecks = ['#e3b23a', '#c4483f', '#4fa4b4', '#8fa9cf', '#e3b23a', '#6f8cbc'];
+    for (let i = 0; i < 260; i++) {
+      const size = 5 + random() * 7, shape = i % 4;
+      ctx.globalAlpha = 0.34 + random() * 0.3;
+      ctx.fillStyle = ctx.strokeStyle = flecks[i % flecks.length];
+      ctx.lineWidth = 3;
+      const angle = random() * Math.PI * 2;
+      wrapped(ctx, random() * w, random() * h, 20, w, h, () => {
+        ctx.rotate(angle);
+        ctx.beginPath();
+        if (shape === 0) ctx.fillRect(-size, -1.6, size * 2, 3.2);
+        else if (shape === 1) { ctx.moveTo(-size * 0.7, size * 0.6); ctx.lineTo(0, -size * 0.7); ctx.lineTo(size * 0.7, size * 0.6); ctx.fill(); }
+        else if (shape === 2) { ctx.arc(0, 0, size * 0.8, 0.2, 2.6); ctx.stroke(); }
+        else { ctx.moveTo(-size, 0); ctx.lineTo(-size * 0.3, -4); ctx.lineTo(size * 0.3, 3); ctx.lineTo(size, -1); ctx.stroke(); }
+      });
+    }
+    // Loops over the flecks keep them woven instead of printed.
+    for (let i = 0; i < 26000; i++) {
+      ctx.globalAlpha = 0.12 + random() * 0.24;
+      ctx.fillStyle = random() > 0.55 ? '#0f1d3a' : '#5674a6';
+      ctx.fillRect(random() * w, random() * h, 1.6, 1.5);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Four square vinyl tiles inside the doors, with marbling and grout dirt.
+  function vinyl(ctx, w, h) {
+    const random = dice(404), half = w / 2;
+    for (const [x, y, color, vein] of [
+      [0, 0, '#e2dfd2', '#b7b4a6'], [half, 0, '#2b5292', '#1d3d72'], [0, half, '#2b5292', '#466fae'], [half, half, '#e2dfd2', '#c3bfb0'],
+    ]) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x, y, half, half); ctx.clip();
+      ctx.fillStyle = color; ctx.fillRect(x, y, half, half);
+      for (let i = 0; i < 150; i++) {
+        ctx.globalAlpha = 0.1 + random() * 0.26;
+        ctx.fillStyle = vein;
+        ctx.save();
+        ctx.translate(x + random() * half, y + random() * half);
+        ctx.rotate(-0.6 + random() * 0.5);
+        ctx.fillRect(0, 0, 6 + random() * 40, 1 + random() * 3.5);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#4c5157';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(0, 0, w, h);
+    ctx.beginPath(); ctx.moveTo(half, 0); ctx.lineTo(half, h); ctx.moveTo(0, half); ctx.lineTo(w, half); ctx.stroke();
+  }
+
+  // Two by two mineral boards in a painted grid.
+  function ceiling(ctx, w, h) {
+    const random = dice(31), half = w / 2;
+    ctx.fillStyle = '#eceae0'; ctx.fillRect(0, 0, w, h);
+    for (const [x, y, tint] of [[0, 0, '#efede3'], [half, 0, '#e9e7dc'], [0, half, '#eae8de'], [half, half, '#f0eee5']]) {
+      ctx.fillStyle = tint; ctx.fillRect(x, y, half, half);
+    }
+    for (let i = 0; i < 3400; i++) {
+      ctx.globalAlpha = 0.16 + random() * 0.36;
+      ctx.fillStyle = '#7d7c73';
+      const x = random() * w, y = random() * h;
+      if (i % 5) ctx.fillRect(x, y, 1 + random() * 1.8, 1 + random() * 1.8);
+      else {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(random() * 3);
+        ctx.fillRect(0, 0, 4 + random() * 9, 1.4); ctx.restore();
+      }
+    }
+    ctx.globalAlpha = 1;
+    for (const line of [0, half]) {
+      ctx.fillStyle = '#8f9189'; ctx.fillRect(0, line, w, 9); ctx.fillRect(line, 0, 9, h);
+      ctx.fillStyle = '#fbfaf4'; ctx.fillRect(0, line + 2, w, 5); ctx.fillRect(line + 2, 0, 5, h);
+    }
+  }
+
+  // Prismatic lens over four tubes. The tubes show through as brighter bars.
+  function troffer(ctx, w, h) {
+    const random = dice(9);
+    ctx.fillStyle = '#dfe3da'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4; i++) {
+      const y = h * (0.14 + i * 0.24);
+      const tube = ctx.createLinearGradient(0, y - h * 0.11, 0, y + h * 0.11);
+      tube.addColorStop(0, '#ffffff00'); tube.addColorStop(0.5, '#ffffff'); tube.addColorStop(1, '#ffffff00');
+      ctx.fillStyle = tube; ctx.fillRect(w * 0.02, y - h * 0.11, w * 0.96, h * 0.22);
+    }
+    for (let y = 0; y < h; y += 6) for (let x = 0; x < w; x += 6) {
+      ctx.globalAlpha = 0.05 + random() * 0.07;
+      ctx.fillStyle = (x / 6 + y / 6) % 2 ? '#66706a' : '#ffffff';
+      ctx.fillRect(x, y, 5, 5);
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#a9aea7'; ctx.lineWidth = 8; ctx.strokeRect(0, 0, w, h);
+  }
+
+  // Shelf-edge channel with printed price tickets and a few yellow talkers.
+  function priceStrip(ctx, w, h) {
+    const random = dice(1208);
+    const channel = ctx.createLinearGradient(0, 0, 0, h);
+    channel.addColorStop(0, '#7fa3df'); channel.addColorStop(0.12, '#1d4c9b'); channel.addColorStop(0.85, '#173f85'); channel.addColorStop(1, '#0d2a5d');
+    ctx.fillStyle = channel; ctx.fillRect(0, 0, w, h);
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < 6; i++) {
+      const x = (i + 0.16 + random() * 0.16) * (w / 6), yellow = i % 3 === 1, tag = w / 10;
+      ctx.fillStyle = yellow ? '#ffd02e' : '#f6f4ea'; ctx.fillRect(x, h * 0.14, tag, h * 0.72);
+      ctx.fillStyle = '#152f5c';
+      ctx.font = '900 ' + h * 0.4 + 'px Arial';
+      ctx.fillText(yellow ? '2-DAY' : ['5-DAY', '99¢', 'VHS', 'DVD'][i % 4], x + tag * 0.07, h * 0.5, tag * 0.5);
+      for (let bar = 0; bar < 11; bar++) ctx.fillRect(x + tag * (0.63 + bar * 0.029), h * 0.26, 1 + (bar * 7) % 3, h * 0.48);
+    }
+  }
+
+  // Film countdown leader in four frames, side by side, for the ceiling sets.
+  function leader(ctx, w, h) {
+    const size = w / 4;
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.translate(size * i, 0);
+      ctx.beginPath(); ctx.rect(0, 0, size, h); ctx.clip();
+      ctx.fillStyle = '#9fa69d'; ctx.fillRect(0, 0, size, h);
+      ctx.fillStyle = '#7c847d';
+      ctx.beginPath(); ctx.moveTo(size / 2, h / 2); ctx.arc(size / 2, h / 2, size, -Math.PI / 2, -Math.PI / 2 + 1 + i * 1.5); ctx.fill();
+      ctx.strokeStyle = '#20282a'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(size, h / 2); ctx.moveTo(size / 2, 0); ctx.lineTo(size / 2, h); ctx.stroke();
+      ctx.strokeStyle = '#eef0e4'; ctx.lineWidth = 6;
+      for (const radius of [0.36, 0.42]) { ctx.beginPath(); ctx.arc(size / 2, h / 2, h * radius, 0, 7); ctx.stroke(); }
+      ctx.fillStyle = '#171d20'; ctx.font = '900 ' + h * 0.56 + 'px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(5 - i), size / 2, h * 0.53);
+      ctx.fillStyle = '#0a12101f';
+      for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, size, 1.5);
+      ctx.restore();
+    }
+  }
+
+  // A die-cut popcorn bucket for the cardboard display by the window.
+  function popcorn(ctx, w, h) {
+    const random = dice(55);
+    ctx.clearRect(0, 0, w, h);
+    const kernel = (x, y, r) => {
+      ctx.fillStyle = '#fff1c4'; ctx.strokeStyle = '#d99d35'; ctx.lineWidth = 3;
+      for (const [dx, dy] of [[-0.5, 0], [0.5, 0.1], [0, -0.55], [0.1, 0.4]]) {
+        ctx.beginPath(); ctx.arc(x + dx * r, y + dy * r, r * 0.68, 0, 7); ctx.fill(); ctx.stroke();
+      }
+      ctx.fillStyle = '#ffd874'; ctx.beginPath(); ctx.arc(x, y, r * 0.42, 0, 7); ctx.fill();
+    };
+    for (let i = 0; i < 95; i++) {
+      const t = i / 95, spread = w * (0.2 + t * 0.2);
+      kernel(w / 2 + (random() * 2 - 1) * spread, h * (0.07 + t * 0.2) + random() * 12, w * 0.05);
+    }
+    const top = h * 0.27, bottom = h * 0.99, wide = w * 0.45, narrow = w * 0.33;
+    for (let i = 0; i < 9; i++) {
+      const a = -1 + (i * 2) / 9, b = -1 + ((i + 1) * 2) / 9;
+      ctx.fillStyle = i % 2 ? '#fff6e0' : '#d3392f';
+      ctx.beginPath();
+      ctx.moveTo(w / 2 + a * wide, top); ctx.lineTo(w / 2 + b * wide, top);
+      ctx.lineTo(w / 2 + b * narrow, bottom); ctx.lineTo(w / 2 + a * narrow, bottom); ctx.fill();
+    }
+    ctx.save();
+    ctx.translate(w / 2, h * 0.6); ctx.rotate(-0.09);
+    ctx.fillStyle = '#153f86'; ctx.fillRect(-w * 0.4, -h * 0.11, w * 0.8, h * 0.22);
+    ctx.strokeStyle = '#ffd02e'; ctx.lineWidth = 8; ctx.strokeRect(-w * 0.385, -h * 0.1, w * 0.77, h * 0.2);
+    ctx.fillStyle = '#ffd02e'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'italic 900 ' + h * 0.072 + 'px Arial'; ctx.fillText('FRIDAY NIGHT', 0, -h * 0.04, w * 0.72);
+    ctx.fillStyle = '#fff6e0'; ctx.font = '900 ' + h * 0.05 + 'px Arial'; ctx.fillText('STARTS HERE', 0, h * 0.045, w * 0.66);
+    ctx.restore();
+  }
+
+  /* Add wear, slatwall grooves and pools of ceiling light to a standard
+     material. Lamps hang every 2.75 by 3.3 metres, so the pools follow them. */
+  function age(material, map, { fine = 0.1, broad = 0.1, scuff = 0.2, scale = 1.7, slats = 0, grunge = 0.25 } = {}) {
+    // Amounts are uniforms, so all of these materials share one program.
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.shopWear = { value: map };
+      shader.uniforms.shopAmount = { value: [fine, broad, scuff, scale] };
+      shader.uniforms.shopLook = { value: [grunge, slats] };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vShop;\nvarying vec3 vShopNormal;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vec4 shopPoint = vec4(transformed, 1.0);
+          vec3 shopNormal = objectNormal;
+          #ifdef USE_INSTANCING
+            shopPoint = instanceMatrix * shopPoint;
+            shopNormal = mat3(instanceMatrix) * shopNormal;
+          #endif
+          vShop = (modelMatrix * shopPoint).xyz;
+          vShopNormal = mat3(modelMatrix) * shopNormal;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D shopWear;\nuniform vec4 shopAmount;\nuniform vec2 shopLook;\nvarying vec3 vShop;\nvarying vec3 vShopNormal;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec3 shopAxis = abs(normalize(vShopNormal));
+          float shopFlat = step(0.6, shopAxis.y);
+          vec2 shopUv = shopFlat > 0.5 ? vShop.xz : shopAxis.x > shopAxis.z ? vShop.zy : vShop.xy;
+          vec3 shopNear = texture2D(shopWear, shopUv * shopAmount.w).rgb;
+          vec3 shopWide = texture2D(shopWear, shopUv * 0.21 + 0.37).rgb;
+          float shopLow = (1.0 - shopFlat) * smoothstep(0.55, 0.0, vShop.y);
+          diffuseColor.rgb *= 1.0 + (shopNear.r - 0.5) * shopAmount.x + (shopWide.b - 0.5) * shopAmount.y;
+          diffuseColor.rgb *= 1.0 - shopNear.g * shopAmount.z * (0.35 + shopLow) - shopLow * shopLook.x * (0.5 + shopWide.b);
+          float shopRows = vShop.y / max(shopLook.y, 0.01);
+          float shopGroove = fract(shopRows);
+          float shopSoft = clamp(fwidth(shopRows) * 1.2, 0.02, 0.5);
+          float shopCut = smoothstep(0.16 + shopSoft, 0.16 - shopSoft, shopGroove);
+          diffuseColor.rgb *= 1.0 - (1.0 - shopFlat) * shopCut * 0.46 * step(0.001, shopLook.y);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = clamp(roughnessFactor + shopNear.g * 0.22 + (shopWide.b - 0.5) * 0.3, 0.06, 1.0);`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          if (vShop.z < 8.1 && abs(vShop.x) < 7.9) {
+            float shopRise = smoothstep(0.0, 3.2, vShop.y);
+            float shopPool = cos(vShop.x * 2.28479) + cos((vShop.z - 0.5) * 1.90400);
+            float shopLamp = (1.0 + shopPool * mix(0.07, 0.15, shopRise)) * mix(0.86, 1.06, shopRise);
+            reflectedLight.directDiffuse *= shopLamp;
+            reflectedLight.indirectDiffuse *= shopLamp;
+          }`);
+    };
+    material.customProgramCacheKey = () => 'shop-wear';
+    return material;
+  }
+
+  window.GosterStoreSurfaces = Object.freeze({
+    age, dice, wear, carpet, vinyl, ceiling, troffer, priceStrip, leader, popcorn,
+  });
+})();

@@ -327,7 +327,7 @@
     }
     function pageActive() { return !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus()); }
     function repairFocus() {
-      if ((!enabled && !usingPad) || !pageActive() || !lastFocus || !lostFocus() || repairFrame !== null) return;
+      if ((!enabled && !usingPad) || !pageActive() || !lastFocus || !lostFocus() || repairFrame !== null || globalThis.gmStoreWalk?.on) return;
       repairFrame = requestAnimationFrame(function () {
         repairFrame = null;
         if ((!enabled && !usingPad) || !lostFocus()) return;
@@ -909,8 +909,16 @@
           if (ring) ring.classList.add('tv-focus');
           if (!topDialog()) padHints();
         }
-        if (action) runAction(action);
-        else if (move) navigate(input.direction);
+        // Walking in the video store uses both sticks directly.
+        var stroll = globalThis.gmStoreWalk;
+        if (stroll && stroll.on && !topDialog() && action !== 'tv' && action !== 'help') {
+          stroll.drive(pad);
+          if (action) stroll.act(action);
+        } else {
+          if (stroll) stroll.drive(null);
+          if (action) runAction(action);
+          else if (move) navigate(input.direction);
+        }
       }
       frame = requestAnimationFrame(poll);
     }
@@ -957,6 +965,7 @@
     document.addEventListener('keydown', function (event) {
       if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
       var active = document.activeElement;
+      if (globalThis.gmStoreWalk?.on && !topDialog()) return;
       if (event.key === '?' && !typing(active)) {
         event.preventDefault(); event.stopImmediatePropagation();
         if (!event.repeat) toggleShortcuts();
@@ -982,6 +991,7 @@
         event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) back();
       }
     }, true);
+    globalThis.gmPadActive = () => usingPad;
     setupShortcuts();
     if ($('tvModeToggle')) $('tvModeToggle').addEventListener('click', toggleMode);
     if ($('tvFullscreen')) $('tvFullscreen').addEventListener('click', fullscreen);

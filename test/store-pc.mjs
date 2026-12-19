@@ -1,0 +1,278 @@
+// The video store as a full window: room size, walking, picking up a case,
+// touch, a simulated controller and the plain shelves without 3D graphics.
+// Needs Windows Chrome. Only the public catalog and generated jackets are used.
+import { chromium } from 'playwright-core';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, rmSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { startHost } from '../server/main.mjs';
+import { noPad } from './no-pad.mjs';
+
+const directory = mkdtempSync(join(tmpdir(), 'gm-store-'));
+const gpu = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
+let host, browser;
+
+async function open(options = {}, graphics = true) {
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, ...options });
+  page.setDefaultTimeout(15000);
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  await noPad(page);
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    const library = graphics && url.origin === 'https://cdn.jsdelivr.net' && url.pathname.startsWith('/npm/three@');
+    if (library || (url.origin === host.origin && !url.pathname.startsWith('/artwork/'))) return route.continue();
+    return route.abort();
+  });
+  await page.goto(host.origin, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.gmSynced);
+  return page;
+}
+async function enter(page) {
+  await page.locator('[data-shelf=store]').first().evaluate((el) => el.click());
+  await page.waitForSelector('.store-scene-stage.is-three-ready');
+}
+const at = (page) => page.evaluate(() => window.gmStoreWalk.at);
+const hold = async (page, code, ms) => {
+  await page.keyboard.down(code);
+  await page.waitForTimeout(ms);
+  await page.keyboard.up(code);
+  await page.waitForTimeout(250);
+};
+// Face a shelf at reading distance, then pick up what is in the sight.
+async function reachShelf(page) {
+  await page.keyboard.press('Digit2');
+  await page.waitForTimeout(1700);
+  await hold(page, 'KeyW', 1500);
+  for (let i = 0; i < 8 && (await page.locator('.store-scene-hover').isHidden()); i++) await hold(page, 'KeyD', 60);
+  assert.ok(await page.locator('.store-scene-hover').isVisible(), 'A cover comes into the sight at the shelf');
+}
+
+async function desktop() {
+  const page = await open();
+  await enter(page);
+  const stage = await page.locator('.store-scene-stage').boundingBox();
+  assert.deepEqual([stage.x, stage.y, stage.width, stage.height].map(Math.round), [0, 0, await page.evaluate(() => document.documentElement.clientWidth), 900]);
+  // Search, aisles and spots all stay inside the window, clear of each other.
+  const sign = await page.locator('.store-sign').boundingBox();
+  for (const selector of ['#storeSearch', '.lucky-draw', '.store-aisle', '.store-year', '.store-camera-button']) {
+    for (const node of await page.locator(selector).all()) {
+      if (await node.isHidden()) continue;
+      const box = await node.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= 1600 && box.y >= 0 && box.y + box.height <= 900, selector + ' is on screen');
+    }
+  }
+  await page.click('[data-store-camera="1"]');
+  await page.waitForTimeout(1700);
+  const rows = await page.locator('.store-shelf-button').evaluateAll((list) => list.map((b) => b.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  const spots = await page.locator('.store-scene-controls').boundingBox();
+  assert.equal(rows.length, 24);
+  assert.ok(rows.every(([top, bottom]) => top > sign.y + sign.height && bottom < spots.y + 4), 'Three shelf rows fit between sign and buttons');
+
+  await page.click('.store-walk');
+  await page.waitForSelector('.store-scene.is-walking');
+  assert.equal(await page.locator('.store-sign').isVisible(), false);
+  assert.equal(await page.locator('.topbar').isVisible(), false);
+  await page.keyboard.press('Digit1');
+  await page.waitForTimeout(1700);
+  const start = await at(page);
+  await hold(page, 'KeyW', 900);
+  const ahead = await at(page);
+  assert.ok(ahead[1] < start[1] - 0.9, 'W walks into the store');
+  assert.ok(Math.abs(ahead[0] - start[0]) < 0.6);
+  await hold(page, 'ArrowLeft', 400);
+  assert.ok((await at(page))[2] > ahead[2] + 0.4, 'The left arrow turns left');
+  // Nothing in the room can be walked through, whatever the direction.
+  await page.keyboard.down('ShiftLeft');
+  const solid = [[-5.1, 0.57], [-2.05, 0.57], [2.05, 0.57], [5.1, 0.57]];
+  for (const code of ['KeyA', 'KeyW', 'KeyD', 'KeyS', 'KeyA']) {
+    await page.keyboard.down(code);
+    for (let i = 0; i < 8; i++) {
+      await page.waitForTimeout(120);
+      const [x, z] = await at(page);
+      assert.ok(Math.abs(x) < 7.5 && z > -6.9 && z < 7.8, 'Inside the walls');
+      assert.ok(!solid.some(([c, w]) => Math.abs(x - c) < w && z > -4.6 && z < 2.1), 'Outside the racks');
+      assert.ok(!(x > 2.9 && x < 7 && z > 3.6 && z < 4.95), 'Outside the counter');
+    }
+    await page.keyboard.up(code);
+  }
+  await page.keyboard.up('ShiftLeft');
+
+  await reachShelf(page);
+  const name = (await page.locator('.store-scene-hover').innerText()).split(' · ')[0];
+  await page.keyboard.press('KeyE');
+  await page.waitForSelector('#storeFilmDialog[open]');
+  assert.equal(await page.locator('#storeFilmTitle').innerText(), name);
+  const before = await at(page);
+  await page.keyboard.press('KeyS');
+  await page.locator('.store-detail-close').click();
+  await page.waitForSelector('#storeFilmDialog', { state: 'hidden' });
+  assert.ok(await page.locator('.store-scene.is-walking').count(), 'Putting a case back continues the walk');
+  assert.deepEqual((await at(page)).slice(0, 2).map((n) => n.toFixed(2)), before.slice(0, 2).map((n) => n.toFixed(2)));
+  if (await page.locator('.store-scene.is-walking').count()) await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.store-scene.is-walking'));
+  assert.ok(await page.locator('.store-sign').isVisible());
+  assert.ok(await page.locator('.store-walk').evaluate((el) => el === document.activeElement));
+
+  // Dragging looks around. A short click picks up a case.
+  await page.click('[data-store-camera="0"]');
+  await page.waitForTimeout(1700);
+  const yaw = (await at(page))[2];
+  await page.mouse.move(800, 620); await page.mouse.down(); await page.mouse.move(1100, 620, { steps: 6 }); await page.mouse.up();
+  assert.ok((await at(page))[2] > yaw + 0.15);
+  assert.equal(await page.locator('#storeFilmDialog[open]').count(), 0);
+  // Typing in the search field never moves anybody.
+  const still = await at(page);
+  await page.fill('#storeSearch', ''); await page.locator('#storeSearch').pressSequentially('wasd');
+  assert.deepEqual(await at(page), still);
+  // The case-by-case shelves remain one click below.
+  await page.click('.store-browse-cases');
+  assert.ok(await page.locator('.store-case').first().evaluate((el) => el === document.activeElement));
+  // Leaving the store while walking restores the page.
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.click('.store-walk');
+  await page.waitForSelector('.store-scene.is-walking');
+  await page.evaluate(() => document.querySelector('[data-shelf=all], [data-shelf=home], .nav-item')?.click());
+  await page.waitForFunction(() => !document.body.classList.contains('store-walking'));
+  assert.ok(await page.locator('.topbar').isVisible());
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  console.log('Full window, shelf fit, walking, collisions, pick-up, drag look and shelves passed');
+}
+
+async function controller() {
+  const page = await open({ viewport: { width: 1920, height: 1080 } });
+  await page.evaluate(() => {
+    const pad = (window.pad = { mapping: 'standard', connected: true, index: 0, axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) });
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+    window.dispatchEvent(new Event('gamepadconnected'));
+  });
+  await page.waitForSelector('body.tv-mode');
+  const press = (button) => page.evaluate(async (i) => {
+    const frames = async () => { for (let n = 0; n < 3; n++) await new Promise((r) => requestAnimationFrame(r)); };
+    window.pad.buttons[i].pressed = true; await frames(); window.pad.buttons[i].pressed = false; await frames();
+  }, button);
+  const push = async (axis, value, ms) => {
+    await page.evaluate(([a, v]) => { window.pad.axes[a] = v; }, [axis, value]);
+    await page.waitForTimeout(ms);
+    await page.evaluate((a) => { window.pad.axes[a] = 0; }, axis);
+    await page.waitForTimeout(250);
+  };
+  await enter(page);
+  const sign = await page.locator('.store-sign').boundingBox();
+  assert.ok(sign.x >= 0 && sign.x + sign.width <= 1920 && sign.y + sign.height < 500);
+  // D-pad: an aisle, down to the spots, along to Walk around, then A.
+  await page.focus('.store-year[aria-pressed=true]');
+  await press(13);
+  assert.ok(await page.locator('.store-camera-button:focus').count());
+  for (let i = 0; i < 4; i++) await press(15);
+  assert.equal(await page.locator(':focus').innerText(), 'Walk around');
+  await press(0);
+  await page.waitForSelector('.store-scene.is-walking');
+  assert.match(await page.locator('.store-walk-hint').innerText(), /Left stick/);
+  const start = await at(page);
+  await push(1, -1, 900);
+  assert.ok((await at(page))[1] < start[1] - 0.9, 'The left stick walks');
+  await push(2, 1, 400);
+  assert.ok((await at(page))[2] < start[2] - 0.4, 'The right stick looks');
+  await press(5);
+  await page.waitForTimeout(1700);
+  for (let i = 0; i < 3; i++) if ((await at(page))[1] > -3) { await press(5); await page.waitForTimeout(1700); }
+  await press(4); await page.waitForTimeout(1700);
+  await page.keyboard.press('Digit2'); await page.waitForTimeout(1700);
+  await push(1, -1, 1300);
+  for (let i = 0; i < 8 && (await page.locator('.store-scene-hover').isHidden()); i++) await push(0, 0.8, 80);
+  await press(0);
+  await page.waitForSelector('#storeFilmDialog[open]');
+  await press(1);
+  await page.waitForSelector('#storeFilmDialog', { state: 'hidden' });
+  assert.ok(await page.locator('.store-scene.is-walking').count());
+  await press(1);
+  await page.waitForFunction(() => !document.querySelector('.store-scene.is-walking'));
+  assert.equal(await page.locator(':focus').innerText(), 'Walk around');
+  await press(14);
+  assert.equal(await page.locator(':focus').innerText(), 'Counter');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  console.log('Simulated controller: focus path, both sticks, pick-up and Back passed');
+}
+
+async function phone() {
+  const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await enter(page);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  const stage = await page.locator('.store-scene-stage').boundingBox();
+  assert.equal(Math.round(stage.height), 844);
+  for (const selector of ['#storeSearch', '#storeSearchButton', '.lucky-draw']) {
+    const box = await page.locator(selector).boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.height >= 40, selector);
+  }
+  await page.locator('.store-walk').tap();
+  await page.waitForSelector('.store-scene.is-walking');
+  const start = await at(page);
+  const stick = await page.locator('.store-stick').boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const cx = stick.x + stick.width / 2, cy = stick.y + stick.height / 2;
+  await touch('touchStart', cx, cy); await touch('touchMove', cx, cy - 55); await page.waitForTimeout(900); await touch('touchEnd');
+  await page.waitForTimeout(250);
+  const ahead = await at(page);
+  assert.ok(ahead[1] < start[1] - 0.8, 'The touch stick walks');
+  await touch('touchStart', 250, 400);
+  for (let x = 240; x > 120; x -= 20) await touch('touchMove', x, 400);
+  await touch('touchEnd');
+  // Chrome ignores a tap that follows a drag at once.
+  await page.waitForTimeout(700);
+  assert.ok(Math.abs((await at(page))[2] - ahead[2]) > 0.15, 'Dragging looks around');
+  await page.locator('.store-walk-stop').tap();
+  await page.waitForFunction(() => !document.querySelector('.store-scene.is-walking'));
+  await page.locator('.store-case').first().scrollIntoViewIfNeeded();
+  await page.locator('.store-case').first().tap();
+  await page.waitForSelector('#storeFilmDialog[open]');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  console.log('Phone layout, touch stick, drag look and shelves passed');
+}
+
+async function plain() {
+  const page = await open({}, false);
+  await page.locator('[data-shelf=store]').first().evaluate((el) => el.click());
+  await page.waitForSelector('.video-store.no-room');
+  const sign = await page.locator('.store-sign').boundingBox(), first = await page.locator('.store-case').first().boundingBox();
+  assert.ok(first.y > sign.y + sign.height, 'The shelves start below the sign');
+  await page.locator('.store-case').first().click();
+  await page.waitForSelector('#storeFilmDialog[open]');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  console.log('Shelves without the room passed');
+}
+
+async function calm() {
+  // Reduced motion: spots change at once, and turning continues from there.
+  const page = await open({ reducedMotion: 'reduce' });
+  await enter(page);
+  await page.click('.store-walk');
+  await page.waitForSelector('.store-scene.is-walking');
+  await page.keyboard.press('Digit4');
+  await page.waitForTimeout(150);
+  const counter = await at(page);
+  assert.ok(Math.abs(counter[0] - 0.9) < 0.05 && Math.abs(counter[1] - 4.9) < 0.05);
+  await hold(page, 'ArrowRight', 60);
+  assert.ok(Math.abs((await at(page))[2] - counter[2]) < 0.6);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  console.log('Reduced motion passed');
+}
+
+try {
+  host = await startHost({ directory, port: 0, config: { sources: [] }, testing: { catalogSearch: async () => ({}) } });
+  browser = await chromium.launch({ channel: 'chrome', headless: true, args: gpu });
+  const only = process.argv[2];
+  for (const check of [desktop, controller, phone, plain, calm]) if (!only || check.name === only) await check();
+} finally {
+  await browser?.close();
+  await host?.close();
+  rmSync(directory, { recursive: true, force: true, maxRetries: 4 });
+}

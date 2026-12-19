@@ -3,7 +3,7 @@
    Retail references: Billboard/Retail Merchandiser, 11 Jan 2003, p. YV-8;
    Clark Isenhour's 8 Mar 2010 College Station Blockbuster property photographs.
    Geometry, carpet, labels and fixtures are original. Movie artwork stays remote.
-   No game loop, downloaded cover collection, custom shaders or persistent state. */
+   Frames are drawn on demand: while walking, turning or loading, never at rest. */
 (() => {
   'use strict';
 
@@ -51,7 +51,7 @@
 
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'low-power' });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     } catch (_) {
       throw new Error('The room is unavailable. The movie shelves are ready below.');
     }
@@ -67,6 +67,9 @@
     const thumbnails = new Map();
     let nearbyCovers;
     let uploadTimer;
+    let thumbSize = [84, 126];
+    // Finished covers wait here and go to the graphics card one cell at a time.
+    const pendingCells = [];
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const coarsePointer = window.matchMedia('(pointer: coarse)');
     const scene = new THREE.Scene();
@@ -79,7 +82,8 @@
     const stock = new THREE.Group();
     const cube = own(new THREE.BoxGeometry(1, 1, 1));
     const plane = own(new THREE.PlaneGeometry(1, 1));
-    const caseBodyMaterial = material('#1b2027', 0.63);
+    const caseBodyMaterial = material('#14181e', 0.34);
+    const rentalMaterial = material('#ffffff', 0.4);
     const selection = new THREE.Mesh(makeFrame(), own(new THREE.MeshBasicMaterial({
       color: '#ffdb54', toneMapped: false, side: THREE.DoubleSide, depthWrite: false,
     })));
@@ -92,6 +96,7 @@
     let clerk;
     let active = true;
     let contextAvailable = true;
+    let compiled = false;
     let inViewport = true;
     let frame = 0;
     let transition = null;
@@ -107,13 +112,21 @@
     let highlighted = null;
     let pendingPointer = null;
     let pointerDown = null;
+    let countdown = null;
+    let clearance = 130;
     let resizeObserver = null;
     let visibilityObserver = null;
 
-    scene.background = new THREE.Color('#313859');
+    scene.background = new THREE.Color('#0f2146');
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    const paint = window.GosterStoreSurfaces;
+    let finish = null;
+    let environment = null;
 
     const shell = element('div', 'store-scene');
     const canvas = renderer.domElement;
@@ -122,9 +135,8 @@
     canvas.tabIndex = -1;
     const heading = element('div', 'store-scene-heading');
     heading.append(element('span', 'store-scene-kicker', 'WELCOME IN'), element('strong', '', 'Inside GOSTBUSTERS.'));
-    const caption = element('p', 'store-scene-caption', 'Pick a cover to see the movie.');
     const hud = element('div', 'store-scene-hud');
-    hud.append(heading, caption);
+    hud.append(heading);
     const controls = element('div', 'store-scene-controls');
     controls.setAttribute('role', 'group');
     controls.setAttribute('aria-label', 'Look around the video store');
@@ -138,7 +150,7 @@
     // All viewpoints stand in real, clear aisles at eye height. Camera travel
     // between the side aisle and the wall uses the front cross-aisle.
     const views = [
-      { label: 'Entrance', position: [1.2, 1.76, 7.55], target: [0.5, 1.6, -6.5] },
+      { label: 'Entrance', position: [0.25, 1.7, 6.35], target: [0.1, 1.5, -6.5] },
       { label: 'New releases', position: [0, 1.33, -5.25], target: [0, 1.33, -7.14] },
       { label: 'Aisles', position: [3.55, 1.74, 2.8], target: [3.55, 1.34, -3.65] },
       { label: 'Counter', position: [0.9, 1.68, 4.9], target: [4.7, 1.42, 4.27] },
@@ -161,7 +173,22 @@
         if (!document.body.classList.contains('tv-mode')) first.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'center' });
       }
     });
-    controls.append(browse);
+    const explore = element('button', 'store-camera-button store-walk', 'Walk around');
+    explore.type = 'button';
+    listen(explore, 'click', (event) => enterWalk(event.detail > 0));
+    const full = element('button', 'store-camera-button store-full-screen', 'Full screen');
+    full.type = 'button';
+    full.hidden = !document.fullscreenEnabled;
+    listen(full, 'click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch (_) { status.textContent = 'Full screen was not allowed here.'; }
+    });
+    listen(document, 'fullscreenchange', () => {
+      full.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+    });
+    controls.append(explore, full, browse);
     let bank = 0;
     const pageButtons = ['prev', 'next'].map((direction, index) => {
       const button = element('button', 'store-camera-button', index ? 'Next shelf ›' : '‹ Previous shelf');
@@ -232,11 +259,14 @@
           selectedMovies.length +
           ' titles'
         : 'Inside GOSTBUSTERS.';
-      caption.textContent = browsing ? 'Pick a cover or turn to the next shelf.' : 'Pick a cover to see the movie.';
       const view = views[1];
-      // Leave the lower edge clear for the larger TV camera controls.
-      const distance = Math.max(1.12, 1.59 / camera.aspect) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      // Fit the three reachable rows between the shop sign and the buttons.
+      const full = stage.clientHeight || 1;
+      const top = Math.min(0.5, (clearance + 62) / full), bottom = Math.min(0.25, (controls.offsetHeight + 24) / full);
+      const tall = Math.max(1.62 / (1 - top - bottom), 3.18 / camera.aspect);
+      const distance = tall / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       view.position[2] = -7.147 + distance;
+      view.position[1] = view.target[1] = 1.51 + (tall * (top - bottom)) / 2;
       const height = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       const width = height * camera.aspect;
       shelfButtons.forEach((button, i) => {
@@ -251,7 +281,20 @@
         button.style.height = (100 * slot.h) / height + '%';
       });
     }
-    shell.append(canvas, hud, tooltip, controls, status);
+    // Shown only while walking.
+    const walkHud = element('div', 'store-walk-hud');
+    const sight = element('span', 'store-sight');
+    sight.setAttribute('aria-hidden', 'true');
+    const hint = element('p', 'store-walk-hint');
+    const stop = element('button', 'store-walk-stop', 'Stop walking');
+    stop.type = 'button';
+    listen(stop, 'click', () => leaveWalk());
+    const stick = element('div', 'store-stick');
+    stick.setAttribute('aria-hidden', 'true');
+    const knob = element('span', 'store-stick-knob');
+    stick.append(knob);
+    walkHud.append(sight, hint, stick, stop);
+    shell.append(canvas, hud, tooltip, controls, walkHud, status);
     stage.append(shell);
 
     function own(resource, dynamic = false) {
@@ -290,6 +333,7 @@
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingBox();
         mesh.computeBoundingSphere();
+        mesh.castShadow = mesh.receiveShadow = Boolean(mat.isMeshStandardMaterial);
         scene.add(mesh);
       }
       batches.clear();
@@ -300,8 +344,62 @@
       mesh.position.set(x, y, z);
       mesh.rotation.set(rx, ry, 0);
       mesh.scale.set(sx, sy, 1);
+      mesh.receiveShadow = Boolean(mat.isMeshStandardMaterial);
       scene.add(mesh);
       return mesh;
+    }
+
+    // Price channels run along every shelf. Their quads share one draw.
+    const strips = { position: [], normal: [], uv: [], index: [] };
+    function strip(x, y, z, length, ry) {
+      const sin = Math.sin(ry), cos = Math.cos(ry), base = strips.position.length / 3;
+      const from = (strips.position.length % 7) / 7;
+      for (const [u, v] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]) {
+        strips.position.push(x + cos * u * length, y + v * 0.052, z - sin * u * length);
+        strips.normal.push(sin, 0, cos);
+        strips.uv.push(from + (u + 0.5) * length / 1.35, v + 0.5);
+      }
+      strips.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    function flushStrips() {
+      const map = texture(1536, 60, paint.priceStrip);
+      map.wrapS = THREE.RepeatWrapping;
+      const geometry = own(new THREE.BufferGeometry());
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(strips.position, 3));
+      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(strips.normal, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(strips.uv, 2));
+      geometry.setIndex(strips.index);
+      const mesh = new THREE.Mesh(geometry, material('#ffffff', 0.42, { map }));
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
+
+    // Metal, sleeves and glass reflect this small stand-in for the ceiling
+    // grid. It is rendered once and again after a lost graphics context.
+    function buildEnvironment() {
+      const generator = new THREE.PMREMGenerator(renderer);
+      const set = new THREE.Scene();
+      const pieces = [];
+      const piece = (x, y, z, sx, sy, sz, color, strength = 1, side = THREE.FrontSide) => {
+        const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side });
+        const mesh = new THREE.Mesh(cube, mat);
+        mesh.position.set(x, y, z);
+        mesh.scale.set(sx, sy, sz);
+        set.add(mesh);
+        pieces.push(mat);
+      };
+      piece(0, 0.4, 0, 15, 4, 16, '#cfcabd', 0.72, THREE.BackSide);
+      piece(0, -1.5, 0, 14.8, 0.1, 15.8, '#27406f', 0.6);
+      piece(0, 1.1, -7.8, 14, 0.5, 0.1, '#f2c12f', 0.9);
+      for (const x of [-5.5, -2.75, 0, 2.75, 5.5]) for (const z of [-6.1, -2.8, 0.5, 3.8, 6.6]) piece(x, 2.3, z, 1.6, 0.05, 0.6, '#fff9e8', 7);
+      for (const x of [-5.1, -2.05, 2.05, 5.1]) piece(x, -0.6, -1.25, 0.9, 1.7, 6.2, '#4d4a4d', 0.8);
+      const next = generator.fromScene(set, 0.02);
+      generator.dispose();
+      pieces.forEach((mat) => mat.dispose());
+      environment?.dispose();
+      environment = next;
+      scene.environment = next.texture;
+      scene.environmentIntensity = 0.55;
     }
 
     function texture(w, h, draw, dynamic = false) {
@@ -313,7 +411,7 @@
       draw(context, w, h);
       const result = own(new THREE.CanvasTexture(source), dynamic);
       result.colorSpace = THREE.SRGBColorSpace;
-      result.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+      result.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), coarsePointer.matches ? 4 : 8);
       return result;
     }
 
@@ -325,10 +423,18 @@
       return texture(width, height, (ctx, w, h) => {
         ctx.fillStyle = background;
         ctx.fillRect(0, 0, w, h);
+        // Tube light behind a printed acrylic face, with a thin keyline.
+        const tube = ctx.createLinearGradient(0, 0, 0, h);
+        tube.addColorStop(0, '#00000012'); tube.addColorStop(0.45, '#ffffff1c'); tube.addColorStop(1, '#00000016');
+        ctx.fillStyle = tube;
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(2, h * 0.022);
+        ctx.strokeRect(h * 0.07, h * 0.07, w - h * 0.14, h * 0.86);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = color;
-        ctx.font = '900 ' + Math.round(h * (subtitle ? 0.49 : 0.58)) + 'px Arial, sans-serif';
+        ctx.font = 'italic 900 ' + Math.round(h * (subtitle ? 0.49 : 0.58)) + 'px Arial, sans-serif';
         ctx.fillText(text, w / 2, h * (subtitle ? 0.36 : 0.52), w * 0.91);
         if (subtitle) {
           ctx.font = '700 ' + Math.round(h * 0.19) + 'px Arial, sans-serif';
@@ -446,6 +552,7 @@
       );
       sheet(6, 8.8, 38, 77, 21, sky, front);
       sheet(36, 8.8, 6, 67, 21, sky, side);
+      sheet(-27, 8.8, 22, 46, 21, sky, -side);
       const lamps = [
         [-4, 15.1],
         [5.9, 16.4],
@@ -586,7 +693,7 @@
           const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
           g.addColorStop(0, '#fff4cb');
           g.addColorStop(0.12, '#ffc07dad');
-          g.addColorStop(0.37, '#ffb05a38');
+          g.addColorStop(0.37, '#ffb05a1e');
           g.addColorStop(1, '#ff8b3700');
           ctx.fillStyle = g;
           ctx.fillRect(0, 0, 128, 128);
@@ -738,67 +845,73 @@
     }
 
     function buildRoom() {
-      const cream = material('#e4e2d5', 0.89);
-      const wall = material('#e9e8df', 0.95);
-      const blue = material('#153f7e', 0.69);
-      const navy = material('#142d51', 0.8);
-      const yellow = material('#f2c744', 0.65);
-      const steel = material('#a5acb0', 0.53, { metalness: 0.16 });
-      const rack = material('#7a8288', 0.7, { metalness: 0.13 });
-      const black = material('#202326', 0.57);
-      const pale = material('#c6c8bf', 0.8);
-      const white = material('#efefe7', 0.75);
-      const fluorescent = own(new THREE.MeshBasicMaterial({ color: '#fffdef', toneMapped: false }));
+      const wearMap = texture(512, 512, paint.wear);
+      wearMap.colorSpace = THREE.NoColorSpace;
+      wearMap.wrapS = wearMap.wrapT = THREE.RepeatWrapping;
+      const aged = (color, roughness, extras, wear) => paint.age(material(color, roughness, extras), wearMap, wear);
+      const cream = aged('#ded8c6', 0.5, {}, { fine: 0.22, scuff: 0.28, grunge: 0.34, scale: 2.3 });
+      const wall = aged('#e6e2d4', 0.92, {}, { fine: 0.16, broad: 0.16, scuff: 0.1, scale: 3.1 });
+      const slat = aged('#d9d6ca', 0.6, {}, { scuff: 0.24, slats: 0.085 });
+      const blue = aged('#1a4da0', 0.48, {}, { scuff: 0.3, grunge: 0.45 });
+      const navy = aged('#12305f', 0.62, {}, { scuff: 0.5, grunge: 0.5 });
+      const yellow = aged('#f7bd1e', 0.5, {}, { scuff: 0.16 });
+      const steel = aged('#b9bec1', 0.36, { metalness: 0.72 }, { scuff: 0.3 });
+      const rack = aged('#d5d3c8', 0.46, { metalness: 0.05 }, { scuff: 0.36, broad: 0.18 });
+      const black = material('#1b1d20', 0.42);
+      const pale = aged('#c9c5b4', 0.58, {}, { scuff: 0.2 });
+      const white = aged('#dcd8ca', 0.3, {}, { fine: 0.26, scuff: 0.16, scale: 4 });
+      const red = aged('#c5322b', 0.36, {}, { scuff: 0.2 });
+      const fluorescent = own(new THREE.MeshBasicMaterial({
+        color: new THREE.Color('#fffaf0').multiplyScalar(1.42), map: texture(384, 144, paint.troffer),
+      }));
       const glass = own(new THREE.MeshBasicMaterial({
         color: '#92a9d2', transparent: true, opacity: 0.065, depthWrite: false,
         side: THREE.DoubleSide, toneMapped: false,
       }));
 
-      // Blue commercial carpet, not an arcade pattern. A deterministic weave
-      // and slight wear are baked once, so the shop has no idle animation.
-      const carpet = texture(512, 512, (ctx, w, h) => {
-        let seed = 2003;
-        const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-        ctx.fillStyle = '#174679'; ctx.fillRect(0, 0, w, h);
-        const shades = ['#12365f', '#35628c', '#456886', '#1a3959', '#648096'];
-        for (let i = 0; i < 21000; i++) {
-          ctx.globalAlpha = 0.16 + random() * 0.36;
-          ctx.fillStyle = shades[i % shades.length];
-          ctx.fillRect(random() * w, random() * h, 1 + random() * 1.8, 1 + random() * 2.8);
-        }
-        ctx.globalAlpha = 0.10;
-        ctx.strokeStyle = '#9aabba'; ctx.lineWidth = 1;
-        for (let y = 0; y < h; y += 5) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
-        ctx.globalAlpha = 1;
-      });
+      const carpet = texture(1024, 1024, paint.carpet);
       carpet.wrapS = carpet.wrapT = THREE.RepeatWrapping;
-      carpet.repeat.set(7, 8);
-      sheet(0, 0, 0.15, 15.6, 16.2, material('#ffffff', 1, { map: carpet }), 0, -Math.PI / 2);
+      carpet.repeat.set(5.2, 4.65);
+      const floor = { fine: 0.1, broad: 0.42, scuff: 0, grunge: 0, scale: 0.55 };
+      sheet(0, 0, -0.95, 15.6, 13.95, aged('#ffffff', 1, { map: carpet, envMapIntensity: 0.4 }, floor), 0, -Math.PI / 2);
+      const tiles = texture(512, 512, paint.vinyl);
+      tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping;
+      tiles.repeat.set(17, 2.3);
+      sheet(0, 0, 7.08, 15.6, 2.12, aged('#ffffff', 0.24, { map: tiles }, { ...floor, scuff: 0.4, broad: 0.3 }), 0, -Math.PI / 2);
+      box(0, 0.004, 6.02, 15.6, 0.012, 0.07, steel);
 
-      // Low suspended tile ceiling and a flush fluorescent grid are the room's
-      // dominant light source. No dynamic shadows or bloom pass.
-      const ceilingMap = texture(256, 256, (ctx, w, h) => {
-        ctx.fillStyle = '#e4e4da'; ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#bbc0bb'; ctx.fillRect(0, 0, w, 4); ctx.fillRect(0, 0, 4, h);
-        ctx.fillStyle = '#f4f4ed'; ctx.fillRect(4, 4, w - 4, 2); ctx.fillRect(4, 4, 2, h - 4);
-        ctx.fillStyle = '#b7bab1'; ctx.globalAlpha = 0.38;
-        for (let y = 10; y < h; y += 7) for (let x = 8; x < w; x += 9) {
-          ctx.fillRect(x + ((x * y) % 5), y + ((x + y) % 3), 1, 1);
-        }
-        ctx.globalAlpha = 1;
-      });
+      // Low suspended ceiling. Its fluorescent grid is the main light.
+      const ceilingMap = texture(1024, 1024, paint.ceiling);
       ceilingMap.wrapS = ceilingMap.wrapT = THREE.RepeatWrapping;
-      ceilingMap.repeat.set(13, 14);
-      sheet(0, 3.32, 0.1, 15.65, 16.2, material('#ffffff', 1, { map: ceilingMap }), 0, Math.PI / 2);
+      ceilingMap.repeat.set(6.5, 6.75);
+      sheet(0, 3.32, 0.1, 15.65, 16.2,
+        aged('#ffffff', 0.96, { map: ceilingMap, emissive: '#fff8ea', emissiveMap: ceilingMap, emissiveIntensity: 0.3 }, { scuff: 0, grunge: 0 }),
+        0, Math.PI / 2);
       for (const x of [-5.5, -2.75, 0, 2.75, 5.5]) for (const z of [-6.1, -2.8, 0.5, 3.8, 6.6]) {
-        box(x, 3.285, z, 1.72, 0.035, 0.69, steel);
-        box(x, 3.26, z, 1.62, 0.018, 0.59, fluorescent);
-        for (const d of [-0.17, 0.17]) box(x, 3.248, z + d, 1.64, 0.015, 0.014, pale);
+        box(x, 3.285, z, 1.72, 0.045, 0.69, rack);
+        sheet(x, 3.259, z, 1.6, 0.57, fluorescent, 0, Math.PI / 2);
       }
-      scene.add(new THREE.HemisphereLight('#fff5dd', '#8a87a1', 1.88));
-      const overhead = new THREE.DirectionalLight('#fff1cf', 1.48);
-      overhead.position.set(-1, 7, 1); scene.add(overhead);
-      const daylight = new THREE.DirectionalLight('#ffdabc', 0.68);
+      // Air vents, sprinkler heads and smoke detectors between the lights.
+      for (const [x, z] of [[-4.1, -4.45], [4.1, -4.45], [-4.1, 2.15], [4.1, 5.2], [1.35, 5.2]]) {
+        box(x, 3.3, z, 0.6, 0.03, 0.6, rack);
+        for (let i = -3; i <= 3; i++) box(x, 3.283, z + i * 0.075, 0.5, 0.012, 0.03, black);
+      }
+      for (const x of [-4.1, -1.35, 1.35, 4.1]) for (const z of [-6.1, -1.1, 3.8]) {
+        box(x, 3.29, z, 0.075, 0.04, 0.075, steel);
+        box(x, 3.245, z, 0.02, 0.06, 0.02, red);
+      }
+      scene.add(new THREE.HemisphereLight('#fffaf0', '#b9b7b4', 1.85));
+      const overhead = new THREE.DirectionalLight('#fff8ea', 2.1);
+      overhead.position.set(-1.4, 9, 2.2);
+      overhead.castShadow = true;
+      overhead.shadow.mapSize.set(coarsePointer.matches ? 1024 : 2048, coarsePointer.matches ? 1024 : 2048);
+      Object.assign(overhead.shadow.camera, { left: -8.4, right: 8.4, top: 8.8, bottom: -8.8, near: 7.1, far: 12.5 });
+      // Fixtures above 2.2 metres stay out of it: tube light is too even there.
+      overhead.shadow.radius = 5;
+      overhead.shadow.intensity = 0.72;
+      overhead.shadow.normalBias = 0.02;
+      scene.add(overhead);
+      const daylight = new THREE.DirectionalLight('#ffc9a0', 0.5);
       daylight.position.set(-2, 3, 10); scene.add(daylight);
 
       box(0, 1.65, -7.83, 15.7, 3.3, 0.16, wall, 0, true);
@@ -808,6 +921,11 @@
       box(7.83, .36, 5.9, .16,.72,4.42,navy,0,true);
       for (const z of [3.77, 5.94, 8.09]) box(7.82,1.75,z,.14,2.16,.072,steel);
       sheet(7.82,1.75,5.92,4.3,2.1,glass,-Math.PI/2);
+      // Royal blue above the sign band, with a yellow pinstripe.
+      box(0, 3.06, -7.735, 15.5, 0.54, 0.02, blue);
+      for (const side of [-1, 1]) box(side * 7.735, 3.06, side < 0 ? 0.15 : -2.1, 0.02, 0.54, side < 0 ? 16 : 11.6, blue);
+      box(0, 2.84, -7.715, 15.5, 0.025, 0.02, yellow);
+      for (const side of [-1, 1]) box(side * 7.715, 2.84, side < 0 ? 0.15 : -2.1, 0.02, 0.025, side < 0 ? 16 : 11.6, yellow);
       box(0, 0.16, -7.72, 15.5, 0.32, 0.06, navy);
       box(-7.72, 0.16, 0, 0.06, 0.32, 15.6, navy);
       box(7.72, 0.16, 0, 0.06, 0.32, 15.6, navy);
@@ -827,15 +945,15 @@
       // slat-and-wire construction continues around the perimeter.
       for (let bay = 0; bay < 6; bay++) {
         const cx = -5.75 + bay * 2.3;
-        box(cx, 1.24, -7.6, 2.22, 2.25, 0.08, navy, 0, true);
+        box(cx, 1.24, -7.6, 2.22, 2.25, 0.08, slat, 0, true);
         box(cx, 0.10, -7.32, 2.27, 0.20, 0.56, blue);
         for (const edge of [-1.1, 1.1]) box(cx + edge, 1.25, -7.28, 0.045, 2.3, 0.48, rack);
-        for (let column = 0; column < 14; column++) box(cx - 1.04 + column * 0.16, 1.25, -7.54, 0.012, 2.18, 0.012, steel);
         for (let row = 0; row < 4; row++) {
           const y = 0.25 + row * 0.51;
           box(cx, y, -7.30, 2.22, 0.035, 0.5, rack);
-          box(cx, y + 0.055, -7.04, 2.22, 0.035, 0.018, steel);
-          box(cx, y - 0.012, -7.04, 2.22, 0.043, 0.022, blue);
+          box(cx, y + 0.02, -7.04, 2.22, 0.022, 0.018, steel);
+          box(cx, y - 0.012, -7.04, 2.22, 0.05, 0.022, blue);
+          strip(cx, y - 0.012, -7.0275, 2.22, 0);
           for (let column = 0; column < 6; column++) {
             const globalColumn = bay * 6 + column;
             const focusIndex = row > 0 && globalColumn >= 14 && globalColumn < 22
@@ -848,15 +966,15 @@
       for (const side of [-1, 1]) for (let bay = 0; bay < 3; bay++) {
         const cz = -5.2 + bay * 3.55;
         const angle = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-        box(side * 7.6, 1.24, cz, 0.08, 2.25, 3.35, navy, 0, true);
+        box(side * 7.6, 1.24, cz, 0.08, 2.25, 3.35, slat, 0, true);
         box(side * 7.33, 0.10, cz, 0.56, 0.20, 3.4, blue);
         for (const edge of [-1.66, 1.66]) box(side * 7.28, 1.24, cz + edge, 0.48, 2.3, 0.045, rack);
-        for (let wire = 0; wire < 20; wire++) box(side * 7.54, 1.24, cz - 1.55 + wire * 0.16, 0.012, 2.18, 0.012, steel);
         for (let row = 0; row < 4; row++) {
           const y = 0.25 + row * 0.51;
           box(side * 7.3, y, cz, 0.50, 0.035, 3.34, rack);
-          box(side * 7.04, y + 0.055, cz, 0.018, 0.035, 3.34, steel);
-          box(side * 7.04, y - 0.012, cz, 0.022, 0.043, 3.34, blue);
+          box(side * 7.04, y + 0.02, cz, 0.018, 0.022, 3.34, steel);
+          box(side * 7.04, y - 0.012, cz, 0.022, 0.05, 3.34, blue);
+          strip(side * 7.0275, y - 0.012, cz, 3.34, angle);
           for (let column = 0; column < 9; column++) {
             addCase(side * 7.18, y + 0.245, cz - 1.47 + column * 0.3675,
               0.313, 0.455, angle, 36 * bay + row * 9 + column + (side > 0 ? 108 : 0));
@@ -878,19 +996,20 @@
         const cz = -1.25;
         sheet(cx, 0.006, cz, 2.0, 7.4, shadowMaterial, 0, -Math.PI / 2);
         box(cx, 0.09, cz, 1.12, 0.18, 6.45, navy, 0, true);
-        box(cx, 0.96, cz, 0.08, 1.68, 6.15, rack, 0, true);
+        box(cx, 0.96, cz, 0.08, 1.68, 6.15, slat, 0, true);
         box(cx, 1.83, cz, 1.02, 0.075, 6.32, blue);
+        box(cx, 1.874, cz, 1.04, 0.014, 6.34, yellow);
         for (const end of [-3.12, 3.12]) {
           for (const edge of [-0.5, 0.5]) box(cx + edge, 0.99, cz + end, 0.045, 1.83, 0.045, steel);
           box(cx, 1.8, cz + end, 1.06, 0.07, 0.055, navy);
         }
         for (const side of [-1, 1]) {
-          for (let wire = 0; wire < 32; wire++) box(cx + side * 0.055, 0.99, cz - 2.98 + wire * 0.192, 0.012, 1.68, 0.012, steel);
           for (let row = 0; row < 4; row++) {
             const y = 0.20 + row * 0.385;
             box(cx + side * 0.28, y, cz, 0.49, 0.028, 6.18, rack);
-            box(cx + side * 0.53, y + 0.038, cz, 0.016, 0.035, 6.18, steel);
-            box(cx + side * 0.53, y - 0.012, cz, 0.02, 0.039, 6.18, blue);
+            box(cx + side * 0.53, y + 0.018, cz, 0.016, 0.02, 6.18, steel);
+            box(cx + side * 0.53, y - 0.012, cz, 0.02, 0.05, 6.18, blue);
+            strip(cx + side * 0.5415, y - 0.012, cz, 6.18, side > 0 ? Math.PI / 2 : -Math.PI / 2);
             for (let column = 0; column < 24; column++) {
               addCase(cx + side * 0.445, y + 0.193, cz - 2.94 + column * 0.256,
                 0.232, 0.344, side > 0 ? Math.PI / 2 : -Math.PI / 2,
@@ -903,14 +1022,15 @@
           for (let row = 0; row < 4; row++) {
             const y = 0.20 + row * 0.385;
             box(cx, y, z, 1.08, 0.03, 0.24, rack);
-            box(cx, y + 0.038, z + end * 0.13, 1.08, 0.03, 0.018, steel);
+            box(cx, y + 0.018, z + end * 0.13, 1.08, 0.02, 0.018, steel);
+            strip(cx, y - 0.012, z + end * 0.1225, 1.08, end > 0 ? 0 : Math.PI);
             for (let column = 0; column < 3; column++) {
               addCase(cx - 0.342 + column * 0.342, y + 0.193, z + end * 0.02,
                 0.232, 0.344, end > 0 ? 0 : Math.PI, index * 12 + row * 3 + column, 0.054);
             }
           }
         }
-        plaque(genres[index], cx, 2.02, cz + 3.33, 1.13, 0.25, 0, true);
+        for (const end of [-1, 1]) plaque(genres[index], cx, 2.02, cz + end * 3.33, 1.13, 0.25, end > 0 ? 0 : Math.PI, true);
       });
 
       // Flat hanging category cards and suspension rods, not neon signs.
@@ -918,6 +1038,7 @@
         box(x, 2.62, -1.0, 2.15, 0.42, 0.055, yellow);
         for (const dx of [-0.75, 0.75]) box(x + dx, 2.99, -1.0, 0.014, 0.66, 0.014, steel);
         plaque(text, x, 2.62, -0.965, 2.08, 0.34);
+        plaque(text, x, 2.62, -1.035, 2.08, 0.34, Math.PI);
       });
 
       // Keep the register inside the entrance view, with a clear cross-aisle
@@ -1081,7 +1202,134 @@
       const matMap = label('GOSTBUSTERS', 1024, 256, '#173963', '#d6b64e', 'MAKE IT A MOVIE NIGHT');
       sheet(0, 0.009, 7.12, 2.75, 1.3, basic(matMap), 0, -Math.PI / 2);
 
+      buildFittings({ cream, wall, slat, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial });
+      flushStrips();
       flushBatches();
+    }
+
+    // The things that made a Friday night there: sets hung from the ceiling,
+    // framed posters, a bargain bin, security gates and a gumball machine.
+    function buildFittings({ cream, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial }) {
+      const random = paint.dice(1996);
+      const leader = texture(1024, 192, paint.leader);
+      leader.repeat.set(0.25, 1);
+      const picture = own(new THREE.MeshBasicMaterial({ map: leader, color: new THREE.Color('#e9f2ff').multiplyScalar(1.12) }));
+      countdown = leader;
+      // Two sets back to back over the cross-aisle, and one by the window.
+      for (const [x, z, angle] of [[0, 2.32, 0], [0, 1.66, Math.PI], [-6.85, 5.3, 2.3]]) {
+        const at = (u, y, d) => [x + Math.cos(angle) * u + Math.sin(angle) * d, y, z - Math.sin(angle) * u + Math.cos(angle) * d];
+        const part = (u, y, d, w, h, t, mat) => box(...at(u, y, d), w, h, t, mat, angle);
+        part(0, 2.77, 0, 0.74, 0.58, 0.34, black);
+        part(0, 2.76, -0.25, 0.5, 0.42, 0.2, black);
+        part(0, 2.79, 0.175, 0.64, 0.45, 0.012, pale);
+        part(0.27, 2.525, 0.18, 0.05, 0.018, 0.008, red);
+        part(0, 2.465, -0.04, 0.84, 0.03, 0.56, steel);
+        for (const u of [-0.4, 0.4]) part(u, 2.88, -0.05, 0.022, 0.86, 0.05, steel);
+        sheet(...at(0, 2.79, 0.184), 0.57, 0.4, picture, angle);
+      }
+
+      // Film posters in lit frames. They reuse the large covers of the first
+      // shelf, so they stay selectable and need no further images.
+      [[5.0, 1], [6.05, 5], [7.1, 10]].forEach(([z, title]) => {
+        box(-7.71, 1.55, z, 0.06, 1.24, 0.86, black);
+        addCase(-7.675, 1.55, z, 0.76, 1.14, Math.PI / 2, title, 0.02);
+        slots[slots.length - 1].framed = true;
+      });
+      plaque('COMING SOON', -7.67, 2.36, 6.05, 2.9, 0.24, Math.PI / 2, true);
+
+      // Bargain bin of ex-rental tapes.
+      const bx = -3.7, bz = 4.35;
+      sheet(bx, 0.007, bz, 1.7, 1.5, shadowMaterial, 0, -Math.PI / 2);
+      box(bx, 0.07, bz, 1.04, 0.14, 0.82, navy);
+      for (const dz of [-0.4, 0.4]) box(bx, 0.42, bz + dz, 1.1, 0.62, 0.025, blue);
+      for (const dx of [-0.54, 0.54]) box(bx + dx, 0.42, bz, 0.025, 0.62, 0.82, blue);
+      box(bx, 0.36, bz, 1.06, 0.42, 0.78, navy);
+      for (const dz of [-0.41, 0.41]) box(bx, 0.735, bz + dz, 1.13, 0.025, 0.04, yellow);
+      for (const dx of [-0.55, 0.55]) box(bx + dx, 0.735, bz, 0.04, 0.025, 0.86, yellow);
+      const sleeves = [cream, blue, black, red, white, yellow, navy, black];
+      for (let i = 0; i < 64; i++) {
+        const u = (random() - 0.5) * 0.84, v = (random() - 0.5) * 0.58, y = 0.585 + random() * 0.14;
+        const turn = random() * 3;
+        box(bx + u, y, bz + v, 0.115, 0.03, 0.2, sleeves[i % 8], turn);
+        box(bx + u, y + 0.0155, bz + v, 0.085, 0.002, 0.12, sleeves[(i + 3) % 8], turn);
+      }
+      for (const dx of [-0.46, 0.46]) box(bx + dx, 1.02, bz - 0.41, 0.022, 0.62, 0.022, steel);
+      box(bx, 1.36, bz - 0.415, 1.12, 0.44, 0.03, yellow);
+      plaque('EX-RENTAL TAPES', bx, 1.36, bz - 0.397, 1.08, 0.4, 0, false, '3 FOR $10');
+      plaque('3 FOR $10', bx, 0.42, bz + 0.415, 0.9, 0.22, 0, true);
+
+      // Cardboard display. Its back is plain board.
+      const bucket = own(new THREE.MeshStandardMaterial({ map: texture(512, 820, paint.popcorn), alphaTest: 0.5, roughness: 0.62 }));
+      const board = sheet(-6.35, 0.93, 3.55, 1.14, 1.84, bucket, 0.72);
+      board.castShadow = true;
+      const back = sheet(-6.353, 0.93, 3.546, 1.14, 1.84, own(new THREE.MeshStandardMaterial({
+        alphaMap: null, map: bucket.map, color: '#8c7350', alphaTest: 0.5, roughness: 1, side: THREE.BackSide,
+      })), 0.72);
+      back.receiveShadow = false;
+      sheet(-6.35, 0.008, 3.5, 1.6, 1.2, shadowMaterial, 0, -Math.PI / 2);
+
+      // Security gates stand on the tiles just inside the doors.
+      for (const x of [-1.12, 1.12]) {
+        box(x, 0.05, 7.0, 0.13, 0.1, 0.62, black);
+        for (const dz of [-0.26, 0.26]) box(x, 0.8, 7.0 + dz, 0.055, 1.5, 0.06, pale);
+        box(x, 1.55, 7.0, 0.055, 0.06, 0.58, pale);
+        for (const y of [0.42, 0.8, 1.18]) box(x, y, 7.0, 0.03, 0.035, 0.48, pale);
+        box(x, 0.8, 7.0, 0.012, 1.4, 0.47, glass);
+      }
+
+      // Gumball machine by the doors.
+      const gx = -2.35, gz = 7.25;
+      sheet(gx, 0.008, gz, 0.95, 0.95, shadowMaterial, 0, -Math.PI / 2);
+      const solid = (geometry, y, mat) => {
+        const mesh = new THREE.Mesh(own(geometry), mat);
+        mesh.position.set(gx, y, gz);
+        mesh.castShadow = mesh.receiveShadow = true;
+        scene.add(mesh);
+        return mesh;
+      };
+      solid(new THREE.CylinderGeometry(0.19, 0.23, 0.05, 24), 0.025, red);
+      solid(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 12), 0.34, steel);
+      solid(new THREE.CylinderGeometry(0.115, 0.17, 0.32, 20), 0.78, red);
+      solid(new THREE.CylinderGeometry(0.1, 0.13, 0.05, 20), 1.33, red);
+      box(gx, 0.78, gz + 0.145, 0.1, 0.12, 0.03, steel);
+      const balls = own(new THREE.InstancedMesh(own(new THREE.SphereGeometry(0.023, 10, 8)), material('#ffffff', 0.22), 170));
+      const shades = ['#e2362c', '#f5c31f', '#2f76d8', '#2aa35a', '#f4f1e6', '#f07a1f', '#c84a9a'].map((color) => new THREE.Color(color));
+      const spot = new THREE.Matrix4();
+      for (let i = 0; i < 170; i++) {
+        const a = random() * 6.283, y = random() * 0.24, r = Math.sqrt(Math.max(0, 0.0324 - (y - 0.16) ** 2)) * Math.sqrt(random());
+        spot.setPosition(gx + Math.cos(a) * r, 0.975 + y, gz + Math.sin(a) * r);
+        balls.setMatrixAt(i, spot);
+        balls.setColorAt(i, shades[i % shades.length]);
+      }
+      scene.add(balls);
+      const globe = solid(new THREE.SphereGeometry(0.205, 28, 20), 1.13, own(new THREE.MeshStandardMaterial({
+        color: '#dfe9f2', transparent: true, opacity: 0.16, roughness: 0.04, envMapIntensity: 3, depthWrite: false,
+      })));
+      globe.castShadow = globe.receiveShadow = false;
+
+      // Wide mirrors watch the far corners.
+      const mirror = own(new THREE.SphereGeometry(0.42, 28, 12, 0, Math.PI * 2, 0, 0.95));
+      mirror.rotateX(Math.PI / 2);
+      const chrome = material('#ffffff', 0.03, { metalness: 1, envMapIntensity: 1.7 });
+      for (const side of [-1, 1]) {
+        const mesh = new THREE.Mesh(mirror, chrome);
+        mesh.position.set(side * 7.45, 2.8, -7.4);
+        mesh.lookAt(side * 3, 1.2, 1);
+        scene.add(mesh);
+      }
+
+      // Exit sign over the doors, seen on the way out.
+      box(0, 3.06, 7.98, 0.62, 0.26, 0.06, rack);
+      const exit = texture(256, 104, (ctx, w, h) => {
+        ctx.fillStyle = '#f3efe4'; ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#e02018'; ctx.font = '900 86px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('EXIT', w / 2, h * 0.55);
+      });
+      sheet(0, 3.06, 7.945, 0.56, 0.21, own(new THREE.MeshBasicMaterial({ map: exit, color: new THREE.Color('#ffffff').multiplyScalar(1.15) })), Math.PI);
+      // A rewinder on the counter and a stack of returned tapes.
+      box(5.95, 1.23, 4.62, 0.17, 0.1, 0.3, black, -0.4);
+      box(5.95, 1.283, 4.62, 0.12, 0.008, 0.22, red, -0.4);
+      box(5.95, 1.235, 4.765, 0.05, 0.02, 0.02, yellow, -0.4);
     }
 
     function poster(movie) {
@@ -1099,6 +1347,7 @@
       uploadTimer = null;
       nearbyCovers = null;
       imageJobs.length = 0;
+      pendingCells.length = 0;
       for (const image of imageLoads) {
         image.onload = image.onerror = null;
         image.removeAttribute('src');
@@ -1157,7 +1406,7 @@
 
     function pumpImages(currentRevision) {
       if (destroyed || !active || !inViewport || document.hidden || currentRevision !== revision) return;
-      while (imageLoads.size < MAX_IMAGE_LOADS && imageJobs.length) {
+      while (imageLoads.size < (coarsePointer.matches ? MAX_IMAGE_LOADS : 8) && imageJobs.length) {
         const job = imageJobs.shift();
         const image = new Image();
         image.crossOrigin = 'anonymous';
@@ -1181,17 +1430,17 @@
               // shelves when turning a page. Full poster images are released.
               if (!thumbnails.has(job.url)) {
                 const thumb = document.createElement('canvas');
-                thumb.width=84; thumb.height=126;
-                thumb.getContext('2d').drawImage(atlas.image,x,y,cellW,cellH,0,0,84,126);
+                [thumb.width, thumb.height] = thumbSize;
+                thumb.getContext('2d').drawImage(atlas.image, x, y, cellW, cellH, 0, 0, thumb.width, thumb.height);
                 if (thumbnails.size >= MAX_CASES) thumbnails.delete(thumbnails.keys().next().value);
                 thumbnails.set(job.url,thumb);
               }
-              // Amortize full atlas uploads across batches of completed requests.
+              pendingCells.push(job.rect);
               uploadTimer ??= setTimeout(() => {
                 uploadTimer = null;
                 atlasDirty = true;
                 invalidate();
-              }, job.index < BANK ? 68 : 220);
+              }, job.index < BANK ? 68 : 140);
             } catch (_) { /* A provider that blocks CORS keeps its printed title case. */ }
           }
           finish();
@@ -1199,6 +1448,27 @@
         image.onerror = finish;
         image.src = job.url;
       }
+    }
+
+    // Copy a few finished covers per frame instead of the whole sheet.
+    function uploadCells() {
+      const batch = pendingCells.splice(0, 6);
+      const ready = renderer.properties.get(atlas).__webglTexture && !atlas.needsUpdate;
+      if (batch.length && ready) {
+        batch.forEach(([x, y, w, h], index) => {
+          const cell = document.createElement('canvas');
+          cell.width = w; cell.height = h;
+          cell.getContext('2d').drawImage(atlas.image, x, y, w, h, 0, 0, w, h);
+          const part = new THREE.CanvasTexture(cell);
+          part.colorSpace = atlas.colorSpace;
+          atlas.generateMipmaps = index === batch.length - 1;
+          renderer.copyTextureToTexture(part, atlas, null, { x, y: atlas.image.height - y - h, z: 0 });
+          part.dispose();
+        });
+        atlas.generateMipmaps = true;
+      } else if (batch.length) { atlas.needsUpdate = true; pendingCells.length = 0; }
+      atlasDirty = pendingCells.length > 0;
+      if (atlasDirty) invalidate();
     }
 
     function update(movies) {
@@ -1230,19 +1500,20 @@
 
       // One atlas. Full-sized covers for the active bank, smaller printed jackets
       // for the rest. Paging never requests 240 images or retains old atlases.
-      const cellW = Math.min(252, Math.floor(renderer.capabilities.maxTextureSize / 72) * 6);
+      // Desktop graphics get sharper surrounding covers for close browsing.
+      const sharp = !coarsePointer.matches && renderer.capabilities.maxTextureSize >= 4096;
+      const cellW = sharp ? 252 : Math.min(252, Math.floor(renderer.capabilities.maxTextureSize / 72) * 6);
       const cellH = cellW * 1.5;
+      const across = sharp ? 12 : 6;
+      const smallW = sharp ? 168 : cellW / 3, smallH = smallW * 1.5;
+      const bankH = (BANK / across) * cellH;
       const at = (i) =>
         i < BANK
-          ? [(i % 6) * cellW, Math.floor(i / 6) * cellH, cellW, cellH]
-          : [
-              (((i - BANK) % 18) * cellW) / 3,
-              cellH * 4 + (Math.floor((i - BANK) / 18) * cellH) / 3,
-              cellW / 3,
-              cellH / 3,
-            ];
-      const atlasWidth = cellW * 6,
-        atlasHeight = cellH * (next.length > BANK ? 8 : 4);
+          ? [(i % across) * cellW, Math.floor(i / across) * cellH, cellW, cellH]
+          : [((i - BANK) % 18) * smallW, bankH + Math.floor((i - BANK) / 18) * smallH, smallW, smallH];
+      const atlasWidth = cellW * across,
+        atlasHeight = bankH + (next.length > BANK ? 12 * smallH : 0);
+      thumbSize = [smallW, smallH];
       atlas = texture(
         atlasWidth,
         atlasHeight,
@@ -1300,6 +1571,22 @@
         const base = index * 4;
         indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
       });
+      // Plain rental boxes wait behind each cover, as they did on the shelf.
+      const copies = own(new THREE.InstancedMesh(cube, rentalMaterial, placements.length), true);
+      const plastics = ['#e9e6da', '#1c4c9c', '#e9e6da', '#23262b', '#d8d4c5'].map((color) => new THREE.Color(color));
+      placements.forEach((slot, index) => {
+        const depth = slot.depth * 0.9, back = slot.depth / 2 + depth / 2 + 0.006;
+        transform.position.set(slot.x - Math.sin(slot.ry) * back, slot.y - 0.004, slot.z - Math.cos(slot.ry) * back);
+        transform.rotation.set(0, slot.ry, 0);
+        if (slot.framed) transform.scale.set(0, 0, 0);
+        else transform.scale.set(slot.w + 0.02, slot.h * 0.975, depth);
+        transform.updateMatrix();
+        copies.setMatrixAt(index, transform.matrix);
+        copies.setColorAt(index, plastics[(slot.title * 7 + index) % plastics.length]);
+      });
+      copies.castShadow = copies.receiveShadow = true;
+      stock.add(copies);
+      bodies.castShadow = bodies.receiveShadow = true;
       bodies.instanceMatrix.needsUpdate = true;
       bodies.computeBoundingBox();
       bodies.computeBoundingSphere();
@@ -1314,22 +1601,28 @@
       coverMesh = new THREE.Mesh(
         geometry,
         own(
-          new THREE.MeshBasicMaterial({
+          // Print under a clear sleeve: it catches the ceiling lights.
+          new THREE.MeshStandardMaterial({
             map: atlas,
-            color: '#f4f1e9',
-            toneMapped: false,
+            emissive: '#ffffff',
+            emissiveMap: atlas,
+            emissiveIntensity: 0.36,
+            roughness: 0.27,
+            envMapIntensity: 0.85,
           }),
           true,
         ),
       );
       coverMesh.name = 'GOSTBUSTERS real movie covers';
+      coverMesh.receiveShadow = true;
+      renderer.shadowMap.needsUpdate = true;
       stock.add(coverMesh);
       const queued = new Set();
-      const enqueue = (index) => {
+      const enqueue = (index, first = false) => {
         if (queued.has(index)) return;
         queued.add(index);
         const url = poster(next[index]);
-        if (url && (index < BANK || !thumbnails.has(url))) imageJobs.push({ index, url, rect: at(index) });
+        if (url && (index < BANK || !thumbnails.has(url))) imageJobs[first ? 'unshift' : 'push']({ index, url, rect: at(index) });
       };
       for (let i = 0; i < Math.min(BANK, next.length - start); i++) enqueue(i);
       nearbyCovers = () => {
@@ -1338,8 +1631,10 @@
         if (!navigator.connection?.saveData) {
           const view = views[viewIndex],
             probe = camera.clone();
-          probe.position.set(...view.position);
-          probe.lookAt(...view.target);
+          if (view) {
+            probe.position.set(...view.position);
+            probe.lookAt(...view.target);
+          }
           probe.updateMatrixWorld();
           const point = new THREE.Vector3();
           const ranking = new Map();
@@ -1356,8 +1651,9 @@
           }
           [...ranking]
             .sort((a, b) => b[1] - a[1])
-            .slice(0, 48)
-            .forEach(([index]) => enqueue(index));
+            .slice(0, sharp ? 150 : 48)
+            .reverse()
+            .forEach(([index]) => enqueue(index, true));
         }
         pumpImages(currentRevision);
       };
@@ -1372,7 +1668,7 @@
     }
 
     function invalidate() {
-      if (destroyed || !active || !contextAvailable || !inViewport || document.hidden || frame) return;
+      if (destroyed || !compiled || !active || !contextAvailable || !inViewport || document.hidden || frame) return;
       frame = requestAnimationFrame(render);
     }
 
@@ -1397,17 +1693,270 @@
         samplePath(transition.path, transition.length * eased);
         target.lerpVectors(transition.fromTarget, transition.toTarget, eased);
         camera.lookAt(target);
-        if (progress === 1) transition = null;
+        if (progress === 1) { transition = null; readAngles(); }
       }
-      if (pendingPointer && !transition) {
+      const walking = step(now);
+      if (walk.on && !transition) highlight(pickAt(0, 0, 3.4));
+      else if (pendingPointer && !transition) {
         const pending = pendingPointer;
         pendingPointer = null;
         highlight(pick(pending));
       }
-      if (atlasDirty && atlas) { atlas.needsUpdate = true; atlasDirty = false; }
-      renderer.render(scene, camera);
-      if (transition) invalidate();
+      if (atlasDirty && atlas) uploadCells();
+      if (countdown) countdown.offset.x = (Math.floor(now / 1000) % 4) / 4;
+      if (finish) finish.render(scene, camera);
+      else renderer.render(scene, camera);
+      if (transition || walking) { pace(now); invalidate(); }
+      else paceLast = 0;
     }
+
+    // Step the picture down when a slower graphics card cannot keep up.
+    let paceLast = 0, paceMean = 16, paceCount = 0, quality = 0;
+    function pace(now) {
+      if (paceLast && now - paceLast < 400) {
+        paceMean += (now - paceLast - paceMean) * 0.08;
+        if (++paceCount > 45 && paceMean > 31 && quality < 2) {
+          quality++;
+          paceCount = 0;
+          paceMean = 16;
+          if (quality === 2) { finish?.dispose(); finish = null; }
+          resize();
+        }
+      }
+      paceLast = now;
+    }
+
+    // --- Walking -----------------------------------------------------------
+    // Eye-level movement through the real aisles. Fixtures are rectangles on
+    // the floor, and the walker slides along them.
+    const walk = { on: false, yaw: 0, pitch: 0, vx: 0, vz: 0, stride: 0, last: 0, locked: false, quiet: false, place: '', near: null };
+    const keys = new Set();
+    const pad = { x: 0, y: 0, turn: 0, tilt: 0 };
+    const thumb = { id: null, x: 0, y: 0 };
+    const EYE = 1.62, REACH = 0.24;
+    const blocks = [
+      ...[-5.1, -2.05, 2.05, 5.1].map((x) => [x - 0.57, x + 0.57, -4.6, 2.1]),
+      [2.9, 7.1, 3.6, 4.95], [2.38, 3.0, 3.02, 3.95], [3.95, 4.45, 2.85, 3.6],
+      [-4.27, -3.13, 3.9, 4.8], [-6.8, -5.95, 3.2, 3.9],
+      [-1.19, -1.05, 6.68, 7.32], [1.05, 1.19, 6.68, 7.32], [-2.6, -2.1, 7.0, 7.6],
+    ].map(([a, b, c, d]) => [a - REACH, b + REACH, c - REACH, d + REACH]);
+    const free = (x, z) => Math.abs(x) < (z < 4.3 ? 6.78 : 7.4) && z > -6.78 && z < 7.72 &&
+      !blocks.some(([a, b, c, d]) => x > a && x < b && z > c && z < d);
+
+    function readAngles() {
+      const look = new THREE.Vector3();
+      camera.getWorldDirection(look);
+      walk.yaw = Math.atan2(-look.x, -look.z);
+      walk.pitch = Math.asin(THREE.MathUtils.clamp(look.y, -1, 1));
+    }
+
+    function turn(yaw, pitch) {
+      walk.yaw += yaw;
+      walk.pitch = THREE.MathUtils.clamp(walk.pitch + pitch, -1.15, 1.05);
+      camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
+    }
+
+    // Leave a fixed viewpoint without leaving the spot.
+    function loosen() {
+      if (transition) finishTransition();
+      readAngles();
+      if (viewIndex < 0) return;
+      viewIndex = -1;
+      viewButtons.forEach((button) => button.setAttribute('aria-pressed', 'false'));
+      layoutShelf();
+    }
+
+    function hints() {
+      const input = walk.source === 'pad'
+        ? [['Left stick', 'Walk'], ['Right stick', 'Look'], ['A', 'Pick up'], ['LB / RB', 'Next spot'], ['B', 'Stop']]
+        : coarsePointer.matches
+          ? [['Left thumb', 'Walk'], ['Drag', 'Look'], ['Tap', 'Pick up a case']]
+          : [['W A S D', 'Walk'], ['Mouse', 'Look'], ['Click', 'Pick up'], ['Shift', 'Hurry'], ['Esc', 'Stop']];
+      hint.replaceChildren(...input.map(([key, action]) => {
+        const item = element('span');
+        item.append(element('kbd', '', key), action);
+        return item;
+      }));
+    }
+
+    function lockPointer() {
+      if (coarsePointer.matches || walk.source === 'pad' || !canvas.requestPointerLock) return;
+      try { canvas.requestPointerLock()?.catch?.(() => {}); } catch (_) { /* Dragging still turns the view. */ }
+    }
+
+    function enterWalk(pointerUsed) {
+      if (walk.on || destroyed || !contextAvailable) return;
+      loosen();
+      walk.on = true;
+      walk.source = window.gmPadActive?.() && !pointerUsed ? 'pad' : 'keys';
+      walk.vx = walk.vz = walk.last = 0;
+      if (!free(camera.position.x, camera.position.z)) {
+        // Step back from the shelf to the closest clear floor.
+        let best = null;
+        for (let r = 0.1; r < 2.4 && !best; r += 0.1) for (let a = 0; a < 6.28 && !best; a += 0.39) {
+          const x = camera.position.x + Math.cos(a) * r, z = camera.position.z + Math.sin(a) * r;
+          if (free(x, z)) best = [x, z];
+        }
+        if (best) { camera.position.x = best[0]; camera.position.z = best[1]; }
+      }
+      hints();
+      shell.classList.add('is-walking');
+      document.body.classList.add('store-walking');
+      stage.scrollIntoView({ block: 'start', behavior: 'instant' });
+      lockPointer();
+      status.textContent = 'Walking around the store. Press Escape to stop.';
+      invalidate();
+    }
+
+    function leaveWalk() {
+      if (!walk.on) return;
+      walk.on = walk.locked = false;
+      keys.clear();
+      Object.assign(pad, { x: 0, y: 0, turn: 0, tilt: 0 });
+      thumb.id = null;
+      knob.style.transform = '';
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      shell.classList.remove('is-walking');
+      document.body.classList.remove('store-walking');
+      layoutShelf();
+      unhighlight();
+      if (active) explore.focus({ preventScroll: true });
+      status.textContent = 'Stopped. Choose a spot, or browse the cases below.';
+    }
+
+    function pickUp(hit = highlighted) {
+      if (!hit) return;
+      keys.clear();
+      walk.vx = walk.vz = 0;
+      walk.quiet = walk.locked;
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      options.onSelect?.(hit.movie);
+    }
+
+    const placeAt = (x, z) => z < -4.6 ? ['THE BACK WALL', 'New releases']
+      : z < 2.1 ? (Math.abs(x) < 1.6 ? ['CENTER AISLE', 'Staff picks & thrillers'] : x < -5.1 ? ['LEFT WALL', 'Adventure, mystery, family']
+        : x > 5.1 ? ['RIGHT WALL', 'Comedy, drama, thrillers'] : x < 0 ? ['AISLE 1', 'Action & staff picks'] : ['AISLE 2', 'Thrillers & cult'])
+        : x > 2 ? ['CHECKOUT', 'Be kind. Rewind.'] : x < -2.6 ? ['BARGAINS', 'Ex-rental, 3 for $10'] : ['THE FRONT', 'Inside GOSTBUSTERS.'];
+
+    function step(now) {
+      if (!walk.on || transition) { walk.last = now; return false; }
+      const dt = Math.min(0.05, Math.max(0, (now - (walk.last || now)) / 1000));
+      walk.last = now;
+      const held = (...names) => names.some((name) => keys.has(name));
+      const ahead = Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown')) - pad.y - thumb.y;
+      const side = Number(held('KeyD')) - Number(held('KeyA')) + pad.x + thumb.x;
+      const spin = Number(held('ArrowLeft')) - Number(held('ArrowRight')) - pad.turn;
+      if (spin || pad.tilt) turn(spin * dt * 2.1, -pad.tilt * dt * 1.5);
+      const size = Math.max(1, Math.hypot(ahead, side)), speed = (held('ShiftLeft', 'ShiftRight') ? 3.5 : 2.1) / size;
+      const sin = Math.sin(walk.yaw), cos = Math.cos(walk.yaw), ease = 1 - Math.exp(-dt * 9);
+      walk.vx += ((side * cos - ahead * sin) * speed - walk.vx) * ease;
+      walk.vz += ((-side * sin - ahead * cos) * speed - walk.vz) * ease;
+      const x = camera.position.x + walk.vx * dt, z = camera.position.z + walk.vz * dt;
+      if (free(x, camera.position.z)) camera.position.x = x; else walk.vx = 0;
+      if (free(camera.position.x, z)) camera.position.z = z; else walk.vz = 0;
+      const pace = Math.hypot(walk.vx, walk.vz);
+      walk.stride += pace * dt;
+      const sway = reducedMotion.matches ? 0 : Math.sin(walk.stride * 8.4) * 0.016 * Math.min(1, pace / 2);
+      const rise = EYE + sway - camera.position.y;
+      camera.position.y += rise * Math.min(1, dt * 11);
+      const [zone, name] = placeAt(camera.position.x, camera.position.z);
+      if (walk.place !== zone) {
+        walk.place = zone;
+        heading.firstElementChild.textContent = zone;
+        heading.lastElementChild.textContent = name;
+      }
+      // Ask for nearby artwork after a few steps or a clear turn.
+      const near = walk.near;
+      if (!near || now - near[3] > 450 && Math.hypot(near[0] - camera.position.x, near[1] - camera.position.z) + Math.abs(near[2] - walk.yaw) > 0.7) {
+        walk.near = [camera.position.x, camera.position.z, walk.yaw, now];
+        camera.updateMatrixWorld();
+        nearbyCovers?.();
+      }
+      return Boolean(ahead || side || spin || pad.tilt) || pace > 0.01 || Math.abs(rise) > 0.02;
+    }
+
+    const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+    listen(document, 'keydown', (event) => {
+      if (!walk.on || event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
+      const spot = /^Digit([1-4])$/.exec(event.code);
+      if (walkKeys.has(event.code)) {
+        if (walk.source !== 'keys') { walk.source = 'keys'; hints(); }
+        keys.add(event.code);
+      } else if (spot) move(Number(spot[1]) - 1);
+      else if (event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') { if (!event.repeat) pickUp(); }
+      else if (event.code === 'Escape' || event.code === 'Backspace') leaveWalk();
+      else return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      invalidate();
+    }, true);
+    listen(document, 'keyup', (event) => { if (keys.delete(event.code)) invalidate(); }, true);
+    listen(window, 'blur', () => keys.clear());
+    listen(document, 'pointerlockchange', () => {
+      const locked = document.pointerLockElement === canvas;
+      // Escape releases the mouse first, and that also means stop.
+      if (!locked && walk.locked && walk.on && !walk.quiet) leaveWalk();
+      walk.locked = locked;
+      if (locked) walk.quiet = false;
+    });
+    listen(document, 'close', (event) => {
+      if (!walk.on || event.target.id !== 'storeFilmDialog') return;
+      if (walk.quiet) lockPointer();
+      invalidate();
+    }, true);
+    listen(document, 'mousemove', (event) => {
+      if (document.pointerLockElement !== canvas) return;
+      turn(-event.movementX * 0.0021, -event.movementY * 0.0019);
+      invalidate();
+    });
+
+    // The touch stick sits in the lower left corner. Anywhere else looks.
+    const moveStick = (event) => {
+      const box = stick.getBoundingClientRect(), radius = box.width / 2;
+      let x = (event.clientX - box.left - radius) / (radius * 0.72), y = (event.clientY - box.top - radius) / (radius * 0.72);
+      const size = Math.max(1, Math.hypot(x, y));
+      x /= size; y /= size;
+      thumb.x = Math.abs(x) < 0.12 ? 0 : x;
+      thumb.y = Math.abs(y) < 0.12 ? 0 : y;
+      knob.style.transform = 'translate(' + x * radius * 0.6 + 'px,' + y * radius * 0.6 + 'px)';
+      invalidate();
+    };
+    listen(stick, 'pointerdown', (event) => { thumb.id = event.pointerId; stick.setPointerCapture(event.pointerId); moveStick(event); event.preventDefault(); });
+    listen(stick, 'pointermove', (event) => { if (event.pointerId === thumb.id) moveStick(event); });
+    for (const name of ['pointerup', 'pointercancel']) listen(stick, name, (event) => {
+      if (event.pointerId !== thumb.id) return;
+      Object.assign(thumb, { id: null, x: 0, y: 0 });
+      knob.style.transform = '';
+    });
+
+    const soft = (value) => Math.abs(value) < 0.16 ? 0 : Math.sign(value) * ((Math.abs(value) - 0.16) / 0.84) ** 1.5;
+    const controllerWalk = {
+      get on() { return walk.on; },
+      get at() { return [camera.position.x, camera.position.z, walk.yaw]; },
+      // Read both sticks and the D-pad of a standard controller.
+      drive(device) {
+        const button = (index) => Number(Boolean(device?.buttons?.[index]?.pressed));
+        const axis = (index) => soft(Number(device?.axes?.[index]) || 0);
+        pad.x = axis(0) + button(15) - button(14);
+        pad.y = axis(1) + button(13) - button(12);
+        pad.turn = axis(2);
+        pad.tilt = axis(3);
+        if (pad.x || pad.y || pad.turn || pad.tilt) {
+          if (walk.source !== 'pad') { walk.source = 'pad'; hints(); }
+          invalidate();
+        }
+      },
+      act(action) {
+        if (action === 'select') pickUp();
+        else if (action === 'back') leaveWalk();
+        else if (action === 'previousShelf' || action === 'nextShelf') {
+          walk.spot = ((walk.spot ?? 0) + (action === 'nextShelf' ? 1 : views.length - 1)) % views.length;
+          move(walk.spot);
+        } else return false;
+        return true;
+      },
+    };
+    window.gmStoreWalk = controllerWalk;
 
     function resize() {
       if (destroyed) return;
@@ -1415,9 +1964,13 @@
       if (bounds.width < 1 || bounds.height < 1) return;
       const width = Math.round(bounds.width), height = Math.round(bounds.height);
       const dpr = Math.min(window.devicePixelRatio || 1, coarsePointer.matches ? 1.25 : 1.55,
-        Math.sqrt(MAX_FRAME_PIXELS / Math.max(1, width * height)));
+        Math.sqrt((coarsePointer.matches ? 1 : 1.5) * MAX_FRAME_PIXELS / (1 + quality) / Math.max(1, width * height)));
+      const signboard = stage.closest('.video-store')?.querySelector('.store-sign');
+      if (signboard) clearance = Math.max(0, signboard.getBoundingClientRect().bottom - bounds.top);
+      shell.style.setProperty('--clear', Math.round(clearance) + 'px');
       renderer.setPixelRatio(dpr);
       renderer.setSize(width, height, false);
+      finish?.setSize(canvas.width, canvas.height);
       camera.aspect = width / height;
       camera.fov = width < 640 ? 70 : 61;
       camera.updateProjectionMatrix();
@@ -1425,6 +1978,7 @@
       if (viewIndex === 1) {
         finishTransition();
         camera.position.set(...views[1].position);
+        target.set(...views[1].target);
         camera.lookAt(target);
       }
       invalidate();
@@ -1465,6 +2019,7 @@
         camera.position.copy(destination);
         target.copy(destinationTarget);
         camera.lookAt(target);
+        readAngles();
       } else {
         const path = routeTo(destination);
         const length = path.reduce((sum, point, index) => sum + (index ? point.distanceTo(path[index - 1]) : 0), 0);
@@ -1472,6 +2027,18 @@
           path, length, fromTarget: target.clone(), toTarget: destinationTarget,
           start: performance.now(), duration: Math.min(1450, 650 + length * 38),
         };
+      }
+      if (walk.on) {
+        // Keep walking from the new spot, at standing height.
+        viewIndex = -1;
+        walk.vx = walk.vz = 0;
+        destination.y = EYE;
+        if (transition) {
+          transition.path[transition.path.length - 1].y = EYE;
+          if (next === 1) transition.toTarget.y = 1.2;
+        }
+        invalidate();
+        return;
       }
       viewButtons.forEach((button, index) => button.setAttribute('aria-pressed', String(index === next)));
       status.textContent = view.label + '. Select a cover, or browse the cases below.';
@@ -1482,12 +2049,17 @@
       if (destroyed || transition || !active || !coverMesh) return null;
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return null;
-      pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1,
+      return pickAt(((event.clientX - rect.left) / rect.width) * 2 - 1,
         -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    }
+
+    function pickAt(x, y, reach = Infinity) {
+      if (!coverMesh) return null;
+      pointer.set(x, y);
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer, camera);
       const hit = raycaster.intersectObject(coverMesh, false)[0];
-      if (!hit || hit.faceIndex === undefined) return null;
+      if (!hit || hit.faceIndex === undefined || hit.distance > reach) return null;
       // Simple solid bounds occlude the far shelves without ray-testing every
       // wire in every rack on each pointer movement.
       for (const bounds of occluders) {
@@ -1530,10 +2102,15 @@
       target.copy(transition.toTarget);
       camera.lookAt(target);
       transition = null;
+      readAngles();
     }
 
     // Retry a transient failure once when the viewer visits the counter
     // or comes back to the store. A missing private figure is optional.
+    // Its lamp exists from the start: adding a light later rebuilds every program.
+    const counterLamp = new THREE.PointLight('#ffd18c', 0, 2.25);
+    counterLamp.position.set(5.08, 2.3, 2.61);
+    scene.add(counterLamp);
     let loadingClerk = false, clerkAttempts = 0;
     async function loadClerk() {
       if (clerk || destroyed || loadingClerk || clerkAttempts >= 2 || !window.gmApi || !window.gmClerk?.load) return;
@@ -1546,9 +2123,10 @@
         clerk = group;
         group.position.set(4.2, 0, 3.04);
         group.rotation.y = -1.09;
-        const rim = new THREE.PointLight('#ffd18c', 4.5, 2.25);
-        rim.position.set(5.08, 2.3, 2.61);
-        scene.add(group, rim);
+        group.traverse((node) => { if (node.isMesh) node.castShadow = node.receiveShadow = true; });
+        scene.add(group);
+        counterLamp.intensity = 3;
+        renderer.shadowMap.needsUpdate = true;
         invalidate();
       } catch {
         // Keep the room usable without a figure.
@@ -1559,6 +2137,8 @@
 
     function destroy() {
       if (destroyed) return;
+      leaveWalk();
+      if (window.gmStoreWalk === controllerWalk) delete window.gmStoreWalk;
       destroyed = true;
       revision++;
       cancelAnimationFrame(frame); frame = 0;
@@ -1576,27 +2156,50 @@
       thumbnails.clear();
       atlasContext = null; atlas = null;
       scene.clear();
+      finish?.dispose();
+      environment?.dispose();
       renderer.dispose();
       shell.remove();
       stage.classList.remove('is-three-ready');
     }
 
     listen(canvas, 'pointermove', event => {
-      if (event.pointerType === 'touch' || transition) return;
+      if (document.pointerLockElement === canvas) return;
+      const down = pointerDown;
+      if (down && down.id === event.pointerId) {
+        // Dragging turns the head. A short press still picks up a case.
+        const dx = event.clientX - down.lastX, dy = event.clientY - down.lastY;
+        if (!down.turning && Math.hypot(event.clientX - down.x, event.clientY - down.y) > 9) {
+          down.turning = true;
+          loosen();
+          unhighlight();
+          canvas.setPointerCapture?.(event.pointerId);
+        }
+        down.lastX = event.clientX; down.lastY = event.clientY;
+        if (down.turning) {
+          const scale = THREE.MathUtils.degToRad(camera.fov) / canvas.clientHeight * 1.25;
+          turn(dx * scale, event.pointerType === 'touch' && !walk.on ? 0 : dy * scale);
+          invalidate();
+        }
+        return;
+      }
+      if (event.pointerType === 'touch' || transition || walk.on) return;
       pendingPointer = { clientX: event.clientX, clientY: event.clientY };
       invalidate();
     });
-    listen(canvas, 'pointerleave', unhighlight);
+    listen(canvas, 'pointerleave', () => { if (!walk.on) unhighlight(); });
     listen(canvas, 'pointerdown', event => {
       if (event.button !== undefined && event.button !== 0) return;
-      pointerDown = { x: event.clientX, y: event.clientY };
+      pointerDown = { id: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY };
     });
     listen(canvas, 'pointerup', event => {
       const down = pointerDown;
       pointerDown = null;
-      if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 9) return;
+      if (!down || down.turning) { if (down?.turning) nearbyCovers?.(); return; }
+      if (document.pointerLockElement === canvas) { pickUp(); return; }
       const hit = pick(event);
-      if (hit) options.onSelect?.(hit.movie);
+      if (hit) { if (walk.on) pickUp(hit); else options.onSelect?.(hit.movie); }
+      else if (walk.on) lockPointer();
     });
     listen(canvas, 'pointercancel', () => { pointerDown = null; });
     listen(document, 'visibilitychange', () => {
@@ -1610,25 +2213,28 @@
       event.preventDefault();
       contextAvailable = false;
       layoutShelf();
+      leaveWalk();
       finishTransition(); unhighlight();
       cancelAnimationFrame(frame); frame = 0;
       shell.classList.add('is-unavailable');
       heading.lastElementChild.textContent = 'The cases are ready below.';
-      caption.textContent = 'Browse the shelves to keep choosing.';
-      viewButtons.forEach(button => { button.disabled = true; });
+      [...viewButtons, explore].forEach(button => { button.disabled = true; });
     });
     listen(canvas, 'webglcontextrestored', () => {
       contextAvailable = true;
       layoutShelf();
       shell.classList.remove('is-unavailable');
       heading.lastElementChild.textContent = 'Inside GOSTBUSTERS.';
-      caption.textContent = 'Pick a cover to see the movie.';
-      viewButtons.forEach(button => { button.disabled = false; });
+      [...viewButtons, explore].forEach(button => { button.disabled = false; });
       if (atlas) atlas.needsUpdate = true;
+      buildEnvironment();
+      renderer.shadowMap.needsUpdate = true;
       resize();
     });
 
     try {
+      buildEnvironment();
+      if (!coarsePointer.matches) finish = window.GosterStoreFinish?.create(THREE, renderer) || null;
       buildRoom();
       loadClerk();
       camera.position.set(...views[0].position);
@@ -1637,6 +2243,8 @@
       if (typeof ResizeObserver === 'function') {
         resizeObserver = new ResizeObserver(resize);
         resizeObserver.observe(stage);
+        const signboard = stage.closest('.video-store')?.querySelector('.store-sign');
+        if (signboard) resizeObserver.observe(signboard);
       } else listen(window, 'resize', resize);
       if (typeof IntersectionObserver === 'function') {
         visibilityObserver = new IntersectionObserver(entries => {
@@ -1646,9 +2254,14 @@
         }, { rootMargin: '80px' });
         visibilityObserver.observe(stage);
       }
-      stage.classList.add('is-three-ready');
       resize();
       update(options.movies);
+      // Graphics programs build in the background, so the page stays usable.
+      await (finish ? finish.compile(scene, camera) : renderer.compileAsync(scene, camera));
+      if (destroyed) throw new Error('The store is no longer open.');
+      compiled = true;
+      stage.classList.add('is-three-ready');
+      invalidate();
     } catch (_) {
       destroy();
       throw new Error('The room is unavailable. The movie shelves are ready below.');
@@ -1661,6 +2274,7 @@
         if (destroyed) return;
         active = Boolean(value);
         if (!active) {
+          leaveWalk();
           finishTransition(); unhighlight();
           cancelAnimationFrame(frame); frame = 0;
         } else { loadClerk(); resize(); pumpImages(revision); invalidate(); }

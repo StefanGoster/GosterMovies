@@ -224,19 +224,14 @@
         }
       } catch (_) { /* The original ticket lettering remains available. */ }
     }
-    const welcome = el('div', 'store-welcome');
-    welcome.append(el('p', 'store-eyebrow', 'YOUR FRIDAY-NIGHT TRADITION'), el('p', 'store-tagline', 'Friday night never left.'), el('p', 'store-era', 'Pick up a case. Read the back. Take it home.'));
-    const placard = el('div', 'store-entry-placard');
-    placard.append(el('span', '', 'THE GOOD YEARS'), el('strong', '', '1990—2010'), el('small', '', '1995–2005 comes first'));
-    header.append(brand, welcome, placard);
+    header.append(brand);
     const counter = el('div', 'store-counter');
     const controls = el('form', 'store-controls');
     const label = el('label', 'sr-only', 'Search the video store'); label.htmlFor = 'storeSearch';
     const input = el('input', 'store-search'); input.id = 'storeSearch'; input.type = 'search'; input.maxLength = 120; input.placeholder = 'What are we watching tonight?'; input.autocomplete = 'off';
     const searchButton = button('Search', 'store-search-button'); searchButton.id = 'storeSearchButton'; searchButton.type = 'submit';
     controls.append(label, input, searchButton);
-    const counterNote = el('p', 'store-counter-note', 'A familiar cover. A great night in.');
-    counter.append(controls, counterNote);
+    counter.append(controls);
     global.GmLucky?.mount({ counter, options: () => sorted([...catalog, ...remotePool], true), state, open: openDetail });
     const filters = el('div', 'store-filter-board');
     const aisles = el('nav', 'store-aisles'); aisles.setAttribute('aria-label', 'Video store aisles');
@@ -261,7 +256,12 @@
     const more = button('Browse another shelf', 'store-load-more', () => loadMore());
     const discoverMore = button('Find more films from this era', 'store-discover-more', () => discover());
     const footer = el('div', 'store-footer'); footer.append(more, discoverMore);
-    root.append(header, counter, filters, shelfInfo, room, footer); container.append(root);
+    // The room fills the window. Search and aisles sit on it as a shop sign.
+    const front = el('div', 'store-front');
+    const sign = el('div', 'store-sign');
+    sign.append(header, counter, filters);
+    front.append(sign, shelfInfo);
+    root.append(front, room, footer); container.append(root);
 
     const dialog = el('dialog', 'dialog store-detail'); dialog.id = 'storeFilmDialog'; dialog.setAttribute('aria-labelledby', 'storeFilmTitle');
     const close = button('Close', 'store-detail-close', () => closeDetail()); close.setAttribute('aria-label', 'Close film details');
@@ -320,13 +320,13 @@
       // creates only the visible shelf buttons, deferring additional images.
       sceneMovies = rows.slice(0, 240).map(movie => Object.assign({}, movie, { poster: poster(movie) }));
       if (!visible || destroyed || sceneFailed) return;
-      if (scene) { try { scene.update(sceneMovies); if (scene.setActive) scene.setActive(true); } catch (_) { sceneFailed = true; stage.hidden = true; } return; }
+      if (scene) { try { scene.update(sceneMovies); if (scene.setActive) scene.setActive(true); } catch (_) { sceneFailed = true; stage.hidden = true; root.classList.add('no-room'); } return; }
       if (scenePromise || !global.GosterStoreScene || typeof global.GosterStoreScene.mount !== 'function') return;
       scenePromise = Promise.resolve().then(() => global.GosterStoreScene.mount(stage, { movies: sceneMovies, onSelect: movie => openDetail(movie), getPoster: poster })).then(value => {
         if (!value || typeof value.update !== 'function') throw new Error('Scene unavailable');
         if (destroyed) { value.destroy(); return; }
         scene = value; scene.update(sceneMovies); if (scene.setActive) scene.setActive(visible);
-      }).catch(() => { if (!destroyed) { sceneFailed = true; stage.hidden = true; } }).finally(() => { scenePromise = null; });
+      }).catch(() => { if (!destroyed) { sceneFailed = true; stage.hidden = true; root.classList.add('no-room'); } }).finally(() => { scenePromise = null; });
     }
 
     function render() {

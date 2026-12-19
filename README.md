@@ -10,7 +10,7 @@ The starting catalog contains **340 titles: 306 films and 34 series**, with stor
 - **VIBE** offers six interactive cloud moods, personalized film picks and a one-click route to title details. Select **Another pick** for more options.
 - **Surprise me** in the video store turns a time limit into a mystery rental. Browse directly on the 3D shelves or switch to the accessible grid. Open titles to find trailers, cast credits and similar films.
 - **Tonight** helps narrow a choice by mood and available time. Film time filters use verified runtimes; unknown durations stay out of timed results.
-- **GOSTBUSTERS** is a virtual video-rental store with real cover cases, movie aisles, and search. Its collection stays within **1990–2010**, with **1995–2005** first. A 3D room is available where WebGL works, with accessible cover shelves as a fallback.
+- **GOSTBUSTERS** is a virtual video-rental store with real cover cases, movie aisles, and search. Its collection stays within **1990–2010**, with **1995–2005** first. A 3D room is available where WebGL works, with accessible cover shelves as a fallback. The room fills the window: choose a spot, drag to look, or use **Walk around** with a keyboard and mouse, a controller or a touch stick.
 - **Take home** adds a discovered title's metadata to the library and saves it for later. **Save for Inspo** can add a title directly to inspiration. Neither action marks a title watched or starts a torrent.
 - **Inspo** keeps creative references, notes, and tags for lighting, style, composition, world/mood, sound, and reel ideas independently of viewing history.
 - Detailed title views, search, and filters for films and series.
@@ -86,7 +86,7 @@ Inspo's optional fields remain compatible with existing version 2 archives. A se
 | `dist/index.html`, `dist/styles.css` | App structure and presentation |
 | `dist/app.js`, `dist/tv.js` | Catalog interface and TV controls |
 | `dist/discovery.js`, `dist/discovery-data.js` | Discovery choices, verified runtimes, and remote landscape references |
-| `dist/video-store.js`, `dist/video-store-3d.js` | GOSTBUSTERS browsing, safe remote metadata, and optional 3D shelves |
+| `dist/video-store.js`, `dist/video-store-3d.js`, `dist/store-surfaces.js`, `dist/store-finish.js` | GOSTBUSTERS browsing, safe remote metadata, and optional 3D shelves |
 | `dist/catalog.js` | Added-title metadata and the local PC handoff queue |
 | `dist/data.js` | Curated public catalog and remote artwork references |
 | `dist/state.js`, `dist/store.js` | State validation, migration, saving, and recovery |
