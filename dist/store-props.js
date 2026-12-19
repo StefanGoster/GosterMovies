@@ -10,41 +10,6 @@
     ctx.fillText(text, x, y, wide);
   }
 
-  function cooler(random) {
-    return (ctx, w, h) => {
-      const light = ctx.createLinearGradient(0, 0, w, 0);
-      light.addColorStop(0, '#f4faff'); light.addColorStop(0.5, '#b9c9d4'); light.addColorStop(1, '#f4faff');
-      ctx.fillStyle = light; ctx.fillRect(0, 0, w, h);
-      const kinds = [['#c8141c', '#f9f5ee', 'Coca-Cola'], ['#1c4fa8', '#f4f4f4', 'PEPSI'], ['#1f8f4a', '#f6f3d8', 'Sprite'], ['#e8701a', '#16407f', 'FANTA'], ['#6d1a24', '#f6e9e0', 'Dr Pepper'], ['#b7dc2f', '#c4261c', 'Mtn Dew'], ['#dfeaf2', '#b3261e', 'EVIAN']];
-      for (let row = 0; row < 5; row++) {
-        const floor = h * (0.19 + row * 0.2), tall = h * 0.158;
-        ctx.fillStyle = '#4b565e'; ctx.fillRect(0, floor, w, h * 0.011);
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, floor, w, 3);
-        for (let i = 0; i < 8; i++) {
-          const [color, ink, name] = kinds[(row * 2 + Math.floor(i / 2)) % kinds.length], wide = w / 8.4, x = w * 0.02 + i * (w / 8.15), y = floor - tall;
-          const body = ctx.createLinearGradient(x, 0, x + wide, 0);
-          body.addColorStop(0, '#00000090'); body.addColorStop(0.25, '#ffffff66'); body.addColorStop(0.45, '#ffffff00'); body.addColorStop(1, '#000000a8');
-          for (const fill of [color, body]) {
-            ctx.fillStyle = fill; ctx.beginPath();
-            if (row < 3) { ctx.moveTo(x + wide * 0.36, y); ctx.lineTo(x + wide * 0.64, y); ctx.bezierCurveTo(x + wide * 0.66, y + tall * 0.3, x + wide, y + tall * 0.3, x + wide * 0.97, y + tall * 0.5); ctx.lineTo(x + wide * 0.97, floor); ctx.lineTo(x + wide * 0.03, floor); ctx.lineTo(x + wide * 0.03, y + tall * 0.5); ctx.bezierCurveTo(x, y + tall * 0.3, x + wide * 0.34, y + tall * 0.3, x + wide * 0.36, y); }
-            else ctx.roundRect(x + wide * 0.04, y + tall * 0.18, wide * 0.92, tall * 0.82, 5);
-            ctx.fill();
-          }
-          ctx.fillStyle = ink; ctx.fillRect(x + wide * 0.05, floor - tall * 0.46, wide * 0.9, tall * 0.24);
-          centred(ctx, name, x + wide / 2, floor - tall * 0.34, '900 ' + tall * 0.17 + 'px Arial', color, wide * 0.84);
-          if (random() > 0.86) { ctx.fillStyle = '#22303ad0'; ctx.fillRect(x, y, wide, tall); }
-        }
-      }
-      // Cold glass: a slanted reflection and a little mist at the bottom.
-      const glass = ctx.createLinearGradient(0, 0, w, h * 0.6);
-      glass.addColorStop(0, '#ffffff42'); glass.addColorStop(0.3, '#ffffff0a'); glass.addColorStop(0.42, '#ffffff30'); glass.addColorStop(0.5, '#ffffff06');
-      ctx.fillStyle = glass; ctx.fillRect(0, 0, w, h);
-      const mist = ctx.createLinearGradient(0, h * 0.86, 0, h);
-      mist.addColorStop(0, '#ffffff00'); mist.addColorStop(1, '#eef6fb8c');
-      ctx.fillStyle = mist; ctx.fillRect(0, h * 0.86, w, h * 0.14);
-    };
-  }
-
   // A fixed shooter in the manner of the early eighties.
   function game(random) {
     return (ctx, w, h) => {
@@ -72,9 +37,7 @@
     // Drinks cooler against the left wall, next to the film posters.
     const cz = 4.1, cx = -7.36;
     sheet(cx + 0.2, 0.008, cz, 1.3, 1.1, shadowMaterial, 0, -Math.PI / 2);
-    box(cx, 1.02, cz, 0.66, 1.94, 0.72, white, 0, true);
     box(cx, 0.05, cz, 0.62, 0.1, 0.68, black);
-    sheet(cx + 0.334, 0.98, cz, 0.6, 1.5, lit(pictured('cooler', 512, 1280, cooler(random)), window.GosterStoreModels?.picture('cooler') ? 0.94 : 1.06), Math.PI / 2);
     for (const dz of [-0.32, 0.32]) box(cx + 0.35, 0.98, cz + dz, 0.035, 1.56, 0.045, steel);
     for (const y of [0.2, 1.76]) box(cx + 0.35, y, cz, 0.035, 0.045, 0.685, steel);
     box(cx + 0.385, 1.0, cz + 0.28, 0.03, 0.42, 0.026, black);
@@ -137,8 +100,6 @@
     const top = 1.184;
     box(6.62, top + 0.03, 4.15, 0.2, 0.06, 0.22, cream, 0.3); box(6.56, top + 0.085, 4.17, 0.055, 0.05, 0.23, pale, 0.3);
     for (let row = 0; row < 4; row++) for (let i = 0; i < 3; i++) box(6.66 + i * 0.028 * 0.95 + row * 0.008, top + 0.064, 4.115 + row * 0.027 - i * 0.008, 0.018, 0.008, 0.016, white, 0.3);
-    box(4.1, top + 0.045, 4.62, 0.07, 0.09, 0.07, navy, 0.2);
-    for (let i = 0; i < 5; i++) box(4.085 + (i % 3) * 0.016, top + 0.12, 4.61 + (i % 2) * 0.018, 0.007, 0.09, 0.007, [red, blue, black, yellow, blue][i], i);
     box(4.95, top + 0.004, 4.6, 0.46, 0.006, 0.24, black);
 
     // Blank tapes, film and popcorn for the way home, in a stepped wire stand.
@@ -209,7 +170,24 @@
       sheet(x, y, 8.04, 0.27, 0.35, notices[kind], Math.PI).rotation.z = (i % 2 ? 1 : -1) * 0.03);
   }
 
-  window.GosterStoreProps = Object.freeze({ build,
+  // Scanned furnishings (Poly Haven, CC0) that this PC may have. They arrive
+  // after the room is open, and nothing is missing without them.
+  const TOP = 1.184, HALF = Math.PI / 2;
+  const SPOTS = [
+    ['boombox', -7.4, 1.99, 4.1, HALF], ['wet', -1.75, 0.004, 6.45, 0.5], ['plant', -7.2, 0, 7.55, 0.4, 1.15], ['plant', 7.25, 0, 7.5, 2.2, 1.05], ['succulent', 3.2, TOP, 3.8, 0.6, 0.8],
+    ['extinguisher', -7.63, 0.72, 7.75, HALF], ['alarm', -7.725, 1.5, 7.75, HALF, 1.15], ['camera', -7.5, 2.95, -7.1, 0.78], ['camera', 7.5, 2.95, 2.75, -2.3], ['clock', 7.71, 2.77, 3.4, -HALF, 1.5],
+    ['stool', 5.75, 0, 2.95, 0.3], ['carton', 7.15, 0, 2.75, 0.12], ['carton', 7.2, 0.335, 2.78, -0.2, 0.92], ['crate', 6.6, 0, 2.62, 1.6], ['carton', -4.6, 0, -5.2, 0.2, 0.9],
+    ['stapler', 4.72, TOP, 4.4, 0.5], ['cup', 5.16, TOP, 4.72, 0], ['pen', 5.15, TOP + 0.075, 4.72, 0.5, 1, 1.35], ['pencil', 5.17, TOP + 0.085, 4.715, 2.4, 1, 1.3], ['pencil', 5.155, TOP + 0.085, 4.73, 4.2, 1, 1.38], ['pen', 4.98, TOP + 0.016, 4.58, 0.9],
+    ['pad', 4.9, TOP + 0.007, 4.6, 0.12, 0.8], ['notes', 4.62, TOP, 4.25, 0.3],
+  ];
+  async function dress({ THREE, scene, own }, ready, gone) {
+    const group = await window.GosterStoreModels?.arrange(THREE, 'props-in', SPOTS, own);
+    if (!group || gone()) return;
+    await ready(group);
+    if (!gone()) scene.add(group);
+  }
+
+  window.GosterStoreProps = Object.freeze({ build, dress,
     // Floor space that nobody can walk through.
-    blocks: [[-7.75, -7.0, 3.72, 4.48], [3.28, 3.96, 7.02, 7.95], [-4.08, -3.03, -5.36, -4.88]] });
+    blocks: [[-7.75, -7.0, 3.72, 4.48], [3.28, 3.96, 7.02, 7.95], [-4.85, -3.03, -5.45, -4.88], [-1.95, -1.55, 6.27, 6.63], [-7.75, -6.85, 7.2, 8.05], [6.9, 7.75, 7.15, 8.05]] });
 })();

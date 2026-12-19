@@ -284,35 +284,57 @@
   }
 
   // A die-cut popcorn bucket for the cardboard display by the window.
-  function popcorn(ctx, w, h) {
-    const random = dice(55);
+  function popcorn(ctx, w, h, photo) {
+    const random = dice(55), k = w / 512;
     ctx.clearRect(0, 0, w, h);
-    const kernel = (x, y, r) => {
-      ctx.fillStyle = '#fff1c4'; ctx.strokeStyle = '#d99d35'; ctx.lineWidth = 3;
-      for (const [dx, dy] of [[-0.5, 0], [0.5, 0.1], [0, -0.55], [0.1, 0.4]]) {
-        ctx.beginPath(); ctx.arc(x + dx * r, y + dy * r, r * 0.68, 0, 7); ctx.fill(); ctx.stroke();
-      }
-      ctx.fillStyle = '#ffd874'; ctx.beginPath(); ctx.arc(x, y, r * 0.42, 0, 7); ctx.fill();
-    };
-    for (let i = 0; i < 95; i++) {
-      const t = i / 95, spread = w * (0.2 + t * 0.2);
-      kernel(w / 2 + (random() * 2 - 1) * spread, h * (0.07 + t * 0.2) + random() * 12, w * 0.05);
+    const top = h * 0.275, bottom = h * 0.99, wide = w * 0.45, narrow = w * 0.33;
+    // A heap with an uneven edge. The kernels are a photograph when there is one.
+    const heap = [];
+    for (let i = 0; i < 260; i++) {
+      const t = Math.sqrt(random()), a = random() * Math.PI;
+      heap.push([w / 2 + Math.cos(a) * t * w * 0.41, top + 14 * k - Math.sin(a) * t * h * 0.215, (9 + random() * 13) * k]);
     }
-    const top = h * 0.27, bottom = h * 0.99, wide = w * 0.45, narrow = w * 0.33;
-    for (let i = 0; i < 9; i++) {
-      const a = -1 + (i * 2) / 9, b = -1 + ((i + 1) * 2) / 9;
-      ctx.fillStyle = i % 2 ? '#fff6e0' : '#d3392f';
-      ctx.beginPath();
-      ctx.moveTo(w / 2 + a * wide, top); ctx.lineTo(w / 2 + b * wide, top);
+    const mound = () => { ctx.beginPath(); ctx.ellipse(w / 2, top + 14 * k, w * 0.36, h * 0.18, 0, Math.PI, 0); for (const [x, y, r] of heap) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } };
+    if (photo) {
+      ctx.save(); mound(); ctx.clip(); ctx.filter = 'brightness(1.75) saturate(0.82)';
+      for (const [x, y] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]) ctx.drawImage(photo, x * w, y * w, w * 0.502, w * 0.502);
+      ctx.filter = 'none';
+      const deep = ctx.createRadialGradient(w * 0.44, h * 0.1, w * 0.1, w / 2, h * 0.24, w * 0.5);
+      deep.addColorStop(0, '#fff3c030'); deep.addColorStop(0.5, '#00000000'); deep.addColorStop(1, '#3a1a0060');
+      ctx.fillStyle = deep; ctx.fillRect(0, 0, w, h * 0.4); ctx.restore();
+    } else for (const [x, y, r] of heap.sort((a, b) => a[1] - b[1])) {
+      for (const [dx, dy, s] of [[-0.5, 0.1, 0.7], [0.5, 0.15, 0.72], [0, -0.45, 0.75], [0.1, 0.45, 0.6]]) {
+        const g = ctx.createRadialGradient(x + (dx - 0.2) * r, y + (dy - 0.3) * r, 0, x + dx * r, y + dy * r, r * s * 1.3);
+        g.addColorStop(0, '#fffdf0'); g.addColorStop(0.6, '#fbe3a0'); g.addColorStop(1, '#c98e35');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x + dx * r, y + dy * r, r * s, 0, 7); ctx.fill();
+      }
+    }
+    // The tub: folded card with a cut edge.
+    const edge = (t) => top + Math.abs(Math.sin(t * Math.PI * 5)) * -11 * k + 8 * k;
+    ctx.save(); ctx.beginPath(); ctx.moveTo(w / 2 - wide, edge(0));
+    for (let i = 1; i <= 90; i++) ctx.lineTo(w / 2 - wide + (i / 90) * 2 * wide, edge(i / 90));
+    ctx.lineTo(w / 2 + narrow, bottom); ctx.lineTo(w / 2 - narrow, bottom); ctx.closePath(); ctx.clip();
+    ctx.fillStyle = '#f7efdd'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 11; i += 2) {
+      const a = -1 + (i * 2) / 11, b = -1 + ((i + 1) * 2) / 11;
+      ctx.fillStyle = '#c4231f'; ctx.beginPath();
+      ctx.moveTo(w / 2 + a * wide, top - 20 * k); ctx.lineTo(w / 2 + b * wide, top - 20 * k);
       ctx.lineTo(w / 2 + b * narrow, bottom); ctx.lineTo(w / 2 + a * narrow, bottom); ctx.fill();
     }
+    const round = ctx.createLinearGradient(w / 2 - wide, 0, w / 2 + wide, 0);
+    for (const [at, color] of [[0, '#2a0c0899'], [0.16, '#2a0c0830'], [0.34, '#ffffff30'], [0.46, '#ffffff00'], [0.8, '#2a0c0838'], [1, '#2a0c08b0']]) round.addColorStop(at, color);
+    ctx.fillStyle = round; ctx.fillRect(0, 0, w, h);
+    const under = ctx.createLinearGradient(0, top - 10 * k, 0, top + 46 * k); under.addColorStop(0, '#2a0c0866'); under.addColorStop(1, '#2a0c0800');
+    ctx.fillStyle = under; ctx.fillRect(0, top - 20 * k, w, 70 * k);
+    ctx.restore();
     ctx.save();
-    ctx.translate(w / 2, h * 0.6); ctx.rotate(-0.09);
-    ctx.fillStyle = '#153f86'; ctx.fillRect(-w * 0.4, -h * 0.11, w * 0.8, h * 0.22);
-    ctx.strokeStyle = '#ffd02e'; ctx.lineWidth = 8; ctx.strokeRect(-w * 0.385, -h * 0.1, w * 0.77, h * 0.2);
+    ctx.translate(w / 2, h * 0.62); ctx.rotate(-0.07);
+    ctx.shadowColor = '#1a0a06a0'; ctx.shadowBlur = 16 * k; ctx.shadowOffsetY = 6 * k;
+    ctx.fillStyle = '#153f86'; ctx.fillRect(-w * 0.4, -h * 0.1, w * 0.8, h * 0.2); ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = '#ffd02e'; ctx.lineWidth = 6 * k; ctx.strokeRect(-w * 0.385, -h * 0.091, w * 0.77, h * 0.182);
     ctx.fillStyle = '#ffd02e'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = 'italic 900 ' + h * 0.072 + 'px Arial'; ctx.fillText('FRIDAY NIGHT', 0, -h * 0.04, w * 0.72);
-    ctx.fillStyle = '#fff6e0'; ctx.font = '900 ' + h * 0.05 + 'px Arial'; ctx.fillText('STARTS HERE', 0, h * 0.045, w * 0.66);
+    ctx.font = 'italic 900 ' + h * 0.07 + 'px Arial'; ctx.fillText('FRIDAY NIGHT', 0, -h * 0.034, w * 0.71);
+    ctx.fillStyle = '#fff6e0'; ctx.font = '900 ' + h * 0.048 + 'px Arial'; ctx.fillText('STARTS HERE', 0, h * 0.043, w * 0.64);
     ctx.restore();
   }
 

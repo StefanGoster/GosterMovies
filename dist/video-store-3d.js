@@ -861,6 +861,21 @@
       counterSheet(4.85, 0.007, 5.25, 4.8, 2.4, shadowMaterial, 0, -Math.PI / 2);
       counterBox(4.92, 0.54, 5.25, 3.86, 1.08, 1.2, cream, 0, true);
       counterBox(4.92, 0.12, 5.86, 3.88, 0.21, 0.035, navy);
+      // The staff side: cupboards below, returned tapes above.
+      const sleeves = [black, navy, white, red, black, yellow, blue, black], pick = paint.dice(77);
+      for (let i = 0; i < 5; i++) {
+        const x = 3.37 + i * 0.775;
+        counterBox(x, 0.37, 4.642, 0.74, 0.6, 0.022, pale); counterBox(x, 0.37, 4.63, 0.66, 0.52, 0.008, cream);
+        counterBox(x + (i % 2 ? -0.28 : 0.28), 0.57, 4.618, 0.02, 0.12, 0.02, steel);
+        counterBox(x, 0.865, 4.646, 0.74, 0.3, 0.012, black); counterBox(x, 0.705, 4.6, 0.77, 0.02, 0.11, pale); counterBox(x - 0.3875, 0.865, 4.6, 0.02, 0.33, 0.11, pale);
+        let at = x - 0.36;
+        while (at < x + 0.3) {
+          const thick = 0.026 + pick() * 0.006, tall = 0.2 + pick() * 0.012;
+          if (pick() > 0.12) { const sleeve = sleeves[Math.floor(pick() * 8)]; counterBox(at + thick / 2, 0.716 + tall / 2, 4.6, thick - 0.002, tall, 0.1, sleeve); counterBox(at + thick / 2, 0.73 + tall * 0.6, 4.5495, thick * 0.7, tall * 0.4, 0.001, sleeve === white ? red : white); }
+          at += thick;
+        }
+      }
+      counterBox(4.92 + 1.9375, 0.865, 4.6, 0.02, 0.33, 0.11, pale);
       counterBox(4.92, 1.10, 5.25, 4.0, 0.12, 1.36, blue, 0, true);
       const grain = texture(1024, 512, paint.maple);
       counterBox(4.92, 1.168, 5.25, 3.94, 0.028, 1.29, material('#6f5138', 0.4));
@@ -907,8 +922,8 @@
         for (let k = 0; k < 11; k++) {
           part(-0.295 + k * 0.059, 1.23, 0.465 + row * 0.059, 0.045, 0.014, 0.042, cream);
         }
-      counterBox(4.47, 1.225, 5.6, 0.2, 0.11, 0.3, black, -0.25);
-      counterBox(4.47, 1.29, 5.6, 0.13, 0.02, 0.11, pale, -0.25);
+      counterBox(5.98, 1.225, 5.12, 0.2, 0.11, 0.3, black, -0.25);
+      counterBox(5.98, 1.29, 5.12, 0.13, 0.02, 0.11, pale, -0.25);
       for (let i = 0; i < 4; i++) {
         counterBox(6.23, 1.225 + i * 0.061, 5.38, 0.23, 0.055, 0.38, black, 0.045 - i * 0.025);
         counterBox(6.23, 1.257 + i * 0.061, 5.38, 0.13, 0.005, 0.15, cream, 0.045 - i * 0.025);
@@ -930,48 +945,7 @@
 
       sheet(2.66, 0.008, 3.49, 1.04, 1.66, shadowMaterial, 0, -Math.PI / 2);
       box(2.76, 0.575, 3.49, 0.44, 1.15, 0.84, navy, 0, true);
-      const snacks = [
-        ['SKITTLES', '#c8202c', 'skittles'], ['TWIZZLERS', '#8f1d2c', 'twizzlers'], ['M&M’S', '#5a3420', 'mms'], ['JUNIOR MINTS', '#0c7a56', 'mints'],
-        ['MILK DUDS', '#d9a21b', 'duds'], ['RAISINETS', '#8a5a1c', 'raisinets'], ['REESE’S PIECES', '#d8641a', 'reeses'], ['SOUR PATCH', '#5f9a2a', 'sour'],
-        ['WHOPPERS', '#7a5134', 'whoppers'], ['NERDS', '#b23a8a', 'nerds'],
-      ];
-      const wrappers = snacks.map(([name, color, photo]) =>
-        basic(
-          pictured('box-' + photo, 128, 160, (ctx, w, h) => {
-            ctx.fillStyle = color;
-            ctx.fillRect(0, 0, w, h);
-            ctx.fillStyle = '#fff498';
-            ctx.fillRect(0, 6, w, 5);
-            ctx.fillRect(0, h - 12, w, 5);
-            ctx.fillStyle = '#772e33';
-            for (let j = 0; j < 14; j++) {
-              ctx.fillStyle = ['#fff481', '#ffe7c0', '#b45039'][j % 3];
-              ctx.beginPath();
-              ctx.arc(18 + ((j * 31) % 94), 98 + ((j * 17) % 34), 9, 0, Math.PI * 2);
-              ctx.fill();
-            }
-            ctx.translate(64, 62);
-            ctx.rotate(-0.14);
-            ctx.textAlign = 'center';
-            ctx.font = 'italic 900 41px Arial';
-            ctx.lineWidth = 6;
-            ctx.strokeStyle = '#512541';
-            ctx.strokeText(name, 0, 0, 116);
-            ctx.fillStyle = '#ffffec';
-            ctx.fillText(name, 0, 0, 116);
-          }),
-        ),
-      );
-      for (let row = 0; row < 4; row++) {
-        const y = 0.17 + row * 0.25;
-        box(2.63, y, 3.49, 0.43, 0.025, 0.9, rack);
-        box(2.415, y + 0.02, 3.49, 0.015, 0.057, 0.9, blue);
-        for (let i = 0; i < 5; i++) {
-          const z = 3.16 + i * 0.165;
-          box(2.54, y + 0.127, z, 0.175, 0.202, 0.15, black);
-          sheet(2.446, y + 0.127, z, 0.153, 0.21, wrappers[(row * 5 + i) % wrappers.length], -Math.PI / 2);
-        }
-      }
+      // The packs themselves come from store-goods.js.
       box(2.67, 1.275, 3.49, 0.08, 0.22, 0.92, blue);
       plaque('MOVIE NIGHT', 2.625, 1.275, 3.49, 0.87, 0.16, -Math.PI / 2);
       plaque('CANDY', 2.73, 0.74, 3.92, 0.38, 0.24, 0, true);
@@ -1051,6 +1025,7 @@
       buildFittings({ cream, wall, slat, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial });
       window.GosterStoreProps?.build({ THREE, scene, own, box, sheet, texture, pictured, basic, plaque, material, dice: paint.dice,
         mats: { steel, black, blue, navy, yellow, red, cream, white, rack, pale, shadowMaterial } });
+      window.GosterStoreGoods?.build({ THREE, scene, own, box, sheet, texture, pictured, basic, dice: paint.dice, mats: { steel, black, blue, navy, yellow, red, cream, white, rack, pale } });
       flushStrips();
       flushBatches();
     }
@@ -1108,7 +1083,7 @@
       plaque('3 FOR $10', bx, 0.42, bz + 0.415, 0.9, 0.22, 0, true);
 
       // Cardboard display. Its back is plain board.
-      const bucket = own(new THREE.MeshStandardMaterial({ map: texture(512, 820, paint.popcorn), alphaTest: 0.5, roughness: 0.62 }));
+      const bucket = own(new THREE.MeshStandardMaterial({ map: texture(1024, 1640, (ctx, w, h) => paint.popcorn(ctx, w, h, window.GosterStoreModels?.picture('popcorn'))), alphaTest: 0.5, roughness: 0.62 }));
       const board = sheet(-6.35, 0.93, 3.55, 1.14, 1.84, bucket, 0.72);
       board.castShadow = true;
       const back = sheet(-6.353, 0.93, 3.546, 1.14, 1.84, own(new THREE.MeshStandardMaterial({
@@ -1756,7 +1731,7 @@
         return button;
       }));
       point(0);
-      if (!speech.open || speech.node?.close) speech.ends = setTimeout(endTalk, speech.open ? 1500 : 2600);
+      if (!speech.open || speech.node?.close) speech.ends = setTimeout(() => endTalk(), speech.open ? 1500 : 2600);
     }
     function point(i) {
       const count = talkList.children.length;
@@ -1775,15 +1750,23 @@
       speech.open = true;
       notice('');
       highlight(null);
+      // The mouse comes free, so an answer can be pointed at and clicked.
+      if (walk.locked || document.pointerLockElement === canvas) {
+        walk.quiet = true;
+        document.exitPointerLock();
+      }
       talkBox.classList.remove('is-aside');
       shell.classList.add('is-talking');
       speak(story.state === 'leaving' ? 'ready' : story.state === 'warned' ? 'warned' : 'hello');
     }
-    function endTalk() {
+    function endTalk(resume = true) {
       clearTimeout(speech.ends);
+      const spoken = speech.open;
       Object.assign(speech, { open: false, done: true, letter: '', node: null });
       talkBox.hidden = true;
       shell.classList.remove('is-talking');
+      // Back to looking around with the mouse.
+      if (spoken && resume && walk.on && walk.quiet) lockPointer();
       invalidate();
     }
     function answer(i = speech.pick) {
@@ -1792,8 +1775,8 @@
       const choice = speech.ask[i];
       if (!choice) { if (speech.node?.close) endTalk(); return; }
       sound?.knockOn?.();
-      if (story[choice[1]]) { const act = story[choice[1]]; endTalk(); act(); }
-      else if (choice[1] === 'show') { const movie = speech.node.movie; endTalk(); pickUp({ movie }); }
+      if (story[choice[1]]) { const act = story[choice[1]]; endTalk(choice[1] !== 'drive'); act(); }
+      else if (choice[1] === 'show') { const movie = speech.node.movie; endTalk(false); pickUp({ movie }); }
       else speak(choice[1]);
     }
     // --- The night the networks went down ---------------------------------
@@ -1823,7 +1806,7 @@
         story.playing = true;
         keys.clear();
         walk.vx = walk.vz = 0;
-        walk.quiet = walk.locked;
+        walk.quiet ||= walk.locked;
         if (document.pointerLockElement === canvas) document.exitPointerLock();
         sound?.soften(true);
         const seen = await window.GosterStoreNews.play({ sound: sound ? sound.on : true });
@@ -1846,7 +1829,6 @@
           camera.position.set(2.52, EYE, 4.6);
           walk.yaw = -0.82; walk.pitch = 0;
           turn(0, 0);
-          if (walk.quiet) lockPointer();
           startTalk();
         });
       },
@@ -1974,7 +1956,7 @@
     ].map(([a, b, c, d]) => [a - REACH, b + REACH, c - REACH, d + REACH]);
     // On the way to the car the doors stand open and the first row of the
     // car park can be walked.
-    const parkedCars = [[0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0]];
+    const parkedCars = [[0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0], ...(window.GosterStorePlaza?.blocks || [])];
     const outdoors = (x, z) => story.state === 'leaving' && ((z > 7.4 && z < 8.9 && x > 0.2 && x < 0.72) ||
       (z > 8.38 && z < 18 && x > -5.6 && x < 5.5 && !parkedCars.some(([a, b, c, d]) => x > a && x < b && z > c && z < d)));
     const free = (x, z) => Math.abs(x) < (z < 4.3 ? 6.78 : 7.4) && z > -6.78 && z < 7.72 &&
@@ -2057,8 +2039,8 @@
 
     function leaveWalk() {
       if (!walk.on) return;
-      endTalk();
-      walk.on = walk.locked = false;
+      endTalk(false);
+      walk.on = walk.locked = walk.quiet = false;
       keys.clear();
       Object.assign(pad, { x: 0, y: 0, turn: 0, tilt: 0 });
       thumb.id = null;
@@ -2082,7 +2064,7 @@
       if (!hit) { use(); return; }
       keys.clear();
       walk.vx = walk.vz = 0;
-      walk.quiet = walk.locked;
+      walk.quiet ||= walk.locked;
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       choose(hit.movie);
     }
@@ -2517,7 +2499,8 @@
       const down = pointerDown;
       pointerDown = null;
       if (!down || down.turning) { if (down?.turning) nearbyCovers?.(); return; }
-      if (speech.open) { answer(); return; }
+      // A click beside the box only finishes the line. Choosing is done on an answer.
+      if (speech.open) { if (!speech.done || !speech.ask.length) answer(); return; }
       if (document.pointerLockElement === canvas) { pickUp(); return; }
       const hit = pick(event);
       if (hit) { if (walk.on) pickUp(hit); else choose(hit.movie); }
@@ -2526,6 +2509,13 @@
       else if (walk.on) lockPointer();
     });
     listen(canvas, 'pointercancel', () => { pointerDown = null; });
+    listen(shell, 'wheel', (event) => {
+      if (!speech.open || !speech.done || !event.deltaY) return;
+      event.preventDefault();
+      if (event.timeStamp - (speech.wheel || 0) < 110) return;
+      speech.wheel = event.timeStamp;
+      point(speech.pick + Math.sign(event.deltaY));
+    }, { passive: false });
     listen(document, 'visibilitychange', () => {
       if (document.hidden) { finishTransition(); cancelAnimationFrame(frame); frame = 0; }
       else { pumpImages(revision); invalidate(); }
@@ -2593,14 +2583,16 @@
       stage.classList.add('is-three-ready');
       invalidate();
       // The car park and the far corners follow while the visitor looks around.
-      prime(false).catch(() => {}).then(() => outside?.park?.(async (group) => {
+      const settleIn = async (group) => {
         shineOutside();
         await (finish ? finish.compile(group, camera, scene) : renderer.compileAsync(group, camera, scene));
         const maps = new Set();
         group.traverse((part) => { if (part.isMesh) for (const key of ['map', 'normalMap', 'roughnessMap']) if (part.material[key]) maps.add(part.material[key]); });
         for (const map of maps) if (!destroyed && contextAvailable) { renderer.initTexture(map); await settle(); }
         setTimeout(invalidate, 30);
-      }, () => destroyed)).catch(() => {});
+      };
+      const gone = () => destroyed;
+      prime(false).catch(() => {}).then(() => window.GosterStoreProps?.dress?.({ THREE, scene, own }, settleIn, gone)).catch(() => {}).then(() => outside?.park?.(settleIn, gone)).catch(() => {});
     } catch (_) {
       destroy();
       throw new Error('The room is unavailable. The movie shelves are ready below.');

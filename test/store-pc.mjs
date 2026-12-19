@@ -387,6 +387,26 @@ async function talking() {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !window.gmStoreWalk.hero.open);
   assert.ok(await page.locator('.store-scene.is-walking').count(), 'Leaving the talk stays in the store');
+  // With the mouse held by the view, talking sets it free to click any answer.
+  await meet();
+  const middle = await page.locator('.store-scene canvas').boundingBox();
+  await page.mouse.click(middle.x + middle.width / 2, middle.y + middle.height / 2);
+  await page.waitForTimeout(250);
+  if (!(await page.evaluate(() => window.gmStoreWalk.hero.open))) await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => window.gmStoreWalk.hero.open && !document.pointerLockElement);
+  await finished(page);
+  const asked = (await told(page)).text;
+  await page.mouse.click(middle.x + 60, middle.y + middle.height / 2);
+  await page.waitForTimeout(200);
+  assert.equal((await told(page)).text, asked, 'a click beside the answers chooses nothing');
+  const third = choices.nth(2), wish = await third.innerText();
+  await third.hover();
+  assert.ok(await third.evaluate((b) => b.classList.contains('is-chosen')), wish);
+  await third.click();
+  await page.waitForFunction((old) => window.gmStoreWalk.hero.text !== old, asked);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.gmStoreWalk.hero.open);
+  assert.ok(await page.locator('.store-scene.is-walking').count());
   // The same with a controller.
   await page.evaluate(() => {
     const pad = (window.pad = { mapping: 'standard', connected: true, index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) });

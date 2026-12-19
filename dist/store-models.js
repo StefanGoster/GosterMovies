@@ -110,5 +110,32 @@
     return group;
   }
 
-  window.GosterStoreModels = Object.freeze({ list, prepare, model, picture: (name) => pictures.get(name) || null, has: (name) => Boolean(names?.has(name + '.glb') || pictures.has(name)) });
+  // Copies of the named parts of one model, each at [name, x, y, z, turn,
+  // size, lean]. With a mirror height they also stand upside down below it.
+  async function arrange(THREE, name, spots, own, { mirror = null, tint = null } = {}) {
+    const source = await model(THREE, name).catch(() => null);
+    if (!source) return null;
+    own({ dispose: source.userData.dispose });
+    if (tint) for (const look of source.userData.looks) look.color.multiply(tint);
+    const group = new THREE.Group();
+    for (const [part, x, y, z, turn = 0, size = 1, lean = 0] of spots) {
+      const node = source.getObjectByName(part);
+      if (!node) continue;
+      for (const flip of mirror === null || y < mirror ? [1] : [1, -1]) {
+        const copy = new THREE.Group(), inner = node.clone();
+        inner.position.set(0, 0, 0);
+        inner.rotation.set(0, 0, 0);
+        copy.add(inner);
+        copy.rotation.order = 'YXZ';
+        copy.rotation.set(lean * flip, turn, 0);
+        copy.scale.set(size, size * flip, size);
+        copy.position.set(x, flip > 0 ? y : 2 * mirror - y, z);
+        copy.traverse((item) => { if (item.isMesh) item.castShadow = item.receiveShadow = flip > 0; });
+        group.add(copy);
+      }
+    }
+    return group;
+  }
+
+  window.GosterStoreModels = Object.freeze({ list, arrange, prepare, model, picture: (name) => pictures.get(name) || null, has: (name) => Boolean(names?.has(name + '.glb') || pictures.has(name)) });
 })();

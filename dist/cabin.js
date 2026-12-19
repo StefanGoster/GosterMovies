@@ -1012,7 +1012,8 @@
     copy.append(el('h2', '', 'Seventy-two hours'), el('p', '', 'The networks are down and ' + NAME + ' has a cabin past Alder Pass. Pack eight things, drive up through the rain, then make nine decisions that could come up in a real outage. The ones you miss come back as a list to read.'));
     if (best) copy.append(el('p', 'cabin-best', 'Best so far: ' + best + ' of 100'));
     copy.append(actions, el('p', 'offline-note', 'It also starts in the video store: turn up the news on one of the televisions.'),
-      el('p', 'offline-note', 'Porsche 911 Carrera 4S model by Lionsharp Studios, based on work by Karol Miklas, CC BY-SA 4.0. Recoloured and simplified.'));
+      el('p', 'offline-note', 'Porsche 911 Carrera 4S model by Lionsharp Studios, based on work by Karol Miklas, CC BY-SA 4.0. Recoloured and simplified.'),
+      el('p', 'offline-note', 'Other cars outside the store, CC BY 4.0, recoloured and simplified: Volvo 240 by Libau Media; BMW M3 and Lexus SC300 by Lexyc16; Crown Victoria taxi by 8sianDude; Subaru by alexdelker; Land Cruiser by Danila Davydov; Nissan pickup by Gabee; Honda Civic by tiedtke. Furnishings and brick by Poly Haven, CC0. Product photographs from Open Food Facts contributors, CC BY-SA.'));
     card.append(art, copy);
     target.replaceChildren(card);
     window.GosterStoreModels?.prepare().then(() => {

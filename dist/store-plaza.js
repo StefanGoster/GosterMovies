@@ -439,6 +439,7 @@
     const timber = solid('#6f4d35'), beam = solid('#553a28'), metal = solid('#6f767b', 0.4, { metalness: 0.5 }), dark = solid('#22262b', 0.6);
     const white = solid('#d9d8d0', 0.6), green = solid('#1f5a43', 0.5), red = solid('#a8332a', 0.45), blue = solid('#2a568c', 0.45), curb = solid('#9a9a94');
     const yellow = solid('#e0b02c', 0.5), bark = solid('#4a3a2e'), leaf = solid('#33492f', 1);
+    const plain = solid('#7a4f2e', 0.6), alloy0 = solid('#9aa0a6', 0.35, { envMapIntensity: 0.8 });
     const warm = lit('#ffe3b0', 1.35), cool = lit('#eef6ff', 1.4), head = solid('#e8e6dc', 0.15, { envMapIntensity: 0.9 }), tail = lit('#6b1712', 1), amber = solid('#e07a1c', 0.3);
     const stone = built(rock, '#5f6d80', 0.95, 'rock'), roof = built(shingles, '#7d8a9b', 0.95, 'roof'), plank = built(cedar, '#a08d84', 0.9, 'cedar'), slab = built(concrete, '#79869a', 0.7, 'slab');
 
@@ -446,6 +447,17 @@
     const both = (x, y, z, w, h, d, mat, ry = 0) => {
       box(x, y, z, w, h, d, mat, ry);
       if (mirrored) box(x, 2 * GROUND - y, z, w, h, d, mat, ry);
+    };
+    // A round post and its reflection.
+    const tube = (x, y, z, low, high, tall, mat, tile = 0) => {
+      const shape = own(new THREE.CylinderGeometry(high, low, tall, 20)), at = shape.getAttribute('uv');
+      if (tile) for (let i = 0; i < at.count; i++) at.setXY(i, at.getX(i) * tile, at.getY(i) * tall / 1.6);
+      for (const flip of mirrored ? [1, -1] : [1]) {
+        const mesh = new THREE.Mesh(shape, mat);
+        mesh.position.set(x, flip > 0 ? y + tall / 2 : 2 * GROUND - y - tall / 2, z);
+        mesh.castShadow = mesh.receiveShadow = flip > 0;
+        scene.add(mesh);
+      }
     };
     // Textured faces, measured in metres and drawn once per material.
     const faces = new Map();
@@ -622,14 +634,25 @@
       const x = -6.7 + i * 0.56;
       const paper = i ? null : models?.picture('paper');
       box(x, 0.24, 9.2, 0.08, 0.5, 0.08, dark); box(x, 0.8, 9.2, 0.46, 0.62, 0.4, solid(color, 0.45));
-      quad([[x + 0.2, 0.55, 8.99], [x - 0.2, 0.55, 8.99], [x - 0.2, 1.05, 8.99], [x + 0.2, 1.05, 8.99]], whole, shown(texture(192, 240, (ctx, w, h) => {
+      const face = shown(texture(192, 240, (ctx, w, h) => {
         ctx.fillStyle = color; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#d8d5c8'; ctx.fillRect(16, 60, w - 32, h - 84);
         ctx.fillStyle = '#23262b'; for (let k = 0; k < 11; k++) ctx.fillRect(26, 118 + k * 9, (k % 3 ? 0.72 : 0.6) * (w - 52), 3);
         ctx.fillStyle = '#58636b'; ctx.fillRect(26, 72, w - 52, 38); ctx.fillStyle = '#f4efe0'; ctx.font = '900 22px Arial'; ctx.textAlign = 'center'; ctx.fillText(text, w / 2, 38, w - 20);
         if (paper) ctx.drawImage(paper, 0, 0, paper.width, paper.height * 0.72, 16, 60, w - 32, h - 84);
-      }), 0.55), false);
+        ctx.strokeStyle = '#10141a90'; ctx.lineWidth = 6; ctx.strokeRect(16, 60, w - 32, h - 84);
+        ctx.fillStyle = '#ffffff1c'; ctx.beginPath(); ctx.moveTo(30, h - 24); ctx.lineTo(96, 60); ctx.lineTo(136, 60); ctx.lineTo(70, h - 24); ctx.fill();
+      }), 0.62);
+      for (const e of [-1, 1]) facing([[x - 0.2 * e, 0.55, 9.2 + e * 0.206], [x + 0.2 * e, 0.55, 9.2 + e * 0.206], [x + 0.2 * e, 1.07, 9.2 + e * 0.206], [x - 0.2 * e, 1.07, 9.2 + e * 0.206]], whole, face, [0, 0, e], false);
+      box(x, 1.16, 9.2, 0.14, 0.1, 0.2, dark); box(x, 0.02, 9.2, 0.34, 0.03, 0.34, dark); box(x, 0.525, 9.412, 0.16, 0.02, 0.03, alloy0);
     });
-    box(-4.4, 0.45, 9.25, 0.52, 0.9, 0.52, dark); box(-4.4, 0.94, 9.25, 0.58, 0.1, 0.58, beam);
+    // A slatted bench against the glass.
+    for (let k = 0; k < 5; k++) both(-4.1, 0.42, 8.5 + k * 0.085, 1.7, 0.03, 0.07, plain);
+    for (let k = 0; k < 3; k++) both(-4.1, 0.56 + k * 0.11, 8.455 - k * 0.018, 1.7, 0.08, 0.028, plain);
+    for (const e of [-1, 0, 1]) {
+      const x = -4.1 + e * 0.74;
+      both(x, 0.395, 8.67, 0.05, 0.03, 0.42, dark); both(x, 0.19, 8.84, 0.05, 0.4, 0.05, dark); both(x, 0.4, 8.425, 0.05, 0.82, 0.04, dark); both(x, 0.005, 8.64, 0.06, 0.02, 0.5, dark);
+      if (e) { both(x, 0.62, 8.63, 0.06, 0.03, 0.42, dark); both(x, 0.51, 8.83, 0.04, 0.22, 0.04, dark); }
+    }
 
     // --- The strip across the lot ---
     const strip = frame(3, 27.4, Math.PI), units = [
@@ -764,7 +787,7 @@
       ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     }), 1, { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
     for (const [x, z] of [[-5.2, 16.9], [6.6, 16.9], [12.4, 8.2], [-14.5, 12.5]]) {
-      both(x, 0.3, z, 0.5, 0.85, 0.5, curb); both(x, 3.4, z, 0.13, 6.4, 0.13, dark); both(x, 6.6, z, 1.5, 0.07, 0.08, dark);
+      tube(x, GROUND, z, 0.3, 0.27, 0.8, slab, 1.1); tube(x, 0.69, z, 0.15, 0.15, 0.05, dark); tube(x, 0.72, z, 0.085, 0.055, 5.9, dark); both(x, 6.6, z, 1.5, 0.07, 0.08, dark);
       for (const e of [-1, 1]) { both(x + e * 0.75, 6.56, z, 0.5, 0.16, 0.34, dark); both(x + e * 0.75, 6.46, z, 0.42, 0.06, 0.28, warm); }
       for (const y of mirrored ? [6.4, 2 * GROUND - 6.4] : [6.4]) sheet(x, y, z - 0.2, 3.6, 2.4, halo, Math.atan2(-x, 4 - z)).renderOrder = 2;
     }
@@ -866,7 +889,7 @@
 
     // --- The shop's own front, seen from the car park ---
     const face = frame(0, 8.22, 0);
-    face.box(0, 4.0, -0.15, 15.9, 1.4, 0.34, solid('#12346e', 0.5, { emissive: new THREE.Color('#0d2c66'), emissiveIntensity: 0.8 })); face.box(0, 3.33, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45)); face.box(0, 4.71, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45));
+    face.box(0, 4.0, -0.15, 15.9, 1.4, 0.34, solid('#12346e', 0.5, { emissive: new THREE.Color('#0d2c66'), emissiveIntensity: 0.8 })); face.box(0, 3.33, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45, { emissive: new THREE.Color('#7a5408'), emissiveIntensity: 0.7 })); face.box(0, 4.71, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45));
     face.wall(-5.2, 3.45, 5.2, 4.6, 0.04, shown(texture(2048, 226, (ctx, w, h) => {
       ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#ffd23e'; ctx.beginPath();
       ctx.moveTo(40, 12); ctx.lineTo(w - 40, 12); ctx.lineTo(w - 16, h / 2); ctx.lineTo(w - 40, h - 12); ctx.lineTo(40, h - 12); ctx.lineTo(16, h / 2); ctx.closePath(); ctx.fill();
@@ -876,6 +899,80 @@
     for (const u of [-6.5, 6.5]) face.wall(u - 1.05, 3.62, u + 1.05, 4.4, 0.04, shown(texture(512, 190, (ctx, w, h) => {
       ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#fff3cf'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 100px Arial'; ctx.fillText(u < 0 ? 'VIDEO' : 'GAMES', w / 2, h * 0.36); ctx.font = '700 52px Arial'; ctx.fillText(u < 0 ? 'OPEN TILL MIDNIGHT' : '3 DAYS  2 NIGHTS', w / 2, h * 0.82, w - 20);
     }), 1.05, { transparent: true }));
+
+    // Painted brick on the three plain sides, two colours with a stripe.
+    const relief = models?.picture('wall-brick-n') ? repeated(pictured('wall-brick-n')) : null;
+    if (relief) relief.colorSpace = THREE.NoColorSpace;
+    const courses = (ctx, w, h) => {
+      ctx.fillStyle = '#b9b2a6'; ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < 16; y++) for (let x = -1; x < 8; x++) {
+        const tone = 205 + random() * 34; ctx.fillStyle = 'rgb(' + tone + ',' + (tone - 4) + ',' + (tone - 12) + ')';
+        ctx.fillRect((x + (y % 2) / 2) * w / 8 + 2, y * h / 16 + 2, w / 8 - 4, h / 16 - 4);
+      }
+    };
+    const skin = models?.picture('wall-brick') ? repeated(pictured('wall-brick')) : tiled(512, 512, courses);
+    const coat = (color, roughness) => own(new THREE.MeshStandardMaterial({ map: skin, normalMap: relief, color, roughness, envMapIntensity: 0.14 }));
+    const cream = coat('#ccd2d6', 0.8), navy = coat('#2b4f96', 0.6), trim = solid('#f2b91f', 0.45, { emissive: new THREE.Color('#7a5408'), emissiveIntensity: 0.7 }), pipe = solid('#a39274', 0.6);
+    const pool = shown(texture(256, 256, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      for (let y = 0; y < h; y++) {
+        const t = y / h, wide = w * (0.07 + t * 0.4), power = Math.pow(1 - t, 1.5) * Math.min(1, t * 16) * 0.55, g = ctx.createLinearGradient(w / 2 - wide, 0, w / 2 + wide, 0);
+        g.addColorStop(0, 'rgba(255,196,120,0)'); g.addColorStop(0.5, 'rgba(255,206,140,' + power + ')'); g.addColorStop(1, 'rgba(255,196,120,0)');
+        ctx.fillStyle = g; ctx.fillRect(w / 2 - wide, y, wide * 2, 1);
+      }
+    }), 1, { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
+    const sides = [frame(7.925, 0, Math.PI / 2), frame(-7.925, 0, -Math.PI / 2), frame(0, -7.925, Math.PI)];
+    sides.forEach((side, i) => {
+      const [u0, u1] = [[-3.72, 7.93], [-7.93, 8.2], [-7.93, 7.93]][i];
+      side.wall(u0, GROUND, u1, 1.0, 0, navy, 2.1); side.wall(u0, 1.0, u1, 3.32, 0, cream, 2.1);
+      side.box((u0 + u1) / 2, 1.0, 0.015, u1 - u0, 0.07, 0.05, trim);
+      side.box((u0 + u1) / 2, 3.34, -0.02, u1 - u0 + 0.1, 0.12, 0.34, solid('#12346e', 0.5));
+      for (const u of [[-1.9, 3.5, 6.6], [-5.2, 0, 6.6], [-5.2, 0, 5.2]][i]) {
+        side.box(u, 2.62, 0.09, 0.3, 0.2, 0.16, dark); side.box(u, 2.51, 0.1, 0.24, 0.03, 0.12, warm);
+        side.wall(u - 1.5, 0.1, u + 1.5, 2.56, 0.03, pool);
+      }
+      for (const u of [[-3.3, 7.7], [-2.7, 7.7], [-2.7, 2.7]][i]) {
+        side.box(u, 1.62, 0.07, 0.1, 3.4, 0.08, pipe);
+        for (const y of [0.5, 1.7, 2.9]) side.box(u, y, 0.06, 0.17, 0.035, 0.11, pipe);
+      }
+    });
+    // Round the side: the staff door, the meter and a mural of the week.
+    const yard = sides[0], steelDoor = solid('#4d5d70', 0.45, { envMapIntensity: 0.4 });
+    yard.box(4.6, 1.03, 0.02, 1.1, 2.2, 0.07, dark); yard.box(4.6, 1.02, 0.05, 0.96, 2.1, 0.05, steelDoor);
+    yard.box(4.96, 1.02, 0.1, 0.05, 0.16, 0.06, metal); yard.box(4.6, 0.12, 0.08, 0.94, 0.22, 0.01, metal); yard.box(4.6, -0.03, 0.4, 1.3, 0.07, 0.7, curb);
+    yard.wall(4.3, 1.45, 4.9, 1.68, 0.08, shown(texture(384, 148, (ctx, w, h) => {
+      ctx.fillStyle = '#e9e2cf'; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = '#a8231c'; ctx.lineWidth = 10; ctx.strokeRect(9, 9, w - 18, h - 18);
+      ctx.fillStyle = '#a8231c'; ctx.textAlign = 'center'; ctx.font = '900 50px Arial'; ctx.fillText('STAFF ONLY', w / 2, 70, w - 50); ctx.fillStyle = '#23262b'; ctx.font = '700 30px Arial'; ctx.fillText('Deliveries ring bell', w / 2, 114, w - 50);
+    }), 0.5));
+    yard.box(5.75, 1.45, 0.09, 0.4, 0.55, 0.16, metal); yard.box(5.75, 1.52, 0.18, 0.2, 0.2, 0.04, dark); yard.box(5.75, 0.55, 0.06, 0.05, 1.3, 0.05, metal); yard.box(5.75, 2.5, 0.06, 0.05, 1.6, 0.05, metal);
+    const banner = (title, under) => texture(1024, 300, (ctx, w, h) => {
+      ctx.fillStyle = '#12346e'; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 12; ctx.strokeRect(16, 16, w - 32, h - 32);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd23e'; ctx.font = 'italic 900 128px Arial Black, Arial'; ctx.fillText(title, w / 2, h * 0.4, w - 90);
+      ctx.fillStyle = '#fff3cf'; ctx.font = '800 54px Arial'; ctx.fillText(under, w / 2, h * 0.76, w - 110);
+    });
+    yard.wall(-0.6, 1.5, 2.9, 2.5, 0.05, shown(banner('GOSTBUSTERS', 'NEW MOVIES EVERY TUESDAY'), 0.62)); sides[1].wall(1.2, 1.4, 5.4, 2.6, 0.05, shown(banner('GOSTBUSTERS', 'BE KIND. REWIND.'), 0.62));
+    // On the roof: cooling units and vents.
+    for (const [x, z, w, d] of [[-3.2, -1.5, 2.3, 1.7], [3.6, -3.4, 2.0, 1.5]]) {
+      both(x, 3.95, z, w, 1.05, d, metal); both(x, 4.5, z, w + 0.1, 0.06, d + 0.1, dark);
+      for (let k = 0; k < 7; k++) for (const e of [-1, 1]) both(x + e * (w / 2 + 0.01), 3.6 + k * 0.11, z, 0.02, 0.035, d - 0.2, dark);
+    }
+    for (const [x, z] of [[0.5, -5.5], [5.8, 0.6], [-6, 3]]) { tube(x, 3.3, z, 0.09, 0.09, 0.8, metal); tube(x, 4.05, z, 0.17, 0.12, 0.14, metal); }
+    // Lamps on arms wash the sign.
+    for (let k = 0; k < 7; k++) {
+      const u = -6.6 + k * 2.2;
+      face.box(u, 4.95, 0.22, 0.035, 0.035, 0.7, dark); face.box(u, 4.86, -0.1, 0.035, 0.22, 0.035, dark); face.box(u, 4.9, 0.56, 0.26, 0.11, 0.2, dark); face.box(u, 4.84, 0.55, 0.2, 0.02, 0.14, warm);
+      face.wall(u - 1.25, 3.36, u + 1.25, 4.72, 0.06, pool);
+    }
+    // Sheets taped inside the glass. From the shop the print shows through, reversed.
+    [[3.62, 1.5, '#c4231f', ['2 FOR 1', 'TUESDAYS'], 'All movies. All day.'], [6.18, 1.55, '#12346e', ['NEW', 'RELEASES'], 'Guaranteed in stock'], [6.9, 1.55, '#1f6b46', ['NOW', 'HIRING'], 'Ask at the counter'], [-7.1, 1.75, '#12346e', ['MEMBERS', 'RENT FREE'], 'On your birthday']].forEach(([x, y, color, words, under]) => {
+      const map = texture(384, 560, (ctx, w, h) => {
+        ctx.fillStyle = '#f3ead2'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = color; ctx.fillRect(18, 18, w - 36, h * 0.66); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffd84a'; words.forEach((word, i) => { ctx.font = 'italic 900 104px Arial Black, Arial'; ctx.fillText(word, w / 2, 130 + i * 128, w - 66); });
+        ctx.fillStyle = color; ctx.font = '900 62px Arial'; ctx.fillText('GOSTBUSTERS', w / 2, h * 0.79, w - 50); ctx.fillStyle = '#23262b'; ctx.font = '700 36px Arial'; ctx.fillText(under, w / 2, h * 0.9, w - 60);
+        ctx.fillStyle = '#e8e0c490'; for (const at of [0, w - 64]) ctx.fillRect(at, 0, 64, 26);
+      });
+      for (const [z, strength, e] of [[8.112, 0.85, 1], [8.108, 0.5, -1]]) facing([[x - 0.31, y - 0.45, z], [x + 0.31, y - 0.45, z], [x + 0.31, y + 0.45, z], [x - 0.31, y + 0.45, z]], whole, shown(map, strength), [0, 0, e], false);
+    });
 
     // --- Trees ---
     const place = new THREE.Object3D();
@@ -1073,9 +1170,9 @@
     }
     flush();
     const parked = [
-      [1.42, 12.75, Math.PI / 2, 'porsche'], [-4.12, 12.95, Math.PI / 2, 'accord'], [6.9, 12.9, Math.PI / 2, 'volvo'], [-9.6, 12.8, -Math.PI / 2, 'toyota'],
-      [12.3, 1.38, 0, 'jeep'], [12.4, -4.1, Math.PI, 'caravan'], [1.95, 21.3, -Math.PI / 2, 'jeep', '#c9a46a'], [7.45, 21.4, Math.PI / 2, 'accord', '#5b7ea6'],
-      [-6.3, 21.3, Math.PI / 2, 'caravan'], [12.9, 21.3, -Math.PI / 2, 'volvo', '#d8c9b8'], [23.9, 3.5, Math.PI / 2, 'toyota'],
+      [1.42, 12.75, Math.PI / 2, 'porsche'], [-4.12, 12.95, Math.PI / 2, 'volvo240', '#6b1a1c'], [6.9, 12.9, Math.PI / 2, 'bmw', '#39506e'], [-9.6, 12.8, -Math.PI / 2, 'pickup', '#35524a'],
+      [12.3, 1.38, 0, 'cruiser'], [12.4, -4.1, Math.PI, 'volvo240', '#c9bda2'], [1.95, 21.3, -Math.PI / 2, 'taxi'], [7.45, 21.4, Math.PI / 2, 'lexus', '#2c4a40'],
+      [-6.3, 21.3, Math.PI / 2, 'bmw', '#b9bdc2'], [12.9, 21.3, -Math.PI / 2, 'civic', '#8f979f'], [23.9, 3.5, Math.PI / 2, 'subaru'],
     ].filter(() => real);
     for (const [x, z, angle] of parked) {
       const shade = sheet(x, GROUND + 0.004, z, 5.9, 2.9, shadowMaterial, 0, -Math.PI / 2);
@@ -1083,17 +1180,23 @@
     }
     // Cars drive in one kind at a time, after the room is open.
     async function park(ready, gone) {
+      const wells = own(new THREE.BoxGeometry(1, 1, 1)), hollow = own(new THREE.MeshBasicMaterial({ color: '#040506' }));
+      const street = await models.arrange?.(THREE, 'props-out', SPOTS, own, { mirror: mirrored ? GROUND : null, tint: new THREE.Color('#8d99a8') });
+      if (street && !gone()) { await ready(street); if (!gone()) scene.add(street); }
       for (const name of new Set(parked.map((car) => car[3]))) {
         const model = await models.model(THREE, 'car-' + name).catch(() => null);
         if (!model) continue;
         if (gone()) { model.userData.dispose(); return; }
         own({ dispose: model.userData.dispose });
         const [near, far] = ['near', 'far'].map((part) => model.getObjectByName(part));
-        const paints = new Map(), group = new THREE.Group();
+        const paints = new Map(), group = new THREE.Group(), size = new THREE.Box3().setFromObject(far).getSize(new THREE.Vector3());
         const painted = (color) => {
           if (!paints.has(color)) paints.set(color, new Map(model.userData.looks.map((look) => {
             const paint = own(look.clone());
-            paint.color.multiply(new THREE.Color(color)).multiplyScalar(name === 'porsche' ? 0.66 : 1.5);
+            // Only the paint takes the color of this car.
+            if (name === 'porsche') paint.color.multiplyScalar(0.66);
+            else if (look.name === 'paint') paint.color.multiply(new THREE.Color(color));
+            else paint.color.multiplyScalar(0.72);
             paint.envMapIntensity = 1.15; paint.transparent = false; paint.depthWrite = true;
             shiny.push(paint);
             return [look, paint];
@@ -1105,6 +1208,10 @@
           copy.traverse((part) => { if (part.isMesh) part.material = painted(color).get(part.material); });
           copy.position.set(x, GROUND, z); copy.rotation.y = angle; copy.scale.y = flip;
           group.add(copy);
+          // Dark wheel wells, so nobody sees through the arches.
+          const well = new THREE.Mesh(wells, hollow);
+          well.position.set(x, flip > 0 ? GROUND + 0.43 : GROUND - 0.43, z); well.rotation.y = angle; well.scale.set(size.x * 0.8, 0.4, Math.min(size.z, 1.8) * 0.62);
+          group.add(well);
         }
         await ready(group);
         if (gone()) return;
@@ -1114,5 +1221,13 @@
     return { clock, shiny, sky: shower.boundingSphere, park };
   }
 
-  window.GosterStorePlaza = Object.freeze({ build, rain, surroundings });
+  // Scanned street furniture (Poly Haven, CC0), when this PC has it.
+  const WALK = -0.009;
+  const SPOTS = [
+    ['can', -2.55, WALK, 8.75, 0.4], ['hydrant', 5.2, WALK, 9.62, 0.2], ['manhole', -1.35, GROUND - 0.063, 16.6, 0.3], ['manhole', 9.9, GROUND - 0.063, 16.2, 1.1],
+    ['planter', 4.3, WALK, 8.62, 0], ['planter', 6.6, WALK, 8.62, 0], ['fern', 4.1, 0.33, 8.62, 0.4, 0.85], ['fern', 4.6, 0.33, 8.6, 2.1, 0.75], ['fern', 6.4, 0.33, 8.62, 1.2, 0.85], ['shrub', 6.6, 0.36, 8.64, 0.2, 1.7], ['shrub', 4.0, 0.36, 8.6, 0.1, 1.5],
+    ['utility', 10.2, GROUND, 8.9, -0.5], ['carton', 8.35, WALK, -1.2, 0.2], ['carton', 8.4, 0.33, -1.15, -0.3, 0.9], ['crate', 8.4, WALK, -1.95, 0.6], ['bag', 8.4, WALK, -2.6, 0.4, 1.2], ['bag', 8.45, WALK, -3.15, 1.9, 1.1],
+  ];
+
+  window.GosterStorePlaza = Object.freeze({ build, blocks: [[-5.2, -2.2, 8.2, 9.1], [-7.1, -5.2, 8.9, 9.5], [3.5, 7.4, 8.2, 9.0]], rain, surroundings });
 })();
