@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
+import { noPad } from './no-pad.mjs';
 import { startHost } from '../server/main.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'gm-recovery-'));
@@ -73,6 +74,7 @@ try {
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--enable-gpu', '--use-angle=d3d11'],
   });
   page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await noPad(page);
   page.setDefaultTimeout(23000);
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/*', (route) => {

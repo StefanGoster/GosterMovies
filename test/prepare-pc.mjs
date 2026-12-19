@@ -409,6 +409,46 @@ try {
   await page.click('#playerStop');
   await idle();
   console.log('Reload during opted-in discovery, cold start on same copy and live alternatives passed');
+
+  // A busy PC can leave the question of what plays smoothly unanswered.
+  // The last complete answer is sent then, not "no 4K format plays".
+  const told = [];
+  await page.route('**/api/play', (route) => {
+    told.push(route.request().postDataJSON().capabilities);
+    return route.fulfill({ status: 422, json: { message: 'No source is available.', code: 'EMPTY' } });
+  });
+  await page.evaluate(() => {
+    navigator.mediaCapabilities.decodingInfo = async () => ({ supported: true, smooth: true, powerEfficient: true });
+  });
+  await page.click('#detailPlay');
+  await until(() => told.length === 1);
+  assert.ok(told[0].uhd && told[0].uhdCodecs.length > 0);
+  await page.evaluate(() => {
+    navigator.mediaCapabilities.decodingInfo = () => new Promise(() => {});
+  });
+  const asked = Date.now();
+  await page.click('#playerRetry');
+  await until(() => told.length === 2);
+  assert.ok(Date.now() - asked < 3000, 'the remembered answer was used without the longer wait');
+  assert.deepEqual(told[1].uhdCodecs, told[0].uhdCodecs);
+  assert.equal(told[1].uhd, true);
+  // The browser calls a format "not smooth" after it has dropped frames
+  // once. With a hardware decoder that is not a reason to refuse 4K.
+  await page.evaluate(() => {
+    navigator.mediaCapabilities.decodingInfo = async () => ({ supported: true, smooth: false, powerEfficient: true });
+  });
+  await page.click('#playerRetry');
+  await until(() => told.length === 3);
+  assert.deepEqual(told[2].uhdCodecs, told[0].uhdCodecs);
+  await page.evaluate(() => {
+    navigator.mediaCapabilities.decodingInfo = async () => ({ supported: true, smooth: false, powerEfficient: false });
+  });
+  await page.click('#playerRetry');
+  await until(() => told.length === 4);
+  assert.deepEqual(told[3].uhdCodecs, []);
+  assert.equal(told[3].uhd, false);
+  await page.unroute('**/api/play');
+  console.log('An unanswered format check used the last complete answer; a hardware decoder kept 4K');
 } finally {
   await browser?.close();
   await host?.close();

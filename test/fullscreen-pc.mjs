@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { noPad } from './no-pad.mjs';
 import { startHost } from '../server/main.mjs';
 import { sample } from './seed.mjs';
 
@@ -45,6 +46,7 @@ try {
       hasTouch: touch, isMobile: touch,
     });
     page.setDefaultTimeout(15000);
+    await noPad(page);
     page.on('pageerror', (e) => errors.push(e.message));
     let plays = 0;
     await page.route('**/*', (route) => {

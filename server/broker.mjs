@@ -1672,6 +1672,17 @@ export function broker(
           stageMs,
           timedOut,
           engineReason: error.engineReason,
+          // Which format check refused it, so a wrong answer from a device can be told from a real limit.
+          reason:
+            code === 'CODEC'
+              ? [
+                  [/Smooth 4K/, 'uhd-codec'],
+                  [/Dolby Vision/, 'dolby-vision'],
+                  [/HDR/, 'hdr-display'],
+                  [/remux/, 'remux'],
+                  [/decode/, 'decode'],
+                ].find(([pattern]) => pattern.test(error.message || ''))?.[1]
+              : undefined,
           retryable: error.retryable,
           transferCode: s.cache?.errorCode,
           matches: error.matches,

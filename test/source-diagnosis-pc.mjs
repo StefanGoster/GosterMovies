@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
+import { noPad } from './no-pad.mjs';
 import { Engine } from '../server/engine.mjs';
 import { Health } from '../server/health.mjs';
 import { library } from '../server/library.mjs';
@@ -146,6 +147,7 @@ async function localControl() {
         result.completeMs = Math.round(performance.now() - begin);
       } else {
         page = await browser.newPage();
+        await noPad(page);
         await page.route('**/*', (route) => {
           const url = new URL(route.request().url());
           if (

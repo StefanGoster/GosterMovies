@@ -431,88 +431,125 @@
       );
     }
     const uhd = { width: 3840, height: 2160, bitrate: 45000000, framerate: 24 };
-    let timer;
-    const deadline = new Promise((resolve) => {
-      timer = setTimeout(resolve, 1200, null);
-    });
-    async function smooth(type, kind, codec, format, required = {}) {
-      try {
-        const contentType = mime(kind, codec);
-        const available =
-          type === 'file'
-            ? video.canPlayType(contentType) === 'probably'
-            : mediaSource?.isTypeSupported?.(contentType);
-        if (!available) return false;
-        const track = { contentType, ...format };
-        // Older engines can silently ignore unknown dictionary fields and
-        // return success for plain HEVC. Verify HDR and channel fields were read.
-        const unread = new Set(Object.keys(required));
-        for (const key of unread) {
-          Object.defineProperty(track, key, {
-            enumerable: true,
-            get() {
-              unread.delete(key);
-              return required[key];
-            },
-          });
+    // One measurement of what this screen and its decoders play smoothly,
+    // with a time limit so that Play is never held up for long. `late` tells
+    // a question that was not answered in time from an answer of no.
+    async function measure(ms) {
+      let timer,
+        late = false;
+      const deadline = new Promise((resolve) => {
+        timer = setTimeout(resolve, ms, null);
+      });
+      async function smooth(type, kind, codec, format, required = {}) {
+        try {
+          const contentType = mime(kind, codec);
+          const available =
+            type === 'file'
+              ? video.canPlayType(contentType) === 'probably'
+              : mediaSource?.isTypeSupported?.(contentType);
+          if (!available) return false;
+          const track = { contentType, ...format };
+          // Older engines can silently ignore unknown dictionary fields and
+          // return success for plain HEVC. Verify HDR and channel fields were read.
+          const unread = new Set(Object.keys(required));
+          for (const key of unread) {
+            Object.defineProperty(track, key, {
+              enumerable: true,
+              get() {
+                unread.delete(key);
+                return required[key];
+              },
+            });
+          }
+          const info = await Promise.race([
+            navigator.mediaCapabilities.decodingInfo({ type, [kind]: track }),
+            deadline,
+          ]);
+          if (info === null) late = true;
+          // The browser's "smooth" is learned from earlier playback, so one
+          // evening of dropped frames under a busy graphics card turns it
+          // off. A hardware decoder for this format still counts.
+          const able = info?.smooth || (kind === 'video' && info?.powerEfficient);
+          return !unread.size && Boolean(info?.supported && able);
+        } catch (_) {
+          return false;
         }
-        const info = await Promise.race([
-          navigator.mediaCapabilities.decodingInfo({ type, [kind]: track }),
-          deadline,
-        ]);
-        return !unread.size && Boolean(info?.supported && info.smooth);
-      } catch (_) {
-        return false;
       }
+      async function supported(profiles, check) {
+        const entries = Array.isArray(profiles) ? profiles.map((p) => [p, p]) : Object.entries(profiles);
+        const results = await Promise.all(
+          entries.map(async ([name, codec]) => ((await check(codec)) ? name : null)),
+        );
+        return results.filter(Boolean);
+      }
+      function hdrProfiles(transferFunction) {
+        if (!hdrDisplay) return [];
+        const pq = transferFunction === 'pq';
+        const transfer = pq ? '16' : '18';
+        const hdr = { colorGamut: 'rec2020', transferFunction, ...(pq && { hdrMetadataType: 'smpteSt2086' }) };
+        // Include transfer and primaries in the AV1/VP9 codec strings. The
+        // shortened form defaults to SDR even with an HDR configuration.
+        return supported(
+          {
+            hevc10: codecs.hevc10,
+            av1: 'av01.0.13M.10.0.110.09.' + transfer + '.09.0',
+            vp9: 'vp09.02.51.10.01.09.' + transfer + '.09.00',
+          },
+          async (codec) =>
+            (await smooth('file', 'video', codec, uhd, hdr)) &&
+            smooth('media-source', 'video', codec, uhd, hdr),
+        );
+      }
+      // Direct MP4 only. A codec query cannot establish Atmos passthrough or
+      // how many speakers the operating system is driving.
+      const surround = { channels: '6', samplerate: 48000 };
+      const vision = ['dvhe.05.06', 'dvh1.05.06', 'dvhe.08.06', 'dvh1.08.06'];
+      const [uhdCodecs, pq, hlg, dv, ac3, eac3] = await Promise.all([
+        supported(codecs, (codec) => smooth('media-source', 'video', codec, uhd)),
+        hdrProfiles('pq'),
+        hdrProfiles('hlg'),
+        hdrDisplay
+          ? supported(vision, (codec) =>
+              smooth('file', 'video', codec, uhd, {
+                colorGamut: 'rec2020',
+                transferFunction: 'pq',
+                hdrMetadataType: 'smpteSt2094-10',
+              }),
+            )
+          : [],
+        smooth('file', 'audio', 'ac-3', { bitrate: 640000 }, surround),
+        smooth('file', 'audio', 'ec-3', { bitrate: 768000 }, surround),
+      ]);
+      clearTimeout(timer);
+      return { late, uhdCodecs, pq, hlg, dv, ac3, eac3 };
     }
-    async function supported(profiles, check) {
-      const entries = Array.isArray(profiles) ? profiles.map((p) => [p, p]) : Object.entries(profiles);
-      const results = await Promise.all(
-        entries.map(async ([name, codec]) => ((await check(codec)) ? name : null)),
-      );
-      return results.filter(Boolean);
+    // A busy PC can miss the limit, and a 4K release would then be refused
+    // as unplayable. Use the last complete answer for this browser and
+    // screen instead, or ask once more with more time.
+    const memory = 'gm-capabilities-v1';
+    const lists = ['uhdCodecs', 'pq', 'hlg', 'dv'];
+    let found = await measure(1200);
+    if (found.late) {
+      let kept = null;
+      try {
+        kept = JSON.parse(localStorage.getItem(memory));
+      } catch (_) {}
+      const usable =
+        kept &&
+        kept.agent === navigator.userAgent &&
+        kept.hdrDisplay === hdrDisplay &&
+        lists.every((k) => Array.isArray(kept[k]) && kept[k].every((v) => typeof v === 'string'));
+      found = usable ? { ...kept, late: false } : await measure(3500);
     }
-    function hdrProfiles(transferFunction) {
-      if (!hdrDisplay) return [];
-      const pq = transferFunction === 'pq';
-      const transfer = pq ? '16' : '18';
-      const hdr = { colorGamut: 'rec2020', transferFunction, ...(pq && { hdrMetadataType: 'smpteSt2086' }) };
-      // Include transfer and primaries in the AV1/VP9 codec strings. The
-      // shortened form defaults to SDR even with an HDR configuration.
-      return supported(
-        {
-          hevc10: codecs.hevc10,
-          av1: 'av01.0.13M.10.0.110.09.' + transfer + '.09.0',
-          vp9: 'vp09.02.51.10.01.09.' + transfer + '.09.00',
-        },
-        async (codec) =>
-          (await smooth('file', 'video', codec, uhd, hdr)) &&
-          smooth('media-source', 'video', codec, uhd, hdr),
-      );
+    if (!found.late) {
+      try {
+        const { late, ...answer } = found;
+        localStorage.setItem(memory, JSON.stringify({ ...answer, agent: navigator.userAgent, hdrDisplay }));
+      } catch (_) {}
     }
-    // Direct MP4 only. A codec query cannot establish Atmos passthrough or
-    // how many speakers the operating system is driving.
-    const surround = { channels: '6', samplerate: 48000 };
-    const vision = ['dvhe.05.06', 'dvh1.05.06', 'dvhe.08.06', 'dvh1.08.06'];
-    const [uhdCodecs, pq, hlg, dv, ac3, eac3] = await Promise.all([
-      supported(codecs, (codec) => smooth('media-source', 'video', codec, uhd)),
-      hdrProfiles('pq'),
-      hdrProfiles('hlg'),
-      hdrDisplay
-        ? supported(vision, (codec) =>
-            smooth('file', 'video', codec, uhd, {
-              colorGamut: 'rec2020',
-              transferFunction: 'pq',
-              hdrMetadataType: 'smpteSt2094-10',
-            }),
-          )
-        : [],
-      smooth('file', 'audio', 'ac-3', { bitrate: 640000 }, surround),
-      smooth('file', 'audio', 'ec-3', { bitrate: 768000 }, surround),
-    ]);
-    clearTimeout(timer);
-    caps.ac3 = ac3;
-    caps.eac3 = eac3;
+    const { uhdCodecs, pq, hlg, dv } = found;
+    caps.ac3 = found.ac3 === true;
+    caps.eac3 = found.eac3 === true;
     caps.hdrCodecs = { pq, hlg, dv };
     caps.hdr = Boolean(pq.length || hlg.length || dv.length);
     caps.uhdCodecs = uhdCodecs;
