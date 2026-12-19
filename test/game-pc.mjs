@@ -176,8 +176,16 @@ async function phone() {
 
 async function calm() {
   const page = await open({ reducedMotion: 'reduce' });
+  // The menu opens under a resting mouse: Play stays chosen, and every item can be read.
   await page.click('#gameStart');
   await ready(page);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'valleyPlay');
+  const alike = () => page.evaluate(() => [...document.querySelectorAll('.vg-item')].filter((b) => { const s = getComputedStyle(b), sum = (c) => c.match(/[\d.]+/g).slice(0, 3).reduce((a, v) => a + Number(v), 0); return Math.abs(sum(s.color) - sum(s.backgroundColor)) < 200; }).map((b) => b.innerText));
+  assert.deepEqual(await alike(), []);
+  await page.hover('.vg-item:has-text("Credits")');
+  assert.match(await page.evaluate(() => document.activeElement.innerText), /Credits/);
+  assert.deepEqual(await alike(), []);
   await page.click('#valleyPlay');
   await settled(page);
   // The other weathers draw without a shader complaint.

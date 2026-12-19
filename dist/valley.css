@@ -7,7 +7,7 @@
 #valleyGame [hidden]{display:none!important}
 #valleyGame:focus{outline:0}
 #valleyGame canvas.vg-view{position:absolute;inset:0;width:100%;height:100%;display:block}
-#valleyGame button,#valleyGame select,#valleyGame input{font:inherit;color:inherit}
+:where(#valleyGame) :is(button,select,input){font:inherit;color:inherit}
 .vg{position:absolute;inset:0;pointer-events:none}
 .vg-hud{position:absolute;inset:0;text-shadow:0 1px 3px #000c,0 0 14px #0007}
 .vg :is(h1,h2,strong,.vg-item>span,.vg-tabs button,.vg-chapter,.vg-speed b,.vg-timer,.vg-points){font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:600}

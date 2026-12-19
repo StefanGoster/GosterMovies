@@ -108,7 +108,8 @@
       if (best) { best.focus({ preventScroll: false }); best.scrollIntoView({ block: 'nearest' }); sound.ui('move'); }
     }
     function act(name) { if (!menu) return; if (name === 'pick') { const node = document.activeElement; if (node?.type === 'checkbox' || node?.tagName === 'BUTTON') node.click(); } else if (name === 'back') { sound.ui('back'); back(); } else if (name === 'left') turnPage?.(-1); else if (name === 'right') turnPage?.(1); }
-    sheet.addEventListener('pointerover', (event) => { const node = event.target.closest('button'); if (node && node !== document.activeElement && event.pointerType === 'mouse') node.focus({ preventScroll: true }); });
+    // Only a mouse that really moves picks an item, not one that a new menu opens under.
+    sheet.addEventListener('pointermove', (event) => { if (!event.movementX && !event.movementY) return; const node = event.target.closest('button'); if (node && node !== document.activeElement && event.pointerType === 'mouse') node.focus({ preventScroll: true }); });
     function usePad(value) { if (value === pad) return; pad = value; shown.keys = shown.ask = undefined; view.classList.toggle('is-pad', pad); for (const node of sheet.querySelectorAll('.vg-foot,.vg-tabs')) for (const key of node.querySelectorAll('kbd')) { const entry = Object.values(GLYPHS).find((g) => g[pad ? 0 : 1] === key.textContent); if (entry) key.textContent = entry[pad ? 1 : 0]; } }
     return { view, hud, title, pause, ending, close, frame, setGoal, setHints, setAsk, say, tell, open, move, act, usePad, exact, get pad() { return pad; }, get menu() { return menu; } };
   }
