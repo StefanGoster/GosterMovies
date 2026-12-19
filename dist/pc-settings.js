@@ -437,7 +437,8 @@
     return pct + '% · ' + bytes(item.bytes) + ' of ' + bytes(item.total);
   }
   function renderCache(data) {
-    usage.textContent = bytes(data.used) + ' of ' + bytes(data.quota) + ' used';
+    usage.textContent = bytes(data.used) + ' of ' + bytes(data.quota) + ' used' +
+      (data.offline?.used ? '. Offline films: ' + bytes(data.offline.used) + ' of ' + bytes(data.offline.quota) : '');
     available.textContent = bytes(data.available) + ' available';
     quota.max = data.quota;
     quota.value = data.used;

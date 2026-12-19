@@ -76,6 +76,7 @@
   const has = (item) => copies().some((copy) => key(copy) === key(item));
   const find = (id) => context?.find?.(id) || window.FILM_CATALOG?.movies.find((movie) => movie.id === id) || null;
   const label = (item) => (find(item.id)?.title || 'A saved title') + (item.episode ? ' · S' + item.season + ' E' + item.episode : '');
+  const gigabytes = (bytes) => (bytes / 1e9).toFixed(bytes % 1e9 && bytes < 1e11 ? 1 : 0);
   const size = (bytes) => (bytes / 1024 ** 3).toFixed(bytes < 10 * 1024 ** 3 ? 1 : 0) + ' GB';
 
   function announce() {
@@ -136,11 +137,12 @@
   function button() {
     const control = $('detailOffline'), item = picked();
     if (!control || !item) return;
-    const row = state?.items.find((entry) => key(entry) === key(item)), done = has(item);
+    // A film the PC picked can still make room. Pressing the button keeps it for good.
+    const row = state?.items.find((entry) => key(entry) === key(item)), done = has(item), own = row && !row.auto;
     control.disabled = !state;
-    control.classList.toggle('is-kept', Boolean(row));
-    control.setAttribute('aria-pressed', String(Boolean(row)));
-    control.textContent = row ? (row.complete ? 'Saved for offline ✓' : row.total ? 'Saving ' + Math.floor((row.bytes / row.total) * 100) + '%' : 'On the offline list') : done ? 'Keep for offline' : 'Save for offline';
+    control.classList.toggle('is-kept', Boolean(own));
+    control.setAttribute('aria-pressed', String(Boolean(own)));
+    control.textContent = row?.auto && row.complete ? 'Keep for offline' : row ? (row.complete ? 'Saved for offline ✓' : row.total ? 'Saving ' + Math.floor((row.bytes / row.total) * 100) + '%' : 'On the offline list') : done ? 'Keep for offline' : 'Save for offline';
   }
   function detail(movie) {
     title = movie;
@@ -148,8 +150,8 @@
       const control = el('button', 'button secondary');
       control.id = 'detailOffline';
       control.onclick = async () => {
-        const item = picked(), row = state?.items.find((entry) => key(entry) === key(item));
-        if (await send({ action: row ? 'remove' : 'add', ...item })) toast(row ? 'Taken off the offline list. The file stays until space is needed.' : 'On the offline list. The PC saves it at 1080p while nothing is playing.');
+        const item = picked(), row = state?.items.find((entry) => key(entry) === key(item) && !entry.auto);
+        if (await send({ action: row ? 'remove' : 'add', ...item })) toast(row ? 'Taken off the offline list.' : 'On the offline list. The PC saves it at 1080p while nothing is playing.');
       };
       $('detailPrepare').after(control);
       for (const id of ['playSeason', 'playEpisode']) $(id).addEventListener('input', button);
@@ -165,8 +167,6 @@
 
   // --- The page -------------------------------------------------------------
   const TABS = [['films', 'Saved films'], ['guide', 'Survival guide'], ['cabin', 'The cabin']];
-  const starters = ['night-of-the-living-dead-1968', 'the-last-man-on-earth-1964', 'carnival-of-souls-1962', 'charade-1963', 'the-big-combo-1955',
-    'the-little-shop-of-horrors-1960', 'nosferatu-1922', 'the-cabinet-of-dr-caligari-1920', 'steamboat-bill-jr-1928', 'plan-9-from-outer-space-1959'];
   const parts = {};
   function poster(id) {
     const frame = el('span', 'offline-poster'), movie = find(id);
@@ -189,7 +189,7 @@
     copy.append(el('strong', '', label(item)));
     const left = item.eta > 0 ? ', about ' + (item.eta < 90 ? 'a minute' : Math.round(item.eta / 60) + ' min') + ' left' : '';
     copy.append(el('span', '', [movie?.year, item.complete ? (item.quality || 'Saved') + ', ' + size(item.total) + ', ready' :
-      item.total ? Math.floor(share * 100) + '% of ' + size(item.total) + (item.active ? left : ', waiting') : item.active ? 'Finding a source' : state.paused ? 'Paused' : 'Waiting its turn'].filter(Boolean).join(' · ')));
+      item.total ? Math.floor(share * 100) + '% of ' + size(item.total) + (item.active ? left : ', waiting') : item.active ? 'Finding a source' : item.waiting ? 'No room yet' : state.paused ? 'Paused' : 'Waiting its turn', item.auto ? 'Picked for you' : ''].filter(Boolean).join(' · ')));
     if (!item.complete) { const bar = el('span', 'offline-bar'); bar.style.setProperty('--share', share); copy.append(bar); }
     open.append(copy);
     open.setAttribute('aria-label', label(item) + '. Open');
@@ -209,14 +209,14 @@
   }
   function films(holder) {
     const ready = state?.items.filter((item) => item.complete) || [], all = state?.items || [];
-    const bytes = all.reduce((sum, item) => sum + (item.complete ? item.total : item.bytes), 0);
     const bar = el('div', 'offline-tools');
-    const summary = el('p', 'offline-sum', !state ? 'Asking the PC…' : all.length ? ready.length + ' of ' + all.length + ' ready to watch, ' + size(bytes) + ' on this PC.' : 'Nothing is on the list yet.');
+    const summary = el('p', 'offline-sum', !state ? 'Asking the PC…' : all.length ? ready.length + ' of ' + all.length + ' ready to watch. ' + gigabytes(state.space.used) + ' of ' + gigabytes(state.space.quota) + ' GB used.' : 'Nothing is on the list yet.');
     bar.append(summary);
-    const missing = starters.filter((id) => !all.some((item) => item.id === id));
-    if (state && missing.length) {
-      const pack = el('button', 'button secondary', missing.length === starters.length ? 'Add ten free classics' : 'Add ' + missing.length + ' more free classics');
-      pack.onclick = async () => { pack.disabled = true; for (const id of missing) if (!(await send({ action: 'add', id }))) break; };
+    if (state) {
+      const pack = el('button', 'button secondary', 'Keep it filled');
+      pack.id = 'offlineFill';
+      pack.setAttribute('aria-pressed', String(Boolean(state.filling)));
+      pack.onclick = () => send({ action: 'fill', on: !state.filling }).then((done) => { if (done) toast(state.filling ? 'The PC fills the free space with a mix of free films.' : 'The PC stops picking films. Saved ones stay.'); });
       bar.append(pack);
     }
     if (all.some((item) => !item.complete)) {
@@ -237,7 +237,7 @@
       more.append(...state.other.map((item) => row(item, false)));
       holder.append(more);
     }
-    holder.append(el('p', 'offline-note', 'Open any title and press Save for offline. The PC fetches one title at a time at 1080p while nothing is playing, up to about 4 GB a film, and never clears what is on this list. A phone or iPad needs to reach this PC over your home network to play them.'));
+    holder.append(el('p', 'offline-note', 'Open any title and press Save for offline. The PC fetches one title at a time at 1080p while nothing is playing, up to about 4 GB a film. Your own choices come first: films the PC picked make room for them. Episodes are cleared an hour after you finish them. A phone or iPad needs to reach this PC over your home network.'));
   }
   let drawn = '';
   function paint(force = false) {

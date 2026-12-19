@@ -23,6 +23,9 @@ import { join, resolve } from 'node:path';
 import { CacheLease, validateOrigin, directOnly } from './cache-stream.mjs';
 
 export const CACHE_QUOTA = 90_000_000_000;
+// Films saved for a day without a network have their own space. Streaming
+// never clears them, and saving them never clears what streaming kept.
+export const OFFLINE_QUOTA = 20_000_000_000;
 const BLOCK = 2 * 1024 ** 2;
 const FLOOR = 2 * 1024 ** 3;
 const DOWNLOAD_MODES = new Set(['prepare', 'current', 'saved']);
@@ -116,6 +119,7 @@ function overview(r) {
     pinned: r.pins > 0,
     preparing: r.preparing,
     prepared: validSize(r.meta.preparedAt),
+    offline: r.meta.offline === true,
     contiguous,
     updatedAt,
     fileIndex,
@@ -163,11 +167,13 @@ function validMeta(meta, id) {
 export class MediaCache {
   constructor(
     directory,
-    { quotaBytes = CACHE_QUOTA, reserveBytes = FLOOR, blockBytes = BLOCK, freeBytes } = {},
+    { quotaBytes = CACHE_QUOTA, offlineBytes = OFFLINE_QUOTA, reserveBytes = FLOOR, blockBytes = BLOCK, freeBytes } = {},
   ) {
     if (
       !validSize(quotaBytes) ||
       quotaBytes > CACHE_QUOTA ||
+      !validSize(offlineBytes) ||
+      offlineBytes > OFFLINE_QUOTA ||
       !validSize(blockBytes) ||
       blockBytes > BLOCK ||
       !Number.isSafeInteger(reserveBytes) ||
@@ -176,6 +182,7 @@ export class MediaCache {
       throw RangeError('Invalid managed cache budget');
     this.directory = resolve(directory);
     this.quota = quotaBytes;
+    this.offlineQuota = offlineBytes;
     this.floor = reserveBytes;
     this.block = Math.min(blockBytes, quotaBytes);
     this.freeBytes =
@@ -308,17 +315,34 @@ export class MediaCache {
       return 0;
     }
   }
+  // What the offline space holds, counting blocks on their way to the disk.
+  offlineUse() {
+    let used = 0, reserved = 0;
+    for (const r of this.records.values()) {
+      if (r.meta.offline !== true) continue;
+      used += r.bytes;
+      for (const n of r.writing) reserved += this.length(r, n);
+    }
+    return { used, reserved };
+  }
   status() {
     const freeSpace = this.free();
-    const available = Math.max(0, Math.min(this.quota - this.used, freeSpace - this.floor) - this.reserved);
+    const own = this.offlineUse(), used = this.used - own.used;
+    const left = (quota, held, reserved) =>
+      this.active ? Math.max(0, Math.min(quota - held - reserved, freeSpace - this.floor - this.reserved)) : 0;
     const items = [...this.records.values()]
       .filter((r) => r.bytes || r.pins)
       .map(overview)
       .sort((a, b) => b.updatedAt - a.updatedAt);
     return {
-      used: this.used,
+      used,
       quota: this.quota,
-      available: this.active ? available : 0,
+      available: left(this.quota, used, this.reserved - own.reserved),
+      offline: {
+        used: own.used,
+        quota: this.offlineQuota,
+        available: left(this.offlineQuota, own.used, own.reserved),
+      },
       reserved: this.reserved,
       freeSpace,
       retentionDays: this.retentionDays,
@@ -378,13 +402,19 @@ export class MediaCache {
     }
     return this.status();
   }
-  room(bytes, evict = true) {
+  room(bytes, evict = true, record) {
     // All decisions and reservations occur in one JS turn. Other ongoing writes
     // keep their entire reservation until their atomic rename or failed cleanup.
-    const need = () => this.used + this.reserved + bytes > this.quota;
-    if (evict && need()) {
+    const saving = record?.meta.offline === true;
+    const need = () => {
+      const own = this.offlineUse();
+      return saving
+        ? own.used + own.reserved + bytes > this.offlineQuota
+        : this.used - own.used + this.reserved - own.reserved + bytes > this.quota;
+    };
+    if (evict && !saving && need()) {
       const victims = [...this.records.values()]
-        .filter((r) => !r.pins && !r.writing.size && !this.keeps(r.meta))
+        .filter((r) => !r.pins && !r.writing.size && r.meta.offline !== true && !this.keeps(r.meta))
         .sort(
           (a, b) => Number(b.meta.finished) - Number(a.meta.finished) || a.meta.updatedAt - b.meta.updatedAt,
         );
@@ -393,6 +423,7 @@ export class MediaCache {
         if (!need()) break;
       }
     }
+    if (need() && saving) return 'The space for offline films is full.';
     if (need()) return 'Storage limit reached. The active file is protected and only partially cached.';
     if (this.free() < this.floor + this.reserved + bytes) return 'Low disk space. Caching is paused.';
     return '';
@@ -423,7 +454,7 @@ export class MediaCache {
   async store(r, n, data, signal, evict = true) {
     if (r.chunks.has(n) || r.writing.has(n) || data.length !== this.length(r, n)) return;
     const size = data.length;
-    const warning = this.room(size, evict);
+    const warning = this.room(size, evict, r);
     if (warning) {
       this.warn(r, warning);
       return;
@@ -535,7 +566,7 @@ export class MediaCache {
       };
     }
   }
-  async open({ media, candidate, file, source, signal = new AbortController().signal, saved = false }) {
+  async open({ media, candidate, file, source, signal = new AbortController().signal, saved = false, offline = false, limitBytes }) {
     signal.throwIfAborted();
     let r, validator;
     const bypass = (warning) => directOnly(source, warning);
@@ -596,6 +627,14 @@ export class MediaCache {
         r = record(meta);
         this.records.set(meta.identity, r);
       }
+    }
+    if (offline && !isComplete(r)) {
+      // The size is only certain now. A larger release than asked for is passed over.
+      if (limitBytes > 0 && r.meta.total > limitBytes) {
+        if (!r.bytes && !r.pins) this.records.delete(r.meta.identity);
+        throw Object.assign(Error('This release is too large to save for offline.'), { code: 'FILTER' });
+      }
+      r.meta.offline = true;
     }
     if (this.leases.size >= 4) throw Error('Too many active cache readers');
     r.pins++;

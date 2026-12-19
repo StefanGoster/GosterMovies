@@ -56,6 +56,28 @@ export function releaseWatched(storage, db, media) {
   }
 }
 
+// An episode watched to the end leaves the PC an hour later. Somebody who goes
+// on to a later episode during the credits has finished the earlier one too.
+// A copy prepared or listed again after that stays until it is watched again.
+export const WATCHED_GRACE = 3600_000;
+export function clearWatched(storage, db, offline, now = Date.now()) {
+  const items = db.items();
+  let cleared = 0;
+  for (const r of [...storage.records.values()]) {
+    const { id, season, episode, preparedAt = 0 } = r.meta;
+    if (!episode || !r.bytes || r.pins) continue;
+    const p = db.progress(r.meta);
+    const at = Date.parse(p?.updatedAt);
+    if (!Number.isFinite(at) || now - at < WATCHED_GRACE || preparedAt > at) continue;
+    const later = (e) =>
+      e.id === id && (e.season > season || (e.season === season && e.episode > episode)) && Date.parse(e.updatedAt) > at;
+    if (!complete(p) && !(p.duration > 0 && p.position >= p.duration * 0.9 && items.some(later))) continue;
+    if (offline?.watched(r.meta, at) === false) continue;
+    if (storage.evict(r)) cleared++;
+  }
+  return cleared;
+}
+
 // A local tab owns idle watchlist work. An active playback session can
 // lease this same worker for one verified successor, never the watchlist.
 export function autoDownloads({ offline, storage, db, guide, worker, foreground, nextEpisode }) {
@@ -180,6 +202,7 @@ export function autoDownloads({ offline, storage, db, guide, worker, foreground,
     // The offline list goes before Saved for Later, oldest wish first.
     for (const title of missing()) {
       if ((retry.get(progressKey(title)) || 0) > Date.now()) continue;
+      if (storage().status().offline.available < storage().block) break;
       const { id, season, episode, limitBytes } = title;
       return [{ id, season, episode, limitBytes, quality: '1080p', picture: 'sdr', offline: true }];
     }
@@ -208,15 +231,15 @@ export function autoDownloads({ offline, storage, db, guide, worker, foreground,
       state = 'Waiting for playback or preparation.';
       return;
     }
-    if (storage().status().available < storage().block) {
-      state = 'Sync paused. No space left in the media cache.';
-      return;
-    }
     const queue = await pick(watching, signal, capabilities);
     signal.throwIfAborted();
     const selected = queue[0];
     if (!selected) {
       state = watching ? 'No further episode queued.' : 'No downloads waiting.';
+      return;
+    }
+    if (!selected.offline && storage().status().available < storage().block) {
+      state = 'Sync paused. No space left in the media cache.';
       return;
     }
     if (!enabled(session) || foreground().busy || foreground().watching !== watching) return;

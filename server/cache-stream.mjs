@@ -2,6 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 function fault(code, message) {
   return Object.assign(Error(message), { code });
@@ -10,6 +11,12 @@ const identityError = () =>
   fault('CACHE_IDENTITY', 'The source changed. Reopen it to validate the new version.');
 const timeLimit = (signal, startup) =>
   AbortSignal.any([signal, AbortSignal.timeout(startup ? 45_000 : 18_000)]);
+
+// Wikimedia names each file by the MD5 of its contents, without the quotes
+// that the standard asks for. From that host alone the bare form is as good as
+// a strong validator. It also asks clients to name themselves.
+const WIKIMEDIA = 'upload.wikimedia.org';
+const bare = (url, tag) => new URL(url).host === WIKIMEDIA && /^[0-9a-f]{32}$/.test(tag);
 
 // A provider cannot redirect a range request, alter broker headers, or make us
 // concatenate chunks from two HTTP representations. A strong ETag and URI are
@@ -29,12 +36,14 @@ function transfer(source, start, end, signal, validator, startup = false) {
     const req = (url.protocol === 'https:' ? https : http).get(
       url,
       {
-        signal: timeLimit(signal, startup),
+        // A long run watches for silence itself instead of keeping to a time.
+        signal: startup === null ? signal : timeLimit(signal, startup),
         headers: {
+          ...(url.host === WIKIMEDIA ? { 'User-Agent': 'film-library/1.0' } : {}),
           ...source.headers,
           Range: 'bytes=' + start + '-' + end,
           'Accept-Encoding': 'identity',
-          ...(validator ? { 'If-Match': validator } : {}),
+          ...(validator?.startsWith('"') ? { 'If-Match': validator } : {}),
         },
       },
       (response) => resolve({ response, at, connectMs }),
@@ -60,7 +69,7 @@ export async function validateOrigin(source, signal) {
       Number.isSafeInteger(total) &&
       total > 0 &&
       typeof validator === 'string' &&
-      /^"[\x21\x23-\x7e]{1,512}"$/.test(validator)
+      (/^"[\x21\x23-\x7e]{1,512}"$/.test(validator) || bare(source.url, validator))
     )
       return { total, validator };
   } catch {
@@ -224,7 +233,7 @@ export class CacheLease {
       while (cursor < start + count && r.chunks.has(cursor % count)) cursor++;
       if (cursor >= start + count) return;
       const n = cursor++ % count;
-      if (this.cache.room(this.cache.length(r, n), false)) return;
+      if (this.cache.room(this.cache.length(r, n), false, r)) return;
       await this.piece(n);
       if (!r.chunks.has(n)) return;
     }
@@ -303,13 +312,93 @@ export class CacheLease {
       this.signal.throwIfAborted();
       if (r.chunks.has(n)) continue;
       if (!preparing && (r.preparing || Math.abs(this.offset() - start) > block * 3)) return;
-      const warning = this.cache.room(this.cache.length(r, n), !this.saved);
+      const warning = this.cache.room(this.cache.length(r, n), !this.saved, r);
       if (warning) {
         this.cache.warn(r, warning);
         return;
       }
-      await this.piece(n);
+      // A long save rides out a dropped connection or a busy server. A file
+      // that has changed is never retried.
+      for (let tries = 0; ; tries++) {
+        try {
+          if (preparing && this.validator && r.meta.offline === true) await this.run(n, end);
+          else await this.piece(n);
+          break;
+        } catch (error) {
+          if (r.chunks.has(n)) break;
+          const again = this.saved && preparing && tries < 5 && !/^CACHE_(?:IDENTITY|URL|FULL|DAMAGED)$/.test(error.code);
+          if (!again || this.signal.aborted) throw error;
+          await sleep(Math.min(120, error.retryAfter || 2 * 2 ** tries) * 1000, undefined, { signal: this.signal });
+        }
+      }
       if (!r.chunks.has(n)) return;
+    }
+  }
+  // One request for a long stretch of a film that is being saved, stored block
+  // by block. Public archives limit how often they are asked, not how much.
+  async run(first, end) {
+    const r = this.record, { block, total } = r.meta;
+    let last = first;
+    while (last - first < 127 && (last + 1) * block < end && !r.chunks.has(last + 1)) last++;
+    const start = first * block, stop = last * block + this.cache.length(r, last) - 1;
+    const quiet = new AbortController();
+    const timer = setTimeout(() => quiet.abort(fault('CACHE_SHORT', 'The source went quiet.')), 30_000);
+    let response;
+    try {
+      const sent = await transfer(this.upstream, start, stop, AbortSignal.any([this.signal, quiet.signal]), this.validator, null);
+      response = sent.response;
+      this.accept(response, start, stop);
+      this.connectMs ??= sent.connectMs;
+      let n = first, data = Buffer.allocUnsafe(this.cache.length(r, n)), cursor = 0, at = performance.now(), began;
+      for await (const chunk of response) {
+        timer.refresh();
+        for (let from = 0; from < chunk.length; ) {
+          if (n > last) throw identityError();
+          began ??= performance.now() - at;
+          const size = Math.min(chunk.length - from, data.length - cursor);
+          chunk.copy(data, cursor, from, from + size);
+          from += size;
+          cursor += size;
+          if (cursor < data.length) continue;
+          this.networkBytes += cursor;
+          this.samples.push({ at, end: performance.now(), first: began, size: cursor });
+          if (this.samples.length > 12) this.samples.shift();
+          await this.cache.store(r, n, data, this.signal, false);
+          // No room is left. What has been saved stays.
+          if (!r.chunks.has(n)) return;
+          if (++n <= last) data = Buffer.allocUnsafe(this.cache.length(r, n));
+          cursor = 0;
+          at = performance.now();
+          began = undefined;
+        }
+      }
+      if (n <= last || !response.complete) throw fault('CACHE_SHORT', 'The source stopped before the end of a range.');
+    } catch (error) {
+      this.signal.throwIfAborted();
+      throw quiet.signal.aborted ? quiet.signal.reason : error;
+    } finally {
+      clearTimeout(timer);
+      response?.destroy();
+    }
+  }
+  accept(response, start, end) {
+    const { headers } = response;
+    if (
+      response.statusCode !== 206 ||
+      headers['content-range'] !== 'bytes ' + start + '-' + end + '/' + this.record.meta.total ||
+      (headers['content-encoding'] && headers['content-encoding'] !== 'identity') ||
+      (headers['content-length'] != null && Number(headers['content-length']) !== end - start + 1) ||
+      (this.validator && headers.etag !== this.validator)
+    ) {
+      if (
+        response.statusCode === 412 ||
+        (this.validator && response.statusCode === 200) ||
+        (this.validator && headers.etag && headers.etag !== this.validator)
+      )
+        throw identityError();
+      throw Object.assign(fault('CACHE_RANGE', 'The source returned an unexpected byte range.'), {
+        retryAfter: [429, 503].includes(response.statusCode) ? Number(headers['retry-after']) || 20 : undefined,
+      });
     }
   }
   async download(n) {
@@ -328,22 +417,7 @@ export class CacheLease {
       this.upstream.deepCheck && this.networkBytes === 0,
     );
     try {
-      const headers = response.headers;
-      if (
-        response.statusCode !== 206 ||
-        headers['content-range'] !== 'bytes ' + start + '-' + end + '/' + r.meta.total ||
-        (headers['content-encoding'] && headers['content-encoding'] !== 'identity') ||
-        (headers['content-length'] != null && Number(headers['content-length']) !== size) ||
-        (this.validator && headers.etag !== this.validator)
-      ) {
-        if (
-          response.statusCode === 412 ||
-          (this.validator && response.statusCode === 200) ||
-          (this.validator && headers.etag && headers.etag !== this.validator)
-        )
-          throw identityError();
-        throw fault('CACHE_RANGE', 'The source returned an unexpected byte range.');
-      }
+      this.accept(response, start, end);
       const data = Buffer.allocUnsafe(size);
       let cursor = 0,
         first;
@@ -378,7 +452,7 @@ export class CacheLease {
     // A saved-title job also reads through the local gateway while probing.
     // Check space before fetching, then recheck at reservation after transfer.
     if (this.saved) {
-      const warning = this.cache.room(this.cache.length(this.record, n), false);
+      const warning = this.cache.room(this.cache.length(this.record, n), false, this.record);
       if (warning) {
         this.cache.warn(this.record, warning);
         throw fault('CACHE_FULL', warning);

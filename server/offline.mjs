@@ -11,6 +11,23 @@ import { lookup } from './sources.mjs';
 const GB = 1024 ** 3;
 export const LIMITS = { movie: 4 * GB, episode: 2 * GB };
 const MOST = 60;
+// What the PC picks by itself: free films of many kinds, with the size of the
+// 1080p copy that server/sources.mjs names. One of each kind goes first.
+const MB = 1e6;
+export const MIX = [
+  ['charade-1963', 'thriller', 2560], ['sherlock-jr-1924', 'comedy', 755], ['night-of-the-living-dead-1968', 'horror', 2070],
+  ['the-last-man-on-earth-1964', 'science fiction', 1700], ['gullivers-travels-1939', 'animation', 1255], ['the-hitch-hiker-1953', 'noir', 1095],
+  ['the-mark-of-zorro-1920', 'adventure', 1325], ['all-quiet-on-the-western-front-1930', 'war', 2730], ['a-star-is-born-1937', 'drama', 2195],
+  ['nanook-of-the-north-1922', 'documentary', 1485], ['sintel-2010', 'short', 255], ['the-little-shop-of-horrors-1960', 'comedy', 1395],
+  ['big-buck-bunny-2008', 'short', 305], ['elephants-dream-2006', 'short', 225], ['one-week-1920', 'comedy', 530],
+  ['the-stranger-1946', 'noir', 2285], ['the-lost-world-1925', 'adventure', 1945], ['nosferatu-1922', 'horror', 2185],
+  ['battleship-potemkin-1925', 'war', 2245], ['plan-9-from-outer-space-1959', 'science fiction', 1235],
+  ['the-big-combo-1955', 'noir', 1785], ['fathers-little-dividend-1951', 'comedy', 1595], ['carnival-of-souls-1962', 'horror', 1535],
+  ['detour-1945', 'noir', 1085], ['the-terror-1963', 'horror', 1565], ['steamboat-bill-jr-1928', 'comedy', 1675], ['the-cabinet-of-dr-caligari-1920', 'horror', 1425],
+].map(([id, kind, megabytes]) => ({ id, kind, bytes: megabytes * MB }));
+const mixed = new Map(MIX.map((film) => [film.id, film]));
+// Until its source is known, a chosen title is expected to be about this big.
+const GUESS = { movie: 2.2 * GB, episode: 1 * GB };
 const hosts = [
   /^https:\/\/image\.tmdb\.org\/t\/p\/(?:w342|w500|w600_and_h900_face)\/[A-Za-z0-9]{8,64}\.(?:jpg|png|webp)$/,
   /^https:\/\/images\.metahub\.space\/poster\/(?:small|medium|large)\/tt\d{7,10}\/img$/,
@@ -37,19 +54,21 @@ function reachable(host = 'v3-cinemeta.strem.io', ms = 2500) {
 
 export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, probe = reachable } = {}) {
   const path = join(directory, 'offline-v1.json');
-  let titles = [], paused = false;
+  let titles = [], paused = false, filling = false, skipped = new Set();
   try {
     const st = lstatSync(path, { throwIfNoEntry: false });
     if (st?.isFile() && st.size < 64 * 1024) {
       const saved = JSON.parse(readFileSync(path, 'utf8'));
       if (saved.version === 1 && Array.isArray(saved.titles)) {
         paused = saved.paused === true;
+        filling = saved.filling === true;
+        skipped = new Set((Array.isArray(saved.skipped) ? saved.skipped : []).filter((id) => mixed.has(id)));
         titles = saved.titles.filter(known).slice(0, MOST).map(only);
       }
     }
   } catch { /* A damaged list starts empty. The films themselves are untouched. */ }
-  function only({ id, season, episode, added }) {
-    return { id, ...(episode ? { season, episode } : {}), added: Number.isFinite(added) ? added : Date.now() };
+  function only({ id, season, episode, added, auto }) {
+    return { id, ...(episode ? { season, episode } : {}), ...(auto === true && mixed.has(id) ? { auto: true } : {}), added: Number.isFinite(added) ? added : Date.now() };
   }
   function media(title) {
     try { return lookup(title, db.catalog()); } catch { return null; }
@@ -59,10 +78,65 @@ export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, pro
   }
   function save() {
     const tmp = path + '.' + randomBytes(6).toString('hex') + '.tmp';
-    writeFileSync(tmp, JSON.stringify({ version: 1, paused, titles }), { flag: 'wx', mode: 0o600, flush: true });
+    writeFileSync(tmp, JSON.stringify({ version: 1, paused, filling, skipped: [...skipped], titles }), { flag: 'wx', mode: 0o600, flush: true });
     renameSync(tmp, path);
   }
   const has = (entry) => titles.some((title) => progressKey(title) === progressKey(entry));
+
+  // --- Space ----------------------------------------------------------------
+  // The most each listed title may take. A title without room waits its turn.
+  let allowed = new Map();
+  const records = (storage, title) => [...storage.records.values()].filter((r) => progressKey(r.meta) === progressKey(title));
+  function cost(storage, title) {
+    const copies = records(storage, title), own = copies.filter((r) => r.meta.offline === true).sort((a, b) => b.bytes - a.bytes)[0];
+    if (own) return own.meta.total;
+    // A copy that streaming already kept stays in that space.
+    if (copies.some((r) => r.bytes === r.meta.total)) return 0;
+    return title.auto ? mixed.get(title.id).bytes : GUESS[title.episode ? 'episode' : 'movie'];
+  }
+  // Clears a title that was saved here. One being watched is left alone.
+  function clear(storage, title) {
+    const mine = records(storage, title).filter((r) => r.meta.offline === true);
+    if (mine.some((r) => r.pins)) return false;
+    for (const r of mine) storage.evict(r);
+    return true;
+  }
+  function balance(storage) {
+    const { quota, used } = storage.status().offline;
+    let changed = false;
+    const take = (title) => { titles = titles.filter((row) => row !== title); changed = true; };
+    const total = () => titles.reduce((sum, title) => sum + cost(storage, title), 0);
+    // The owner's own choices come first. The newest picks of the PC make room.
+    const chosen = () => titles.filter((title) => !title.auto).reduce((sum, title) => sum + cost(storage, title), 0);
+    for (const title of titles.filter((row) => row.auto).reverse()) {
+      if (total() <= quota) break;
+      if (chosen() === 0) break;
+      take(title);
+      if (!clear(storage, title)) titles.push(title);
+    }
+    if (filling) {
+      for (;;) {
+        const room = quota - Math.max(total(), used), kinds = new Map();
+        for (const title of titles) if (title.auto) kinds.set(mixed.get(title.id).kind, (kinds.get(mixed.get(title.id).kind) || 0) + 1);
+        const next = MIX.filter((film) => film.bytes <= room && !skipped.has(film.id) && !has(film) && known(film))
+          .sort((a, b) => (kinds.get(a.kind) || 0) - (kinds.get(b.kind) || 0))[0];
+        if (!next || titles.length >= MOST) break;
+        titles.push({ id: next.id, auto: true, added: Math.max(Date.now(), ...titles.map((title) => title.added + 1)) });
+        changed = true;
+      }
+    }
+    allowed = new Map();
+    let left = quota;
+    for (const title of order()) {
+      const need = cost(storage, title), most = title.episode ? LIMITS.episode : LIMITS.movie;
+      // A pick of the PC keeps to its expected size, so the plan still fits.
+      const share = title.auto ? Math.min(most, Math.ceil(mixed.get(title.id).bytes * 1.05)) : Math.min(most, left);
+      if (need <= left) allowed.set(progressKey(title), Math.max(share, need));
+      left -= Math.min(left, need);
+    }
+    if (changed) save();
+  }
+  const order = () => [...titles].sort((a, b) => Number(Boolean(a.auto)) - Number(Boolean(b.auto)) || a.added - b.added);
 
   // --- Covers ---------------------------------------------------------------
   const waiting = new Map();
@@ -96,7 +170,17 @@ export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, pro
     paused: () => paused,
     // The cache asks before it clears anything.
     keeps: (meta) => Boolean(meta.preparedAt) && has(meta),
-    wanted: () => (paused ? [] : titles.map((title) => ({ ...title, limitBytes: title.episode ? LIMITS.episode : LIMITS.movie }))),
+    balance,
+    wanted: () => (paused ? [] : order().filter((title) => allowed.has(progressKey(title))).map(({ auto, ...title }) => ({ ...title, limitBytes: allowed.get(progressKey(title)) }))),
+    // An episode watched to the end leaves the list, unless it was saved again since.
+    watched(meta, at) {
+      const title = titles.find((row) => progressKey(row) === progressKey(meta));
+      if (!title) return true;
+      if (title.added > at) return false;
+      titles = titles.filter((row) => row !== title);
+      save();
+      return true;
+    },
     cover(id) {
       const name = coverName(id);
       if (!name || !covers.has(id)) return null;
@@ -106,22 +190,36 @@ export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, pro
     async command(body, { storage, job }) {
       const action = body?.action;
       if (action === 'add') {
-        const title = only(body);
+        const title = only({ ...body, auto: false, added: undefined });
         if (!known(title)) throw Error('Unknown title.');
-        if (!has(title)) {
+        const pick = titles.find((row) => row.auto && progressKey(row) === progressKey(title));
+        if (pick) {
+          // Asking for a film the PC had picked makes it the owner's.
+          delete pick.auto;
+          save();
+        } else if (!has(title)) {
           if (titles.length >= MOST) throw Error('The offline list is full.');
           titles.push(title);
           save();
         }
       } else if (action === 'remove') {
-        const key = progressKey(only(body));
-        const before = titles.length;
-        titles = titles.filter((title) => progressKey(title) !== key);
-        if (titles.length !== before) save();
-        // Its file goes back to being ordinary cache, and is freed on request.
+        const key = progressKey(only(body)), title = titles.find((row) => progressKey(row) === key);
+        if (title) {
+          if (records(storage, title).some((r) => r.meta.offline === true && r.pins)) throw Error('This title is playing. Remove it afterwards.');
+          titles = titles.filter((row) => row !== title);
+          // The PC does not pick a film again that was taken off.
+          if (mixed.has(title.id)) skipped.add(title.id);
+          save();
+          clear(storage, title);
+        }
+        // A copy that streaming had kept goes back to being ordinary cache, and is freed on request.
         if (body.free === true) for (const r of storage.records.values()) if (progressKey(r.meta) === key) storage.evict(r);
       } else if (action === 'pause' || action === 'resume') {
         paused = action === 'pause';
+        save();
+      } else if (action === 'fill') {
+        filling = body.on === true;
+        if (filling) skipped.clear();
         save();
       } else if (action === 'covers') {
         if (!Array.isArray(body.items) || body.items.length > 4000) throw Error('Invalid covers.');
@@ -129,16 +227,18 @@ export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, pro
         for (const item of body.items) if (coverName(item?.id) && !covers.has(item.id) && typeof item.url === 'string' && hosts.some((host) => host.test(item.url))) waiting.set(item.id, item.url);
         for (let i = 0; i < 4; i++) next();
       } else if (action) throw Error('Unknown request.');
-      const items = titles.map((title) => {
-        const copies = storage.status().items.filter((item) => progressKey(item) === progressKey(title));
+      balance(storage);
+      const now = storage.status();
+      const items = order().map((title) => {
+        const copies = now.items.filter((item) => progressKey(item) === progressKey(title));
         const best = copies.sort((a, b) => Number(b.complete) - Number(a.complete) || b.bytes - a.bytes)[0];
         const active = job && progressKey(job) === progressKey(title);
-        return { ...title, complete: Boolean(best?.complete), bytes: best?.bytes || 0, total: best?.total || 0, quality: best?.quality, active: Boolean(active), eta: active ? job.eta : undefined, mbps: active ? job.mbps : undefined };
+        return { ...title, waiting: !allowed.has(progressKey(title)) || undefined, complete: Boolean(best?.complete), bytes: best?.bytes || 0, total: best?.total || 0, quality: best?.quality, active: Boolean(active), eta: active ? job.eta : undefined, mbps: active ? job.mbps : undefined };
       });
       // Anything else that is complete also plays without a network.
-      const other = storage.status().items.filter((item) => item.complete && !has(item)).map(({ id, season, episode, total, quality }) => ({ id, season, episode, total, quality, complete: true }));
+      const other = now.items.filter((item) => item.complete && !has(item)).map(({ id, season, episode, total, quality }) => ({ id, season, episode, total, quality, complete: true }));
       return {
-        paused, items, other, coverCount: covers.size, coversWaiting: waiting.size + running,
+        paused, filling, items, other, space: { used: now.offline.used, quota: now.offline.quota }, coverCount: covers.size, coversWaiting: waiting.size + running,
         covers: body?.list === true ? [...covers] : undefined,
         online: body?.probe === true ? await probe() : undefined,
       };

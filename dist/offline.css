@@ -194,3 +194,4 @@ body.offline-view,body.offline-view *{background:none!important;color:#000!impor
 /* Eight places in the phone menu: let it slide instead of squeezing the names. */
 @media(max-width:760px){.primary-shelves{overflow-x:auto;scrollbar-width:none;justify-content:flex-start}.primary-shelves::-webkit-scrollbar{display:none}.primary-shelves [data-shelf]{flex:none;width:auto;padding-inline:.62em}}
 .store-scene-hover.is-person{min-height:0;height:max-content}
+#offlineFill[aria-pressed=true]{border-color:var(--lamp);color:var(--lamp)}

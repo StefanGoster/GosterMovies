@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
-import { MediaCache, CACHE_QUOTA, privateStorage, DATA_ALLOWANCE } from '../server/cache.mjs';
+import { MediaCache, CACHE_QUOTA, OFFLINE_QUOTA, privateStorage, DATA_ALLOWANCE } from '../server/cache.mjs';
 import { existsSync, utimesSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -31,6 +31,10 @@ async function fixture(t, settings = {}) {
       await release.promise;
     }
     if (state.delay) await wait(state.delay);
+    if (state.busy > 0 && end - start > 0) {
+      state.busy--;
+      return res.writeHead(429, { 'retry-after': '1' }).end();
+    }
     if (state.etag) res.setHeader('ETag', state.etag);
     if (req.headers['if-match'] && req.headers['if-match'] !== state.etag) return res.writeHead(412).end();
     if (state.redirect) return res.writeHead(302, { location: 'http://127.0.0.1:1/' }).end();
@@ -40,6 +44,11 @@ async function fixture(t, settings = {}) {
       'Content-Length': bytes.length,
       'Accept-Ranges': 'bytes',
     });
+    if (state.cut && bytes.length > 8) {
+      state.cut = false;
+      res.write(bytes.subarray(0, 9));
+      return setTimeout(() => res.destroy(), 60);
+    }
     res.end(bytes);
   });
   srv.listen(0, '127.0.0.1');
@@ -396,6 +405,70 @@ test('Quota is global, concurrent requests reserve space, overflow is partial, C
   assert.equal(partial.contiguous, 0);
   assert.equal(partial.runway, 4);
 });
+test('Offline films have their own space, and neither side clears the other', async (t) => {
+  const { cache, args, make } = await fixture(t, { quotaBytes: 16, offlineBytes: 20 });
+  assert.equal(OFFLINE_QUOTA, 20_000_000_000);
+  assert.throws(() => new MediaCache(dir(t), { offlineBytes: OFFLINE_QUOTA + 1 }), RangeError);
+  const save = async (episode, offline, extra) => {
+    const lease = await cache.open({ ...args, ...extra, media: { ...args.media, episode }, saved: offline, offline });
+    lease.describe({ duration: 8, quality: '1080p', transport: 'prepare' });
+    const result = await lease.prepare();
+    await lease.close();
+    return result;
+  };
+  assert.equal((await save(1, false)).complete, true);
+  assert.equal((await save(2, true)).complete, true, 'a full streaming cache does not stop it');
+  let now = cache.status();
+  assert.deepEqual([now.used, now.available, now.offline], [16, 0, { used: 16, quota: 20, available: 4 }]);
+  const third = await save(3, true);
+  assert.equal(third.complete, false);
+  assert.match(third.warning, /offline films is full/);
+  assert.equal((await save(4, false)).complete, true, 'streaming replaces its own oldest copy');
+  now = cache.status();
+  assert.deepEqual(now.items.filter((item) => item.bytes).map((item) => item.episode).sort(), [2, 3, 4]);
+  assert.deepEqual([now.used, now.offline.used], [16, 20]);
+  await assert.rejects(save(5, true, { limitBytes: 15 }), { code: 'FILTER' });
+  assert.ok(![...cache.records.values()].some((r) => r.meta.episode === 5));
+  await cache.close();
+  now = make().status();
+  assert.deepEqual([now.used, now.offline.used], [16, 20], 'the two spaces survive a restart');
+});
+
+test('A bare content checksum is not a validator for an ordinary host', async (t) => {
+  const { cache, args, state } = await fixture(t);
+  state.etag = '40d76762550e0abc8b711ed9097023f5';
+  const lease = await cache.open(args);
+  assert.equal(lease.identity, null);
+  assert.match(lease.status().warning, /no strong validator/);
+  await lease.close();
+});
+
+test('A long save rides out a busy server, but never a changed file', async (t) => {
+  const { cache, args, state } = await fixture(t, { quotaBytes: 64 });
+  state.busy = 2;
+  const lease = await cache.open({ ...args, saved: true });
+  lease.describe({ duration: 8, quality: '1080p', transport: 'prepare' });
+  assert.equal((await lease.prepare()).complete, true);
+  assert.equal(state.busy, 0);
+  await lease.close();
+  // A film for the offline list comes in one long request, picked up where it broke off.
+  const asking = state.requests.length;
+  state.cut = true;
+  const film = await cache.open({ ...args, media: { ...args.media, episode: 8 }, saved: true, offline: true });
+  film.describe({ duration: 8, quality: '1080p', transport: 'prepare' });
+  assert.equal((await film.prepare()).complete, true);
+  assert.deepEqual(state.requests.slice(asking).map(([start, end]) => [start, end]), [[0, 0], [0, 15], [8, 15]]);
+  assert.deepEqual(await get(film, 0, 15), state.data);
+  await film.close();
+  state.data = Buffer.from('fedcba9876543210');
+  const changed = await cache.open({ ...args, media: { ...args.media, episode: 9 }, saved: true });
+  state.etag = '"contentB"';
+  const asked = state.requests.length;
+  await assert.rejects(changed.prepare(), { code: 'CACHE_IDENTITY' });
+  assert.equal(state.requests.length, asked + 1);
+  await changed.close();
+});
+
 test('Completed titles evicted before unfinished, age setting persists, low space preserves streaming', async (t) => {
   let free = 100;
   const { cache, args, state, make } = await fixture(t, {

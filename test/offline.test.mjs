@@ -8,11 +8,22 @@ import vm from 'node:vm';
 import { prioritize } from '../server/broker.mjs';
 import { startHost } from '../server/main.mjs';
 import { Health } from '../server/health.mjs';
-import { LIMITS, offlineLibrary } from '../server/offline.mjs';
+import { LIMITS, MIX, offlineLibrary } from '../server/offline.mjs';
+import { clearWatched } from '../server/auto-downloads.mjs';
 
 const db = { catalog: () => [] };
 const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(900, 7)]);
-const shelf = (items = []) => ({ records: new Map(), status: () => ({ items }), evict: () => true });
+const shelf = (items = []) => ({ records: new Map(), status: () => ({ items, offline: { used: 0, quota: 20e9 } }), evict: () => true });
+// A cache that only counts, with films as large as the real ones.
+function counter(quota = 20e9) {
+  const records = new Map();
+  return {
+    records, evicted: [],
+    put(meta, { bytes = meta.total, pins = 0 } = {}) { records.set(meta.id + '/' + (meta.episode ?? '') + (meta.offline ? '' : '/stream'), { meta, bytes, pins }); },
+    evict(r) { if (r.pins) return false; for (const [key, row] of records) if (row === r) records.delete(key); this.evicted.push(r.meta.id); return true; },
+    status: () => ({ items: [...records.values()].map((r) => ({ ...r.meta, bytes: r.bytes, complete: r.bytes === r.meta.total })), offline: { quota, used: [...records.values()].filter((r) => r.meta.offline).reduce((sum, r) => sum + r.bytes, 0) } }),
+  };
+}
 const folder = (t) => {
   const path = mkdtempSync(join(tmpdir(), 'gm-offline-'));
   t.after(() => rmSync(path, { recursive: true, force: true }));
@@ -29,6 +40,7 @@ test('the offline list survives a restart, refuses unknown titles and keeps its 
   assert.deepEqual(view.items.map(({ id, complete }) => [id, complete]), [['insomnia-2002', true], ['breaking-bad-2008-series', false]]);
   list.close();
   list = offlineLibrary(directory, join(directory, 'covers'), db);
+  list.balance(storage);
   assert.deepEqual(list.wanted().map((item) => item.limitBytes), [LIMITS.movie, LIMITS.episode]);
   assert.equal(list.keeps({ id: 'insomnia-2002', preparedAt: 5 }), true);
   assert.equal(list.keeps({ id: 'insomnia-2002' }), false, 'an ordinary partial copy is not protected');
@@ -38,6 +50,92 @@ test('the offline list survives a restart, refuses unknown titles and keeps its 
   await list.command({ action: 'resume' }, { storage });
   await list.command({ action: 'remove', id: 'insomnia-2002' }, { storage });
   assert.equal(list.keeps({ id: 'insomnia-2002', preparedAt: 5 }), false);
+  list.close();
+});
+
+test('the PC fills the space with one film of each kind first and stays inside it', async (t) => {
+  const directory = folder(t), storage = counter();
+  let list = offlineLibrary(directory, join(directory, 'covers'), db);
+  list.balance(storage);
+  assert.deepEqual(list.wanted(), [], 'nothing is picked before the owner asks');
+  let view = await list.command({ action: 'fill', on: true }, { storage });
+  const size = (id) => MIX.find((film) => film.id === id).bytes, kind = (id) => MIX.find((film) => film.id === id).kind;
+  const total = () => view.items.reduce((sum, item) => sum + size(item.id), 0);
+  assert.ok(view.items.every((item) => item.auto));
+  assert.ok(total() <= 20e9 && total() > 19e9, String(total()));
+  const kinds = new Set(MIX.map((film) => film.kind));
+  assert.equal(new Set(view.items.slice(0, kinds.size).map((item) => kind(item.id))).size, kinds.size, 'every kind comes before a second of any');
+  for (const { id, limitBytes } of list.wanted()) assert.ok(limitBytes >= size(id) && limitBytes < size(id) * 1.06, id);
+
+  // Taking a film off frees its place for another, and it does not come back.
+  const gone = view.items[0].id;
+  storage.put({ id: gone, total: size(gone), offline: true, preparedAt: 5 });
+  view = await list.command({ action: 'remove', id: gone }, { storage });
+  assert.deepEqual(storage.evicted, [gone]);
+  assert.ok(!view.items.some((item) => item.id === gone));
+  assert.ok(total() <= 20e9);
+  list.close();
+  list = offlineLibrary(directory, join(directory, 'covers'), db);
+  const again = await list.command({}, { storage });
+  assert.deepEqual(again.items.map((item) => item.id), view.items.map((item) => item.id), 'the same list after a restart');
+  assert.equal(again.filling, true);
+  list.close();
+});
+
+test('a title the owner saves gets room from the newest picks, never from one being watched', async (t) => {
+  const directory = folder(t), storage = counter();
+  const list = offlineLibrary(directory, join(directory, 'covers'), db);
+  let view = await list.command({ action: 'fill', on: true }, { storage });
+  for (const item of view.items) { const { bytes } = MIX.find((film) => film.id === item.id); storage.put({ id: item.id, total: bytes, offline: true, preparedAt: 5 }); }
+  const before = view.items.map((item) => item.id), last = storage.records.get(before.at(-1) + '/');
+  last.pins = 1;
+  view = await list.command({ action: 'add', id: 'insomnia-2002' }, { storage });
+  assert.equal(view.items[0].id, 'insomnia-2002', 'it is next in line');
+  assert.equal(list.wanted()[0].id, 'insomnia-2002');
+  assert.ok(view.items.some((item) => item.id === before.at(-1)), 'the film being watched stays');
+  assert.ok(storage.evicted.length >= 1 && storage.evicted.every((id) => before.slice(-6).includes(id)), storage.evicted.join());
+  assert.ok(storage.status().offline.used + 2.2 * 1024 ** 3 <= 20e9);
+  // A copy that streaming already kept costs this space nothing.
+  const evicted = storage.evicted.length;
+  storage.put({ id: 'the-prestige-2006', total: 30e9, preparedAt: 5 });
+  await list.command({ action: 'add', id: 'the-prestige-2006' }, { storage });
+  assert.equal(storage.evicted.length, evicted);
+  await list.command({ action: 'remove', id: 'the-prestige-2006' }, { storage });
+  assert.ok(storage.records.has('the-prestige-2006//stream'), 'and it stays when taken off the list');
+  // More choices than room wait, and nothing of the owner's is cleared for them.
+  for (const id of ['the-prisoner-2009', 'fargo-1996', 'in-bruges-2008', 'the-truman-show-1998', 'shutter-island-2010', 'zodiac-2007', 'se7en-1995', 'memento-2000', 'prisoners-2013', 'gone-girl-2014', 'nightcrawler-2014']) await list.command({ action: 'add', id }, { storage }).catch(() => {});
+  view = await list.command({}, { storage });
+  const own = view.items.filter((item) => !item.auto);
+  assert.ok(own.length > 8, String(own.length));
+  assert.ok(own.some((item) => item.waiting));
+  assert.ok(list.wanted().length < own.length);
+  list.close();
+});
+
+test('an episode watched to the end is cleared after an hour, and nothing else is', async (t) => {
+  const directory = folder(t), storage = counter(), id = 'breaking-bad-2008-series', now = Date.UTC(2026, 11, 19, 12), ago = (minutes) => new Date(now - minutes * 60000).toISOString();
+  const list = offlineLibrary(directory, join(directory, 'covers'), db);
+  const progress = [
+    { id, season: 1, episode: 1, position: 2900, duration: 2950, updatedAt: ago(300) }, // finished
+    { id, season: 1, episode: 2, position: 2750, duration: 2950, updatedAt: ago(200) }, // skipped the credits
+    { id, season: 1, episode: 3, position: 1500, duration: 2950, updatedAt: ago(150) }, // left halfway
+    { id, season: 1, episode: 4, position: 2950, duration: 2950, updatedAt: ago(140) }, // finished, then prepared again
+    { id, season: 1, episode: 5, position: 2950, duration: 2950, updatedAt: ago(130) }, // open on a screen
+    { id, season: 1, episode: 6, position: 2950, duration: 2950, updatedAt: ago(40) }, // finished less than an hour ago
+    { id, season: 1, episode: 7, position: 2750, duration: 2950, updatedAt: ago(90) }, // nearly, and the last one seen but for 6
+    { id: 'insomnia-2002', position: 7000, duration: 7000, updatedAt: ago(900) }, // a film
+  ];
+  const at = (m) => progress.find((p) => p.id === m.id && p.episode === m.episode), library = { items: () => progress, progress: at };
+  for (const p of progress) storage.put({ id: p.id, season: p.season, episode: p.episode, total: 1e9, preparedAt: p.episode === 4 ? now - 60000 : 5 }, { pins: p.episode === 5 ? 1 : 0 });
+  storage.put({ id, season: 1, episode: 8, total: 1e9, preparedAt: 5 });
+  await list.command({ action: 'add', id, season: 1, episode: 1 }, { storage });
+  assert.equal(clearWatched(storage, library, list, now), 1, 'one listed after it was watched stays');
+  await list.command({ action: 'remove', id, season: 1, episode: 1 }, { storage });
+  assert.equal(clearWatched(storage, library, list, now), 1);
+  assert.deepEqual([...storage.records.values()].map((r) => r.meta.episode ?? 'film').sort(), [3, 4, 5, 6, 7, 8, 'film']);
+  storage.records.forEach((r) => { r.pins = 0; });
+  assert.equal(clearWatched(storage, library, list, now + 3600_000), 2, 'the open one and the recent one follow');
+  assert.equal(progress.length, 8, 'the viewing history is untouched');
   list.close();
 });
 

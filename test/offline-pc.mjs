@@ -127,8 +127,23 @@ try {
   }
   console.log('phone layout holds');
 
-  // Back online, taken off the list, and its file freed.
+  // Back online, the PC fills its own space with a mix, and stops when asked.
   online = true;
+  page = await open({ viewport: { width: 1500, height: 900 } });
+  await page.evaluate(() => GosterMoviesNavigation.offline('films'));
+  await page.click('#offlineFill[aria-pressed=false]');
+  await page.waitForSelector('#offlineFill[aria-pressed=true]');
+  await page.waitForFunction(() => [...document.querySelectorAll('.offline-row')].filter((row) => /Picked for you/.test(row.textContent)).length > 10);
+  assert.match(await page.locator('.offline-sum').innerText(), /^1 of \d+ ready to watch\. [\d.]+ of 20 GB used\.$/);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click('#offlineFill');
+  await page.waitForSelector('#offlineFill[aria-pressed=false]');
+  await page.close();
+  for (const item of (await state()).items) if (item.auto) await host.player.api('offline', { action: 'remove', id: item.id });
+  console.log('the PC picks a mix');
+
+  // Taken off the list, and its file freed.
   await host.player.api('offline', { action: 'remove', id: 'insomnia-2002', free: true });
   assert.equal((await state()).items.length, 0);
   assert.deepEqual(errors, []);

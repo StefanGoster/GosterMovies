@@ -7835,6 +7835,413 @@ window.FILM_CATALOG = {
       ],
       "added": true,
       "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0052077.json"
+    },
+    {
+      "id": "all-quiet-on-the-western-front-1930",
+      "imdbId": "tt0020629",
+      "title": "All Quiet on the Western Front",
+      "year": 1930,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0020629/img",
+      "source": "https://en.wikipedia.org/wiki/All_Quiet_on_the_Western_Front_(1930_film)",
+      "description": "A class of German schoolboys is talked into enlisting by their teacher, and the war takes them one at a time. Lewis Milestone moves the camera along the trenches like a machine gun. It won the Academy Award for best picture.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/All_Quiet_on_the_Western_Front_(1930_film)",
+      "cast": [
+        "Lew Ayres",
+        "Louis Wolheim",
+        "John Wray"
+      ],
+      "recognition": [
+        "A pair of good boots",
+        "A night in a shell hole",
+        "A butterfly"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0020629.json"
+    },
+    {
+      "id": "a-star-is-born-1937",
+      "imdbId": "tt0029606",
+      "title": "A Star Is Born",
+      "year": 1937,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0029606/img",
+      "source": "https://en.wikipedia.org/wiki/A_Star_Is_Born_(1937_film)",
+      "description": "A farm girl arrives in Hollywood with nothing and marries the leading man who gets her a screen test. Her name goes up on the posters while his comes down. The first film of the story, in early Technicolor.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/A_Star_Is_Born_(1937_film)",
+      "cast": [
+        "Janet Gaynor",
+        "Fredric March",
+        "Adolphe Menjou"
+      ],
+      "recognition": [
+        "An interrupted award speech",
+        "Footprints in cement",
+        "A last swim"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0029606.json"
+    },
+    {
+      "id": "the-lost-world-1925",
+      "imdbId": "tt0016039",
+      "title": "The Lost World",
+      "year": 1925,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0016039/img",
+      "source": "https://en.wikipedia.org/wiki/The_Lost_World_(1925_film)",
+      "description": "Professor Challenger takes an expedition up the Amazon to prove that dinosaurs still live on a high plateau. Willis O’Brien animates them by hand, eight years before King Kong, and one of them gets to see London.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Lost_World_(1925_film)",
+      "cast": [
+        "Wallace Beery",
+        "Bessie Love",
+        "Lloyd Hughes"
+      ],
+      "recognition": [
+        "A plateau cut off from the world",
+        "Clay dinosaurs fighting",
+        "A brontosaurus in London"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0016039.json"
+    },
+    {
+      "id": "the-stranger-1946",
+      "imdbId": "tt0038991",
+      "title": "The Stranger",
+      "year": 1946,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0038991/img",
+      "source": "https://en.wikipedia.org/wiki/The_Stranger_(1946_film)",
+      "description": "An investigator follows a war criminal to a quiet Connecticut town, where a popular teacher is about to marry a judge’s daughter. Orson Welles directs and plays the man with the clocks.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Stranger_(1946_film)",
+      "cast": [
+        "Orson Welles",
+        "Edward G. Robinson",
+        "Loretta Young"
+      ],
+      "recognition": [
+        "A church clock being mended",
+        "A remark at dinner",
+        "A sawn ladder"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0038991.json"
+    },
+    {
+      "id": "the-hitch-hiker-1953",
+      "imdbId": "tt0045877",
+      "title": "The Hitch-Hiker",
+      "year": 1953,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0045877/img",
+      "source": "https://en.wikipedia.org/wiki/The_Hitch-Hiker_(1953_film)",
+      "description": "Two friends on a fishing trip pick up a stranger who has already killed the last people to stop for him. Ida Lupino keeps the three of them in one car across the Mexican desert.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Hitch-Hiker_(1953_film)",
+      "cast": [
+        "Edmond O’Brien",
+        "Frank Lovejoy",
+        "William Talman"
+      ],
+      "recognition": [
+        "An eye that never closes",
+        "A gun from the back seat",
+        "Two men on a fishing trip"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0045877.json"
+    },
+    {
+      "id": "gullivers-travels-1939",
+      "imdbId": "tt0031397",
+      "title": "Gulliver’s Travels",
+      "year": 1939,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0031397/img",
+      "source": "https://en.wikipedia.org/wiki/Gulliver%27s_Travels_(1939_film)",
+      "description": "A shipwrecked sailor wakes up tied to a beach by people the size of his thumb, whose king is starting a war over a wedding song. The Fleischer studio’s answer to Snow White, in full colour.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Gulliver%27s_Travels_(1939_film)",
+      "cast": [
+        "Lanny Ross",
+        "Jessica Dragonette",
+        "Pinto Colvig"
+      ],
+      "recognition": [
+        "A giant tied to the sand",
+        "Two songs, one wedding",
+        "Gabby the town crier"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0031397.json"
+    },
+    {
+      "id": "the-mark-of-zorro-1920",
+      "imdbId": "tt0011439",
+      "title": "The Mark of Zorro",
+      "year": 1920,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0011439/img",
+      "source": "https://en.wikipedia.org/wiki/The_Mark_of_Zorro_(1920_film)",
+      "description": "By day Don Diego is too tired to finish a sentence. By night a masked rider carves a letter into corrupt soldiers all over Spanish California. Douglas Fairbanks does his own running and jumping.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Mark_of_Zorro_(1920_film)",
+      "cast": [
+        "Douglas Fairbanks",
+        "Marguerite De La Motte",
+        "Noah Beery"
+      ],
+      "recognition": [
+        "A letter cut with a sword",
+        "Handkerchief tricks",
+        "A chase across rooftops"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0011439.json"
+    },
+    {
+      "id": "sherlock-jr-1924",
+      "imdbId": "tt0015324",
+      "title": "Sherlock Jr.",
+      "year": 1924,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0015324/img",
+      "source": "https://en.wikipedia.org/wiki/Sherlock_Jr.",
+      "description": "A cinema projectionist who is studying to be a detective falls asleep and walks into the film he is showing. Buster Keaton packs it with stunts that still look impossible.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Sherlock_Jr.",
+      "cast": [
+        "Buster Keaton",
+        "Kathryn McGuire",
+        "Joe Keaton"
+      ],
+      "recognition": [
+        "Walking into the screen",
+        "A ride on the handlebars",
+        "The exploding billiard ball"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0015324.json"
+    },
+    {
+      "id": "battleship-potemkin-1925",
+      "imdbId": "tt0015648",
+      "title": "Battleship Potemkin",
+      "year": 1925,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0015648/img",
+      "source": "https://en.wikipedia.org/wiki/Battleship_Potemkin",
+      "description": "Sailors on a tsarist battleship refuse to eat rotten meat, and a mutiny spreads to the port of Odessa. Sergei Eisenstein’s editing is still taught in every film school.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Battleship_Potemkin",
+      "cast": [
+        "Aleksandr Antonov",
+        "Vladimir Barskiy",
+        "Grigoriy Aleksandrov"
+      ],
+      "recognition": [
+        "The steps at Odessa",
+        "A runaway pram",
+        "Maggots in the meat"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0015648.json"
+    },
+    {
+      "id": "fathers-little-dividend-1951",
+      "imdbId": "tt0043526",
+      "title": "Father’s Little Dividend",
+      "year": 1951,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0043526/img",
+      "source": "https://en.wikipedia.org/wiki/Father%27s_Little_Dividend",
+      "description": "Stanley Banks has only just paid for his daughter’s wedding when he learns that he is going to be a grandfather. Everybody is delighted except him. Vincente Minnelli’s follow-up to Father of the Bride.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Father%27s_Little_Dividend",
+      "cast": [
+        "Spencer Tracy",
+        "Joan Bennett",
+        "Elizabeth Taylor"
+      ],
+      "recognition": [
+        "A baby who cries at one man",
+        "Too many grandparents",
+        "A pram lost in the park"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0043526.json"
+    },
+    {
+      "id": "one-week-1920",
+      "imdbId": "tt0011541",
+      "title": "One Week",
+      "year": 1920,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0011541/img",
+      "source": "https://en.wikipedia.org/wiki/One_Week_(1920_film)",
+      "description": "Newlyweds are given a build-it-yourself house, and a rival renumbers the crates. Buster Keaton has seven days to live in the result.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/One_Week_(1920_film)",
+      "cast": [
+        "Buster Keaton",
+        "Sybil Seely",
+        "Joe Roberts"
+      ],
+      "recognition": [
+        "A house put together wrong",
+        "A storm that spins it",
+        "A railway crossing"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0011541.json"
+    },
+    {
+      "id": "nanook-of-the-north-1922",
+      "imdbId": "tt0013427",
+      "title": "Nanook of the North",
+      "year": 1922,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0013427/img",
+      "source": "https://en.wikipedia.org/wiki/Nanook_of_the_North",
+      "description": "Robert Flaherty films an Inuit family hunting, trading and building an igloo in northern Quebec. The first great documentary, though several scenes were staged for the camera.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Nanook_of_the_North",
+      "cast": [
+        "Allakariallak",
+        "Alice Nevalinga",
+        "Cunayou"
+      ],
+      "recognition": [
+        "An igloo with an ice window",
+        "A seal under the ice",
+        "A family climbing out of one kayak"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0013427.json"
+    },
+    {
+      "id": "sintel-2010",
+      "imdbId": "tt1727587",
+      "title": "Sintel",
+      "year": 2010,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt1727587/img",
+      "source": "https://en.wikipedia.org/wiki/Sintel",
+      "description": "A young woman crosses deserts and mountains to find the baby dragon she once nursed back to health. A short film made entirely with Blender, and free for anyone to use.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Sintel",
+      "cast": [
+        "Halina Reijn",
+        "Thom Hoffman"
+      ],
+      "recognition": [
+        "A wounded baby dragon",
+        "A hut in the snow",
+        "A scar that matches"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1727587.json"
+    },
+    {
+      "id": "big-buck-bunny-2008",
+      "imdbId": "tt1254207",
+      "title": "Big Buck Bunny",
+      "year": 2008,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt1254207/img",
+      "source": "https://en.wikipedia.org/wiki/Big_Buck_Bunny",
+      "description": "A very large and very gentle rabbit puts up with three bullying rodents until they go too far. A wordless short made with Blender, and free for anyone to use.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Big_Buck_Bunny",
+      "cast": [
+        "Bunny",
+        "Frank",
+        "Rinky",
+        "Gimera"
+      ],
+      "recognition": [
+        "Three rodents with acorns",
+        "A butterfly avenged",
+        "Traps in the forest"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt1254207.json"
+    },
+    {
+      "id": "elephants-dream-2006",
+      "imdbId": "tt0807840",
+      "title": "Elephants Dream",
+      "year": 2006,
+      "type": "movie",
+      "category": "symbols",
+      "poster": "https://images.metahub.space/poster/small/tt0807840/img",
+      "source": "https://en.wikipedia.org/wiki/Elephants_Dream",
+      "description": "Two men walk through a vast machine that may exist only because one of them says so. The first open film, made with Blender and released with all of its working files.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Elephants_Dream",
+      "cast": [
+        "Tygo Gernandt",
+        "Cas Jansen"
+      ],
+      "recognition": [
+        "A machine without an end",
+        "An old man with a cane",
+        "A typewriter floor"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0807840.json"
+    },
+    {
+      "id": "the-terror-1963",
+      "imdbId": "tt0057569",
+      "title": "The Terror",
+      "year": 1963,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0057569/img",
+      "source": "https://en.wikipedia.org/wiki/The_Terror_(1963_film)",
+      "description": "A lost French officer follows a woman along a stormy coast to the castle of a baron who says she died twenty years ago. Roger Corman shot it on borrowed sets with Boris Karloff and a young Jack Nicholson.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Terror_(1963_film)",
+      "cast": [
+        "Boris Karloff",
+        "Jack Nicholson",
+        "Sandra Knight"
+      ],
+      "recognition": [
+        "A woman in the surf",
+        "A baron who rarely goes out",
+        "A flooded crypt"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0057569.json"
+    },
+    {
+      "id": "detour-1945",
+      "imdbId": "tt0037638",
+      "title": "Detour",
+      "year": 1945,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0037638/img",
+      "source": "https://en.wikipedia.org/wiki/Detour_(1945_film)",
+      "description": "A pianist hitch-hikes from New York to his girl in Los Angeles, and the man who gives him a lift dies in the seat beside him. Edgar G. Ulmer makes a whole nightmare out of a few rooms and a car.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Detour_(1945_film)",
+      "cast": [
+        "Tom Neal",
+        "Ann Savage",
+        "Claudia Drake"
+      ],
+      "recognition": [
+        "A dead driver’s name",
+        "A telephone cord",
+        "A hitch-hiker who knows too much"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0037638.json"
     }
   ]
 };

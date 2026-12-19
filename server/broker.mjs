@@ -9,7 +9,7 @@ import {
   combineMovies,
   trackerOptions,
 } from './sources.mjs';
-import { autoDownloads, following, releaseWatched } from './auto-downloads.mjs';
+import { autoDownloads, clearWatched, following, releaseWatched } from './auto-downloads.mjs';
 import { preparationRecord } from './prepare-resume.mjs';
 import { Engine, SHORTLIST } from './engine.mjs';
 import {
@@ -1542,6 +1542,9 @@ export function broker(
             source,
             signal: s.signal,
             saved: Boolean(shared),
+            // Only the PC's own worker saves into the offline space.
+            offline: Boolean(shared && preparing && req.offline === true),
+            limitBytes: req.limitBytes,
           });
           s.identity = s.cache.identity;
           if (tryingPin && s.identity !== pin.identity) throw fault('CACHE');
@@ -1884,7 +1887,10 @@ export function broker(
       }
       if (path === 'offline-pulse' && !shared) {
         // The PC fills the offline list by itself, with or without an open tab.
-        if (shuttingDown || !offline?.wanted().length) return {};
+        if (shuttingDown) return {};
+        clearWatched(storage(), db, offline);
+        offline?.balance(storage());
+        if (!offline?.wanted().length) return {};
         return downloads().pulse({ request: 'offline-library', capabilities: OFFLINE }, signal);
       }
       if (path === 'offline' && !shared) {

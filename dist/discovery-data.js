@@ -1583,5 +1583,107 @@ window.GOSTER_DISCOVERY_DATA = {
     "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0052077.json",
     "backdrop": "https://images.metahub.space/background/medium/tt0052077/img",
     "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0052077.json"
+  },
+  "all-quiet-on-the-western-front-1930": {
+    "runtimeMinutes": 133,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0020629.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0020629/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0020629.json"
+  },
+  "a-star-is-born-1937": {
+    "runtimeMinutes": 111,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0029606.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0029606/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0029606.json"
+  },
+  "the-lost-world-1925": {
+    "runtimeMinutes": 104,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0016039.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0016039/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0016039.json"
+  },
+  "the-stranger-1946": {
+    "runtimeMinutes": 95,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0038991.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0038991/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0038991.json"
+  },
+  "the-hitch-hiker-1953": {
+    "runtimeMinutes": 71,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0045877.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0045877/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0045877.json"
+  },
+  "gullivers-travels-1939": {
+    "runtimeMinutes": 76,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0031397.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0031397/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0031397.json"
+  },
+  "the-mark-of-zorro-1920": {
+    "runtimeMinutes": 107,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0011439.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0011439/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0011439.json"
+  },
+  "sherlock-jr-1924": {
+    "runtimeMinutes": 45,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0015324.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0015324/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0015324.json"
+  },
+  "battleship-potemkin-1925": {
+    "runtimeMinutes": 75,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0015648.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0015648/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0015648.json"
+  },
+  "fathers-little-dividend-1951": {
+    "runtimeMinutes": 82,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0043526.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0043526/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0043526.json"
+  },
+  "one-week-1920": {
+    "runtimeMinutes": 25,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0011541.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0011541/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0011541.json"
+  },
+  "nanook-of-the-north-1922": {
+    "runtimeMinutes": 79,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0013427.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0013427/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0013427.json"
+  },
+  "sintel-2010": {
+    "runtimeMinutes": 14,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt1727587.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt1727587/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt1727587.json"
+  },
+  "big-buck-bunny-2008": {
+    "runtimeMinutes": 10,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt1254207.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt1254207/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt1254207.json"
+  },
+  "elephants-dream-2006": {
+    "runtimeMinutes": 11,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0807840.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0807840/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0807840.json"
+  },
+  "the-terror-1963": {
+    "runtimeMinutes": 79,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0057569.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0057569/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0057569.json"
+  },
+  "detour-1945": {
+    "runtimeMinutes": 68,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0037638.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0037638/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0037638.json"
   }
 };
