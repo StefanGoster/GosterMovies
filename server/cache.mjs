@@ -190,6 +190,8 @@ export class MediaCache {
     this.records = new Map();
     this.leases = new Set();
     this.warning = '';
+    // Titles on the offline list are only cleared by taking them off it.
+    this.keeps = () => false;
     this.active = true;
     try {
       this.claim();
@@ -358,7 +360,7 @@ export class MediaCache {
     return true;
   }
   evict(r) {
-    if (r.pins || r.writing.size) return false;
+    if (r.pins || r.writing.size || this.keeps(r.meta)) return false;
     for (const n of r.chunks.keys()) this.drop(r, n);
     if (r.bytes || !remove(this.path(r.meta.identity + '.json'))) {
       this.warning = 'An unavailable cache file remains reserved.';
@@ -382,7 +384,7 @@ export class MediaCache {
     const need = () => this.used + this.reserved + bytes > this.quota;
     if (evict && need()) {
       const victims = [...this.records.values()]
-        .filter((r) => !r.pins && !r.writing.size)
+        .filter((r) => !r.pins && !r.writing.size && !this.keeps(r.meta))
         .sort(
           (a, b) => Number(b.meta.finished) - Number(a.meta.finished) || a.meta.updatedAt - b.meta.updatedAt,
         );

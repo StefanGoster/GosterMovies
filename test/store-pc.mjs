@@ -23,8 +23,8 @@ async function open(options = {}, graphics = true) {
   await hear(page);
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
-    const library = graphics && url.origin === 'https://cdn.jsdelivr.net' && url.pathname.startsWith('/npm/three@');
-    if (library || (url.origin === host.origin && !url.pathname.startsWith('/artwork/'))) return route.continue();
+    const own = url.origin === host.origin && !url.pathname.startsWith('/artwork/') && (graphics || !url.pathname.startsWith('/vendor/three'));
+    if (own) return route.continue();
     return route.abort();
   });
   await page.goto(host.origin, { waitUntil: 'domcontentloaded' });
@@ -435,6 +435,57 @@ async function talking() {
   console.log('Talking: keys, simulated controller and touch passed');
 }
 
+// The news on a hanging set, the offer, the walk to the car and the drive.
+async function story() {
+  const page = await open();
+  await enter(page);
+  const spot = await page.waitForFunction(() => gmStoreWalk.setOnScreen).then((handle) => handle.jsonValue());
+  await page.mouse.move(...spot);
+  await page.waitForFunction(() => document.querySelector('.store-scene-hover').textContent === 'Turn up the news');
+  await page.mouse.click(...spot);
+  await page.waitForSelector('#storeNews[open]');
+  assert.match(await page.locator('#storeNews').innerText(), /Not a real alert/);
+  await page.getByRole('button', { name: 'Turn it off' }).click();
+  await page.waitForFunction(() => !document.querySelector('#storeNews'));
+  assert.equal(await page.evaluate(() => gmStoreWalk.story), 'calm', 'turning it off early starts nothing');
+  await page.mouse.click(...spot);
+  for (let i = 0; i < 8; i++) await page.locator('.news-next').click();
+  await page.waitForFunction(() => gmStoreWalk.story === 'warned' && gmStoreWalk.hero.open);
+  const answer = async (name) => {
+    const choice = page.locator('.store-talk-choice', { hasText: name });
+    // E finishes the line, then the number picks the answer.
+    await page.waitForFunction(() => document.querySelector('.store-talk:not([hidden])'));
+    if (!(await choice.count())) await page.keyboard.press('KeyE');
+    await choice.waitFor();
+    await page.keyboard.press('Digit1');
+  };
+  await answer('Let’s go');
+  await answer('Right behind you');
+  await page.waitForFunction(() => gmStoreWalk.story === 'leaving');
+  assert.equal(await page.evaluate(() => scrollY), 0, 'the store stays in place');
+  await page.waitForTimeout(700);
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => gmStoreWalk.thing === 'car');
+  await page.keyboard.up('KeyW');
+  assert.ok((await page.evaluate(() => gmStoreWalk.at))[1] > 8.4, 'the doors let you out');
+  await page.keyboard.press('KeyE');
+  await page.waitForSelector('#cabinGame[open] [data-thing]');
+  for (const button of (await page.locator('[data-thing]').all()).slice(0, 8)) await button.click();
+  await page.getByRole('button', { name: 'Close the trunk' }).click();
+  await page.waitForSelector('#cabinGame[data-driving]');
+  await page.waitForFunction(() => GosterCabin.now.drive.speed > 8);
+  const x = await page.evaluate(() => GosterCabin.now.drive.x);
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForFunction((from) => GosterCabin.now.drive.x < from - 1, x);
+  await page.keyboard.up('ArrowLeft');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Leave the cabin' }).click();
+  await page.waitForFunction(() => !document.querySelector('#cabinGame') && document.body.classList.contains('offline-view'));
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  console.log('The news, the offer, the walk out and the drive passed');
+}
+
 async function plain() {
   const page = await open({}, false);
   await page.locator('[data-shelf=store]').first().evaluate((el) => el.click());
@@ -470,7 +521,7 @@ try {
   host = await startHost({ directory, port: 0, config: { sources: [] }, testing: { catalogSearch: async () => ({}) } });
   browser = await chromium.launch({ channel: 'chrome', headless: true, args: gpu });
   const only = process.argv[2];
-  for (const check of [desktop, sections, sounds, controller, talking, phone, plain, calm]) if (!only || check.name === only) await check();
+  for (const check of [desktop, sections, sounds, controller, talking, story, phone, plain, calm]) if (!only || check.name === only) await check();
 } finally {
   await browser?.close();
   await host?.close();

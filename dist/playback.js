@@ -1698,6 +1698,7 @@
       request.season = custom ? +season.value : (saved?.season ?? 1);
       request.episode = custom ? +episode.value : saved?.episode || 1;
     }
+    if (window.GosterOffline?.blocks(request)) return;
     $('playerTitle').textContent = movie.title;
     if (prepare) {
       Object.assign(request, {

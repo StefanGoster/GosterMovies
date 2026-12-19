@@ -176,6 +176,8 @@ function seeded(count) {
   if (count === 0) return -14;
   return Math.min(30, Math.log2(count + 1) * 3) - (count < 5 ? 12 : 0);
 }
+// Formats that the PC browser and current phones play at 1080p.
+const OFFLINE = { h264: true, vp9: true, hdr: false, hdrDisplay: false, uhd: false, mbps: null };
 export function prioritize(rows, req, health, resume, partial, limit, skipped = new Set()) {
   const caps = req.capabilities || {};
   const preferred = req.quality === 'auto' ? (caps.uhd ? '4k' : '1080p') : req.quality;
@@ -185,7 +187,9 @@ export function prioritize(rows, req, health, resume, partial, limit, skipped = 
       ? c.key === req.key
       : (!c.manual || resume?.key === c.key) &&
         !exclude.has(c.key) &&
-        (!c.quality || req.quality === 'auto' || c.quality === req.quality),
+        (!c.quality || req.quality === 'auto' || c.quality === req.quality) &&
+        // The offline list keeps each film within its share of the disk.
+        !(req.limitBytes > 0 && c.sizeHint > req.limitBytes),
   );
   const history = new Map(eligible.map((c) => [c, health.lookup(c, caps)]));
   const options = eligible.filter((c) => {
@@ -307,6 +311,7 @@ export function broker(
     resumeDelayMs,
     catalogSearch,
     shared,
+    offline,
     EngineClass = Engine,
   } = {},
 ) {
@@ -395,6 +400,7 @@ export function broker(
       if (!cache) {
         cache = new MediaCache(cacheDirectory, cacheOptions);
         if (protectData) cache.protectPrivate(privateStorage(directory));
+        if (offline) cache.keeps = offline.keeps;
       }
       return cache;
     });
@@ -462,6 +468,7 @@ export function broker(
   function downloads() {
     if (shared) throw Error('Nested sync worker');
     return (sync ??= autoDownloads({
+      offline,
       storage,
       db,
       guide: catalogSearch,
@@ -1875,6 +1882,19 @@ export function broker(
         if (active?.nextRequest && !active.preparing) return prefetchNext(active);
         return downloads().pulse(body, signal);
       }
+      if (path === 'offline-pulse' && !shared) {
+        // The PC fills the offline list by itself, with or without an open tab.
+        if (shuttingDown || !offline?.wanted().length) return {};
+        return downloads().pulse({ request: 'offline-library', capabilities: OFFLINE }, signal);
+      }
+      if (path === 'offline' && !shared) {
+        if (!offline) return { unavailable: true };
+        if (['pause', 'remove'].includes(body?.action) && sync?.busy) await sync.stop('offline-library');
+        const job = sync?.info().preparation;
+        // Adding the title on screen ends its quick check, so saving can start.
+        if (body?.action === 'add' && job?.warm && progressKey(job) === progressKey(body)) await sync.stop();
+        return offline.command(body, { storage: storage(), job });
+      }
       if (path === 'cancel') {
         if (typeof body.request === 'string' && sync) await sync.stop(body.request);
         if (body.request && opening?.joining?.request === body.request) opening.joining.cancel();
@@ -1908,6 +1928,7 @@ export function broker(
           return cacheView();
         }
         if ((body?.action === 'cancel' && sync?.busy) || body?.action === 'clear') {
+          if (sync?.info().preparation?.offline) await offline?.command({ action: 'pause' }, { storage: storage() });
           if (active) active.prefetch = false;
           if (storage().downloadMode === 'saved') storage().downloads('prepare');
           await sync?.stop();

@@ -429,3 +429,7 @@ body.tv-mode .is-walking .store-scene-hover.is-person { top: 70%; }
   .store-scene-stage { min-height: 22rem; }
 }
 @media (prefers-reduced-motion: reduce) { .store-walk-hint { animation: none; } }
+
+.store-fade{position:absolute;inset:0;z-index:30;background:#000;opacity:0;pointer-events:none;transition:opacity .42s}
+.store-fade.is-dark{opacity:1}
+@media(prefers-reduced-motion:reduce){.store-fade{transition:none}}

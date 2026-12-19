@@ -58,7 +58,7 @@ export function releaseWatched(storage, db, media) {
 
 // A local tab owns idle watchlist work. An active playback session can
 // lease this same worker for one verified successor, never the watchlist.
-export function autoDownloads({ storage, db, guide, worker, foreground, nextEpisode }) {
+export function autoDownloads({ offline, storage, db, guide, worker, foreground, nextEpisode }) {
   const retry = new Map();
   // Title-page checks that found no source, by title and until when.
   const verdicts = new Map();
@@ -82,7 +82,14 @@ export function autoDownloads({ storage, db, guide, worker, foreground, nextEpis
     target,
     state = '';
   function enabled(session) {
-    return storage().downloadMode === 'saved' || session?.prefetch === true;
+    return storage().downloadMode === 'saved' || session?.prefetch === true || (!session && missing().length > 0);
+  }
+  // Titles from the offline list without a complete copy yet.
+  function missing() {
+    return (offline?.wanted() ?? []).filter((title) => {
+      const media = mediaFor(title.id, title);
+      return media && !storage().candidates(media).length;
+    });
   }
   function settle() {
     if (!target?.warm || task) return;
@@ -100,7 +107,8 @@ export function autoDownloads({ storage, db, guide, worker, foreground, nextEpis
         ? {
             ...target,
             saved: enabled(),
-            message: target.warm
+            offline: target.offline === true,
+            message: target.offline ? (current ? 'Saving for offline' : 'Finding a source…') : target.warm
               ? current ? 'Ready to start' : 'Checking sources…'
               : current ? (foreground().watching ? 'Next episode' : 'Saved for Later') : 'Finding a source…',
             quality: current?.quality,
@@ -169,6 +177,13 @@ export function autoDownloads({ storage, db, guide, worker, foreground, nextEpis
       }
     }
     if (watching) return queue;
+    // The offline list goes before Saved for Later, oldest wish first.
+    for (const title of missing()) {
+      if ((retry.get(progressKey(title)) || 0) > Date.now()) continue;
+      const { id, season, episode, limitBytes } = title;
+      return [{ id, season, episode, limitBytes, quality: '1080p', picture: 'sdr', offline: true }];
+    }
+    if (storage().downloadMode !== 'saved') return [];
     const saved = Object.entries(entries)
       .filter(([, entry]) => entry.value.watchlist)
       .sort((a, b) => b[1].revision - a[1].revision);
@@ -221,7 +236,7 @@ export function autoDownloads({ storage, db, guide, worker, foreground, nextEpis
       return;
     }
     target = selected;
-    state = selected.episode ? 'Syncing an episode.' : 'Syncing Saved for Later.';
+    state = selected.offline ? 'Saving a title for offline.' : selected.episode ? 'Syncing an episode.' : 'Syncing Saved for Later.';
     try {
       await worker.api('prepare', {
         ...selected, quality: 'auto', ...session?.filters, capabilities, request,
@@ -240,6 +255,8 @@ export function autoDownloads({ storage, db, guide, worker, foreground, nextEpis
     settle();
     if (typeof request !== 'string' || !/^[a-z0-9-]{12,80}$/i.test(request)) return {};
     const key = progressKey(selected);
+    // A title waiting on the offline list is fetched whole, not just opened.
+    if (missing().some((title) => progressKey(title) === key && (retry.get(key) || 0) <= Date.now())) return { busy: true };
     if (task || worker.busy) {
       if (target?.warm) {
         if (owner !== request || progressKey(target) !== key) return { busy: true };

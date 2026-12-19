@@ -64,7 +64,7 @@
     };
   }
 
-  function build({ THREE, scene, own, box, sheet, texture, basic, plaque, material, mats, dice }) {
+  function build({ THREE, scene, own, box, sheet, texture, pictured, basic, plaque, material, mats, dice }) {
     const random = dice(88), { steel, black, blue, navy, yellow, red, cream, white, rack, pale, shadowMaterial } = mats;
     const lit = (map, strength = 1.1) => own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#ffffff').multiplyScalar(strength) }));
     const turnX = (mesh, angle) => { mesh.rotation.order = 'YXZ'; mesh.rotation.x = angle; return mesh; };
@@ -74,7 +74,7 @@
     sheet(cx + 0.2, 0.008, cz, 1.3, 1.1, shadowMaterial, 0, -Math.PI / 2);
     box(cx, 1.02, cz, 0.66, 1.94, 0.72, white, 0, true);
     box(cx, 0.05, cz, 0.62, 0.1, 0.68, black);
-    sheet(cx + 0.334, 0.98, cz, 0.6, 1.5, lit(texture(512, 1280, cooler(random)), 1.06), Math.PI / 2);
+    sheet(cx + 0.334, 0.98, cz, 0.6, 1.5, lit(pictured('cooler', 512, 1280, cooler(random)), window.GosterStoreModels?.picture('cooler') ? 0.94 : 1.06), Math.PI / 2);
     for (const dz of [-0.32, 0.32]) box(cx + 0.35, 0.98, cz + dz, 0.035, 1.56, 0.045, steel);
     for (const y of [0.2, 1.76]) box(cx + 0.35, y, cz, 0.035, 0.045, 0.685, steel);
     box(cx + 0.385, 1.0, cz + 0.28, 0.03, 0.42, 0.026, black);
@@ -87,7 +87,7 @@
     // Arcade cabinet by the front window, playing to nobody.
     const ax = 3.62, az = 7.9, profile = new THREE.Shape();
     [[0, 0], [0.72, 0], [0.72, 0.82], [0.84, 0.93], [0.83, 0.97], [0.58, 1.07], [0.47, 1.5], [0.66, 1.66], [0.66, 1.9], [0, 1.9]].forEach(([d, y], i) => profile[i ? 'lineTo' : 'moveTo'](d, y));
-    const art = texture(256, 512, (ctx, w, h) => {
+    const art = pictured('galaga-side', 256, 512, (ctx, w, h) => {
       ctx.fillStyle = '#16182e'; ctx.fillRect(0, 0, w, h);
       ['#e2452f', '#f0a42a', '#f2d74a', '#39a6a0'].forEach((color, i) => { ctx.strokeStyle = color; ctx.lineWidth = 17; ctx.beginPath(); ctx.moveTo(-20, h * 0.62 + i * 25); ctx.bezierCurveTo(w * 0.5, h * 0.6 + i * 25, w * 0.35, h * 0.2 + i * 25, w + 20, h * 0.08 + i * 25); ctx.stroke(); });
       ctx.save(); ctx.translate(w * 0.42, h * 0.8); ctx.rotate(-0.12); centred(ctx, 'GALAGA', 0, 0, 'italic 900 54px Arial', '#f7eed2', 190); centred(ctx, 'MIDWAY', 0, 46, '900 26px Arial', '#f0a42a'); ctx.restore();
@@ -103,7 +103,7 @@
     scene.add(shellMesh);
     sheet(ax, 0.008, az - 0.4, 1.1, 1.3, shadowMaterial, 0, -Math.PI / 2);
     turnX(sheet(ax, 1.287, az - 0.534, 0.5, 0.4, lit(texture(448, 384, game(random)), 1.25), Math.PI), -0.25);
-    sheet(ax, 1.78, az - 0.664, 0.56, 0.19, lit(texture(512, 176, (ctx, w, h) => {
+    sheet(ax, 1.78, az - 0.664, 0.56, 0.19, lit(pictured('galaga-top', 512, 176, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2a1c5e'); g.addColorStop(1, '#c23a2c'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
       ctx.lineWidth = 12; ctx.strokeStyle = '#1b1030'; ctx.font = 'italic 900 88px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.strokeText('GALAGA', w / 2, h * 0.54, w * 0.92);
       centred(ctx, 'GALAGA', w / 2, h * 0.54, 'italic 900 88px Arial', '#ffd94a', w * 0.92);
@@ -130,6 +130,7 @@
     }
     for (let i = 0; i < 5; i++) box(tx - 0.2 + (i % 2) * 0.02, 0.97 + i * 0.033, tz, 0.2, 0.03, 0.115, spines[(i * 3) % 8], random() * 0.5);
     box(tx, 0.945, tz, 0.84, 0.022, 0.4, rack);
+    box(tx, 0.44, tz + 0.203, 0.44, 0.12, 0.014, navy);
     plaque('RETURNS', tx, 0.44, tz + 0.213, 0.42, 0.1, 0, true);
 
     // Desk phone, counter mat, pens and a membership card holder.
@@ -139,6 +140,19 @@
     box(4.1, top + 0.045, 4.62, 0.07, 0.09, 0.07, navy, 0.2);
     for (let i = 0; i < 5; i++) box(4.085 + (i % 3) * 0.016, top + 0.12, 4.61 + (i % 2) * 0.018, 0.007, 0.09, 0.007, [red, blue, black, yellow, blue][i], i);
     box(4.95, top + 0.004, 4.6, 0.46, 0.006, 0.24, black);
+
+    // Blank tapes, film and popcorn for the way home, in a stepped wire stand.
+    const stock = [['tdk', 'TDK', '#e8e6de', '#c22a2a'], ['maxell', 'maxell', '#15161a', '#d8b04a'], ['film', 'Kodak', '#f2b61c', '#c8201c'], ['popcorn', 'POPCORN', '#c8242a', '#fff3cf']].map(([photo, name, back, ink]) =>
+      basic(pictured('box-' + photo, 128, 160, (ctx, w, h) => { ctx.fillStyle = back; ctx.fillRect(0, 0, w, h); centred(ctx, name, w / 2, h * 0.36, '900 34px Arial', ink, w * 0.86); centred(ctx, photo === 'popcorn' ? 'BUTTER' : photo === 'film' ? 'GOLD 200' : 'T-120', w / 2, h * 0.68, '700 22px Arial', ink); })));
+    for (let step = 0; step < 2; step++) {
+      const y = top + step * 0.13, z = 4.76 - step * 0.1;
+      box(5.72, y + 0.006, z, 0.66, 0.012, 0.1, steel); box(5.72, y + 0.03, z + 0.052, 0.66, 0.008, 0.006, steel);
+      for (let i = 0; i < 6; i++) {
+        const kind = step ? (i < 3 ? 0 : 1) : (i < 3 ? 2 : 3), x = 5.72 - 0.27 + i * 0.108;
+        box(x, y + 0.077, z, 0.098, 0.13, 0.07, [cream, black, yellow, red][kind]);
+        sheet(x, y + 0.077, z + 0.0362, 0.098, 0.13, stock[kind]);
+      }
+    }
 
     // Cards along the shelf edges, printed in one sheet of four.
     const cards = texture(512, 160, (ctx, w, h) => {
@@ -175,10 +189,12 @@
       ctx.translate(w / 2, h / 2); ctx.rotate(-0.1); centred(ctx, line, 0, -18, 'italic 900 62px Arial', ink, 220); centred(ctx, sub, 0, 46, '900 34px Arial', ink, 200);
     });
     const stars = [star('2 FOR 1', 'TUESDAYS', '#ffd23e', '#b3231c'), star('FREE', 'MEMBERSHIP', '#d8352b', '#fff6d8'), star('5 DAY', 'RENTALS', '#f7f2e2', '#16407f')]
-      .map((map) => own(new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.8, side: THREE.DoubleSide })));
+      .map((map) => own(new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.8, })));
     [[-3.55, 1.2, 0], [3.55, 1.2, 1], [-1.9, 5.8, 1], [-6.3, -0.4, 1], [6.3, -0.4, 0], [1.9, 5.8, 2]].forEach(([x, z, kind], i) => {
       box(x, 3.08, z, 0.004, 0.48, 0.004, steel);
-      sheet(x, 2.62, z, 0.46, 0.46, stars[kind], [0.3, -0.35, 0.2, 1.2, -1.25, 0.4][i]).castShadow = false;
+      // Two printed sheets back to back, so both sides read.
+      const turn = [0.3, -0.35, 0.2, 1.2, -1.25, 0.4][i];
+      for (const back of [0, Math.PI]) sheet(x + Math.sin(turn + back) * 0.003, 2.62, z + Math.cos(turn + back) * 0.003, 0.46, 0.46, stars[kind], turn + back).castShadow = false;
     });
 
     // Paper taped to the inside of the front glass.

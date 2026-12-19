@@ -385,6 +385,8 @@ function candidate(media, stream, config, addon, index) {
   // delivery before playing, including for 4K/remux and English claims.
   const hintCount = /(?:👤|👥|seeders?:?)\s*(\d{1,8})/i.exec(text);
   const seedHint = hintCount ? Number(hintCount[1]) : null;
+  const sized = /(?:💾|size:?)\s*(\d{1,4}(?:[.,]\d{1,3})?)\s*(GB|MB|GiB|MiB)/i.exec(text);
+  const sizeHint = sized ? Number(sized[1].replace(',', '.')) * (/^g/i.test(sized[2]) ? 1024 ** 3 : 1024 ** 2) : null;
   const codecHint = /\b(hevc|h ?265|x265)\b/.test(tags) ? 'hevc' : /\bav1\b/.test(tags) ? 'av1' : null;
   const dvHint = /\b(dolby vision|dovi|dv)\b/.test(tags);
   const hdrHint = dvHint || /\b(hdr|hdr10|hlg)\b/.test(tags);
@@ -415,6 +417,7 @@ function candidate(media, stream, config, addon, index) {
     multi,
     disc,
     seedHint,
+    sizeHint,
     codecHint,
     hdrHint,
     dvHint,
@@ -576,10 +579,19 @@ export async function freeOptions(media, signal) {
   return { options: [...accepted.values()] };
 }
 
-// Hand-verified, openly available feature/short films with seekable 1080p
+// Hand-verified public-domain and freely licensed films with seekable 1080p
 // renditions. These exact mappings do not permit arbitrary remote file URLs.
 const commons = {
   tt0063350: ['Night of the Living Dead', 1968, '2/24/Night_of_the_Living_Dead_%281968%29.webm'],
+  tt0058700: ['The Last Man on Earth', 1964, '9/9d/The_Last_Man_on_Earth_%281964%29_by_Ubaldo_Ragona_and_Sidney_Salkow.webm'],
+  tt0055830: ['Carnival of Souls', 1962, '6/69/Carnival_of_Souls_%281962%29_by_Herk_Harvey.webm'],
+  tt0056923: ['Charade', 1963, 'e/ef/Charade_%28Stanley_Donen%2C_1963%29.webm'],
+  tt0047878: ['The Big Combo', 1955, 'e/e0/The_Big_Combo_1955.webm'],
+  tt0054033: ['The Little Shop of Horrors', 1960, '9/95/The_Little_Shop_of_Horrors_%281960%29_%28Blu-Ray_Edition%29.webm'],
+  tt0013442: ['Nosferatu', 1922, '7/78/Nosferatu_%281922%29.webm'],
+  tt0010323: ['The Cabinet of Dr. Caligari', 1920, 'b/ba/Das_Cabinet_des_Dr._Caligari.webm'],
+  tt0019421: ['Steamboat Bill, Jr.', 1928, '9/92/Steamboat_Bill_Jr._%281928%29_by_Charles_Riesner.webm'],
+  tt0052077: ['Plan 9 from Outer Space', 1959, 'e/e8/Plan_9_from_Outer_Space_%281959_film%29.webm'],
   tt0807840: ['Elephants Dream', 2006, 'a/a2/Elephants_Dream_%282006%29.webm'],
   tt1254207: ['Big Buck Bunny', 2008, 'c/c0/Big_Buck_Bunny_4K.webm'],
 };

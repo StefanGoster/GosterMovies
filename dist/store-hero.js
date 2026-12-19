@@ -55,11 +55,22 @@
     mood: { say: [['Alright. What kind of night is it?', 'think'], ['Give me a mood. I’ll do the rest.', 'open']], moods: true },
     night: {
       say: [['Slow. Rain keeps them home, then they all come in at nine wanting the same tape.', 'shrug'], ['Somebody returned an empty case. Third one this week. I know who it is.', 'think'], ['Some kid beat my score on the Galaga. I’m being very mature about it.', 'point']],
-      ask: [['Who returns an empty case?', 'empty'], ['Got any candy?', 'candy'], ['What’s out there?', 'lot'], ['Pick me something good', 'mood']],
+      ask: [['Who returns an empty case?', 'empty'], ['Anything on the news?', 'tv'], ['Got any candy?', 'candy'], ['What’s out there?', 'lot']],
     },
     empty: { say: [['Same guy. Every time. I put a note in it last week. He rented the note.', 'shrug']], next: 'again' },
     candy: { say: [['Skittles, Twizzlers, Junior Mints, M&M’s. All on the rack there. Coke’s in the cooler.', 'point'], ['Junior Mints go with everything. That’s not an opinion.', 'nod']], next: 'again' },
     lot: { say: [['Pizza Hut’s open late, Tower has the new CDs, and there’s an espresso hut if you’re driving home.', 'point'], ['Mountain’s behind those clouds. Comes out about twice a year.', 'think']], next: 'again' },
+    // The bulletin, the offer and the car. 'news', 'out' and 'drive' are acts of the room.
+    tv: { say: [['It’s been on all night with the sound down. Turn it up if you want.', 'point']], ask: [['Turn it up', 'news'], ['Pick me something good', 'mood'], ['I’m good. Thanks', 'bye']] },
+    warned: {
+      say: [['So that’s why the card machine died. Okay. I’ve got a cabin up past Alder Pass. Stove, radio, water. You want in?', 'think']],
+      ask: [['Let’s go', 'leave'], ['What about the store?', 'lockup'], ['Is it that bad?', 'bad'], ['Not tonight', 'stay']],
+    },
+    lockup: { say: [['The tapes can look after themselves. I already flipped the sign.', 'shrug']], ask: [['Let’s go', 'leave'], ['Is it that bad?', 'bad'], ['Not tonight', 'stay']] },
+    bad: { say: [['Probably three quiet days. I’d rather be warm and bored than clever and cold.', 'open']], ask: [['Let’s go', 'leave'], ['What about the store?', 'lockup'], ['Not tonight', 'stay']] },
+    leave: { say: [['Good. Red Porsche, right out front. Walk, don’t run. It’s wet.', 'point']], ask: [['Right behind you', 'out'], ['Skip to the drive', 'drive']] },
+    ready: { say: [['Get in. I brought snacks. Mostly snacks.', 'wave'], ['You’re getting rained on. Get in.', 'open']], ask: [['Get in', 'drive'], ['One second', 'stay']] },
+    stay: { say: [['Suit yourself. The offer stands.', 'nod']], close: true },
     place: {
       say: [['Same carpet since ninety-one. Eight aisles of it, A to Z. New stuff on the back wall, staff picks on the ends.', 'point'], ['People come in for one film and leave with three. That’s the whole business.', 'open']],
       ask: [['Where do I find horror?', 'where'], ['Is that Galaga any good?', 'arcade'], ['What’s on your hoodie?', 'hoodie'], ['Pick me something good', 'mood']],

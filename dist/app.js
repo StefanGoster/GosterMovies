@@ -34,6 +34,7 @@
     store: ['FRIDAY NIGHT, FOREVER', 'GOSTBUSTERS.', 'A video store caught somewhere around the year 2000.'],
     ru: ['RU', 'Russian cinema', 'Movies, series and documentaries.'],
     vibe: ['VIBE', 'What’s your mood?', 'Choose a cloud to find your next movie.'],
+    offline: ['OFFLINE', 'Offline', 'Saved films, the survival guide and the cabin.'],
     new: ['MORE OF YOUR KIND OF MYSTERY', 'New discoveries.', 'More mysteries, clever investigations, and adventures selected around your favourites, now including TV shows.']
   };
   const shelfHints = {
@@ -73,7 +74,7 @@
   let inspoDraftId = null;
   let inspoDraftDirty = false;
   let videoStore = null;
-  let vibe = null, ru = null;
+  let vibe = null, ru = null, offline = null, offlineTab = null, offlineTopic = null;
   const registeredRU = new Set();
   let catalogSearch = null;
   let pendingCatalog = [];
@@ -118,7 +119,8 @@
   }
 
   function posterURL(movie) {
-    return window.GosterArtwork?.poster?.(movie) || movie.poster || '';
+    const url = window.GosterArtwork?.poster?.(movie) || movie.poster || '';
+    return (window.GosterOffline?.active() && window.GosterOffline.local(url)) || url;
   }
 
   function primewireURL(movie) {
@@ -136,7 +138,7 @@
       const image = el('img', 'poster-image');
       image.src = cover;
       const responsive = window.GosterArtwork?.srcset?.(movie);
-      if (responsive) { image.srcset = responsive; image.sizes = eager ? '(min-width: 1100px) 40vw, 80vw' : '(min-width: 1100px) 25vw, 50vw'; }
+      if (responsive && !cover.startsWith('/covers/')) { image.srcset = responsive; image.sizes = eager ? '(min-width: 1100px) 40vw, 80vw' : '(min-width: 1100px) 25vw, 50vw'; }
       image.alt = movie.title + ' (' + movie.year + ') poster';
       image.width = 400;
       image.height = 600;
@@ -904,11 +906,15 @@
     const inStore = view.shelf === 'store';
     const inVibe = view.shelf === 'vibe';
     const inRU = view.shelf === 'ru';
+    const inOffline = view.shelf === 'offline';
     const searching = catalogSearch?.update(view);
     $('homeScreen').hidden = !home;
-    $('libraryScreen').hidden = home || inStore || inVibe || inRU;
+    $('libraryScreen').hidden = home || inStore || inVibe || inRU || inOffline;
     $('ruScreen').hidden = !inRU;
     document.body.classList.toggle('ru-view', inRU);
+    $('offlineScreen').hidden = !inOffline;
+    document.body.classList.toggle('offline-view', inOffline);
+    if (!inOffline) offline?.hide();
     $('vibeScreen').hidden = !inVibe;
     if ($('videoStoreScreen')) $('videoStoreScreen').hidden = !inStore;
     document.body.classList.toggle('home-view', home);
@@ -936,6 +942,19 @@
       ru.show();
       if (activeFilm && $('filmDialog').open) updateFilmState();
       if (announce) $('resultAnnouncement').textContent = 'RU. Russian movies, series and documentaries.';
+      return;
+    }
+    if (inOffline) {
+      offline ??= window.GosterOffline.mount($('offlineScreen'), {
+        find: (id) => byId.get(id) || ru?.find(id),
+        poster: posterURL,
+        open: openFilm,
+        browse: () => $('shelfNav').querySelector('[data-shelf=all]').click(),
+      });
+      offline.show(offlineTab, offlineTopic);
+      offlineTab = offlineTopic = null;
+      if (activeFilm && $('filmDialog').open) updateFilmState();
+      if (announce) $('resultAnnouncement').textContent = 'Offline. Saved films, the survival guide and the cabin.';
       return;
     }
     if (inStore) { renderVideoStore(); return; }
@@ -1153,6 +1172,7 @@
     $('detailPCLaunch').hidden = Boolean(playback);
     $('detailPCLink').href = 'http://127.0.0.1:8080/' + (movie.custom ? '' : '#title=' + encodeURIComponent(movie.id));
     playback?.details(movie);
+    if (playback) window.GosterOffline?.detail(movie);
     safeLink($('filmSource'), movie.descriptionSource || movie.source);
     safeLink($('posterSource'), window.GosterArtwork?.source?.(movie) || movie.posterSource || movie.source);
     let runtimeSource = $('runtimeSource');
@@ -1499,7 +1519,7 @@
     });
     $('filmSearch').addEventListener('input', event => {
       view.query = event.target.value;
-      if (['home', 'store', 'vibe', 'ru'].includes(view.shelf) && view.query.trim()) view.shelf = 'all';
+      if (['home', 'store', 'vibe', 'ru', 'offline'].includes(view.shelf) && view.query.trim()) view.shelf = 'all';
       render({ announce: true });
     });
     $('filmSearch').addEventListener('keydown', event => {
@@ -1608,7 +1628,10 @@
       adopt(store.externalChange(event.key, event.newValue));
       render({ retainFocus: true, announce: true });
     });
-    window.GosterMoviesNavigation = { goHome, isHome: () => view.shelf === 'home' };
+    window.GosterMoviesNavigation = {
+      goHome, isHome: () => view.shelf === 'home',
+      offline(tab, topic) { offlineTab = tab; offlineTopic = topic; $('shelfNav').querySelector('[data-shelf=offline]').click(); },
+    };
     setInterval(() => {
       if (document.hidden) return;
       for (const line of document.querySelectorAll('[data-runtime-movie]')) {
@@ -1626,6 +1649,7 @@
       linkedTitle = new URLSearchParams(window.location.hash.slice(1)).get('title');
       openLinkedTitle();
     });
+    if (playback) window.GosterOffline?.init();
     playback?.init(() => {
       homeRenderKey = '';
       if (view.shelf === 'home') renderHome();

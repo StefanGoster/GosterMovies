@@ -396,8 +396,8 @@
     for (const [x, z] of [[-6, 4], [6, 4], [12, -5]]) piece(x, 9, z, 1.6, 0.2, 0.7, '#ffd8a0', 30);
   }
 
-  function build({ THREE, scene, own, box, sheet, texture, shadowMaterial, light }) {
-    const random = dice(1999), clock = { value: 0 }, shiny = [];
+  function build({ THREE, scene, own, box, sheet, texture, pictured, shadowMaterial, light }) {
+    const random = dice(1999), clock = { value: 0 }, shiny = [], models = window.GosterStoreModels;
     scene.fog = new THREE.FogExp2(FOG, 0.0125);
     const mirrored = !light;
 
@@ -407,15 +407,40 @@
       color: new THREE.Color(color).multiply(tint), roughness, envMapIntensity: 0.16, ...extras,
     }));
     const tiled = (w, h, draw) => { const map = texture(w, h, draw); map.wrapS = map.wrapT = THREE.RepeatWrapping; return map; };
+    const repeated = (map) => { map.wrapS = map.wrapT = THREE.RepeatWrapping; return map; };
     const lit = (color, strength) => own(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) }));
     const shown = (map, strength = 1, extras = {}) => own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#ffffff').multiplyScalar(strength), ...extras }));
-    const built = (draw, color, roughness = 0.95) => own(new THREE.MeshStandardMaterial({ map: tiled(512, 512, draw), color, roughness, envMapIntensity: 0.12 }));
+    const built = (draw, color, roughness = 0.95, name = '') => {
+      const photo = models?.picture(name), map = photo ? repeated(pictured(name)) : tiled(512, 512, draw);
+      return own(new THREE.MeshStandardMaterial({ map, color: photo ? '#8f9cad' : color, roughness, envMapIntensity: 0.12 }));
+    };
+    // A lit room behind glass. The photograph is spread over the walls of a
+    // shallow box, so it shifts the way a real room does as you walk past.
+    const room = (photo, along, out, size, strength) => own(new THREE.ShaderMaterial({
+      uniforms: { photo: { value: photo }, along: { value: new THREE.Vector3(...along) }, front: { value: new THREE.Vector3(...out) }, size: { value: new THREE.Vector3(...size) }, haze: { value: new THREE.Color(FOG) } },
+      vertexShader: 'varying vec3 vWorld; varying vec2 vSpot; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; vSpot = uv; gl_Position = projectionMatrix * viewMatrix * p; }',
+      fragmentShader: `uniform sampler2D photo; uniform vec3 along, front, size, haze; varying vec3 vWorld; varying vec2 vSpot;
+        void main() {
+          vec3 ray = vWorld - cameraPosition;
+          if (vWorld.y < ${GROUND.toFixed(3)}) ray.y = -ray.y;
+          vec3 way = vec3(dot(ray, along), ray.y, max(0.001, -dot(ray, front)));
+          vec2 spot = (vSpot - 0.5) * size.xy, side = (sign(way.xy) * size.xy * 0.5 - spot) / (way.xy + sign(way.xy) * 1e-4);
+          float reach = min(size.z / way.z, min(side.x, side.y));
+          vec3 hit = vec3(spot, 0.0) + way * reach;
+          vec2 from = vec2(0.5, 0.56), aim = from + (hit.xy - (from - 0.5) * size.xy) * (7.0 / (7.0 + hit.z)) / size.xy;
+          vec3 color = texture2D(photo, clamp(aim, 0.004, 0.996)).rgb * ${strength.toFixed(2)};
+          float far = length(ray);
+          gl_FragColor = vec4(mix(color, haze, (1.0 - exp(-pow(far * 0.0125, 2.0))) * 0.6), 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
 
     const timber = solid('#6f4d35'), beam = solid('#553a28'), metal = solid('#6f767b', 0.4, { metalness: 0.5 }), dark = solid('#22262b', 0.6);
     const white = solid('#d9d8d0', 0.6), green = solid('#1f5a43', 0.5), red = solid('#a8332a', 0.45), blue = solid('#2a568c', 0.45), curb = solid('#9a9a94');
     const yellow = solid('#e0b02c', 0.5), bark = solid('#4a3a2e'), leaf = solid('#33492f', 1);
     const warm = lit('#ffe3b0', 1.35), cool = lit('#eef6ff', 1.4), head = solid('#e8e6dc', 0.15, { envMapIntensity: 0.9 }), tail = lit('#6b1712', 1), amber = solid('#e07a1c', 0.3);
-    const stone = built(rock, '#5f6d80'), roof = built(shingles, '#7d8a9b'), plank = built(cedar, '#a08d84', 0.9), slab = built(concrete, '#79869a', 0.7);
+    const stone = built(rock, '#5f6d80', 0.95, 'rock'), roof = built(shingles, '#7d8a9b', 0.95, 'roof'), plank = built(cedar, '#a08d84', 0.9, 'cedar'), slab = built(concrete, '#79869a', 0.7, 'slab');
 
     // A box and its reflection.
     const both = (x, y, z, w, h, d, mat, ry = 0) => {
@@ -480,19 +505,32 @@
       };
     }
     const sign = (text, color, w = 1024, h = 160, style) => shown(texture(w, h, letters(text, color, style)), 1.25, { transparent: true, depthWrite: false });
+    // A lit sign as large as fits the board, in its own proportions.
+    const board = (place, name, text, color, u, y, wide, tall, d, w, h) => {
+      const photo = models?.picture('sign-' + name);
+      if (!photo) return place.wall(u - wide / 2, y - tall / 2, u + wide / 2, y + tall / 2, d, sign(text, color, w, h));
+      const fit = Math.min(wide / photo.width, (tall * 1.12) / photo.height), a = (photo.width * fit) / 2, b = (photo.height * fit) / 2;
+      place.wall(u - a, y - b, u + a, y + b, d, shown(pictured('sign-' + name), 1.18, { transparent: true, depthWrite: false }));
+    };
+    const behindGlass = (place, name, u0, y0, u1, y1, d, w, h, draw, strength) => {
+      const photo = models?.picture('in-' + name);
+      place.wall(u0, y0, u1, y1, d, photo ? room(pictured('in-' + name), place.along, place.out, [u1 - u0, y1 - y0, 3.6], strength) : shown(texture(w, h, draw), strength));
+    };
 
-    // Sky all the way round the part that can be seen. The side window looks
-    // back along the wall, so it carries on, mirrored, to behind the shop.
-    const dome = own(new THREE.CylinderGeometry(66, 66, 68, 72, 1, true, (-105 * Math.PI) / 180, (295 * Math.PI) / 180));
-    const heaven = texture(light ? 2048 : 4096, light ? 512 : 1024, sky);
-    // The last row of cloud carries on overhead.
-    heaven.wrapS = THREE.MirroredRepeatWrapping;
-    heaven.repeat.set(295 / 240, 1.7);
+    // Sky all the way round. The picture covers the street side, then runs
+    // back, mirrored and drawn together, behind the shop until it meets itself.
+    const dome = own(new THREE.CylinderGeometry(66, 66, 68, 72, 1, true, (-105 * Math.PI) / 180, 2 * Math.PI));
+    const around = (shape) => { const at = shape.getAttribute('uv'); for (let i = 0; i < at.count; i++) { const turn = at.getX(i) * 360; at.setX(i, turn <= 240 ? turn / 240 : 1 + (turn - 240) / 120); } return at; };
+    around(dome);
+    const heaven = pictured('sky', light ? 2048 : 4096, light ? 512 : 1024, sky);
+    // The clouds carry on overhead, mirrored.
+    heaven.wrapS = heaven.wrapT = THREE.MirroredRepeatWrapping;
+    heaven.repeat.set(1, 1.5);
     const air = shown(heaven, 0.92, { side: THREE.BackSide, fog: false });
     // Overhead the last row of cloud draws together, for anybody at the glass looking up.
-    const lid = own(new THREE.CylinderGeometry(0.05, 66, 26, 72, 1, true, (-105 * Math.PI) / 180, (295 * Math.PI) / 180));
-    const row = lid.getAttribute('uv');
-    for (let i = 0; i < row.count; i++) row.setY(i, 1);
+    const lid = own(new THREE.CylinderGeometry(0.05, 66, 26, 72, 1, true, (-105 * Math.PI) / 180, 2 * Math.PI));
+    const row = around(lid);
+    for (let i = 0; i < row.count; i++) row.setY(i, 1 - 0.32 * row.getY(i));
     const over = new THREE.Mesh(lid, air);
     over.position.y = 76.9;
     scene.add(over);
@@ -510,9 +548,9 @@
     const ground = own(new THREE.ShaderMaterial({
       transparent: true,
       uniforms: {
-        tile: { value: tiled(1024, 1024, asphalt) },
+        tile: { value: models?.picture('asphalt') ? repeated(pictured('asphalt')) : tiled(1024, 1024, asphalt) },
         lot: { value: texture(light ? 2048 : 4096, light ? 1160 : 2320, (ctx, w, h) => lot(ctx, w, h, size)) },
-        water: { value: depth }, haze: { value: new THREE.Color(FOG) }, wet: { value: mirrored ? 1 : 0 }, clock,
+        water: { value: depth }, haze: { value: new THREE.Color(FOG) }, wet: { value: mirrored ? 1 : 0 }, photo: { value: models?.picture('asphalt') ? 1 : 0 }, clock,
         size: { value: new THREE.Vector4(size.x0, size.z0, size.w, size.d) },
       },
       vertexShader: 'varying vec3 vWorld; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
@@ -520,7 +558,7 @@
         uniform sampler2D tile, lot, water;
         uniform vec3 haze;
         uniform vec4 size;
-        uniform float wet, clock;
+        uniform float wet, clock, photo;
         // Rings from falling drops, in two sizes of cell.
         float rings(vec2 p, float pace) {
           vec2 cell = floor(p), f = fract(p) - 0.5;
@@ -533,7 +571,9 @@
           vec3 view = cameraPosition - vWorld;
           float far = length(view);
           float low = pow(1.0 - clamp(view.y / far, 0.0, 1.0), 4.0);
-          vec3 grain = texture2D(tile, vWorld.xz * 0.42).rgb;
+          // Two sizes of the same stone, so neither its scale nor its repeat shows.
+          vec3 grain = mix(texture2D(tile, vWorld.xz * 0.97).rgb, texture2D(tile, vWorld.zx * 0.61 + 0.37).rgb, 0.45);
+          grain = mix(vec3(0.05, 0.055, 0.062), grain, photo > 0.5 ? mix(0.62, 0.3, smoothstep(5.0, 22.0, far)) : 1.0);
           vec3 broad = texture2D(tile, vWorld.xz * 0.031).rgb;
           vec2 spot = (vWorld.xz - size.xy) / size.zw;
           vec4 mark = texture2D(lot, vec2(spot.x, 1.0 - spot.y));
@@ -580,28 +620,30 @@
     // Beside the doors: newspaper boxes and a bin.
     [['#2a568c', 'THE SEATTLE TIMES'], ['#a8332a', 'AUTO TRADER'], ['#d9a52a', 'SEATTLE WEEKLY']].forEach(([color, text], i) => {
       const x = -6.7 + i * 0.56;
+      const paper = i ? null : models?.picture('paper');
       box(x, 0.24, 9.2, 0.08, 0.5, 0.08, dark); box(x, 0.8, 9.2, 0.46, 0.62, 0.4, solid(color, 0.45));
       quad([[x + 0.2, 0.55, 8.99], [x - 0.2, 0.55, 8.99], [x - 0.2, 1.05, 8.99], [x + 0.2, 1.05, 8.99]], whole, shown(texture(192, 240, (ctx, w, h) => {
         ctx.fillStyle = color; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#d8d5c8'; ctx.fillRect(16, 60, w - 32, h - 84);
         ctx.fillStyle = '#23262b'; for (let k = 0; k < 11; k++) ctx.fillRect(26, 118 + k * 9, (k % 3 ? 0.72 : 0.6) * (w - 52), 3);
         ctx.fillStyle = '#58636b'; ctx.fillRect(26, 72, w - 52, 38); ctx.fillStyle = '#f4efe0'; ctx.font = '900 22px Arial'; ctx.textAlign = 'center'; ctx.fillText(text, w / 2, 38, w - 20);
+        if (paper) ctx.drawImage(paper, 0, 0, paper.width, paper.height * 0.72, 16, 60, w - 32, h - 84);
       }), 0.55), false);
     });
     box(-4.4, 0.45, 9.25, 0.52, 0.9, 0.52, dark); box(-4.4, 0.94, 9.25, 0.58, 0.1, 0.58, beam);
 
     // --- The strip across the lot ---
     const strip = frame(3, 27.4, Math.PI), units = [
-      ['PIZZA HUT', '#ff4a38', 'food', '#c9a26a'], ['TACO TIME', '#ffb03a', 'food', '#b9b08c'], ['TOWER RECORDS', '#ffd21f', 'records', '#8c8aa0'],
-      ['MAYTAG LAUNDRY', '#7fb4ff', 'laundry', '#c8d2c8'], ['KODAK 1 HOUR PHOTO', '#ffc21a', 'photo', '#cfc9b6'], ['ACE HARDWARE', '#ff5048', 'goods', '#b79f7a'],
+      ['PIZZA HUT', '#ff4a38', 'food', '#c9a26a', 'pizza'], ['TACO TIME', '#ffb03a', 'food', '#b9b08c', 'taco'], ['TOWER RECORDS', '#ffd21f', 'records', '#8c8aa0', 'records'],
+      ['MAYTAG LAUNDRY', '#7fb4ff', 'laundry', '#c8d2c8', 'laundry'], ['KODAK 1 HOUR PHOTO', '#ffc21a', 'photo', '#cfc9b6', 'photo'], ['ACE HARDWARE', '#ff5048', 'goods', '#b79f7a', 'hardware'],
     ];
     const wide = 6.3, reach = (units.length * wide) / 2;
     strip.box(0, 2.1, -3.1, reach * 2, 4.4, 5.9, dark);
     strip.box(0, 0, 1.3, reach * 2 + 0.6, 0.2, 2.9, curb);
     facing([strip.at(-reach, 0.104, -0.1), strip.at(reach, 0.104, -0.1), strip.at(reach, 0.104, 2.74), strip.at(-reach, 0.104, 2.74)], [[0, 0], [21, 0], [21, 1.6], [0, 1.6]], slab, [0, 1, 0], false);
-    units.forEach(([name, color, kind, wall], i) => {
+    units.forEach(([name, color, kind, wall, photo], i) => {
       const u = -reach + (i + 0.5) * wide, l = u - wide / 2, r = u + wide / 2;
       strip.wall(l, 0.1, r, 0.62, 0.02, stone, 1.5);
-      strip.wall(l + 0.12, 0.62, r - 0.12, 2.75, 0, shown(texture(768, 288, interior(kind, wall, 31 + i * 7)), 0.94));
+      behindGlass(strip, photo, l + 0.12, 0.62, r - 0.12, 2.75, 0, 768, 288, interior(kind, wall, 31 + i * 7), 0.94);
       strip.wall(l, 2.75, r, 3.1, 0.03, plank, 2);
       for (let k = 0; k <= 4; k++) strip.box(l + 0.1 + (k * (wide - 0.2)) / 4, 1.7, 0.05, 0.07, 2.2, 0.1, dark);
       for (const y of [0.64, 2.2, 2.74]) strip.box(u, y, 0.056, wide - 0.15, 0.06, 0.1, dark);
@@ -611,7 +653,7 @@
       // Letters stand off a cedar board.
       const gabled = i === 1 || i === 4;
       strip.box(u, 3.82, 2.5, gabled ? 4.6 : 4.3, 0.95, 0.1, beam);
-      strip.wall(u - 2.05, 3.42, u + 2.05, 4.22, 2.57, sign(name, color));
+      board(strip, photo, name, color, u, 3.82, 4.1, 0.8, 2.57);
       strip.box(u, 4.36, 2.66, 4.2, 0.05, 0.2, dark); strip.box(u, 4.32, 2.68, 4.1, 0.03, 0.08, warm);
       if (gabled) {
         strip.peak(u - 2.8, u + 2.8, 4.28, 6.05, 2.46, plank, 2);
@@ -632,7 +674,7 @@
     // Out on the walkway: a drinks machine and two benches.
     const vend = -reach + 2.4 * wide;
     strip.box(vend, 1.0, 0.45, 0.95, 1.8, 0.7, blue);
-    strip.wall(vend - 0.42, 0.2, vend + 0.42, 1.82, 0.82, shown(texture(192, 368, (ctx, w, h) => {
+    strip.wall(vend - 0.42, 0.2, vend + 0.42, 1.82, 0.82, shown(pictured('vend', 192, 368, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2f6fd0'); g.addColorStop(1, '#0d2f78'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
       ctx.save(); ctx.translate(w * 0.4, h * 0.5); ctx.rotate(-1.3); ctx.fillStyle = '#f6f8fc'; ctx.font = 'italic 900 92px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('PEPSI', 0, 0, h * 0.86); ctx.restore();
       ctx.fillStyle = '#28323f'; ctx.fillRect(w * 0.76, h * 0.2, w * 0.17, h * 0.42); ctx.fillStyle = '#e8eef5'; for (let k = 0; k < 7; k++) ctx.fillRect(w * 0.79, h * (0.22 + k * 0.056), w * 0.11, h * 0.034);
@@ -652,16 +694,16 @@
       facing(gable, [[0, 0], [1.4, 0], [0.7, 0.55], [0.7, 0.55]], plank, hut.along.map((v) => v * e));
       hut.slope(-1.75, 1.75, 2.48, e * 1.45, 3.55, 0, roof, 1.7);
     }
-    hut.wall(-0.95, 1.1, 0.95, 2.15, 1.03, shown(texture(512, 288, (ctx, w, h) => {
+    behindGlass(hut, 'coffee', -0.95, 1.1, 0.95, 2.15, 1.03, 512, 288, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#ffdf9e'); g.addColorStop(1, '#b9793c'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = '#6b4326'; for (const y of [0.3, 0.55]) ctx.fillRect(0, h * y, w * 0.62, 7);
       for (let k = 0; k < 22; k++) { ctx.fillStyle = ['#f3ead6', '#a2382c', '#31493b', '#d8a440'][k % 4]; ctx.fillRect(10 + (k % 11) * 28, h * (k < 11 ? 0.3 : 0.55) - 26, 17, 26); }
       ctx.fillStyle = '#aeb6ba'; ctx.fillRect(w * 0.12, h * 0.62, w * 0.34, h * 0.26); ctx.fillStyle = '#33383c'; ctx.fillRect(w * 0.15, h * 0.74, w * 0.28, h * 0.05);
       ctx.fillStyle = '#2f5a47'; ctx.beginPath(); ctx.ellipse(w * 0.76, h * 0.86, 46, 88, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#b58467'; ctx.beginPath(); ctx.arc(w * 0.76, h * 0.42, 27, 0, 7); ctx.fill();
       ctx.fillStyle = '#3a2419'; ctx.beginPath(); ctx.arc(w * 0.76, h * 0.38, 29, Math.PI, 0); ctx.fill(); ctx.fillStyle = '#4b2e1c'; ctx.fillRect(0, h * 0.9, w, h * 0.1);
-    }), 1.05));
+    }, 1.05);
     hut.box(0, 1.06, 1.2, 2.2, 0.06, 0.42, timber); hut.box(0, 2.24, 1.3, 2.4, 0.06, 0.6, green);
-    hut.box(0, 3.35, 1.0, 2.7, 0.62, 0.07, dark); hut.wall(-1.3, 3.08, 1.3, 3.62, 1.06, sign('STARBUCKS COFFEE', '#5fe0a0'));
+    hut.box(0, 3.35, 1.0, 2.7, 0.62, 0.07, dark); board(hut, 'starbucks', 'STARBUCKS COFFEE', '#5fe0a0', 0, 3.35, 2.6, 0.54, 1.06);
     hut.wall(0.98, 1.2, 1.4, 1.95, 1.03, shown(texture(128, 224, (ctx, w, h) => {
       ctx.fillStyle = '#1d2622'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#efe7d0'; ctx.font = '700 17px Arial';
       ['LATTE', 'MOCHA', 'DRIP', 'CHAI', 'COCOA', 'SCONES'].forEach((t, k) => { ctx.fillText(t, 10, 40 + k * 31, 62); ctx.fillText(['1.95', '2.25', '.95', '2.10', '1.25', '1.10'][k], 82, 40 + k * 31, 38); });
@@ -671,7 +713,7 @@
     // --- Fuel stop beyond the side window ---
     const fuel = frame(27.5, 3.5, -Math.PI / 2);
     fuel.box(0, 4.75, 0, 11, 0.75, 7.4, white); fuel.box(0, 4.62, 0, 11.06, 0.16, 7.46, red); fuel.box(0, 4.98, 0, 11.06, 0.12, 7.46, blue);
-    fuel.wall(-2.4, 4.5, 2.4, 5.08, 3.75, sign('CHEVRON', '#8fc0ff', 1024, 128, '900'));
+    board(fuel, 'chevron', 'CHEVRON', '#8fc0ff', 0, 4.79, 4.8, 0.6, 3.75, 1024, 128);
     for (const u of [-3.6, 0, 3.6]) for (const d of [-2, 0, 2]) fuel.box(u, 4.355, d, 1.3, 0.04, 0.6, cool);
     for (const u of [-3.3, 3.3]) {
       fuel.box(u, 2.2, 0, 0.32, 4.6, 0.32, white); fuel.box(u, 0, 0, 3.4, 0.22, 1.3, curb);
@@ -682,7 +724,7 @@
       }
     }
     fuel.box(0, 1.6, -7.8, 10, 3.4, 4, white); fuel.box(0, 3.2, -5.7, 10.1, 0.5, 0.3, blue);
-    fuel.wall(-4.4, 0.4, 4.4, 2.7, -5.78, shown(texture(768, 208, interior('goods', '#d9d6c4', 77)), 1));
+    behindGlass(fuel, 'market', -4.4, 0.4, 4.4, 2.7, -5.78, 768, 208, interior('goods', '#d9d6c4', 77), 1);
     for (const u of [-4.4, -2.2, 0, 2.2, 4.4]) fuel.box(u, 1.55, -5.74, 0.08, 2.3, 0.1, metal);
     fuel.wall(-1.6, 2.98, 1.6, 3.42, -5.53, sign('EXTRA MILE', '#fff6d8', 512, 80));
     // Its price sign, at prices nobody has seen since.
@@ -800,7 +842,7 @@
 
     // --- Behind the shop: a coin-op car wash and the cedar fence ---
     const wash = frame(17.6, -16.5, 0);
-    const bay = shown(texture(512, 384, (ctx, w, h) => {
+    const bay = shown(pictured('in-wash', 512, 384, (ctx, w, h) => {
       const glow = ctx.createLinearGradient(0, 0, 0, h); glow.addColorStop(0, '#e4eef0'); glow.addColorStop(1, '#8fa3aa'); ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = '#7f949c'; for (let y = 0; y < h; y += 24) ctx.fillRect(0, y, w, 2);
       for (let row = 0; row < 16; row++) for (let x = (row % 2) * 24; x < w; x += 48) ctx.fillRect(x, row * 24, 2, 24);
@@ -815,28 +857,40 @@
       wash.box(u, 2.8, -2.6, 0.16, 0.05, 3.4, cool);
     }
     wash.box(0, 3.3, -3, 13.2, 0.92, 6.3, white); wash.box(0, 2.93, 0.2, 13.24, 0.12, 0.06, blue); wash.box(0, 3.82, -3, 13.4, 0.12, 6.5, dark);
-    const named = [wash.at(-3.6, 2.99, 0.2), wash.at(3.6, 2.99, 0.2), wash.at(3.6, 3.74, 0.2), wash.at(-3.6, 3.74, 0.2)];
-    facing(named, whole, sign('BROWN BEAR CAR WASH', '#ffcf70', 1024, 112), [0, 0, 1]);
+    board(wash, 'wash', 'BROWN BEAR CAR WASH', '#ffcf70', 0, 3.365, 7.2, 0.75, 0.2, 1024, 112);
     for (const [x0, x1] of [[8.6, 10.8], [24.4, 41]]) {
       const fence = frame(0, -18.4, 0);
       fence.wall(x0, -0.1, x1, 1.82, 0, plank, 1.6); fence.box((x0 + x1) / 2, 1.85, 0, x1 - x0, 0.06, 0.16, timber);
       for (let x = x0; x <= x1; x += 2.2) fence.box(x, 0.92, 0.07, 0.12, 2, 0.1, timber);
     }
 
+    // --- The shop's own front, seen from the car park ---
+    const face = frame(0, 8.22, 0);
+    face.box(0, 4.0, -0.15, 15.9, 1.4, 0.34, solid('#12346e', 0.5, { emissive: new THREE.Color('#0d2c66'), emissiveIntensity: 0.8 })); face.box(0, 3.33, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45)); face.box(0, 4.71, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45));
+    face.wall(-5.2, 3.45, 5.2, 4.6, 0.04, shown(texture(2048, 226, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#ffd23e'; ctx.beginPath();
+      ctx.moveTo(40, 12); ctx.lineTo(w - 40, 12); ctx.lineTo(w - 16, h / 2); ctx.lineTo(w - 40, h - 12); ctx.lineTo(40, h - 12); ctx.lineTo(16, h / 2); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#12346e'; ctx.lineWidth = 7; ctx.stroke();
+      ctx.fillStyle = '#12346e'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '900 168px Arial Black, Arial'; ctx.fillText('GOSTBUSTERS', w / 2, h / 2 + 10, w - 190);
+    }), 1.12, { transparent: true }));
+    for (const u of [-6.5, 6.5]) face.wall(u - 1.05, 3.62, u + 1.05, 4.4, 0.04, shown(texture(512, 190, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#fff3cf'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 100px Arial'; ctx.fillText(u < 0 ? 'VIDEO' : 'GAMES', w / 2, h * 0.36); ctx.font = '700 52px Arial'; ctx.fillText(u < 0 ? 'OPEN TILL MIDNIGHT' : '3 DAYS  2 NIGHTS', w / 2, h * 0.82, w - 20);
+    }), 1.05, { transparent: true }));
+
     // --- Trees ---
     const place = new THREE.Object3D();
-    const trees = [0, 1, 2].map((k) => {
-      const map = texture(384, 1024, (ctx, w, h) => { ctx.clearRect(0, 0, w, h); fir(ctx, w / 2, h - 2, h * 0.97, dice(300 + k * 91), '#182722', '#3b5243', (k - 1) * 8); });
-      return { mat: own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#a3b3bd'), alphaTest: 0.42, side: THREE.DoubleSide })), list: [] };
+    const trees = (models?.picture('fir-0') ? [0, 1, 2, 3] : [0, 1, 2]).map((k) => {
+      const map = pictured('fir-' + k, 384, 1024, (ctx, w, h) => { ctx.clearRect(0, 0, w, h); fir(ctx, w / 2, h - 2, h * 0.97, dice(300 + k * 91), '#182722', '#3b5243', (k - 1) * 8); });
+      return { mat: own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#a3b3bd'), alphaTest: 0.42, side: THREE.DoubleSide })), wide: map.image.height === 1024 && map.image.width === 384 ? 0.42 : map.image.width / map.image.height, list: [] };
     });
     const card = own(new THREE.PlaneGeometry(1, 1));
     card.translate(0, 0.5, 0);
-    function tree(x, z, height, kind = Math.floor(random() * 3)) {
+    function tree(x, z, height, kind = Math.floor(random() * trees.length)) {
       const turn = random() * 3;
       for (const extra of [0, Math.PI / 2]) for (const flip of mirrored ? [1, -1] : [1]) {
         place.position.set(x, flip > 0 ? GROUND - 0.1 : GROUND + 0.1, z);
         place.rotation.set(0, turn + extra, 0);
-        place.scale.set(height * 0.42, height * flip, 1);
+        place.scale.set(height * trees[kind].wide, height * flip, 1);
         place.updateMatrix();
         trees[kind].list.push(place.matrix.clone());
       }
@@ -851,6 +905,7 @@
     for (let i = 0; i < 64; i++) tree(38 + random() * 16, -42 + i * 1.15 + random() * 1.5, 9 + random() * 10);
     for (let i = 0; i < 13; i++) tree(-18 - random() * 8, 6 + i * 2.1 + random(), 9 + random() * 8);
     for (let i = 0; i < 26; i++) { tree(3 + i * 1.5 + random(), -25 - random() * 5, 9 + random() * 8); tree(2 + i * 1.6 + random(), -33 - random() * 9, 12 + random() * 9); }
+    for (let i = 0; i < 24; i++) tree(-38 + i * 1.75 + random(), -20 - random() * 12, 11 + random() * 8);
     tree(-13.4, 13.6, 4.2); tree(20.4, 20.4, 4.8);
     trees.forEach(({ mat, list }) => {
       const mesh = own(new THREE.InstancedMesh(card, mat, list.length));
@@ -864,6 +919,19 @@
       both(x, -0.02, z, w, 0.18, d, curb); box(x, 0.08, z, w - 0.3, 0.03, d - 0.3, bark);
       for (let k = 0; k < 16; k++) bushes.push([x + (random() - 0.5) * (w - 0.5), 0.24 + random() * 0.12, z + (random() - 0.5) * (d - 0.7), 0.22 + random() * 0.26]);
     }
+    if (models?.picture('bush-0')) for (const k of [0, 1]) {
+      const map = pictured('bush-' + k, 640, 480, () => {}), list = [];
+      const look = own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#78858a'), alphaTest: 0.5, side: THREE.DoubleSide }));
+      bushes.forEach(([x, , z, s], i) => {
+        if (i % 4 !== k) return;
+        const turn = random() * 3, wide = 0.75 + s * 1.5;
+        for (const extra of [0, 1.05, 2.1]) { place.position.set(x, 0.04, z); place.rotation.set(0, turn + extra, 0); place.scale.set(wide, wide * 0.74, 1); place.updateMatrix(); list.push(place.matrix.clone()); }
+      });
+      const mesh = own(new THREE.InstancedMesh(card, look, list.length));
+      list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+      scene.add(mesh);
+    }
+    else {
     const clump = own(new THREE.IcosahedronGeometry(1, 2));
     const points = clump.getAttribute('position');
     for (let i = 0; i < points.count; i++) {
@@ -874,6 +942,7 @@
     const hedge = own(new THREE.InstancedMesh(clump, leaf, bushes.length));
     bushes.forEach(([x, y, z, s], i) => { place.position.set(x, y, z); place.rotation.set(random(), random() * 6, 0); place.scale.set(s, s * 0.8, s); place.updateMatrix(); hedge.setMatrixAt(i, place.matrix); });
     scene.add(hedge);
+    }
 
     // --- Parked cars of the time: a sedan, a wagon, a boxy 4x4 and a pickup ---
     const kinds = {
@@ -951,7 +1020,9 @@
       [12.3, 1.38, 0, 'wheeler', '#27364a'], [12.4, -4.1, Math.PI, 'sedan', '#8a3436'], [1.95, 21.3, -Math.PI / 2, 'wheeler', '#a98e5c'],
       [7.45, 21.4, Math.PI / 2, 'sedan', '#31506b'], [-6.3, 21.3, Math.PI / 2, 'wagon', '#8d9296'], [23.9, 3.5, Math.PI / 2, 'pickup', '#c8c6bc'],
     ];
-    for (const [x, z, angle, kind, color] of cars) {
+    // Full models live on this PC. The drawn cars stand in for them elsewhere.
+    const real = models?.has('car-volvo');
+    for (const [x, z, angle, kind, color] of real ? [] : cars) {
       const k = kinds[kind], half = k.length / 2, axle = half - 0.88, c = Math.cos(angle), s = Math.sin(angle);
       const at = (u, y, d) => [x + c * u + s * d, y + GROUND, z - s * u + c * d];
       const paint = solid(color, 0.17, { metalness: 0.5, envMapIntensity: 1.35 });
@@ -995,13 +1066,52 @@
       if (k.bed) { part((-half + k.rear) / 2, k.belt + 0.07, 0, k.rear + half - 0.2, 0.02, 1.4, rubber); part(k.rear - 0.35, k.belt + 0.2, 0, 0.5, 0.26, 1.35, alloy); }
       if (kind === 'wheeler') part(-half - 0.11, 0.86, 0.1, 0.18, 0.6, 0.6, rubber);
     }
-    for (const [geometry, mat] of [[tyre, rubber], [hub, alloy]]) {
+    if (wheels.length) for (const [geometry, mat] of [[tyre, rubber], [hub, alloy]]) {
       const mesh = own(new THREE.InstancedMesh(geometry, mat, wheels.length));
       wheels.forEach(([position, angle, radius], i) => { place.position.set(...position); place.rotation.set(0, angle, 0); place.scale.set(radius, radius, 1); place.updateMatrix(); mesh.setMatrixAt(i, place.matrix); });
       scene.add(mesh);
     }
     flush();
-    return { clock, shiny, sky: shower.boundingSphere };
+    const parked = [
+      [1.42, 12.75, Math.PI / 2, 'porsche'], [-4.12, 12.95, Math.PI / 2, 'accord'], [6.9, 12.9, Math.PI / 2, 'volvo'], [-9.6, 12.8, -Math.PI / 2, 'toyota'],
+      [12.3, 1.38, 0, 'jeep'], [12.4, -4.1, Math.PI, 'caravan'], [1.95, 21.3, -Math.PI / 2, 'jeep', '#c9a46a'], [7.45, 21.4, Math.PI / 2, 'accord', '#5b7ea6'],
+      [-6.3, 21.3, Math.PI / 2, 'caravan'], [12.9, 21.3, -Math.PI / 2, 'volvo', '#d8c9b8'], [23.9, 3.5, Math.PI / 2, 'toyota'],
+    ].filter(() => real);
+    for (const [x, z, angle] of parked) {
+      const shade = sheet(x, GROUND + 0.004, z, 5.9, 2.9, shadowMaterial, 0, -Math.PI / 2);
+      shade.rotation.z = angle; shade.renderOrder = 1;
+    }
+    // Cars drive in one kind at a time, after the room is open.
+    async function park(ready, gone) {
+      for (const name of new Set(parked.map((car) => car[3]))) {
+        const model = await models.model(THREE, 'car-' + name).catch(() => null);
+        if (!model) continue;
+        if (gone()) { model.userData.dispose(); return; }
+        own({ dispose: model.userData.dispose });
+        const [near, far] = ['near', 'far'].map((part) => model.getObjectByName(part));
+        const paints = new Map(), group = new THREE.Group();
+        const painted = (color) => {
+          if (!paints.has(color)) paints.set(color, new Map(model.userData.looks.map((look) => {
+            const paint = own(look.clone());
+            paint.color.multiply(new THREE.Color(color)).multiplyScalar(name === 'porsche' ? 0.66 : 1.5);
+            paint.envMapIntensity = 1.15; paint.transparent = false; paint.depthWrite = true;
+            shiny.push(paint);
+            return [look, paint];
+          })));
+          return paints.get(color);
+        };
+        for (const [x, z, angle, , color = '#ffffff'] of parked.filter((car) => car[3] === name)) for (const flip of mirrored ? [1, -1] : [1]) {
+          const copy = (flip > 0 && !light ? near : far).clone();
+          copy.traverse((part) => { if (part.isMesh) part.material = painted(color).get(part.material); });
+          copy.position.set(x, GROUND, z); copy.rotation.y = angle; copy.scale.y = flip;
+          group.add(copy);
+        }
+        await ready(group);
+        if (gone()) return;
+        scene.add(group);
+      }
+    }
+    return { clock, shiny, sky: shower.boundingSphere, park };
   }
 
   window.GosterStorePlaza = Object.freeze({ build, rain, surroundings });

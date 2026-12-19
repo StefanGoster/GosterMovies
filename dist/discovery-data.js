@@ -1523,5 +1523,65 @@ window.GOSTER_DISCOVERY_DATA = {
   "leverage-2008-series": {
     "backdrop": "https://images.metahub.space/background/medium/tt1103987/img",
     "backdropSource": "https://v3-cinemeta.strem.io/meta/series/tt1103987.json"
+  },
+  "night-of-the-living-dead-1968": {
+    "runtimeMinutes": 96,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0063350.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0063350/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0063350.json"
+  },
+  "the-last-man-on-earth-1964": {
+    "runtimeMinutes": 87,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0058700.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0058700/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0058700.json"
+  },
+  "carnival-of-souls-1962": {
+    "runtimeMinutes": 78,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0055830.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0055830/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0055830.json"
+  },
+  "charade-1963": {
+    "runtimeMinutes": 113,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0056923.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0056923/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0056923.json"
+  },
+  "the-big-combo-1955": {
+    "runtimeMinutes": 88,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0047878.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0047878/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0047878.json"
+  },
+  "the-little-shop-of-horrors-1960": {
+    "runtimeMinutes": 73,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0054033.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0054033/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0054033.json"
+  },
+  "nosferatu-1922": {
+    "runtimeMinutes": 94,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0013442.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0013442/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0013442.json"
+  },
+  "the-cabinet-of-dr-caligari-1920": {
+    "runtimeMinutes": 76,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0010323.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0010323/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0010323.json"
+  },
+  "steamboat-bill-jr-1928": {
+    "runtimeMinutes": 70,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0019421.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0019421/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0019421.json"
+  },
+  "plan-9-from-outer-space-1959": {
+    "runtimeMinutes": 78,
+    "runtimeSource": "https://v3-cinemeta.strem.io/meta/movie/tt0052077.json",
+    "backdrop": "https://images.metahub.space/background/medium/tt0052077/img",
+    "backdropSource": "https://v3-cinemeta.strem.io/meta/movie/tt0052077.json"
   }
 };

@@ -5,7 +5,7 @@ import { createUpdater } from './updates.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
-import { readFileSync, existsSync, lstatSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, lstatSync } from 'node:fs';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
@@ -15,6 +15,7 @@ import { shotNotebook } from './shots.mjs';
 import { cleanupEngines } from './engine.mjs';
 import { createSearch, searchCatalog } from './discovery.mjs';
 import { fetchArtwork } from './artwork.mjs';
+import { offlineLibrary } from './offline.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const allowed = new Set([
@@ -42,6 +43,11 @@ const allowed = new Set([
   'lucky.css',
   'pc-settings.js',
   'host.js',
+  'offline.js',
+  'offline.css',
+  'survival.js',
+  'cabin.js',
+  'store-news.js',
   'catalog-search.js',
   'catalog-search.css',
   'shots.js',
@@ -58,6 +64,7 @@ const allowed = new Set([
   'store-sound.js',
   'store-finish.js',
   'store-hero.js',
+  'store-models.js',
   'video-store-3d.js',
   'cinema.js',
   'video-store.css',
@@ -65,7 +72,15 @@ const allowed = new Set([
   'brand-gostbusters.svg',
   'brand-mark.svg',
   'vendor/shaka.js',
+  'vendor/three.module.js',
+  'vendor/three.core.min.js',
 ]);
+// Libraries come from this PC, so every page works without a network.
+const vendor = {
+  'vendor/shaka.js': 'node_modules/shaka-player/dist/shaka-player.compiled.js',
+  'vendor/three.module.js': 'node_modules/three/build/three.module.min.js',
+  'vendor/three.core.min.js': 'node_modules/three/build/three.core.min.js',
+};
 const digest = (s) => createHash('sha256').update(s).digest();
 async function json(req, maxBytes = 3 * 1024 * 1024) {
   if (req.headers['content-type'] !== 'application/json') throw Error();
@@ -88,6 +103,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     ? createSearch({ fetchImpl: testing.catalogFetch })
     : searchCatalog;
   const local = !testing && port === 8080 && directory === join(root, '.private');
+  const offline = offlineLibrary(directory, join(local ? join(root, '.runtime') : directory, 'covers'), db, testing?.offline);
   const player = broker(config, db, {
     directory,
     catalogSearch: config.addons?.length || testing?.catalogFetch ? catalogSearch : undefined,
@@ -95,6 +111,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     resumeDelayMs: local ? 8000 : undefined,
     cacheDirectory: local ? join(homedir(), 'GosterMovies-Cache') : join(directory, 'test-cache'),
     ...testing,
+    offline,
   });
   const updates = createUpdater({
     directory,
@@ -226,6 +243,20 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           res.setHeader('Content-Type', 'model/gltf-binary');
           return res.end(readFileSync(file));
         }
+        // Private scenery for the store and the cabin: a list, or one listed file.
+        if (name.startsWith('lot/') && req.method === 'GET' && (!remote || proxy || tls.allow)) {
+          const folder = join(testing ? directory : join(root, '.runtime'), 'lot'), wanted = name.slice(4);
+          const files = existsSync(folder) ? readdirSync(folder).filter((file) => /^[a-z0-9-]{1,40}\.(glb|webp)$/.test(file)) : [];
+          if (!wanted) {
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(files));
+          }
+          const info = files.includes(wanted) && lstatSync(join(folder, wanted), { throwIfNoEntry: false });
+          if (!info || !info.isFile() || info.size > 24 * 1024 * 1024) return fail(404);
+          res.setHeader('Content-Length', info.size);
+          res.setHeader('Content-Type', wanted.endsWith('.glb') ? 'model/gltf-binary' : 'image/webp');
+          return res.end(readFileSync(join(folder, wanted)));
+        }
         // Saved frames are private, behind the same gates as the rest of the library.
         if (name.startsWith('shots/') && req.method === 'GET') {
           const picture = shots?.picture(name.slice(6));
@@ -237,9 +268,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         }
         if (allowed.has(name) && req.method === 'GET') {
           const file =
-            name === 'vendor/shaka.js'
-              ? join(root, 'node_modules/shaka-player/dist/shaka-player.compiled.js')
-              : join(root, 'dist', name);
+            join(root, vendor[name] ?? join('dist', name));
           let data = readFileSync(file);
           if (name === 'index.html')
             data = data
@@ -257,6 +286,13 @@ export async function startHost({ directory = join(root, '.private'), port = 808
                   : 'text/css') + '; charset=utf-8',
           );
           return res.end(data);
+        }
+        if (name.startsWith('covers/') && req.method === 'GET') {
+          const cover = offline.cover(decodeURIComponent(name.slice(7)));
+          if (!cover) return fail(404);
+          res.setHeader('Content-Type', cover.type);
+          res.setHeader('Content-Length', cover.bytes.length);
+          return res.end(cover.bytes);
         }
         if (name.startsWith('artwork/')) {
           const image = /^artwork\/(tt\d{7,10})\.jpg$/.exec(name);
@@ -293,7 +329,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           const path = name.slice(4);
           if (
             req.method === 'GET' &&
-            !['archive', 'progress', 'catalog', 'cache', 'updates', 'activity', 'shots'].includes(path)
+            !['archive', 'progress', 'catalog', 'cache', 'updates', 'activity', 'shots', 'offline'].includes(path)
           )
             return fail(405);
           const abort = new AbortController();
@@ -381,7 +417,11 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     origin = (remote ? 'https://' : 'http://') + hostname;
     return origin;
   }
+  // Fills the offline list while nobody is watching.
+  const filler = setInterval(() => player.api('offline-pulse', {}).catch(() => {}), testing?.offline?.pulseMs ?? 15000).unref();
   async function close() {
+    clearInterval(filler);
+    offline.close();
     await devices?.close();
     for (const srv of servers) {
       srv.close();

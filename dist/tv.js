@@ -544,6 +544,7 @@
     }
     function back() {
       var dialog = topDialog();
+      if (dialog?.id === 'cabinGame') { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
       if (dialog) { dialog.close(); return; }
       var menu = $('toolsMenu');
       if (menu && menu.open) { menu.open = false; focus(menu.querySelector('summary')); return; }
@@ -856,6 +857,8 @@
       if (action === 'tv') return toggleMode();
       if (action === 'help') return toggleShortcuts();
       if (dialog && dialog === searchDialog && !['back','select'].includes(action)) return dialog.shortcut(action);
+      // The cabin road reads the stick itself.
+      if (dialog?.hasAttribute('data-driving') && action !== 'back') return;
       if (dialog && dialog.id === 'playerDialog') {
         if (['previousPage','nextPage','audio','subtitles'].includes(action)) {
           if (!dialog.classList.contains('ready') || dialog.classList.contains('confirming')) return;
@@ -964,7 +967,7 @@
           var storeResult = searchedStore && Array.from(document.querySelectorAll('#videoStoreScreen .store-case')).find(permitted);
           focus(storeResult || (searchedStore && permitted($('storeSearch')) ? $('storeSearch') : firstControl()));
         }
-        else if (lostFocus()) focus(locate(returnTo));
+        else if (lostFocus() && !globalThis.gmStoreWalk?.on) focus(locate(returnTo));
       }, 0);
     }, true);
     document.addEventListener('keydown', function (event) {

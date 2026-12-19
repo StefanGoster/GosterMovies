@@ -19,7 +19,10 @@
       vec3 up = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
       vec3 eye = normalize(cameraPosition - at);
       if (abs(at.x) < 7.9 && at.z > -7.9 && at.z < 8.06 && at.y < 3.4) {
-        float lane = abs(at.x) < 1.79 ? 0.0 : (abs(at.x) < 5.06 ? 3.58 : 6.55) * sign(at.x);
+        // The aisle a surface looks into. Racks stand at 2.05 and 5.1, so no
+        // face may sit on a boundary: it would flicker between two lamps.
+        float side = at.x + up.x * 0.3;
+        float lane = abs(side) < 2.05 ? 0.0 : (abs(side) < 5.1 ? 3.58 : 6.55) * sign(side);
         float row = floor((at.z + 6.9) / 1.62);
         vec3 pool = vec3(0.0), gleam = vec3(0.0);
         float gloss = 2.0 / max(0.004, pow(roughnessFactor, 4.0)) ;

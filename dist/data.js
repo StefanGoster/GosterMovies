@@ -7595,6 +7595,246 @@ window.FILM_CATALOG = {
       "added": true,
       "endYear": 2012,
       "posterSource": "https://v3-cinemeta.strem.io/meta/series/tt1103987.json"
+    },
+    {
+      "id": "night-of-the-living-dead-1968",
+      "imdbId": "tt0063350",
+      "title": "Night of the Living Dead",
+      "year": 1968,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0063350/img",
+      "source": "https://en.wikipedia.org/wiki/Night_of_the_Living_Dead",
+      "description": "Seven strangers board up a farmhouse while the dead walk outside, and follow the crisis on the radio and a small television. Duane Jones plays Ben, who keeps his head while the others argue about the cellar. George A. Romero shot it outside Pittsburgh for very little money.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Night_of_the_Living_Dead",
+      "cast": [
+        "Duane Jones",
+        "Judith O'Dea",
+        "Karl Hardman"
+      ],
+      "recognition": [
+        "A boarded-up farmhouse",
+        "News bulletins through the night",
+        "The cellar argument"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0063350.json"
+    },
+    {
+      "id": "the-last-man-on-earth-1964",
+      "imdbId": "tt0058700",
+      "title": "The Last Man on Earth",
+      "year": 1964,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0058700/img",
+      "source": "https://en.wikipedia.org/wiki/The_Last_Man_on_Earth_(1964_film)",
+      "description": "Vincent Price plays Robert Morgan, a scientist who survived a plague that turned everyone else into something like vampires. By day he gathers supplies and clears streets; at night he sits behind a barred door with the records turned up. The first film of Richard Matheson's I Am Legend.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Last_Man_on_Earth_(1964_film)",
+      "cast": [
+        "Vincent Price",
+        "Franca Bettoia",
+        "Emma Danieli"
+      ],
+      "recognition": [
+        "An empty city",
+        "Garlic and mirrors on the door",
+        "I Am Legend, first version"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0058700.json"
+    },
+    {
+      "id": "carnival-of-souls-1962",
+      "imdbId": "tt0055830",
+      "title": "Carnival of Souls",
+      "year": 1962,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0055830/img",
+      "source": "https://en.wikipedia.org/wiki/Carnival_of_Souls",
+      "description": "A church organist walks out of a river after a car goes off a bridge, then takes a job in Utah and tries to carry on. A pale man keeps appearing, and an abandoned lakeside pavilion pulls at her. Herk Harvey made it in three weeks between industrial films.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Carnival_of_Souls",
+      "cast": [
+        "Candace Hilligoss",
+        "Frances Feist",
+        "Sidney Berger"
+      ],
+      "recognition": [
+        "An abandoned pavilion",
+        "Organ music",
+        "The man in the window"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0055830.json"
+    },
+    {
+      "id": "charade-1963",
+      "imdbId": "tt0056923",
+      "title": "Charade",
+      "year": 1963,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0056923/img",
+      "source": "https://en.wikipedia.org/wiki/Charade_(1963_film)",
+      "description": "Audrey Hepburn returns to Paris to find her husband dead, her flat stripped and three men certain she has their quarter of a million dollars. Cary Grant offers to help under one name after another. Stanley Donen directs the chase, with a score by Henry Mancini.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Charade_(1963_film)",
+      "cast": [
+        "Cary Grant",
+        "Audrey Hepburn",
+        "Walter Matthau"
+      ],
+      "recognition": [
+        "A man with too many names",
+        "Missing money in plain sight",
+        "Paris in winter"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0056923.json"
+    },
+    {
+      "id": "the-big-combo-1955",
+      "imdbId": "tt0047878",
+      "title": "The Big Combo",
+      "year": 1955,
+      "type": "movie",
+      "category": "detectives",
+      "poster": "https://images.metahub.space/poster/small/tt0047878/img",
+      "source": "https://en.wikipedia.org/wiki/The_Big_Combo",
+      "description": "Cornel Wilde plays a police lieutenant who has spent his whole budget on one racketeer, played by Richard Conte, and is in love with the man's girlfriend. John Alton photographs most of it with a single light and a lot of fog.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Big_Combo",
+      "cast": [
+        "Cornel Wilde",
+        "Richard Conte",
+        "Jean Wallace"
+      ],
+      "recognition": [
+        "One light and fog",
+        "A hearing aid as a weapon",
+        "An obsessed lieutenant"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0047878.json"
+    },
+    {
+      "id": "the-little-shop-of-horrors-1960",
+      "imdbId": "tt0054033",
+      "title": "The Little Shop of Horrors",
+      "year": 1960,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0054033/img",
+      "source": "https://en.wikipedia.org/wiki/The_Little_Shop_of_Horrors",
+      "description": "Seymour works in a failing flower shop and grows a plant that wants feeding, and does not want water. Roger Corman shot most of it in two days on a borrowed set. A young Jack Nicholson turns up as a dentist's very willing patient.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Little_Shop_of_Horrors",
+      "cast": [
+        "Jonathan Haze",
+        "Jackie Joseph",
+        "Mel Welles"
+      ],
+      "recognition": [
+        "Feed me",
+        "Jack Nicholson at the dentist",
+        "Shot in two days"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0054033.json"
+    },
+    {
+      "id": "nosferatu-1922",
+      "imdbId": "tt0013442",
+      "title": "Nosferatu",
+      "year": 1922,
+      "type": "movie",
+      "category": "atmospheric",
+      "poster": "https://images.metahub.space/poster/small/tt0013442/img",
+      "source": "https://en.wikipedia.org/wiki/Nosferatu",
+      "description": "F. W. Murnau's unlicensed Dracula sends an estate agent into the mountains to sell a house to Count Orlok, played by Max Schreck. The count travels by ship with the plague behind him. Silent, with a shadow on a staircase that every horror film since has borrowed.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Nosferatu",
+      "cast": [
+        "Max Schreck",
+        "Alexander Granach",
+        "Gustav von Wangenheim"
+      ],
+      "recognition": [
+        "The shadow on the stairs",
+        "A ship with no crew",
+        "Silent film"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0013442.json"
+    },
+    {
+      "id": "the-cabinet-of-dr-caligari-1920",
+      "imdbId": "tt0010323",
+      "title": "The Cabinet of Dr. Caligari",
+      "year": 1920,
+      "type": "movie",
+      "category": "twists",
+      "poster": "https://images.metahub.space/poster/small/tt0010323/img",
+      "source": "https://en.wikipedia.org/wiki/The_Cabinet_of_Dr._Caligari",
+      "description": "A fairground hypnotist shows a sleepwalker who answers questions about the future, and people in the town begin to die. Robert Wiene films it in painted streets with no straight walls. The story changes shape in its last minutes.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/The_Cabinet_of_Dr._Caligari",
+      "cast": [
+        "Werner Krauss",
+        "Conrad Veidt",
+        "Friedrich Feher"
+      ],
+      "recognition": [
+        "Painted crooked streets",
+        "A sleepwalker who predicts",
+        "Silent film"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0010323.json"
+    },
+    {
+      "id": "steamboat-bill-jr-1928",
+      "imdbId": "tt0019421",
+      "title": "Steamboat Bill, Jr.",
+      "year": 1928,
+      "type": "movie",
+      "category": "character",
+      "poster": "https://images.metahub.space/poster/small/tt0019421/img",
+      "source": "https://en.wikipedia.org/wiki/Steamboat_Bill,_Jr.",
+      "description": "Buster Keaton plays a college boy sent to help his river-captain father, who is losing to a richer rival. Then a cyclone takes the town apart. The front of a house falls on Keaton with inches to spare, and it was done for real.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Steamboat_Bill,_Jr.",
+      "cast": [
+        "Buster Keaton",
+        "Tom McGuire",
+        "Ernest Torrence"
+      ],
+      "recognition": [
+        "The falling house front",
+        "A cyclone on the river",
+        "Silent comedy"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0019421.json"
+    },
+    {
+      "id": "plan-9-from-outer-space-1959",
+      "imdbId": "tt0052077",
+      "title": "Plan 9 from Outer Space",
+      "year": 1959,
+      "type": "movie",
+      "category": "conspiracies",
+      "poster": "https://images.metahub.space/poster/small/tt0052077/img",
+      "source": "https://en.wikipedia.org/wiki/Plan_9_from_Outer_Space",
+      "description": "Visitors from space raise the dead near a small California cemetery to get the attention of governments that deny they exist. Ed Wood directs with paper-plate confidence, cardboard headstones and a few silent shots of Bela Lugosi.",
+      "descriptionSource": "https://en.wikipedia.org/wiki/Plan_9_from_Outer_Space",
+      "cast": [
+        "Gregory Walcott",
+        "Tom Keene",
+        "Mona McKinnon"
+      ],
+      "recognition": [
+        "Saucers on strings",
+        "Cardboard headstones",
+        "Officially denied"
+      ],
+      "added": true,
+      "posterSource": "https://v3-cinemeta.strem.io/meta/movie/tt0052077.json"
     }
   ]
 };

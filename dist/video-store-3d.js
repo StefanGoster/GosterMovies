@@ -7,7 +7,8 @@
 (() => {
   'use strict';
 
-  const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+  // The PC host serves its own copy, so the room also opens without a network.
+  const THREE_URL = document.querySelector('script[data-pc-host]') ? '/vendor/three.module.js' : 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
   // One bank has 3 rows of 8 reachable cases. A ten-bank aisle stays bounded.
   const BANK = 24;
   const MAX_CASES = BANK * 10;
@@ -48,7 +49,7 @@
 
   async function mount(stage, options = {}) {
     if (!stage || typeof stage.append !== 'function') throw new Error('A store stage is required.');
-    const THREE = await loadThree();
+    const [THREE] = await Promise.all([loadThree(), window.GosterStoreModels?.prepare()]);
     if (!stage.isConnected) throw new Error('The store is no longer open.');
 
     let renderer;
@@ -78,7 +79,7 @@
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const coarsePointer = window.matchMedia('(pointer: coarse)');
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(61, 1, 0.11, 90);
+    const camera = new THREE.PerspectiveCamera(61, 1, 0.11, 150);
     const target = new THREE.Vector3();
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -118,7 +119,7 @@
     let highlighted = null;
     let pendingPointer = null;
     let pointerDown = null;
-    let countdown = null;
+    let countdown = null, setPicture = null, exit = null;
     let shelved = {};
     let clearance = 130;
     let resizeObserver = null;
@@ -455,6 +456,12 @@
       return result;
     }
 
+    // A photograph from this PC when there is one, otherwise the drawing.
+    function pictured(name, w, h, draw) {
+      const photo = window.GosterStoreModels?.picture(name);
+      return photo ? texture(photo.width, photo.height, (ctx, wide, tall) => ctx.drawImage(photo, 0, 0, wide, tall)) : texture(w, h, draw);
+    }
+
     function basic(map, extras = {}) {
       return own(new THREE.MeshBasicMaterial({ map, toneMapped: false, ...extras }));
     }
@@ -782,11 +789,12 @@
         sheet(cx, 0.006, cz, 2.0, 7.4, shadowMaterial, 0, -Math.PI / 2);
         box(cx, 0.09, cz, 1.12, 0.18, 6.45, navy, 0, true);
         box(cx, 0.96, cz, 0.08, 1.68, 6.15, slat, 0, true);
-        box(cx, 1.83, cz, 1.02, 0.075, 6.32, blue);
-        box(cx, 1.874, cz, 1.04, 0.014, 6.34, yellow);
+        box(cx, 1.83, cz, 1.07, 0.075, 6.66, blue);
+        box(cx, 1.874, cz, 1.09, 0.014, 6.68, yellow);
         for (const end of [-3.12, 3.12]) {
-          for (const edge of [-0.5, 0.5]) box(cx + edge, 0.99, cz + end, 0.045, 1.83, 0.045, steel);
-          box(cx, 1.8, cz + end, 1.06, 0.07, 0.055, navy);
+          for (const edge of [-0.5, 0.5]) box(cx + edge, 0.936, cz + end, 0.045, 1.71, 0.045, steel);
+          // A back for the end shelves, or the hollow rack shows between the cases.
+          box(cx, 0.984, cz + end * 0.992, 0.953, 1.616, 0.022, slat);
         }
         for (const side of [-1, 1]) {
           for (let row = 0; row < 4; row++) {
@@ -820,7 +828,12 @@
         }
         for (const end of [-1, 1]) {
           const [left, right] = end > 0 ? faces[index] : faces[index].slice().reverse();
-          plaque('‹ ' + titles[left] + '   ' + titles[right] + ' ›', cx, 2.02, cz + end * 3.33, 1.13, 0.25, end > 0 ? 0 : Math.PI, true);
+          // A real board on two feet, printed on both sides.
+          const turn = end > 0 ? 0 : Math.PI, at = cz + end * 3.24;
+          box(cx, 2.02, at, 1.15, 0.27, 0.034, navy);
+          for (const foot of [-0.4, 0.4]) box(cx + foot, 1.884, at, 0.05, 0.012, 0.12, steel);
+          plaque('‹ ' + titles[left] + '   ' + titles[right] + ' ›', cx, 2.02, at + end * 0.0185, 1.13, 0.25, turn, true);
+          plaque('‹ ' + titles[right] + '   ' + titles[left] + ' ›', cx, 2.02, at - end * 0.0185, 1.13, 0.25, Math.PI - turn, true);
         }
         // Section boards stand along the top of every rack.
         for (const along of [-1.75, 1.75]) {
@@ -857,7 +870,10 @@
       counterBox(3.55, 0.74, 5.872, 0.72, 0.10, 0.025, black);
       counterPlaque('VIDEO RETURN', 3.55, 0.94, 5.892, 0.83, 0.12);
       counterBox(3.55, 0.66, 5.91, 0.76, 0.035, 0.1, steel);
+      box(5.0, 2.58, 7.725, 3.28, 0.38, 0.04, navy);
+      for (const dx of [-1.45, 1.45]) box(5.0 + dx, 2.95, 7.725, 0.014, 0.4, 0.014, steel);
       plaque('PICK UP YOUR NIGHT', 5.0, 2.58, 7.70, 3.2, 0.30, Math.PI, true);
+      plaque('THANK YOU', 5.0, 2.58, 7.75, 3.2, 0.30, 0, true);
 
       // Beige CRT, keyboard, scanner and neatly stacked tapes.
       const tilt = -0.94;
@@ -915,14 +931,13 @@
       sheet(2.66, 0.008, 3.49, 1.04, 1.66, shadowMaterial, 0, -Math.PI / 2);
       box(2.76, 0.575, 3.49, 0.44, 1.15, 0.84, navy, 0, true);
       const snacks = [
-        ['SKITTLES', '#c8202c'],
-        ['TWIZZLERS', '#8f1d2c'],
-        ['M&M’S', '#5a3420'],
-        ['JUNIOR MINTS', '#0c7a56'],
+        ['SKITTLES', '#c8202c', 'skittles'], ['TWIZZLERS', '#8f1d2c', 'twizzlers'], ['M&M’S', '#5a3420', 'mms'], ['JUNIOR MINTS', '#0c7a56', 'mints'],
+        ['MILK DUDS', '#d9a21b', 'duds'], ['RAISINETS', '#8a5a1c', 'raisinets'], ['REESE’S PIECES', '#d8641a', 'reeses'], ['SOUR PATCH', '#5f9a2a', 'sour'],
+        ['WHOPPERS', '#7a5134', 'whoppers'], ['NERDS', '#b23a8a', 'nerds'],
       ];
-      const wrappers = snacks.map(([name, color]) =>
+      const wrappers = snacks.map(([name, color, photo]) =>
         basic(
-          texture(128, 160, (ctx, w, h) => {
+          pictured('box-' + photo, 128, 160, (ctx, w, h) => {
             ctx.fillStyle = color;
             ctx.fillRect(0, 0, w, h);
             ctx.fillStyle = '#fff498';
@@ -954,7 +969,7 @@
         for (let i = 0; i < 5; i++) {
           const z = 3.16 + i * 0.165;
           box(2.54, y + 0.127, z, 0.175, 0.202, 0.15, black);
-          sheet(2.446, y + 0.127, z, 0.153, 0.21, wrappers[(row + Math.floor(i / 3)) % wrappers.length], -Math.PI / 2);
+          sheet(2.446, y + 0.127, z, 0.153, 0.21, wrappers[(row * 5 + i) % wrappers.length], -Math.PI / 2);
         }
       }
       box(2.67, 1.275, 3.49, 0.08, 0.22, 0.92, blue);
@@ -986,14 +1001,24 @@
 
       // Glass front, aluminum mullions and the center-entry double doors.
       box(0, 3.15, 8.13, 15.65, 0.32, 0.18, cream, 0, true);
-      box(0, 0.08, 8.13, 15.65, 0.16, 0.18, pale);
+      // The right door is a piece of its own, so it can stand open.
+      for (const [x, w] of [[-3.9, 7.85], [4.34, 6.98]]) box(x, 0.08, 8.13, w, 0.16, 0.18, pale);
       for (const x of [-7.72, -5.15, -2.58, -0.85, 0.85, 2.58, 5.15, 7.72]) {
         box(x, 1.56, 8.10, 0.062, 3.12, 0.095, steel);
       }
       box(0, 2.93, 8.1, 15.5, 0.06, 0.095, steel);
-      box(0, 0.82, 8.1, 15.5, 0.045, 0.095, steel);
+      for (const [x, w] of [[-3.87, 7.76], [4.3, 6.9]]) box(x, 0.82, 8.1, w, 0.045, 0.095, steel);
+      exit = new THREE.Group();
+      exit.position.set(0.82, 0, 8.1);
+      for (const [x, y, w, h, d, look] of [[-0.4, 0.08, 0.78, 0.15, 0.06, steel], [-0.4, 0.82, 0.78, 0.045, 0.06, steel], [-0.4, 2.86, 0.78, 0.06, 0.06, steel], [-0.025, 1.47, 0.045, 2.8, 0.06, steel], [-0.775, 1.47, 0.045, 2.8, 0.06, steel], [-0.69, 1.1, 0.032, 0.38, 0.22, steel]]) {
+        const part = new THREE.Mesh(cube, look);
+        part.position.set(x, y, 0);
+        part.scale.set(w, h, d);
+        exit.add(part);
+      }
+      scene.add(exit);
       sheet(0, 1.53, 8.12, 15.4, 2.93, glass, Math.PI);
-      for (const x of [-0.13, 0.13]) box(x, 1.1, 8.02, 0.032, 0.38, 0.07, steel);
+      box(-0.13, 1.1, 8.02, 0.032, 0.38, 0.07, steel);
       box(0, 1.52, 8.1, 0.04, 2.98, 0.09, steel);
       const tubes = texture(512, 224, (ctx, w, h) => {
         ctx.clearRect(0, 0, w, h);
@@ -1011,7 +1036,7 @@
       plaque('THANKS. SEE YOU SOON.', -4.0, 2.63, 8.015, 3.8, 0.28, Math.PI, true);
       const weather = window.GosterStorePlaza;
       if (weather) {
-        outside = weather.build({ THREE, scene, own, box, sheet, texture, shadowMaterial, light: coarsePointer.matches });
+        outside = weather.build({ THREE, scene, own, box, sheet, texture, pictured, shadowMaterial, light: coarsePointer.matches });
         shineOutside();
         const drops = own(new THREE.MeshBasicMaterial({ map: texture(2048, 1024, weather.rain), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
         drops.map.wrapS = THREE.RepeatWrapping;
@@ -1024,7 +1049,7 @@
       sheet(0, 0.009, 7.12, 2.75, 1.3, basic(matMap), 0, -Math.PI / 2);
 
       buildFittings({ cream, wall, slat, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial });
-      window.GosterStoreProps?.build({ THREE, scene, own, box, sheet, texture, basic, plaque, material, dice: paint.dice,
+      window.GosterStoreProps?.build({ THREE, scene, own, box, sheet, texture, pictured, basic, plaque, material, dice: paint.dice,
         mats: { steel, black, blue, navy, yellow, red, cream, white, rack, pale, shadowMaterial } });
       flushStrips();
       flushBatches();
@@ -1038,6 +1063,7 @@
       leader.repeat.set(0.25, 1);
       const picture = own(new THREE.MeshBasicMaterial({ map: leader, color: new THREE.Color('#e9f2ff').multiplyScalar(1.12) }));
       countdown = leader;
+      setPicture = picture;
       // Two sets back to back over the cross-aisle, and one by the window.
       for (const [x, z, angle] of [[0, 2.32, 0], [0, 1.66, Math.PI], [-6.85, 5.3, 2.3]]) {
         const at = (u, y, d) => [x + Math.cos(angle) * u + Math.sin(angle) * d, y, z - Math.sin(angle) * u + Math.cos(angle) * d];
@@ -1265,8 +1291,9 @@
           }
           finish();
         };
-        image.onerror = finish;
-        image.src = job.url;
+        // A cover that cannot load comes from the copies kept on the PC.
+        image.onerror = () => { const copy = !image.kept && window.GosterOffline?.local(job.url); if (copy) { image.kept = true; image.src = copy; } else finish(); };
+        image.src = (window.GosterOffline?.active() && window.GosterOffline.local(job.url)) || job.url;
       }
     }
 
@@ -1649,14 +1676,14 @@
       const walking = step(now);
       const lively = liven(now) | rainfall(now);
       if (walk.on && !transition) {
-        const met = !speech.open && heroAt(0, 0, HERO.reach);
+        const met = speech.open ? '' : heroAt(0, 0, HERO.reach) ? 'hero' : thingAt(0, 0, 5.2);
         highlight(speech.open || met ? null : pickAt(0, 0, 3.4));
         notice(met);
       }
       else if (pendingPointer && !transition) {
         const pending = pendingPointer;
         pendingPointer = null;
-        const met = !speech.open && heroAt(...screenPoint(pending), 9);
+        const met = speech.open ? '' : heroAt(...screenPoint(pending), 9) ? 'hero' : thingAt(...screenPoint(pending), 9);
         highlight(met ? null : pick(pending));
         notice(met);
       }
@@ -1694,12 +1721,13 @@
       const far = heroSpot.distanceTo(raycaster.ray.origin);
       return far <= reach && !occluders.some((bounds) => raycaster.ray.intersectBox(bounds, hitPoint) && hitPoint.distanceTo(raycaster.ray.origin) < far - 0.02);
     }
-    let noticed = false;
+    let noticed = '';
+    const invites = { hero: 'Talk to ' + window.GosterStoreHero?.NAME, set: 'Turn up the news', car: 'Get in the Porsche' };
     function notice(value) {
       if (value === noticed) return;
       noticed = value;
-      if (value) { tooltip.textContent = 'Talk to ' + window.GosterStoreHero.NAME; tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
-      tooltip.classList.toggle('is-person', value);
+      if (value) { tooltip.textContent = invites[value]; tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
+      tooltip.classList.toggle('is-person', Boolean(value));
       if (!value && !highlighted) { tooltip.hidden = true; canvas.style.cursor = ''; }
     }
 
@@ -1711,7 +1739,7 @@
       talkList.replaceChildren();
       talkBox.hidden = false;
       hero?.gesture(pose, speech.from / 1000, Math.max(1.8, text.length / 24 + 0.5));
-      if (reducedMotion.matches) finishLine();
+      if (reducedMotion.matches || !hero) finishLine();
       invalidate();
     }
     function finishLine() {
@@ -1741,15 +1769,15 @@
       say(speech.node.text, speech.node.pose, speech.node.ask);
     }
     function startTalk() {
-      if (!hero || !script || speech.open) return;
+      if (!script || speech.open || (!hero && story.state !== 'warned')) return;
       keys.clear();
       walk.vx = walk.vz = 0;
       speech.open = true;
-      notice(false);
+      notice('');
       highlight(null);
       talkBox.classList.remove('is-aside');
       shell.classList.add('is-talking');
-      speak('hello');
+      speak(story.state === 'leaving' ? 'ready' : story.state === 'warned' ? 'warned' : 'hello');
     }
     function endTalk() {
       clearTimeout(speech.ends);
@@ -1764,8 +1792,105 @@
       const choice = speech.ask[i];
       if (!choice) { if (speech.node?.close) endTalk(); return; }
       sound?.knockOn?.();
-      if (choice[1] === 'show') { const movie = speech.node.movie; endTalk(); pickUp({ movie }); }
+      if (story[choice[1]]) { const act = story[choice[1]]; endTalk(); act(); }
+      else if (choice[1] === 'show') { const movie = speech.node.movie; endTalk(); pickUp({ movie }); }
       else speak(choice[1]);
+    }
+    // --- The night the networks went down ---------------------------------
+    // The news on any set, an offer from the counter and the red Porsche out
+    // front. The drive and the cabin are a page of their own.
+    const SETS = [[0, 2.79, 2.32], [0, 2.79, 1.66], [-6.85, 2.79, 5.3]].map(([x, y, z]) => new THREE.Box3(new THREE.Vector3(x - 0.44, y - 0.36, z - 0.4), new THREE.Vector3(x + 0.44, y + 0.34, z + 0.4)));
+    const CAR = { x: 1.42, z: 12.75 }, BEHIND = { ...HERO };
+    const fade = element('div', 'store-fade');
+    fade.setAttribute('aria-hidden', 'true');
+    shell.append(fade);
+    const dim = (then) => {
+      fade.classList.add('is-dark');
+      setTimeout(() => { if (destroyed) return; then(); invalidate(); setTimeout(() => fade.classList.remove('is-dark'), 160); }, reducedMotion.matches ? 60 : 480);
+    };
+    function stand({ x, z, turn }, y = 0) {
+      Object.assign(HERO, { x, z, turn });
+      heroBox.min.set(x - 0.36, y + 0.2, z - 0.36); heroBox.max.set(x + 0.36, y + 1.88, z + 0.36);
+      if (!clerk || !hero) return;
+      clerk.position.set(x, y, z);
+      Object.assign(hero.position, { x, z, turn });
+      counterLamp.position.set(...(y ? [x - 0.9, 2.5, z - 1.6] : [3.75, 2.4, 3.95]));
+    }
+    const story = {
+      state: 'calm',
+      async news() {
+        if (!window.GosterStoreNews || story.playing) return;
+        story.playing = true;
+        keys.clear();
+        walk.vx = walk.vz = 0;
+        walk.quiet = walk.locked;
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
+        sound?.soften(true);
+        const seen = await window.GosterStoreNews.play({ sound: sound ? sound.on : true });
+        story.playing = false;
+        if (destroyed) return;
+        sound?.soften(false);
+        if (seen !== 'seen') { if (walk.on && walk.quiet) lockPointer(); return; }
+        if (setPicture) {
+          countdown = null;
+          setPicture.map = texture(512, 384, (ctx, w, h) => {
+            ctx.fillStyle = '#0d1a33'; ctx.fillRect(0, 0, w, h);
+            for (let i = 0; i < 2600; i++) { ctx.fillStyle = i % 2 ? '#ffffff22' : '#00000044'; ctx.fillRect((i * 97) % w, (i * 57) % h, 5, 2); }
+            ctx.fillStyle = '#e02a28'; ctx.fillRect(0, h * 0.36, w, h * 0.28); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 58px Arial'; ctx.fillText('SIGNAL LOST', w / 2, h / 2);
+          });
+        }
+        story.state = 'warned';
+        dim(() => {
+          // Face to face at the counter, wherever the set was.
+          if (!walk.on) enterWalk(false);
+          camera.position.set(2.52, EYE, 4.6);
+          walk.yaw = -0.82; walk.pitch = 0;
+          turn(0, 0);
+          if (walk.quiet) lockPointer();
+          startTalk();
+        });
+      },
+      out() {
+        dim(() => {
+          story.state = 'leaving';
+          stand({ x: 3.05, z: 11.7, turn: -2.45 }, -0.108);
+          if (exit) exit.rotation.y = 1.4;
+          if (!walk.on) enterWalk(false);
+          camera.position.set(0.5, EYE, 7.1);
+          walk.yaw = Math.PI; walk.pitch = -0.04;
+          turn(0, 0);
+          sound?.door();
+          status.textContent = 'Walk out of the doors to the red Porsche.';
+        });
+      },
+      drive() {
+        sound?.door();
+        dim(() => {
+          story.state = 'calm';
+          stand(BEHIND);
+          if (exit) exit.rotation.y = 0;
+          camera.position.set(0.55, EYE, 6.2);
+          leaveWalk();
+          window.GosterMoviesNavigation?.offline?.('cabin');
+          window.GosterCabin?.start({ drive: true });
+        });
+      },
+    };
+    function thingAt(x, y, reach) {
+      if (story.state === 'leaving' && walk.on && Math.hypot(camera.position.x - CAR.x, camera.position.z - CAR.z) < 3.6) {
+        camera.getWorldDirection(heroSpot);
+        if (heroSpot.x * (CAR.x - camera.position.x) + heroSpot.z * (CAR.z - camera.position.z) > 0.6) return 'car';
+      }
+      if (story.state !== 'calm' || !window.GosterStoreNews) return '';
+      pointer.set(x, y);
+      camera.updateMatrixWorld();
+      raycaster.setFromCamera(pointer, camera);
+      return SETS.some((set) => raycaster.ray.intersectBox(set, heroSpot) && heroSpot.distanceTo(raycaster.ray.origin) < reach) ? 'set' : '';
+    }
+    function use(thing = noticed) {
+      if (thing === 'hero') startTalk();
+      else if (thing === 'set') story.news();
+      else if (thing === 'car') story.drive();
     }
     // A short remark from the counter. It never interrupts and asks nothing.
     function remark(place) {
@@ -1847,8 +1972,13 @@
       ...(window.GosterStoreProps?.blocks || []),
       [-1.19, -1.05, 6.68, 7.32], [1.05, 1.19, 6.68, 7.32], [-2.6, -2.1, 7.0, 7.6],
     ].map(([a, b, c, d]) => [a - REACH, b + REACH, c - REACH, d + REACH]);
+    // On the way to the car the doors stand open and the first row of the
+    // car park can be walked.
+    const parkedCars = [[0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0]];
+    const outdoors = (x, z) => story.state === 'leaving' && ((z > 7.4 && z < 8.9 && x > 0.2 && x < 0.72) ||
+      (z > 8.38 && z < 18 && x > -5.6 && x < 5.5 && !parkedCars.some(([a, b, c, d]) => x > a && x < b && z > c && z < d)));
     const free = (x, z) => Math.abs(x) < (z < 4.3 ? 6.78 : 7.4) && z > -6.78 && z < 7.72 &&
-      !blocks.some(([a, b, c, d]) => x > a && x < b && z > c && z < d);
+      !blocks.some(([a, b, c, d]) => x > a && x < b && z > c && z < d) || outdoors(x, z);
 
     function readAngles() {
       const look = new THREE.Vector3();
@@ -1949,7 +2079,7 @@
     }
 
     function pickUp(hit = highlighted) {
-      if (!hit) { if (noticed) startTalk(); return; }
+      if (!hit) { use(); return; }
       keys.clear();
       walk.vx = walk.vz = 0;
       walk.quiet = walk.locked;
@@ -1957,7 +2087,7 @@
       choose(hit.movie);
     }
 
-    const placeAt = (x, z) => z < -4.6 ? ['THE BACK WALL', 'New releases']
+    const placeAt = (x, z) => z > 8.3 ? ['THE CAR PARK', 'Red Porsche, out front'] : z < -4.6 ? ['THE BACK WALL', 'New releases']
       : z < 2.1 ? (Math.abs(x) < 1.6 ? ['CENTER AISLE', 'Comedy & family'] : x < -5.1 ? ['LEFT WALL', 'Drama & the ’90s']
         : x > 5.1 ? ['RIGHT WALL', 'Horror & the 2000s'] : x < 0 ? ['AISLE 1', 'Action, sci-fi & fantasy'] : ['AISLE 2', 'Crime & suspense'])
         : x > 2 ? ['CHECKOUT', 'Be kind. Rewind.'] : x < -2.6 ? ['BARGAINS', 'Ex-rental, 3 for $10'] : ['THE FRONT', 'Inside GOSTBUSTERS.'];
@@ -1986,7 +2116,7 @@
       const outside = camera.position.z > 7.05;
       if (outside !== walk.outside) { if (walk.outside !== undefined && Math.abs(camera.position.x) < 1.1) sound?.door(); walk.outside = outside; }
       const sway = reducedMotion.matches ? 0 : Math.sin(walk.stride * 8.4) * 0.016 * Math.min(1, pace / 2);
-      const rise = EYE + sway - camera.position.y;
+      const rise = EYE + sway - (camera.position.z > 10 ? 0.108 : 0) - camera.position.y;
       camera.position.y += rise * Math.min(1, dt * 11);
       const [zone, name] = placeAt(camera.position.x, camera.position.z);
       if (walk.place !== zone) {
@@ -2088,6 +2218,19 @@
         const rect = canvas.getBoundingClientRect();
         return hero && Math.abs(heroSpot.x) < 1 && Math.abs(heroSpot.y) < 1 ? [rect.left + (heroSpot.x + 1) * rect.width / 2, rect.top + (1 - heroSpot.y) * rect.height / 2] : null;
       },
+      get story() { return story.state; },
+      // Where a set that can be turned up is on screen, for the tests.
+      get setOnScreen() {
+        const rect = canvas.getBoundingClientRect();
+        for (const set of SETS) {
+          set.getCenter(heroSpot);
+          const near = heroSpot.distanceTo(camera.position) < 8.5;
+          heroSpot.project(camera);
+          if (near && Math.abs(heroSpot.x) < 0.95 && Math.abs(heroSpot.y) < 0.9 && heroSpot.z < 1) return [rect.left + (heroSpot.x + 1) * rect.width / 2, rect.top + (1 - heroSpot.y) * rect.height / 2];
+        }
+        return null;
+      },
+      get thing() { return noticed; },
       get hero() { return hero ? { pose: hero.pose, open: speech.open, done: speech.done, text: speech.text } : null; },
       // Read both sticks and the D-pad of a standard controller.
       drive(device) {
@@ -2334,6 +2477,7 @@
       scene.clear();
       finish?.dispose();
       environment?.dispose();
+      dusk?.dispose();
       closeLoader();
       renderer.dispose();
       shell.remove();
@@ -2378,6 +2522,7 @@
       const hit = pick(event);
       if (hit) { if (walk.on) pickUp(hit); else choose(hit.movie); }
       else if (heroAt(...screenPoint(event), walk.on ? HERO.reach : 9)) startTalk();
+      else if (thingAt(...screenPoint(event), walk.on ? 5.2 : 9)) use(thingAt(...screenPoint(event), walk.on ? 5.2 : 9));
       else if (walk.on) lockPointer();
     });
     listen(canvas, 'pointercancel', () => { pointerDown = null; });
@@ -2448,7 +2593,14 @@
       stage.classList.add('is-three-ready');
       invalidate();
       // The car park and the far corners follow while the visitor looks around.
-      prime(false).catch(() => {});
+      prime(false).catch(() => {}).then(() => outside?.park?.(async (group) => {
+        shineOutside();
+        await (finish ? finish.compile(group, camera, scene) : renderer.compileAsync(group, camera, scene));
+        const maps = new Set();
+        group.traverse((part) => { if (part.isMesh) for (const key of ['map', 'normalMap', 'roughnessMap']) if (part.material[key]) maps.add(part.material[key]); });
+        for (const map of maps) if (!destroyed && contextAvailable) { renderer.initTexture(map); await settle(); }
+        setTimeout(invalidate, 30);
+      }, () => destroyed)).catch(() => {});
     } catch (_) {
       destroy();
       throw new Error('The room is unavailable. The movie shelves are ready below.');

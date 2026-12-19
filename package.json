@@ -31,11 +31,13 @@
     "test:shots": "node test/shots-pc.mjs",
     "test:discovery": "node test/discovery-pc.mjs",
     "test:store": "node test/store-pc.mjs",
+    "test:offline": "node test/offline-pc.mjs",
     "test:sync": "node test/sync.mjs"
   },
   "dependencies": {
     "qrcode-generator": "2.0.4",
-    "shaka-player": "5.3.8"
+    "shaka-player": "5.3.8",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "jsqr": "1.4.0",

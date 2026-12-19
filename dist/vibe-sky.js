@@ -2,7 +2,7 @@
    No external imagery or video. Native buttons remain usable without WebGL. */
 (() => {
   'use strict';
-  const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+  const THREE_URL = document.querySelector('script[data-pc-host]') ? '/vendor/three.module.js' : 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
   const vertex =
     'out vec2 st; void main(){ st=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
   const field = `
