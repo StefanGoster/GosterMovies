@@ -384,8 +384,20 @@
   }
 
   // --- Building ------------------------------------------------------------
+  // What wet paint and glass outside reflect: dusk above, dark trees, the row of
+  // lit stores on one side and this shop on the other.
+  function surroundings(piece, inside) {
+    piece(0, 0, 0, 60, 40, 60, '#2c3a4d', 1, inside);
+    piece(0, 14, 0, 58, 8, 58, '#64788f', 0.9);
+    piece(0, -9, 0, 58, 8, 58, '#0d1218', 1);
+    for (const [x, z, w, d] of [[0, 29, 58, 1], [29, 0, 1, 58], [-29, 0, 1, 58]]) piece(x, 2, z, w, 7, d, '#101a1a', 1);
+    for (let i = -3; i <= 3; i++) { piece(i * 4.6, 0.4, 14, 3.6, 1.9, 0.2, '#ffe0ac', 2.6); piece(i * 4.6, 2.2, 13.8, 2.6, 0.45, 0.2, ['#ff5a48', '#ffb04a', '#66b4ff'][(i + 3) % 3], 3); }
+    piece(0, 0.6, -12, 17, 2.6, 0.2, '#ffc987', 2.4);
+    for (const [x, z] of [[-6, 4], [6, 4], [12, -5]]) piece(x, 9, z, 1.6, 0.2, 0.7, '#ffd8a0', 30);
+  }
+
   function build({ THREE, scene, own, box, sheet, texture, shadowMaterial, light }) {
-    const random = dice(1999);
+    const random = dice(1999), clock = { value: 0 }, shiny = [];
     scene.fog = new THREE.FogExp2(FOG, 0.0125);
     const mirrored = !light;
 
@@ -500,7 +512,7 @@
       uniforms: {
         tile: { value: tiled(1024, 1024, asphalt) },
         lot: { value: texture(light ? 2048 : 4096, light ? 1160 : 2320, (ctx, w, h) => lot(ctx, w, h, size)) },
-        water: { value: depth }, haze: { value: new THREE.Color(FOG) }, wet: { value: mirrored ? 1 : 0 },
+        water: { value: depth }, haze: { value: new THREE.Color(FOG) }, wet: { value: mirrored ? 1 : 0 }, clock,
         size: { value: new THREE.Vector4(size.x0, size.z0, size.w, size.d) },
       },
       vertexShader: 'varying vec3 vWorld; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
@@ -508,7 +520,14 @@
         uniform sampler2D tile, lot, water;
         uniform vec3 haze;
         uniform vec4 size;
-        uniform float wet;
+        uniform float wet, clock;
+        // Rings from falling drops, in two sizes of cell.
+        float rings(vec2 p, float pace) {
+          vec2 cell = floor(p), f = fract(p) - 0.5;
+          float a = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5), b = fract(a * 57.3);
+          float t = fract(clock * pace + a), r = length(f - (vec2(b, fract(b * 91.7)) - 0.5) * 0.5);
+          return sin((r - t * 0.4) * 58.0) * smoothstep(0.07, 0.0, abs(r - t * 0.4)) * (1.0 - t);
+        }
         varying vec3 vWorld;
         void main() {
           vec3 view = cameraPosition - vWorld;
@@ -524,6 +543,17 @@
           color *= vec3(1.75, 1.9, 2.1) * (0.8 + broad.r * 3.0) * mix(1.0, 0.45, pool);
           float mirror = wet * mix((0.05 + low * 0.46) * clamp(1.25 - grain.r * 9.0, 0.25, 1.0), 0.34 + low * 0.5, pool);
           color = mix(color, haze * 0.85, (1.0 - wet) * (0.1 + pool * 0.2 + low * 0.25));
+          float drop = far < 22.0 ? (rings(vWorld.xz * 2.1, 1.1) + rings(vWorld.xz * 3.4 + 7.3, 1.45)) * (0.3 + pool * 0.7) * smoothstep(22.0, 8.0, far) : 0.0;
+          mirror = clamp(mirror + drop * 0.3, 0.0, 0.9);
+          vec3 lamp = vec3(0.0);
+          for (int i = 0; i < 4; i++) {
+            vec2 post = i == 0 ? vec2(-5.2, 16.9) : i == 1 ? vec2(6.6, 16.9) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+            float d = length(vWorld.xz - post);
+            lamp += vec3(1.0, 0.72, 0.42) * exp(-d * d / 17.0);
+          }
+          vec2 near = vec2(clamp(vWorld.x, -7.4, 7.4), 9.0) - vWorld.xz, row = vec2(clamp(vWorld.x, -15.0, 18.0), 24.6) - vWorld.xz;
+          lamp += vec3(1.0, 0.7, 0.4) * 0.85 / (1.0 + dot(near, near) * 0.22) * step(8.0, vWorld.z) + vec3(0.95, 0.84, 0.62) * 0.7 / (1.0 + dot(row, row) * 0.2);
+          color += (color * 2.4 + 0.012) * lamp + max(0.0, drop) * (0.02 + lamp * 0.05);
           float fog = 1.0 - exp(-pow(far * 0.0125, 2.0));
           gl_FragColor = vec4(mix(color, haze, fog), 1.0 - clamp(mirror, 0.0, 0.9) * (1.0 - fog));
           #include <tonemapping_fragment>
@@ -696,6 +726,56 @@
       for (const e of [-1, 1]) { both(x + e * 0.75, 6.56, z, 0.5, 0.16, 0.34, dark); both(x + e * 0.75, 6.46, z, 0.42, 0.06, 0.28, warm); }
       for (const y of mirrored ? [6.4, 2 * GROUND - 6.4] : [6.4]) sheet(x, y, z - 0.2, 3.6, 2.4, halo, Math.atan2(-x, 4 - z)).renderOrder = 2;
     }
+    // The lamps show in the wet air under them.
+    const airlight = own(new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec3 vAt, vOut, vWorld; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vAt = position; vOut = mat3(modelMatrix) * normal; vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+      fragmentShader: `varying vec3 vAt, vOut, vWorld;
+        void main() {
+          float rim = abs(dot(normalize(vOut), normalize(cameraPosition - vWorld)));
+          float down = clamp(0.5 - vAt.y / 6.2, 0.0, 1.0);
+          gl_FragColor = vec4(vec3(1.0, 0.76, 0.46) * pow(rim, 2.4) * pow(1.0 - down, 1.7) * 0.17, 1.0);
+        }`,
+    }));
+    const cone = own(new THREE.CylinderGeometry(0.16, 2.5, 6.2, 40, 1, true));
+    for (const [x, z] of [[-5.2, 16.9], [6.6, 16.9], [12.4, 8.2], [-14.5, 12.5]]) for (const e of [-0.75, 0.75]) {
+      const mesh = new THREE.Mesh(cone, airlight);
+      mesh.position.set(x + e, 3.32, z); mesh.renderOrder = 3;
+      scene.add(mesh);
+    }
+    // Rain falls on the graphics card: every streak only needs the time.
+    const streaks = light ? 900 : 3400, fall = new Float32Array(streaks * 6), tip = new Float32Array(streaks * 2);
+    for (let i = 0; i < streaks; i++) {
+      let x, z;
+      do { x = -17 + random() * 43; z = -8 + Math.pow(random(), 1.25) * 34; } while (x < 9.75 && z < 10.05);
+      const y = random();
+      fall.set([x, y, z, x, y, z], i * 6); tip[i * 2 + 1] = 1;
+    }
+    const shower = own(new THREE.BufferGeometry());
+    shower.setAttribute('position', new THREE.BufferAttribute(fall, 3));
+    shower.setAttribute('tip', new THREE.BufferAttribute(tip, 1));
+    shower.boundingSphere = new THREE.Sphere(new THREE.Vector3(5, 4, 14), 24);
+    const wetAir = new THREE.LineSegments(shower, own(new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { clock },
+      vertexShader: `uniform float clock; attribute float tip; varying vec4 vTint;
+        void main() {
+          float pace = 8.4 + fract(position.x * 7.31 + position.z * 3.7) * 2.6;
+          float y = fract(position.y - clock * pace / 9.0) * 9.0 - 0.108;
+          vec3 p = vec3(position.x + y * 0.045, y, position.z) + tip * vec3(0.016, 0.36, 0.0);
+          float lamp = 0.0;
+          for (int i = 0; i < 4; i++) {
+            vec2 post = i == 0 ? vec2(-5.2, 16.9) : i == 1 ? vec2(6.6, 16.9) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+            lamp += exp(-dot(p.xz - post, p.xz - post) / 7.0) * step(p.y, 6.6);
+          }
+          vec4 seen = viewMatrix * vec4(p, 1.0);
+          float far = -seen.z;
+          vTint = vec4(mix(vec3(0.46, 0.55, 0.66), vec3(1.0, 0.8, 0.54), min(1.0, lamp)), (0.15 + lamp * 0.5) * smoothstep(26.0, 6.0, far) * (1.0 - tip * 0.8));
+          gl_Position = projectionMatrix * seen;
+        }`,
+      fragmentShader: 'varying vec4 vTint; void main() { gl_FragColor = vTint; }',
+    })));
+    wetAir.renderOrder = 4;
+    scene.add(wetAir);
     const spill = shown(texture(64, 64, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#ffe2b4'); g.addColorStop(0.35, '#ffe2b470'); g.addColorStop(1, '#ffe2b400');
       ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
@@ -802,8 +882,10 @@
       wheeler: { belt: 1.1, nose: 1.02, tail: 1.1, roof: 1.76, rear: -2.06, back: -1.95, fore: 0.42, base: 0.92, length: 4.3, wheel: 0.38, rails: true },
       pickup: { belt: 1.02, nose: 0.95, tail: 1.0, roof: 1.68, rear: -0.52, back: -0.4, fore: 0.62, base: 1.2, length: 5.1, wheel: 0.38, bed: true },
     };
-    const pane = own(new THREE.MeshStandardMaterial({ color: '#0d141b', roughness: 0.12, envMapIntensity: 0.5 }));
-    const rubber = solid('#1a1c1f', 0.9), alloy = solid('#b9c0c5', 0.35, { metalness: 0.6 });
+    const pane = own(new THREE.MeshStandardMaterial({ color: '#0d141b', roughness: 0.06, envMapIntensity: 1.15 }));
+    shiny.push(pane);
+    const rubber = solid('#1a1c1f', 0.9), alloy = solid('#e4e9ec', 0.24, { metalness: 0.85, envMapIntensity: 0.9 });
+    shiny.push(alloy);
     const shapes = {};
     // Shade across gentle edges and keep the hard ones.
     function softened(geometry) {
@@ -872,7 +954,10 @@
     for (const [x, z, angle, kind, color] of cars) {
       const k = kinds[kind], half = k.length / 2, axle = half - 0.88, c = Math.cos(angle), s = Math.sin(angle);
       const at = (u, y, d) => [x + c * u + s * d, y + GROUND, z - s * u + c * d];
-      const paint = solid(color, 0.3, { metalness: 0.35, envMapIntensity: 0.55 });
+      const paint = solid(color, 0.17, { metalness: 0.5, envMapIntensity: 1.35 });
+      // Wet paint mirrors the row of stores, so it keeps its own colour.
+      paint.color.set(color).lerp(new THREE.Color('#1b2430'), 0.42);
+      shiny.push(paint);
       for (const geometry of shapes[kind]) for (const flip of mirrored ? [1, -1] : [1]) {
         const mesh = new THREE.Mesh(geometry, paint);
         mesh.position.set(x, GROUND, z); mesh.rotation.y = angle; mesh.scale.y = flip;
@@ -916,7 +1001,8 @@
       scene.add(mesh);
     }
     flush();
+    return { clock, shiny, sky: shower.boundingSphere };
   }
 
-  window.GosterStorePlaza = Object.freeze({ build, rain });
+  window.GosterStorePlaza = Object.freeze({ build, rain, surroundings });
 })();

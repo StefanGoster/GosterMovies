@@ -55,14 +55,40 @@
       gl_FragColor = vec4(sum / total, 1.0);
     }`;
 
+  // A lens blur for what stands behind the person speaking. Nearer surfaces
+  // give nothing to it, so they keep clean edges.
+  const lensBlur = `
+    uniform sampler2D source, shade;
+    uniform vec2 texel;
+    uniform float focus;
+    varying vec2 vUv;
+    void main() {
+      float far = textureLod(shade, vUv, 0.0).g * 20.0;
+      float reach = smoothstep(0.5, 3.4, far - focus) * 6.5;
+      float turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      vec3 sum = min(textureLod(source, vUv, 0.0).rgb, vec3(4.0));
+      float total = 1.0;
+      for (int i = 0; i < 26; i++) {
+        float a = turn + float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 26.0) * reach;
+        vec2 at = vUv + vec2(cos(a), sin(a)) * r * texel;
+        float w = smoothstep(0.35, 1.1, textureLod(shade, at, 0.0).g * 20.0 - focus);
+        sum += min(textureLod(source, at, 0.0).rgb, vec3(4.0)) * w;
+        total += w;
+      }
+      gl_FragColor = vec4(sum / total, 1.0);
+    }`;
+
   const print = `
-    uniform sampler2D picture, shade, light;
+    uniform sampler2D picture, shade, light, soft;
+    uniform float focus;
     uniform vec2 texel;
     uniform float seed;
     varying vec2 vUv;
     void main() {
       vec4 color = texture2D(picture, vUv);
       vec2 here = texture2D(shade, vUv).rg;
+      // While somebody talks, the room behind them goes soft.
+      if (focus > 0.0) color.rgb = mix(color.rgb, texture2D(soft, vUv).rgb, smoothstep(0.5, 1.3, here.g * 20.0 - focus));
       float ao = 0.0, total = 0.0;
       for (int x = -2; x < 2; x++) for (int y = -2; y < 2; y++) {
         vec2 s = textureLod(shade, vUv + (vec2(float(x), float(y)) + 0.5) * texel, 0.0).rg;
@@ -73,10 +99,10 @@
       ao /= total;
       float lit = max(color.r, max(color.g, color.b));
       // Lamps and lit screens are not darkened by nearby surfaces.
-      vec3 c = color.rgb * mix(vec3(1.0), mix(vec3(0.26, 0.27, 0.32), vec3(1.0), ao), 1.0 - smoothstep(0.95, 1.5, lit));
-      c += texture2D(light, vUv).rgb * 0.34;
+      vec3 c = color.rgb * mix(vec3(1.0), mix(vec3(0.27, 0.215, 0.19), vec3(1.0), ao), 1.0 - smoothstep(0.95, 1.5, lit));
+      c += texture2D(light, vUv).rgb * vec3(0.4, 0.35, 0.29);
       vec2 q = vUv - 0.5;
-      c *= 1.0 - dot(q, q) * 0.26;
+      c *= 1.0 - dot(q, q) * 0.36;
       gl_FragColor = vec4(c, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -99,6 +125,7 @@
     const shade = new THREE.WebGLRenderTarget(4, 4, { ...half, depthBuffer: false });
     const glowA = new THREE.WebGLRenderTarget(4, 4, { ...half, depthBuffer: false });
     const glowB = new THREE.WebGLRenderTarget(4, 4, { ...half, depthBuffer: false });
+    const blurA = new THREE.WebGLRenderTarget(4, 4, { ...half, depthBuffer: false });
     const make = (fragmentShader, uniforms, extras = {}) => new THREE.ShaderMaterial({
       vertexShader, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false,
       uniforms: Object.fromEntries(Object.entries(uniforms).map(([key, value]) => [key, { value }])), ...extras,
@@ -107,8 +134,9 @@
       depthMap: picture.depthTexture, unproject: new THREE.Matrix4(), texel: new THREE.Vector2(), lens: 1, aspect: 1,
     });
     const glowPass = make(glow, { source: null, direction: new THREE.Vector2(), cut: 0 });
+    const lensPass = make(lensBlur, { source: picture.texture, shade: shade.texture, texel: new THREE.Vector2(), focus: 0 });
     const printPass = make(print, {
-      picture: picture.texture, shade: shade.texture, light: glowA.texture, texel: new THREE.Vector2(), seed: 0,
+      picture: picture.texture, shade: shade.texture, light: glowA.texture, soft: blurA.texture, focus: 0, texel: new THREE.Vector2(), seed: 0,
     }, { toneMapped: true });
 
     function pass(material, target) {
@@ -129,12 +157,13 @@
         picture.setSize(w, h);
         shade.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
         for (const target of [glowA, glowB]) target.setSize(Math.ceil(w / 5), Math.ceil(h / 5));
+        blurA.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
       },
       // Build programs for the target that the room is drawn into.
-      compile(scene, camera) {
+      compile(scene, camera, room) {
         renderer.setRenderTarget(picture);
-        const work = [renderer.compileAsync(scene, camera)];
-        for (const [material, target] of [[contactPass, shade], [glowPass, glowA], [printPass, null]]) {
+        const work = [renderer.compileAsync(scene, camera, room)];
+        for (const [material, target] of [[contactPass, shade], [glowPass, glowA], [lensPass, blurA], [printPass, null]]) {
           quad.material = material;
           renderer.setRenderTarget(target);
           work.push(renderer.compileAsync(quad, flat));
@@ -142,7 +171,7 @@
         renderer.setRenderTarget(null);
         return Promise.all(work);
       },
-      render(scene, camera) {
+      render(scene, camera, focus = 0) {
         renderer.setRenderTarget(picture);
         renderer.render(scene, camera);
         contactPass.uniforms.unproject.value.copy(camera.projectionMatrixInverse);
@@ -154,14 +183,20 @@
         blur(glowB, glowA, 0, 1);
         blur(glowA, glowB, 2.2, 0);
         blur(glowB, glowA, 0, 2.2);
+        if (focus) {
+          lensPass.uniforms.focus.value = focus;
+          lensPass.uniforms.texel.value.set(1 / 1600 * Math.min(1, picture.height / picture.width * 1.78), picture.width / picture.height / 1600);
+          pass(lensPass, blurA);
+        }
+        printPass.uniforms.focus.value = focus;
         printPass.uniforms.texel.value.set(1 / shade.width, 1 / shade.height);
         printPass.uniforms.seed.value = (printPass.uniforms.seed.value + 17.3) % 911;
         pass(printPass, null);
       },
       dispose() {
         picture.depthTexture.dispose();
-        for (const target of [picture, shade, glowA, glowB]) target.dispose();
-        for (const material of [contactPass, glowPass, printPass]) material.dispose();
+        for (const target of [picture, shade, glowA, glowB, blurA]) target.dispose();
+        for (const material of [contactPass, glowPass, lensPass, printPass]) material.dispose();
         geometry.dispose();
       },
     };

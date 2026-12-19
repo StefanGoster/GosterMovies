@@ -4,10 +4,11 @@
 import { chromium } from 'playwright-core';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { startHost } from '../server/main.mjs';
 import { noPad } from './no-pad.mjs';
+import { storeFigure } from './store-figure.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'gm-store-'));
 const gpu = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
@@ -335,6 +336,105 @@ async function phone() {
   console.log('Phone layout, touch stick, drag look and shelves passed');
 }
 
+// Talk to the figure at the counter: keys, a controller and touch.
+async function talking() {
+  const told = (page) => page.evaluate(() => window.gmStoreWalk.hero);
+  const finished = (page) => page.waitForFunction(() => window.gmStoreWalk.hero.done);
+  const page = await open();
+  await enter(page, true);
+  await page.waitForFunction(() => window.gmStoreWalk.hero);
+  await page.keyboard.press('Digit4');
+  await page.waitForTimeout(1700);
+  // Turn to him and come closer, until the prompt shows.
+  const name = page.locator('.store-scene-hover');
+  const meet = async () => {
+    for (let i = 0; i < 30; i++) {
+      if (await name.isVisible() && /^Talk to /.test(await name.innerText())) return;
+      const [x, z, yaw] = await at(page);
+      const off = Math.atan2(-(4.2 - x), -(3.04 - z)) - yaw, turn = Math.atan2(Math.sin(off), Math.cos(off));
+      if (Math.abs(turn) > 0.07) await hold(page, turn > 0 ? 'ArrowLeft' : 'ArrowRight', Math.min(400, Math.abs(turn) * 420));
+      else await hold(page, 'KeyW', 160);
+    }
+    assert.fail('He is within reach of the counter');
+  };
+  await meet();
+  await page.keyboard.press('KeyE');
+  await page.waitForSelector('.store-talk:not([hidden])');
+  assert.match((await told(page)).text, /GOSTBUSTERS/);
+  // A second press shows the whole line at once.
+  await page.keyboard.press('KeyE');
+  assert.equal((await told(page)).done, true);
+  const choices = page.locator('.store-talk-choice');
+  assert.equal(await choices.count(), 4);
+  await page.keyboard.press('Digit1');
+  await finished(page);
+  const before = await at(page);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await finished(page);
+  assert.deepEqual((await at(page)).slice(0, 2), before.slice(0, 2), 'Arrows choose and do not walk while he talks');
+  assert.match(await choices.first().innerText(), /Let me see it/);
+  const line = (await told(page)).text;
+  await page.keyboard.press('Digit1');
+  await page.waitForSelector('#storeFilmDialog[open]');
+  const title = await page.locator('#storeFilmDialog h2').first().innerText();
+  assert.ok(line.includes(title), 'The film he named opens');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#storeFilmDialog', { state: 'hidden' });
+  await meet();
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => window.gmStoreWalk.hero.open);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.gmStoreWalk.hero.open);
+  assert.ok(await page.locator('.store-scene.is-walking').count(), 'Leaving the talk stays in the store');
+  // The same with a controller.
+  await page.evaluate(() => {
+    const pad = (window.pad = { mapping: 'standard', connected: true, index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) });
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad], configurable: true });
+    window.dispatchEvent(new Event('gamepadconnected'));
+  });
+  await page.waitForSelector('body.tv-mode');
+  const press = (button) => page.evaluate(async (i) => {
+    const frames = async () => { for (let n = 0; n < 3; n++) await new Promise((r) => requestAnimationFrame(r)); };
+    window.pad.buttons[i].pressed = true; await frames(); window.pad.buttons[i].pressed = false; await frames();
+  }, button);
+  await page.waitForTimeout(300);
+  await meet();
+  await press(0);
+  await page.waitForFunction(() => window.gmStoreWalk.hero.open);
+  await press(0);
+  await finished(page);
+  const picked = () => choices.evaluateAll((list) => list.findIndex((b) => b.classList.contains('is-chosen')));
+  const first = await picked();
+  await press(15);
+  assert.notEqual(await picked(), first, 'The D-pad moves between answers');
+  const box = await page.locator('.store-talk').boundingBox();
+  assert.ok(box.x >= 0 && box.y + box.height <= 900);
+  await press(1);
+  await page.waitForFunction(() => !window.gmStoreWalk.hero.open);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  // Touch: a tap on him, then a tap on an answer.
+  const small = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await enter(small);
+  await small.waitForFunction(() => window.gmStoreWalk.hero);
+  await small.locator('[data-store-camera="3"]').tap();
+  await small.waitForTimeout(1900);
+  const spot = await small.evaluate(() => window.gmStoreWalk.heroOnScreen);
+  assert.ok(spot, 'He is in view from the counter');
+  await small.touchscreen.tap(...spot);
+  await small.waitForFunction(() => window.gmStoreWalk.hero.open);
+  await small.waitForFunction(() => window.gmStoreWalk.hero.done);
+  const answer = small.locator('.store-talk-choice').first(), size = await answer.boundingBox();
+  assert.ok(size.height >= 40 && size.x >= 0 && size.x + size.width <= 390, 'Answers fit a thumb');
+  const heard = (await told(small)).text;
+  await answer.tap();
+  await small.waitForFunction((old) => window.gmStoreWalk.hero.text !== old, heard);
+  assert.deepEqual(small.errors, []);
+  await small.close();
+  console.log('Talking: keys, simulated controller and touch passed');
+}
+
 async function plain() {
   const page = await open({}, false);
   await page.locator('[data-shelf=store]').first().evaluate((el) => el.click());
@@ -366,10 +466,11 @@ async function calm() {
 }
 
 try {
+  writeFileSync(join(directory, 'clerk.glb'), storeFigure());
   host = await startHost({ directory, port: 0, config: { sources: [] }, testing: { catalogSearch: async () => ({}) } });
   browser = await chromium.launch({ channel: 'chrome', headless: true, args: gpu });
   const only = process.argv[2];
-  for (const check of [desktop, sections, sounds, controller, phone, plain, calm]) if (!only || check.name === only) await check();
+  for (const check of [desktop, sections, sounds, controller, talking, phone, plain, calm]) if (!only || check.name === only) await check();
 } finally {
   await browser?.close();
   await host?.close();

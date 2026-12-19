@@ -5,6 +5,87 @@
 (() => {
   'use strict';
 
+  // Warm ceiling lamps down each aisle. Every lit surface in the room works out
+  // the nearest lamps itself, so the pools cost no real lights or shadow maps.
+  const LAMPS = { x: [-6.55, -3.58, 0, 3.58, 6.55], z0: -6.9, dz: 1.62, rows: 9, y: 3.2 };
+  function lamps(THREE, strength) {
+    const chunk = THREE.ShaderChunk, mark = '/* shop lamps */';
+    if (chunk.lights_fragment_end.includes(mark)) return;
+    chunk.lights_fragment_end += `
+    ${mark}
+    #ifdef STANDARD
+    {
+      vec3 at = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
+      vec3 up = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+      vec3 eye = normalize(cameraPosition - at);
+      if (abs(at.x) < 7.9 && at.z > -7.9 && at.z < 8.06 && at.y < 3.4) {
+        float lane = abs(at.x) < 1.79 ? 0.0 : (abs(at.x) < 5.06 ? 3.58 : 6.55) * sign(at.x);
+        float row = floor((at.z + 6.9) / 1.62);
+        vec3 pool = vec3(0.0), gleam = vec3(0.0);
+        float gloss = 2.0 / max(0.004, pow(roughnessFactor, 4.0)) ;
+        for (int i = -1; i <= 2; i++) {
+          float z = -6.9 + clamp(row + float(i), 0.0, 8.0) * 1.62;
+          if (row + float(i) < 0.0 || row + float(i) > 8.0) continue;
+          vec3 to = vec3(lane, 3.2, z) - at;
+          float d2 = dot(to, to);
+          vec3 l = to / sqrt(d2);
+          // A wide, soft cone: bright below, gone on the ceiling.
+          float cone = 0.3 * smoothstep(0.16, 0.8, l.y) + 0.7 * smoothstep(0.5, 0.985, l.y);
+          float light = cone / (1.9 + d2 * 0.5);
+          pool += max(0.0, dot(up, l) * 0.86 + 0.14) * light;
+          vec3 h = normalize(l + eye);
+          gleam += pow(max(0.0, dot(up, h)), min(gloss, 900.0)) * light * (1.0 - roughnessFactor) * (1.0 - roughnessFactor) * step(0.0, dot(up, l));
+        }
+        vec3 warm = vec3(1.0, 0.735, 0.46);
+        reflectedLight.directDiffuse += min(material.diffuseColor, vec3(0.72)) * warm * pool * ${strength.toFixed(3)};
+        reflectedLight.directSpecular += warm * gleam * 0.4;
+      } else {
+        // Outside: lamp posts, and warm light from the shop's own windows and
+        // from the stores across the lot. Things below ground are reflections.
+        float flip = at.y < -0.108 ? -1.0 : 1.0;
+        at.y = -0.108 + abs(at.y + 0.108);
+        up.y *= flip;
+        eye.y *= flip;
+        vec3 shine = vec3(0.0), spark = vec3(0.0);
+        float sharpness = min(700.0, 2.0 / max(0.003, pow(roughnessFactor, 4.0)));
+        for (int i = 0; i < 4; i++) {
+          vec2 post = i == 0 ? vec2(-5.2, 16.9) : i == 1 ? vec2(6.6, 16.9) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+          vec3 to = vec3(post.x, 6.4, post.y) - at;
+          float d2 = dot(to, to);
+          vec3 l = to / sqrt(d2);
+          float light = smoothstep(0.3, 0.9, l.y) * 26.0 / (6.0 + d2);
+          shine += vec3(1.0, 0.76, 0.47) * max(0.0, dot(up, l)) * light;
+          spark += vec3(1.0, 0.8, 0.55) * pow(max(0.0, dot(up, normalize(l + eye))), sharpness) * light;
+        }
+        for (int i = 0; i < 3; i++) {
+          vec3 pane = i == 0 ? vec3(clamp(at.x, -7.4, 7.4), 1.7, 8.0) : i == 1 ? vec3(7.9, 1.75, clamp(at.z, 4.0, 7.8)) : vec3(clamp(at.x, -15.0, 18.0), 1.9, 25.4);
+          vec3 to = pane - at;
+          float d2 = dot(to, to), front = i == 0 ? step(8.0, at.z) : i == 1 ? step(7.9, at.x) : step(at.z, 25.4);
+          vec3 l = to / sqrt(d2 + 0.0001);
+          shine += (i == 2 ? vec3(0.95, 0.86, 0.66) : vec3(1.0, 0.72, 0.42)) * max(0.0, dot(up, l) * 0.85 + 0.15) * front * 3.4 / (2.4 + d2 * 0.55);
+        }
+        reflectedLight.directDiffuse += material.diffuseColor * shine * 0.42;
+        reflectedLight.directSpecular += spark * (1.0 - roughnessFactor) * 0.35;
+      }
+    }
+    #endif
+`;
+  }
+
+  // Laminate with a maple print, as on most shop counters of the time.
+  function maple(ctx, w, h) {
+    const random = dice(61);
+    ctx.fillStyle = '#b07d4c'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i++) {
+      const y = random() * h, tall = 0.5 + random() * 2.4, sway = random() * 9, at = random() * 6;
+      ctx.globalAlpha = 0.05 + random() * 0.13; ctx.strokeStyle = random() > 0.5 ? '#7d4f28' : '#d6a671'; ctx.lineWidth = tall;
+      ctx.beginPath();
+      for (let x = -20; x <= w + 20; x += 32) ctx.lineTo(x, y + Math.sin(x / w * Math.PI * 2 + at) * sway);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function dice(seed) {
     return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   }
@@ -274,7 +355,7 @@
           if (vShop.z < 8.1 && abs(vShop.x) < 7.9) {
             float shopRise = smoothstep(0.0, 3.2, vShop.y);
             float shopPool = cos(vShop.x * 2.28479) + cos((vShop.z - 0.5) * 1.90400);
-            float shopLamp = (1.0 + shopPool * mix(0.07, 0.15, shopRise)) * mix(0.86, 1.06, shopRise);
+            float shopLamp = (1.0 + shopPool * mix(0.04, 0.13, shopRise)) * mix(0.9, 1.04, shopRise);
             reflectedLight.directDiffuse *= shopLamp;
             reflectedLight.indirectDiffuse *= shopLamp;
           }`);
@@ -284,6 +365,6 @@
   }
 
   window.GosterStoreSurfaces = Object.freeze({
-    age, dice, wear, carpet, vinyl, ceiling, troffer, priceStrip, leader, popcorn,
+    age, dice, maple, lamps, LAMPS, wear, carpet, vinyl, ceiling, troffer, priceStrip, leader, popcorn,
   });
 })();

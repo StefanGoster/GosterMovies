@@ -70,7 +70,7 @@ test('unfiled films find a shelf from their genres', () => {
 test('every store script is linked by the page and served by the host', () => {
   const page = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
   const host = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
-  for (const file of ['store-stock.js', 'store-plaza.js', 'store-props.js', 'store-sound.js']) {
+  for (const file of ['store-stock.js', 'store-plaza.js', 'store-props.js', 'store-sound.js', 'store-hero.js']) {
     assert.ok(page.includes('src="' + file), file + ' is linked');
     assert.ok(host.includes("'" + file + "'"), file + ' is served');
   }

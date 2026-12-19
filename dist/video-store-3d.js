@@ -119,6 +119,7 @@
     let pendingPointer = null;
     let pointerDown = null;
     let countdown = null;
+    let shelved = {};
     let clearance = 130;
     let resizeObserver = null;
     let visibilityObserver = null;
@@ -132,7 +133,9 @@
     renderer.shadowMap.autoUpdate = false;
     const paint = window.GosterStoreSurfaces;
     let finish = null;
-    let environment = null;
+    paint.lamps(THREE, 3.7);
+    let environment = null, dusk = null, outside = null;
+    const shineOutside = () => { for (const mat of outside?.shiny || []) mat.envMap = dusk?.texture || null; };
 
     const shell = element('div', 'store-scene');
     const canvas = renderer.domElement;
@@ -314,7 +317,18 @@
     const knob = element('span', 'store-stick-knob');
     stick.append(knob);
     walkHud.append(sight, hint, stick, stop);
-    shell.append(canvas, hud, tooltip, controls, walkHud, status);
+    // The conversation with the night shift.
+    const talkBox = element('section', 'store-talk');
+    talkBox.hidden = true;
+    talkBox.setAttribute('aria-label', 'Talking at the counter');
+    const talkName = element('p', 'store-talk-name', window.GosterStoreHero?.NAME || '');
+    const talkText = element('p', 'store-talk-text');
+    talkText.setAttribute('aria-hidden', 'true');
+    const talkHeard = element('p', 'store-talk-heard');
+    talkHeard.setAttribute('aria-live', 'polite');
+    const talkList = element('div', 'store-talk-choices');
+    talkBox.append(talkName, talkText, talkHeard, talkList);
+    shell.append(canvas, hud, tooltip, controls, walkHud, talkBox, status);
     stage.append(shell);
 
     function own(resource, dynamic = false) {
@@ -398,7 +412,7 @@
     // grid. It is rendered once and again after a lost graphics context.
     function buildEnvironment() {
       const generator = new THREE.PMREMGenerator(renderer);
-      const set = new THREE.Scene();
+      let set = new THREE.Scene();
       const pieces = [];
       const piece = (x, y, z, sx, sy, sz, color, strength = 1, side = THREE.FrontSide) => {
         const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side });
@@ -408,18 +422,24 @@
         set.add(mesh);
         pieces.push(mat);
       };
-      piece(0, 0.4, 0, 15, 4, 16, '#cfcabd', 0.72, THREE.BackSide);
+      piece(0, 0.4, 0, 15, 4, 16, '#cbb79c', 0.62, THREE.BackSide);
       piece(0, -1.5, 0, 14.8, 0.1, 15.8, '#27406f', 0.6);
       piece(0, 1.1, -7.8, 14, 0.5, 0.1, '#f2c12f', 0.9);
-      for (const x of [-5.5, -2.75, 0, 2.75, 5.5]) for (const z of [-6.1, -2.8, 0.5, 3.8, 6.6]) piece(x, 2.3, z, 1.6, 0.05, 0.6, '#fff9e8', 7);
+      for (const x of [-5.5, -2.75, 0, 2.75, 5.5]) for (const z of [-6.1, -2.8, 0.5, 3.8, 6.6]) piece(x, 2.3, z, 1.6, 0.05, 0.6, '#ffdcae', 5);
       for (const x of [-5.1, -2.05, 2.05, 5.1]) piece(x, -0.6, -1.25, 0.9, 1.7, 6.2, '#4d4a4d', 0.8);
       const next = generator.fromScene(set, 0.02);
+      set = new THREE.Scene();
+      window.GosterStorePlaza?.surroundings?.(piece, THREE.BackSide);
+      const beyond = generator.fromScene(set, 0.015);
       generator.dispose();
       pieces.forEach((mat) => mat.dispose());
       environment?.dispose();
       environment = next;
+      dusk?.dispose();
+      dusk = beyond;
+      shineOutside();
       scene.environment = next.texture;
-      scene.environmentIntensity = 0.55;
+      scene.environmentIntensity = 0.46;
     }
 
     function texture(w, h, draw, dynamic = false) {
@@ -551,7 +571,7 @@
       mesh.scale.set(w, h, 1);
       scene.add(mesh);
       // A real board behind the print: its thickness catches light and shadow.
-      const board = new THREE.Mesh(own(new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 8 })), material('#d9a81f', { roughness: 0.5 }));
+      const board = new THREE.Mesh(own(new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 8 })), material('#d9a81f', 0.5));
       board.position.set(x - Math.sin(ry) * 0.042, y, z - Math.cos(ry) * 0.042);
       board.rotation.y = ry;
       board.scale.set(w, h, 1);
@@ -564,6 +584,42 @@
       const slot = { x, y, z, w, h, ry, zone, order, depth, focusIndex };
       slots.push(slot);
       if (focusIndex !== null) bankSlots[focusIndex] = slot;
+    }
+
+    // Small copies of one shape: lamp rims, bulbs and their sockets.
+    function many(geometry, mat, places) {
+      const mesh = new THREE.InstancedMesh(own(geometry), mat, places.length), spot = new THREE.Object3D();
+      places.forEach(([x, y, z, s = 1, rx = 0], i) => { spot.position.set(x, y, z); spot.rotation.x = rx; spot.scale.setScalar(s); spot.updateMatrix(); mesh.setMatrixAt(i, spot.matrix); });
+      mesh.computeBoundingSphere();
+      scene.add(mesh);
+      return mesh;
+    }
+    // The warm lamps that light the aisles, and a string of bulbs along the
+    // windows and over the counter.
+    function hangLamps(steel) {
+      const { x: lanes, z0, dz, rows, y } = paint.LAMPS, cans = [];
+      for (const x of lanes) for (let i = 0; i < rows; i++) cans.push([x, y, z0 + i * dz]);
+      many(new THREE.CylinderGeometry(0.098, 0.106, 0.035, 24, 1, true), steel, cans.map(([x, , z]) => [x, 3.302, z]));
+      const bright = (color, strength) => own(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) }));
+      many(new THREE.CircleGeometry(0.094, 24), bright('#ffc98a', 2.1), cans.map(([x, , z]) => [x, 3.3, z, 1, Math.PI / 2]));
+      const bulbs = [], sockets = [], cord = material('#1d241f', 0.7);
+      const run = (from, to, sags, drop) => {
+        const points = [];
+        for (let i = 0; i <= sags * 12; i++) {
+          const t = i / (sags * 12), part = (t * sags) % 1;
+          points.push(new THREE.Vector3(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t - drop * 4 * part * (1 - part), from[2] + (to[2] - from[2]) * t));
+          if (i % 2) { const p = points.at(-1); sockets.push([p.x, p.y - 0.016, p.z]); bulbs.push([p.x, p.y - 0.048, p.z]); }
+        }
+        const mesh = new THREE.Mesh(own(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), sags * 24, 0.0045, 5)), cord);
+        scene.add(mesh);
+      };
+      run([-7.55, 2.97, 7.86], [7.5, 2.97, 7.86], 9, 0.15);
+      run([7.66, 2.97, 7.7], [7.66, 2.97, 3.95], 3, 0.15);
+      run([2.95, 3.2, 4.95], [7.6, 3.2, 4.95], 4, 0.16);
+      many(new THREE.CylinderGeometry(0.0105, 0.0105, 0.03, 8), cord, sockets);
+      const bulb = new THREE.SphereGeometry(0.0165, 10, 8);
+      bulb.scale(1, 1.45, 1);
+      many(bulb, bright('#ffb564', 2.5), bulbs);
     }
 
     function buildRoom() {
@@ -584,7 +640,7 @@
       const white = aged('#dcd8ca', 0.3, {}, { fine: 0.26, scuff: 0.16, scale: 4 });
       const red = aged('#c5322b', 0.36, {}, { scuff: 0.2 });
       const fluorescent = own(new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#fffaf0').multiplyScalar(1.42), map: texture(384, 144, paint.troffer),
+        color: new THREE.Color('#ffdcac').multiplyScalar(1.12), map: texture(384, 144, paint.troffer),
       }));
       const glass = own(new THREE.MeshBasicMaterial({
         color: '#92a9d2', transparent: true, opacity: 0.065, depthWrite: false,
@@ -609,7 +665,7 @@
       ceilingMap.wrapS = ceilingMap.wrapT = THREE.RepeatWrapping;
       ceilingMap.repeat.set(6.5, 6.75);
       sheet(0, 3.32, 0.1, 15.65, 16.2,
-        aged('#ffffff', 0.96, { map: ceilingMap, emissive: '#fff8ea', emissiveMap: ceilingMap, emissiveIntensity: 0.3 }, { scuff: 0, grunge: 0 }),
+        aged('#ffffff', 0.96, { map: ceilingMap, emissive: '#ffd9ab', emissiveMap: ceilingMap, emissiveIntensity: 0.13 }, { scuff: 0, grunge: 0 }),
         0, Math.PI / 2);
       for (const x of [-5.5, -2.75, 0, 2.75, 5.5]) for (const z of [-6.1, -2.8, 0.5, 3.8, 6.6]) {
         box(x, 3.285, z, 1.72, 0.045, 0.69, rack);
@@ -624,8 +680,9 @@
         box(x, 3.29, z, 0.075, 0.04, 0.075, steel);
         box(x, 3.245, z, 0.02, 0.06, 0.02, red);
       }
-      scene.add(new THREE.HemisphereLight('#fffaf0', '#b9b7b4', 1.85));
-      const overhead = new THREE.DirectionalLight('#fff8ea', 2.1);
+      hangLamps(steel);
+      scene.add(new THREE.HemisphereLight('#ffe9cf', '#a98768', 0.98));
+      const overhead = new THREE.DirectionalLight('#ffdcb0', 1.15);
       overhead.position.set(-1.4, 9, 2.2);
       overhead.castShadow = true;
       overhead.shadow.mapSize.set(coarsePointer.matches ? 1024 : 2048, coarsePointer.matches ? 1024 : 2048);
@@ -792,7 +849,9 @@
       counterBox(4.92, 0.54, 5.25, 3.86, 1.08, 1.2, cream, 0, true);
       counterBox(4.92, 0.12, 5.86, 3.88, 0.21, 0.035, navy);
       counterBox(4.92, 1.10, 5.25, 4.0, 0.12, 1.36, blue, 0, true);
-      counterBox(4.92, 1.168, 5.25, 3.94, 0.028, 1.29, white);
+      const grain = texture(1024, 512, paint.maple);
+      counterBox(4.92, 1.168, 5.25, 3.94, 0.028, 1.29, material('#6f5138', 0.4));
+      counterSheet(4.92, 1.183, 5.25, 3.94, 1.29, material('#8f8983', 0.36, { map: grain }), 0, -Math.PI / 2);
       counterBox(4.92, 0.99, 5.87, 3.88, 0.035, 0.018, yellow);
       counterTicket(5.25, 0.58, 5.868, 1.72, 0.54);
       counterBox(3.55, 0.74, 5.872, 0.72, 0.10, 0.025, black);
@@ -952,7 +1011,8 @@
       plaque('THANKS. SEE YOU SOON.', -4.0, 2.63, 8.015, 3.8, 0.28, Math.PI, true);
       const weather = window.GosterStorePlaza;
       if (weather) {
-        weather.build({ THREE, scene, own, box, sheet, texture, shadowMaterial, light: coarsePointer.matches });
+        outside = weather.build({ THREE, scene, own, box, sheet, texture, shadowMaterial, light: coarsePointer.matches });
+        shineOutside();
         const drops = own(new THREE.MeshBasicMaterial({ map: texture(2048, 1024, weather.rain), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
         drops.map.wrapS = THREE.RepeatWrapping;
         drops.map.repeat.set(3, 1);
@@ -1275,6 +1335,7 @@
       const next = shortlist(movies);
       if (stockFloor) floor = stockFloor;
       const around = floor || { staff: next };
+      shelved = around;
       const room = Object.entries(around).map(([zone, list]) => zone + ':' + list.map(keyOf).join()).join('|');
       const signature = next.map((movie) => keyOf(movie) + ':' + movie.year + ':' + movie.title + ':' + poster(movie)).join('|');
       const sameRoom = atlas && room === floorSignature, sameShelf = signature === stockSignature;
@@ -1517,7 +1578,12 @@
       listeners.push(() => targetNode.removeEventListener(name, handler, options));
     }
 
+    let stirred = 0;
     function invalidate() {
+      stirred = performance.now();
+      again();
+    }
+    function again() {
       if (destroyed || !compiled || !active || !contextAvailable || !inViewport || document.hidden || frame) return;
       frame = requestAnimationFrame(render);
     }
@@ -1581,18 +1647,173 @@
         if (progress === 1) { transition = null; readAngles(); }
       }
       const walking = step(now);
-      if (walk.on && !transition) highlight(pickAt(0, 0, 3.4));
+      const lively = liven(now) | rainfall(now);
+      if (walk.on && !transition) {
+        const met = !speech.open && heroAt(0, 0, HERO.reach);
+        highlight(speech.open || met ? null : pickAt(0, 0, 3.4));
+        notice(met);
+      }
       else if (pendingPointer && !transition) {
         const pending = pendingPointer;
         pendingPointer = null;
-        highlight(pick(pending));
+        const met = !speech.open && heroAt(...screenPoint(pending), 9);
+        highlight(met ? null : pick(pending));
+        notice(met);
       }
       if (atlasDirty && atlas) uploadCells(now);
       if (countdown) countdown.offset.x = (Math.floor(now / 1000) % 4) / 4;
-      if (finish) finish.render(scene, camera);
+      if (finish) finish.render(scene, camera, speech.open ? camera.position.distanceTo(heroSpot.set(HERO.x, 1.5, HERO.z)) : 0);
       else renderer.render(scene, camera);
       if (transition || walking) { pace(now); invalidate(); }
-      else paceLast = 0;
+      else {
+        paceLast = 0;
+        // Rain or somebody alive is in view: half the usual frames are plenty,
+        // and after two quiet minutes the room rests.
+        if (lively && (speech.open || now - stirred < 120000)) { clearTimeout(idler); idler = setTimeout(again, 30 - Math.min(14, performance.now() - now)); }
+      }
+    }
+
+    // --- Somebody at the counter -------------------------------------------
+    const HERO = { x: 4.2, z: 3.04, turn: -0.82, reach: 3.7 };
+    const speech = { open: false, text: '', from: 0, done: true, pick: 0, node: null, letter: '', aside: 0, heard: new Set() };
+    const script = window.GosterStoreHero?.talk({ films: () => shelved });
+    let hero = null, idler = 0, heroLast = 0;
+    const heroBox = new THREE.Box3(new THREE.Vector3(HERO.x - 0.36, 0.2, HERO.z - 0.36), new THREE.Vector3(HERO.x + 0.36, 1.88, HERO.z + 0.36));
+    const heroSpot = new THREE.Vector3();
+
+    function screenPoint(event) {
+      const rect = canvas.getBoundingClientRect();
+      return [((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1];
+    }
+    function heroAt(x, y, reach) {
+      if (!hero || !script) return false;
+      pointer.set(x, y);
+      camera.updateMatrixWorld();
+      raycaster.setFromCamera(pointer, camera);
+      if (!raycaster.ray.intersectBox(heroBox, heroSpot)) return false;
+      const far = heroSpot.distanceTo(raycaster.ray.origin);
+      return far <= reach && !occluders.some((bounds) => raycaster.ray.intersectBox(bounds, hitPoint) && hitPoint.distanceTo(raycaster.ray.origin) < far - 0.02);
+    }
+    let noticed = false;
+    function notice(value) {
+      if (value === noticed) return;
+      noticed = value;
+      if (value) { tooltip.textContent = 'Talk to ' + window.GosterStoreHero.NAME; tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
+      tooltip.classList.toggle('is-person', value);
+      if (!value && !highlighted) { tooltip.hidden = true; canvas.style.cursor = ''; }
+    }
+
+    function say(text, pose, ask = []) {
+      clearTimeout(speech.ends);
+      Object.assign(speech, { text, ask, from: performance.now(), done: false, pick: 0, letter: '', shown: -1 });
+      talkText.textContent = '';
+      talkHeard.textContent = text;
+      talkList.replaceChildren();
+      talkBox.hidden = false;
+      hero?.gesture(pose, speech.from / 1000, Math.max(1.8, text.length / 24 + 0.5));
+      if (reducedMotion.matches) finishLine();
+      invalidate();
+    }
+    function finishLine() {
+      if (speech.done) return;
+      speech.done = true;
+      speech.letter = '';
+      talkText.textContent = speech.text;
+      talkList.replaceChildren(...speech.ask.map(([label, next], i) => {
+        const button = element('button', 'store-talk-choice');
+        button.type = 'button';
+        button.append(element('kbd', '', String(i + 1)), label);
+        button.addEventListener('click', () => answer(i));
+        button.addEventListener('pointerenter', () => point(i));
+        return button;
+      }));
+      point(0);
+      if (!speech.open || speech.node?.close) speech.ends = setTimeout(endTalk, speech.open ? 1500 : 2600);
+    }
+    function point(i) {
+      const count = talkList.children.length;
+      if (!count) return;
+      speech.pick = (i + count) % count;
+      [...talkList.children].forEach((button, k) => button.classList.toggle('is-chosen', k === speech.pick));
+    }
+    function speak(key) {
+      speech.node = script.go(key);
+      say(speech.node.text, speech.node.pose, speech.node.ask);
+    }
+    function startTalk() {
+      if (!hero || !script || speech.open) return;
+      keys.clear();
+      walk.vx = walk.vz = 0;
+      speech.open = true;
+      notice(false);
+      highlight(null);
+      talkBox.classList.remove('is-aside');
+      shell.classList.add('is-talking');
+      speak('hello');
+    }
+    function endTalk() {
+      clearTimeout(speech.ends);
+      Object.assign(speech, { open: false, done: true, letter: '', node: null });
+      talkBox.hidden = true;
+      shell.classList.remove('is-talking');
+      invalidate();
+    }
+    function answer(i = speech.pick) {
+      if (!speech.open) return;
+      if (!speech.done) { finishLine(); invalidate(); return; }
+      const choice = speech.ask[i];
+      if (!choice) { if (speech.node?.close) endTalk(); return; }
+      sound?.knockOn?.();
+      if (choice[1] === 'show') { const movie = speech.node.movie; endTalk(); pickUp({ movie }); }
+      else speak(choice[1]);
+    }
+    // A short remark from the counter. It never interrupts and asks nothing.
+    function remark(place) {
+      if (!hero || speech.open || !talkBox.hidden || speech.heard.has(place) || document.querySelector('dialog[open]')) return;
+      const text = script?.aside(place);
+      if (!text) return;
+      speech.heard.add(place);
+      talkBox.classList.add('is-aside');
+      say(text, place === 'enter' ? 'wave' : 'point');
+    }
+
+    // Move him on, and say whether he needs more frames.
+    function liven(now) {
+      if (!hero) return false;
+      const dt = Math.min(0.1, Math.max(0.001, (now - heroLast) / 1000));
+      heroLast = now;
+      if (!speech.done) {
+        const count = Math.floor((performance.now() - speech.from) / 1000 * 27);
+        if (count >= speech.text.length) finishLine();
+        else if (count !== speech.shown) {
+          speech.shown = count;
+          talkText.textContent = speech.text.slice(0, count + 1);
+          const letter = speech.text[count];
+          if (/[aeiouy]/i.test(letter) && !/[aeiouy]/i.test(speech.letter || ' ')) sound?.murmur?.(letter, speech.open ? 1 : 0.5);
+          speech.letter = letter;
+        }
+      }
+      const far = Math.hypot(camera.position.x - HERO.x, camera.position.z - HERO.z);
+      if (speech.open && walk.on && far > 4.9) endTalk();
+      const talking = !speech.done;
+      hero.update(now / 1000, dt, { viewer: camera.position, engaged: speech.open, letter: talking ? speech.letter || ' ' : '', still: reducedMotion.matches });
+      if (talking) return true;
+      if (reducedMotion.matches || far > 9) return false;
+      heroSpot.set(HERO.x, 1.3, HERO.z).project(camera);
+      return heroSpot.z < 1 && Math.abs(heroSpot.x) < 1.25 && Math.abs(heroSpot.y) < 1.6;
+    }
+
+    // Rain keeps falling while the windows are in view.
+    const view = new THREE.Frustum(), lens = new THREE.Matrix4(), glance = new THREE.Vector3();
+    function rainfall(now) {
+      if (!outside) return false;
+      outside.clock.value = reducedMotion.matches ? 3 : (now / 1000) % 3600;
+      if (reducedMotion.matches) return false;
+      camera.getWorldDirection(glance);
+      // From among the shelves the windows are in front only when facing them.
+      if (glance.z < -0.35 && (glance.x < 0.5 || camera.position.z < 2)) return false;
+      view.setFromProjectionMatrix(lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      return view.intersectsSphere(outside.sky);
     }
 
     // Step the picture down when a slower graphics card cannot keep up.
@@ -1706,6 +1927,7 @@
 
     function leaveWalk() {
       if (!walk.on) return;
+      endTalk();
       walk.on = walk.locked = false;
       keys.clear();
       Object.assign(pad, { x: 0, y: 0, turn: 0, tilt: 0 });
@@ -1727,7 +1949,7 @@
     }
 
     function pickUp(hit = highlighted) {
-      if (!hit) return;
+      if (!hit) { if (noticed) startTalk(); return; }
       keys.clear();
       walk.vx = walk.vz = 0;
       walk.quiet = walk.locked;
@@ -1771,6 +1993,7 @@
         walk.place = zone;
         heading.firstElementChild.textContent = zone;
         heading.lastElementChild.textContent = name;
+        if (hero && speech.heard.has('enter')) remark(zone);
       }
       // Ask for nearby artwork after a few steps or a clear turn.
       const near = walk.near;
@@ -1785,7 +2008,21 @@
 
     const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
     listen(document, 'keydown', (event) => {
-      if (!walk.on || event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
+      if (speech.open) {
+        const number = /^(?:Digit|Numpad)([1-4])$/.exec(event.code), go = { ArrowDown: 1, ArrowUp: -1 }[event.code];
+        if (number) { if (!event.repeat) { if (speech.done) answer(Number(number[1]) - 1); else answer(); } }
+        else if (go) point(speech.pick + go);
+        else if (event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') { if (!event.repeat) answer(); }
+        else if (event.code === 'Escape' || event.code === 'Backspace') endTalk();
+        else if (walk.on && walkKeys.has(event.code)) keys.add(event.code);
+        else return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        invalidate();
+        return;
+      }
+      if (!walk.on) return;
       const spot = /^Digit([1-4])$/.exec(event.code);
       if (walkKeys.has(event.code)) {
         if (walk.source !== 'keys') { walk.source = 'keys'; hints(); }
@@ -1804,7 +2041,8 @@
     listen(document, 'pointerlockchange', () => {
       const locked = document.pointerLockElement === canvas;
       // Escape releases the mouse first, and that also means stop.
-      if (!locked && walk.locked && walk.on && !walk.quiet) leaveWalk();
+      // During a conversation it ends that first.
+      if (!locked && walk.locked && walk.on && !walk.quiet) { if (speech.open) { endTalk(); walk.quiet = true; } else leaveWalk(); }
       walk.locked = locked;
       if (locked) walk.quiet = false;
     });
@@ -1845,12 +2083,25 @@
     const controllerWalk = {
       get on() { return walk.on; },
       get at() { return [camera.position.x, camera.position.z, walk.yaw]; },
+      get heroOnScreen() {
+        heroSpot.set(HERO.x, 1.35, HERO.z).project(camera);
+        const rect = canvas.getBoundingClientRect();
+        return hero && Math.abs(heroSpot.x) < 1 && Math.abs(heroSpot.y) < 1 ? [rect.left + (heroSpot.x + 1) * rect.width / 2, rect.top + (1 - heroSpot.y) * rect.height / 2] : null;
+      },
+      get hero() { return hero ? { pose: hero.pose, open: speech.open, done: speech.done, text: speech.text } : null; },
       // Read both sticks and the D-pad of a standard controller.
       drive(device) {
         const button = (index) => Number(Boolean(device?.buttons?.[index]?.pressed));
         const axis = (index) => soft(Number(device?.axes?.[index]) || 0);
         pad.x = axis(0) + button(15) - button(14);
         pad.y = axis(1) + button(13) - button(12);
+        if (speech.open) {
+          // The D-pad goes through the answers. The sticks still walk away.
+          const go = Math.sign(button(13) - button(12) + button(15) - button(14));
+          if (go && go !== pad.choice) { point(speech.pick + go); invalidate(); }
+          pad.choice = go;
+          pad.x = axis(0); pad.y = axis(1);
+        }
         pad.turn = axis(2);
         pad.tilt = axis(3);
         if (pad.x || pad.y || pad.turn || pad.tilt) {
@@ -1859,8 +2110,8 @@
         }
       },
       act(action) {
-        if (action === 'select') pickUp();
-        else if (action === 'back') leaveWalk();
+        if (action === 'select') { if (speech.open) answer(); else pickUp(); }
+        else if (action === 'back') { if (speech.open) endTalk(); else leaveWalk(); }
         else if (action === 'previousShelf' || action === 'nextShelf') {
           walk.spot = ((walk.spot ?? 0) + (action === 'nextShelf' ? 1 : views.length - 1)) % views.length;
           move(walk.spot);
@@ -1926,6 +2177,8 @@
       unhighlight();
       const destination = new THREE.Vector3(...view.position);
       const destinationTarget = new THREE.Vector3(...view.target);
+      // A narrow window shows either the till or the person. Show the person.
+      if (next === 3 && hero && camera.aspect < 0.9) destinationTarget.set(4.45, 1.12, 3.62);
       if (reducedMotion.matches || !active || !inViewport) {
         transition = null;
         camera.position.copy(destination);
@@ -2020,8 +2273,8 @@
     // Retry a transient failure once when the viewer visits the counter
     // or comes back to the store. A missing private figure is optional.
     // Its lamp exists from the start: adding a light later rebuilds every program.
-    const counterLamp = new THREE.PointLight('#ffd18c', 0, 2.25);
-    counterLamp.position.set(5.08, 2.3, 2.61);
+    const counterLamp = new THREE.PointLight('#ffe3c4', 0, 2.6);
+    counterLamp.position.set(3.75, 2.4, 3.95);
     scene.add(counterLamp);
     let loadingClerk = false, clerkAttempts = 0;
     async function loadClerk() {
@@ -2032,12 +2285,21 @@
         const group = await window.gmClerk.load(THREE);
         if (!group) return;
         if (destroyed) { group.userData.dispose?.(); return; }
+        group.position.set(HERO.x, 0, HERO.z);
+        group.rotation.y = HERO.turn;
+        // His programs build in the background before he appears.
+        await (finish ? finish.compile(group, camera, scene) : renderer.compileAsync(group, camera, scene));
+        // His maps and then his parts arrive one at a time, so the room keeps moving.
+        const parts = [group.userData.body, group.userData.head, group.userData.mouth].filter(Boolean);
+        for (const part of parts) for (const map of [part.material.map, part.material.normalMap]) if (map && !destroyed && contextAvailable) { renderer.initTexture(map); await settle(); }
+        if (destroyed) { group.userData.dispose?.(); return; }
         clerk = group;
-        group.position.set(4.2, 0, 3.04);
-        group.rotation.y = -1.09;
-        group.traverse((node) => { if (node.isMesh) node.castShadow = node.receiveShadow = true; });
+        parts.forEach((part, i) => { part.visible = !i; if (i) setTimeout(() => { part.visible = true; invalidate(); }, i * 90); });
+        hero = window.GosterStoreHero?.figure(THREE, group) || null;
+        hero?.update(performance.now() / 1000, 1, { viewer: camera.position, still: true });
         scene.add(group);
-        counterLamp.intensity = 3;
+        setTimeout(() => remark('enter'), 900);
+        counterLamp.intensity = 2.3;
         renderer.shadowMap.needsUpdate = true;
         invalidate();
       } catch {
@@ -2055,6 +2317,8 @@
       sound?.destroy();
       revision++;
       cancelAnimationFrame(frame); frame = 0;
+      clearTimeout(idler); clearTimeout(speech.ends);
+      hero = null;
       transition = null; pendingPointer = null;
       stopImages();
       resizeObserver?.disconnect();
@@ -2109,9 +2373,11 @@
       const down = pointerDown;
       pointerDown = null;
       if (!down || down.turning) { if (down?.turning) nearbyCovers?.(); return; }
+      if (speech.open) { answer(); return; }
       if (document.pointerLockElement === canvas) { pickUp(); return; }
       const hit = pick(event);
       if (hit) { if (walk.on) pickUp(hit); else choose(hit.movie); }
+      else if (heroAt(...screenPoint(event), walk.on ? HERO.reach : 9)) startTalk();
       else if (walk.on) lockPointer();
     });
     listen(canvas, 'pointercancel', () => { pointerDown = null; });

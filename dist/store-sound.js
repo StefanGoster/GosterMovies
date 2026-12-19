@@ -281,6 +281,20 @@
       },
       lift() { knock(2900, 0.03, 0.12); knock(1500, 0.05, 0.1, { after: 0.05 }); knock(4200, 0.12, 0.022, { after: 0.07, q: 0.5 }); },
       shelve() { knock(1300, 0.05, 0.13); knock(420, 0.08, 0.17, { after: 0.015 }); knock(2600, 0.025, 0.07, { after: 0.09 }); },
+      // Speech without words: a low buzz through two resonances of the vowel.
+      murmur(letter, loud = 1) {
+        if (!wanted() || context?.state !== 'running') return;
+        const [first, second] = { a: [730, 1150], e: [530, 1750], i: [330, 2100], y: [330, 1950], o: [520, 900], u: [350, 820] }[letter.toLowerCase()] || [500, 1300];
+        const from = context.currentTime, length = 0.1 + Math.random() * 0.05, osc = context.createOscillator(), gain = context.createGain();
+        osc.type = 'sawtooth';
+        const pitch = 92 + Math.random() * 22;
+        osc.frequency.setValueAtTime(pitch * 1.05, from); osc.frequency.linearRampToValueAtTime(pitch * 0.94, from + length);
+        gain.gain.setValueAtTime(0.0001, from); gain.gain.linearRampToValueAtTime(0.075 * loud, from + 0.022); gain.gain.exponentialRampToValueAtTime(0.0001, from + length);
+        for (const [frequency, q] of [[first, 5], [second, 8]]) { const shape = filter(context, 'bandpass', frequency, q); osc.connect(shape); shape.connect(gain); }
+        gain.connect(out); gain.connect(room);
+        osc.start(from); osc.stop(from + length + 0.02);
+      },
+      knockOn() { knock(2100, 0.03, 0.05); },
       slide() { for (let i = 0; i < 5; i++) knock(1500 + i * 190, 0.035, 0.05, { after: i * 0.045 }); },
       // The scanner, then the dot-matrix receipt.
       sale() { bell(1960, 0.11, 0.05, 0, 'square'); for (let row = 0; row < 3; row++) for (let i = 0; i < 16; i++) knock(2500, 0.012, 0.05, { after: 0.4 + row * 0.42 + i * 0.019, q: 3 }); },

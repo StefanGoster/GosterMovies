@@ -57,6 +57,7 @@ const allowed = new Set([
   'store-props.js',
   'store-sound.js',
   'store-finish.js',
+  'store-hero.js',
   'video-store-3d.js',
   'cinema.js',
   'video-store.css',
@@ -220,7 +221,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         if (req.url === '/clerk.glb' && req.method === 'GET' && (!remote || proxy || tls.allow)) {
           const file = join(testing ? directory : join(root, '.runtime'), 'clerk.glb');
           const info = lstatSync(file, { throwIfNoEntry: false });
-          if (!info?.isFile() || info.size > 8 * 1024 * 1024) return fail(404);
+          if (!info?.isFile() || info.size > 24 * 1024 * 1024) return fail(404);
           res.setHeader('Content-Length', info.size);
           res.setHeader('Content-Type', 'model/gltf-binary');
           return res.end(readFileSync(file));

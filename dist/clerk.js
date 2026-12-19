@@ -1,10 +1,10 @@
-/* Optional private static figure. The PC host supplies a single indexed
-   GLB primitive and one embedded JPEG. No third-party loader, URI fetches,
-   rig, animation or executable scene metadata. */
+/* Optional private store figure with joints and face shapes. The PC host
+   supplies one GLB: body, head and mouth, a joint list and five JPEGs.
+   No third-party loader, URI fetches or executable scene metadata. */
 (() => {
   'use strict';
 
-  const limit = 8 * 1024 * 1024;
+  const limit = 24 * 1024 * 1024;
 
   function check(valid) {
     if (!valid) throw new Error('The optional store figure is unavailable.');
@@ -17,13 +17,10 @@
     check(u32(0) === 0x46546c67 && u32(4) === 2 && u32(8) === bytes.byteLength);
     const size = u32(12);
     const offset = size + 28;
-    check(size <= 16384 && offset <= bytes.byteLength && u32(16) === 0x4e4f534a);
+    check(size <= 32768 && offset <= bytes.byteLength && u32(16) === 0x4e4f534a);
     check(u32(offset - 4) === 0x004e4942 && u32(offset - 8) === bytes.byteLength - offset);
     const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, size)));
     check(doc.asset.version === '2.0' && doc.buffers.length === 1 && !doc.buffers[0].uri);
-    check(doc.meshes.length === 1 && doc.meshes[0].primitives.length === 1);
-    const primitive = doc.meshes[0].primitives[0];
-    const { POSITION, NORMAL, TEXCOORD_0 } = primitive.attributes;
 
     function view(id) {
       const item = doc.bufferViews[id];
@@ -35,28 +32,45 @@
       return new Uint8Array(bytes, offset + start, length);
     }
 
-    function array(id, type, width) {
+    const kinds = { 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+    function array(id, width, ...allowed) {
       const accessor = doc.accessors[id];
-      check(!accessor.byteOffset && accessor.type === type && !accessor.sparse);
-      const kind = accessor.componentType;
-      const ArrayType = width === 1 ? (kind === 5123 ? Uint16Array : Uint32Array) : Float32Array;
-      check(width === 1 ? kind === 5123 || kind === 5125 : kind === 5126);
-      const data = view(accessor.bufferView);
-      const count = accessor.count * width;
-      check(count * ArrayType.BYTES_PER_ELEMENT === data.byteLength);
-      return new ArrayType(bytes, data.byteOffset, count);
+      check(!accessor.byteOffset && !accessor.sparse && allowed.includes(accessor.componentType));
+      check(accessor.type === (width === 1 ? 'SCALAR' : 'VEC' + width));
+      const Type = kinds[accessor.componentType], data = view(accessor.bufferView), count = accessor.count * width;
+      check(count * Type.BYTES_PER_ELEMENT === data.byteLength);
+      return new Type(bytes, data.byteOffset, count);
     }
 
-    const position = array(POSITION, 'VEC3', 3);
-    const normal = array(NORMAL, 'VEC3', 3);
-    const uv = array(TEXCOORD_0, 'VEC2', 2);
-    const index = array(primitive.indices, 'SCALAR', 1);
-    check(normal.length === position.length && uv.length * 3 === position.length * 2);
-    check(index.length % 3 === 0 && index.every((i) => i < position.length / 3));
-    const image = doc.images[0];
-    check(doc.images.length === 1 && !image.uri && image.mimeType === 'image/jpeg');
-    const blob = new Blob([view(image.bufferView)], { type: 'image/jpeg' });
-    return { position, normal, uv, index, blob };
+    const joints = doc.extras.joints;
+    check(Array.isArray(joints) && joints.length > 1 && joints.length <= 96);
+    joints.forEach((joint, i) => check(/^[a-zA-Z0-9]{1,24}$/.test(joint.name) && joint.at.length === 3 && joint.at.every(Number.isFinite) &&
+      Number.isInteger(joint.parent) && joint.parent < i && (i === 0) === (joint.parent < 0)));
+    check(doc.meshes.length === 3);
+    const parts = doc.meshes.map((mesh) => {
+      check(mesh.primitives.length === 1);
+      const { attributes: a, indices, targets = [], extras } = mesh.primitives[0];
+      const part = {
+        position: array(a.POSITION, 3, 5126), normal: array(a.NORMAL, 3, 5122), uv: a.TEXCOORD_0 === undefined ? null : array(a.TEXCOORD_0, 2, 5126),
+        more: [['color', a.COLOR_0], ['eyeAt', a._EYE], ['eyeLids', a._LIDS]].filter(([, id]) => id !== undefined).map(([name, id]) => [name, array(id, 3, 5126)]),
+        joints: array(a.JOINTS_0, 4, 5121), weights: array(a.WEIGHTS_0, 4, 5121), index: array(indices, 1, 5123, 5125),
+      };
+      const count = part.position.length / 3;
+      // A shape lists the vertices that move. They come first.
+      part.shapes = targets.map((target, i) => {
+        const steps = array(target.POSITION, 3, 5122), scale = extras.scale[i] / 32767, position = new Float32Array(count * 3);
+        check(steps.length <= position.length && scale > 0 && scale < 0.1);
+        for (let k = 0; k < steps.length; k++) position[k] = steps[k] * scale;
+        return { name: String(extras.targetNames[i]), position };
+      });
+      check(part.normal.length === count * 3 && (!part.uv || part.uv.length === count * 2) && part.more.every(([, data]) => data.length === count * 3) && part.joints.length === count * 4 && part.weights.length === count * 4);
+      check(part.index.length % 3 === 0 && part.index.every((i) => i < count) && part.joints.every((i) => i < joints.length));
+      check(part.shapes.length <= 24);
+      return part;
+    });
+    check(doc.images.length === 5 && doc.images.every((image) => !image.uri && image.mimeType === 'image/jpeg'));
+    const blobs = doc.images.map((image) => new Blob([view(image.bufferView)], { type: 'image/jpeg' }));
+    return { joints, parts, blobs };
   }
 
   async function decode(blob) {
@@ -77,6 +91,39 @@
     }
   }
 
+  // The film's eyes are drawn on the face: lids, whites and iris follow the
+  // blink and gaze controls. This is the same drawing for the room.
+  function drawEyes(material, iris) {
+    const eyes = { blink: { value: 0 }, gaze: { value: [0, 0] }, iris: { value: iris } };
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { eyeBlink: eyes.blink, eyeGaze: eyes.gaze, eyeIris: eyes.iris });
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 eyeAt, eyeLids;\nvarying vec3 vEyeAt, vEyeLids;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEyeAt = eyeAt; vEyeLids = eyeLids;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+        uniform float eyeBlink; uniform vec2 eyeGaze; uniform sampler2D eyeIris;
+        varying vec3 vEyeAt, vEyeLids; float eyeWet;`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          float open = vEyeLids.x - vEyeLids.y, follow = open * max(-eyeGaze.y, 0.0) * (1.0 - eyeBlink);
+          float under = vEyeLids.x - (open * 0.79 * eyeBlink + follow * 0.3) - vEyeAt.y;
+          float over = vEyeAt.y - (vEyeLids.y + open * 0.21 * eyeBlink - follow * 0.1);
+          float seen = clamp(under * 4.0, 0.0, 1.0) * clamp(over * 4.0, 0.0, 1.0);
+          float edge = max(vEyeAt.y - vEyeLids.x, vEyeLids.y - vEyeAt.y);
+          float here = vEyeLids.z * clamp((1.48 + eyeBlink * 1.8 - edge) * 0.92, 0.0, 1.0);
+          vec3 lid = mix(vec3(0.32, 0.147, 0.087), vec3(0.274, 0.117, 0.075), clamp((vEyeAt.y + 4.0) * 0.11, 0.0, 1.0));
+          lid = mix(lid, vec3(0.027, 0.009, 0.006), clamp((0.67 - abs(under + 0.16)) * 1.95, 0.0, 1.0));
+          vec2 spot = vec2(0.5) + vec2(vEyeAt.x - eyeGaze.x * 4.4, vEyeAt.y - 1.42 - eyeGaze.y * 2.4) * 0.0192;
+          vec3 ball = texture2D(eyeIris, vec2(spot.x, 1.0 - spot.y)).rgb * mix(vec3(1.0), mix(vec3(0.27, 0.22, 0.22), vec3(0.97, 0.96, 0.97), clamp(under * 0.27, 0.0, 1.0)), 0.74);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(lid, ball, seen), here);
+          eyeWet = here * seen;
+        }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.15, eyeWet);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, eyeWet));');
+    };
+    material.customProgramCacheKey = () => 'store figure eyes';
+    return eyes;
+  }
+
   async function load(THREE) {
     if (!window.gmApi || (location.protocol !== 'https:' && location.hostname !== '127.0.0.1')) return null;
     const response = await fetch('/clerk.glb', {
@@ -88,35 +135,63 @@
     });
     check(response.ok && Number(response.headers.get('Content-Length')) <= limit);
     const data = parse(await response.arrayBuffer());
-    const bitmap = await decode(data.blob);
-    let texture, geometry, material;
-    const dispose = () => {
-      geometry?.dispose();
-      material?.dispose();
-      texture?.dispose();
-      bitmap.close?.();
-    };
+    const used = [];
+    const dispose = () => { for (const item of used.splice(0)) { item.dispose?.(); item.close?.(); } };
     try {
-      check(bitmap.width <= 4096 && bitmap.height <= 4096);
-      texture = new THREE.Texture(bitmap);
-      texture.flipY = false;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = 2;
-      texture.needsUpdate = true;
-      geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(data.position, 3));
-      geometry.setAttribute('normal', new THREE.BufferAttribute(data.normal, 3));
-      geometry.setAttribute('uv', new THREE.BufferAttribute(data.uv, 2));
-      geometry.setIndex(new THREE.BufferAttribute(data.index, 1));
-      material = new THREE.MeshStandardMaterial({
-        map: texture,
-        roughness: 0.85,
-        metalness: 0,
-        side: THREE.DoubleSide,
+      const images = await Promise.all(data.blobs.map(decode));
+      used.push(...images);
+      check(images.every((image) => image.width <= 4096 && image.height <= 4096));
+      const map = (image, space) => {
+        const texture = new THREE.Texture(image);
+        texture.flipY = false;
+        texture.colorSpace = space;
+        texture.anisotropy = 4;
+        texture.needsUpdate = true;
+        used.push(texture);
+        return texture;
+      };
+      const [cloth, weave, skin, pores, iris] = images.map((image, i) => map(image, i % 2 ? THREE.NoColorSpace : THREE.SRGBColorSpace));
+      const bones = data.joints.map((joint) => {
+        const bone = new THREE.Bone(), from = data.joints[joint.parent]?.at || [0, 0, 0];
+        bone.name = joint.name;
+        bone.position.set(...joint.at.map((value, i) => value - from[i]));
+        return bone;
       });
+      data.joints.forEach((joint, i) => { if (i) bones[joint.parent].add(bones[i]); });
       const group = new THREE.Group();
-      group.add(new THREE.Mesh(geometry, material));
-      group.userData.dispose = dispose;
+      group.add(bones[0]);
+      group.updateMatrixWorld(true);
+      const skeleton = new THREE.Skeleton(bones);
+      used.push(skeleton);
+      const materials = [
+        new THREE.MeshStandardMaterial({ map: cloth, normalMap: weave, roughness: 0.9 }),
+        new THREE.MeshStandardMaterial({ map: skin, color: new THREE.Color(1, 1.07, 1.2), normalMap: pores, normalScale: new THREE.Vector2(1, -1), roughness: 0.56 }),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 }),
+      ];
+      const eyes = drawEyes(materials[1], iris);
+      const [body, head, mouth] = data.parts.map((part, i) => {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(part.position, 3));
+        geometry.setAttribute('normal', new THREE.BufferAttribute(part.normal, 3, true));
+        if (part.uv) geometry.setAttribute('uv', new THREE.BufferAttribute(part.uv, 2));
+        for (const [name, values] of part.more) geometry.setAttribute(name, new THREE.BufferAttribute(values, 3));
+        geometry.setAttribute('skinIndex', new THREE.BufferAttribute(part.joints, 4));
+        geometry.setAttribute('skinWeight', new THREE.BufferAttribute(part.weights, 4, true));
+        geometry.setIndex(new THREE.BufferAttribute(part.index, 1));
+        if (part.shapes.length) {
+          geometry.morphTargetsRelative = true;
+          geometry.morphAttributes.position = part.shapes.map((shape) => Object.assign(new THREE.BufferAttribute(shape.position, 3), { name: shape.name }));
+        }
+        const material = materials[i];
+        used.push(geometry, material);
+        const mesh = new THREE.SkinnedMesh(geometry, material);
+        mesh.bind(skeleton, new THREE.Matrix4());
+        mesh.castShadow = mesh.receiveShadow = i < 2;
+        mesh.frustumCulled = false;
+        group.add(mesh);
+        return mesh;
+      });
+      group.userData = { dispose, body, head, mouth, eyes, bones: Object.fromEntries(bones.map((bone) => [bone.name, bone])) };
       return group;
     } catch (error) {
       dispose();
