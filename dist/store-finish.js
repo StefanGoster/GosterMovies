@@ -133,9 +133,14 @@
       // Build programs for the target that the room is drawn into.
       compile(scene, camera) {
         renderer.setRenderTarget(picture);
-        const done = renderer.compileAsync(scene, camera);
+        const work = [renderer.compileAsync(scene, camera)];
+        for (const [material, target] of [[contactPass, shade], [glowPass, glowA], [printPass, null]]) {
+          quad.material = material;
+          renderer.setRenderTarget(target);
+          work.push(renderer.compileAsync(quad, flat));
+        }
         renderer.setRenderTarget(null);
-        return done;
+        return Promise.all(work);
       },
       render(scene, camera) {
         renderer.setRenderTarget(picture);

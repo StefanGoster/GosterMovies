@@ -9,11 +9,11 @@ const candidate = (overrides = {}) => ({
   poster: 'https://example.com/poster.jpg', ...overrides,
 });
 
-test('store accepts only known movie years from 1990 through 2010', () => {
-  for (const year of [1990, 1995, 2000, 2005, 2010]) {
+test('store accepts only known movie years from 1990 through 2012', () => {
+  for (const year of [1990, 1995, 2000, 2005, 2010, 2012]) {
     assert.equal(eligible(normalize(candidate({ releaseInfo: String(year) }))), true);
   }
-  for (const year of [1989, 2011, 2025]) {
+  for (const year of [1989, 2013, 2025]) {
     assert.equal(eligible(normalize(candidate({ releaseInfo: String(year) }))), false);
   }
   assert.equal(normalize(candidate({ releaseInfo: '' })), null);
@@ -23,7 +23,7 @@ test('store accepts only known movie years from 1990 through 2010', () => {
 
 test('year shelves keep their exact boundaries and never admit unknown or out-of-era titles', () => {
   const movie = (year) => ({ type: 'movie', year });
-  for (const [shelf, first, last] of [['all', 1990, 2010], ['early', 1990, 1994], ['core', 1995, 2005], ['late', 2006, 2010]]) {
+  for (const [shelf, first, last] of [['all', 1990, 2012], ['early', 1990, 1994], ['core', 1995, 2005], ['late', 2006, 2012]]) {
     assert.equal(inEra(movie(first), shelf), true);
     assert.equal(inEra(movie(last), shelf), true);
     assert.equal(inEra(movie(first - 1), shelf), false);

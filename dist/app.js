@@ -312,7 +312,7 @@
 
   async function takeHome(candidate, inspiration = false, fromStore = true) {
     try {
-      if (fromStore && ((candidate.type || 'movie') !== 'movie' || !Number.isInteger(candidate.year) || candidate.year < 1990 || candidate.year > 2010)) throw new Error('GOSTBUSTERS stocks movies from 1990 through 2010.');
+      if (fromStore && ((candidate.type || 'movie') !== 'movie' || !Number.isInteger(candidate.year) || candidate.year < 1990 || candidate.year > 2012)) throw new Error('GOSTBUSTERS stocks movies from 1990 through 2012.');
       let movie = ExtraCatalog?.match(candidate) || (candidate.id && byId.get(candidate.id));
       if (fromStore && window.gmApi) {
         // The store receipt confirms an atomic PC write, even when Safari
@@ -433,7 +433,7 @@
     for (const movie of movies) {
       const entry = state[movie.id];
       let score = editorialBaseline.get(movie.id) + (curatedRank.get(movie.id) || 0) * 0.3 + affinity(movie);
-      if (movie.type !== 'series' && movie.year >= 1990 && movie.year <= 2010) score += 4;
+      if (movie.type !== 'series' && movie.year >= 1990 && movie.year <= 2012) score += 4;
       if (entry.watchlist) score += 6;
       if (entry.status === 'watched') {
         score += entry.rating === 'liked' ? 600 : entry.rating === 'okay' ? 100 : entry.rating === 'disliked' ? -300 : 200;

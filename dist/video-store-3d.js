@@ -11,6 +11,8 @@
   // One bank has 3 rows of 8 reachable cases. A ten-bank aisle stays bounded.
   const BANK = 24;
   const MAX_CASES = BANK * 10;
+  // Large prints after the bank: framed posters and whatever is in the hand.
+  const FRAMES = 12;
   const MAX_IMAGE_LOADS = 3;
   const MAX_FRAME_PIXELS = 3200000;
   let threePromise;
@@ -36,7 +38,7 @@
     const seen = new Set();
     return (Array.isArray(movies) ? movies : []).filter(movie => {
       const year = Number(movie?.year);
-      if (!movie || !movie.title || !Number.isInteger(year) || year < 1990 || year > 2010) return false;
+      if (!movie || !movie.title || !Number.isInteger(year) || year < 1990 || year > 2012) return false;
       const key = movie.imdbId || movie.id || String(movie.title) + ':' + year;
       if (seen.has(key)) return false;
       seen.add(key);
@@ -64,16 +66,19 @@
     const slots = [];
     const imageJobs = [];
     const imageLoads = new Set();
-    const thumbnails = new Map();
+    // Every printed cover on the atlas: film, address, place and state.
+    let cells = [];
+    let floor = options.floor || null;
+    let floorSignature = null;
+    let turnCover = null;
     let nearbyCovers;
     let uploadTimer;
-    let thumbSize = [84, 126];
     // Finished covers wait here and go to the graphics card one cell at a time.
     const pendingCells = [];
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const coarsePointer = window.matchMedia('(pointer: coarse)');
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(61, 1, 0.08, 65);
+    const camera = new THREE.PerspectiveCamera(61, 1, 0.11, 90);
     const target = new THREE.Vector3();
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -82,6 +87,7 @@
     const stock = new THREE.Group();
     const cube = own(new THREE.BoxGeometry(1, 1, 1));
     const plane = own(new THREE.PlaneGeometry(1, 1));
+    const tray = makeTray();
     const caseBodyMaterial = material('#14181e', 0.34);
     const rentalMaterial = material('#ffffff', 0.4);
     const selection = new THREE.Mesh(makeFrame(), own(new THREE.MeshBasicMaterial({
@@ -140,6 +146,7 @@
     const controls = element('div', 'store-scene-controls');
     controls.setAttribute('role', 'group');
     controls.setAttribute('aria-label', 'Look around the video store');
+    const sound = window.GosterStoreSound?.create() || null;
     const status = element('span', 'sr-only');
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
@@ -188,7 +195,17 @@
     listen(document, 'fullscreenchange', () => {
       full.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
     });
-    controls.append(explore, full, browse);
+    const listenIn = element('button', 'store-camera-button store-sound');
+    listenIn.type = 'button';
+    listenIn.hidden = !sound?.available;
+    const soundLabel = () => {
+      listenIn.textContent = sound?.on ? 'Sound on' : 'Sound off';
+      listenIn.setAttribute('aria-pressed', String(Boolean(sound?.on)));
+    };
+    soundLabel();
+    const switchSound = () => { sound?.toggle(); soundLabel(); };
+    listen(listenIn, 'click', switchSound);
+    controls.append(explore, full, listenIn, browse);
     let bank = 0;
     const pageButtons = ['prev', 'next'].map((direction, index) => {
       const button = element('button', 'store-camera-button', index ? 'Next shelf ›' : '‹ Previous shelf');
@@ -199,6 +216,7 @@
         if (count <= 1) return;
         bank = (bank + (index ? 1 : -1) + count) % count;
         stockBank();
+        sound?.slide();
         if (viewIndex !== 1) move(1);
       });
       controls.append(button);
@@ -236,7 +254,7 @@
       listen(button, 'pointerleave', unhighlight);
       listen(button, 'click', () => {
         const movie = selectedMovies[bank * BANK + i];
-        if (movie) options.onSelect?.(movie);
+        if (movie) choose(movie);
       });
       shell.append(button);
       return button;
@@ -289,6 +307,8 @@
     const stop = element('button', 'store-walk-stop', 'Stop walking');
     stop.type = 'button';
     listen(stop, 'click', () => leaveWalk());
+    // A browser can drop the click of the first tap after a quick drag.
+    listen(stop, 'touchend', event => { event.preventDefault(); leaveWalk(); });
     const stick = element('div', 'store-stick');
     stick.setAttribute('aria-hidden', 'true');
     const knob = element('span', 'store-stick-knob');
@@ -449,6 +469,32 @@
       sheet(x, y, z, w, h, basic(map), ry);
     }
 
+    // A box without a front. A thin rim runs around the cover instead: a full
+    // face a millimetre behind it flickered at a distance.
+    function makeTray() {
+      const geometry = own(new THREE.BufferGeometry());
+      const position = [], normal = [], index = [];
+      const face = (points, n) => {
+        const base = position.length / 3;
+        points.forEach((point) => { position.push(...point); normal.push(...n); });
+        index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      };
+      const h = 0.5, u = 0.945 / 2, v = 0.948 / 2;
+      face([[h, -h, h], [h, -h, -h], [h, h, -h], [h, h, h]], [1, 0, 0]);
+      face([[-h, -h, -h], [-h, -h, h], [-h, h, h], [-h, h, -h]], [-1, 0, 0]);
+      face([[-h, h, h], [h, h, h], [h, h, -h], [-h, h, -h]], [0, 1, 0]);
+      face([[-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h]], [0, -1, 0]);
+      face([[h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h]], [0, 0, -1]);
+      face([[-h, -h, h], [h, -h, h], [u, -v, h], [-u, -v, h]], [0, 0, 1]);
+      face([[h, -h, h], [h, h, h], [u, v, h], [u, -v, h]], [0, 0, 1]);
+      face([[h, h, h], [-h, h, h], [-u, v, h], [u, v, h]], [0, 0, 1]);
+      face([[-h, h, h], [-h, -h, h], [-u, -v, h], [-u, v, h]], [0, 0, 1]);
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+      geometry.setIndex(index);
+      return geometry;
+    }
+
     function makeFrame() {
       const geometry = own(new THREE.BufferGeometry());
       const outer = 0.535, inner = 0.496;
@@ -495,353 +541,11 @@
       scene.add(mesh);
     }
 
-    function addCase(x, y, z, w, h, ry, title, depth = 0.065, focusIndex = null) {
-      const slot = { x, y, z, w, h, ry, title, depth, focusIndex };
+    // A place on a shelf: which run it belongs to, and its turn from A to Z.
+    function addCase(x, y, z, w, h, ry, zone, order, depth = 0.065, focusIndex = null) {
+      const slot = { x, y, z, w, h, ry, zone, order, depth, focusIndex };
       slots.push(slot);
       if (focusIndex !== null) bankSlots[focusIndex] = slot;
-    }
-
-    // A corner shop after a shower. The sky, shop windows and rain streaks
-    // are painted once. Lamps, curbs, awnings and cars have physical depth.
-    function buildPlaza({ steel, pale, yellow, black, shadowMaterial }) {
-      let seed = 1999;
-      const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-      const side = -Math.PI / 2,
-        front = Math.PI;
-      const dark = basic(null, { color: '#202338' });
-      const gold = basic(null, { color: '#ffe2a2' });
-      const rose = basic(null, { color: '#ff6750' });
-      const concrete = basic(null, { color: '#827581' });
-      const trim = basic(null, { color: '#363447' });
-      const sky = basic(
-        texture(2048, 512, (ctx, w, h) => {
-          const gradient = ctx.createLinearGradient(0, 0, 0, h);
-          gradient.addColorStop(0, '#112349');
-          gradient.addColorStop(0.57, '#514f85');
-          gradient.addColorStop(0.8, '#c97682');
-          gradient.addColorStop(0.95, '#ffa365');
-          ctx.fillStyle = gradient;
-          ctx.fillRect(0, 0, w, h);
-          for (let i = 0; i < 240; i++) {
-            ctx.fillStyle = 'rgba(255,223,205,' + random() * 0.45 + ')';
-            ctx.fillRect(random() * w, random() * h * 0.7, 1.8, 1.8);
-          }
-          for (let layer = 0; layer < 3; layer++) {
-            ctx.fillStyle = ['#82546c', '#574461', '#333349'][layer];
-            for (let x = 0; x < w; x += 2) {
-              const edge =
-                384 + layer * 35 + Math.cos(x * 0.013 + layer) * 10 + Math.sin(x * 0.042) * 5 + random() * 12;
-              ctx.fillRect(x, edge, 2, h - edge);
-            }
-          }
-          for (let i = 0; i < 220; i++) {
-            const x = random() * w,
-              top = 425 - random() * 81;
-            ctx.fillStyle = '#24283e';
-            for (let j = 0; j < 4; j++) {
-              const y = top + j * 14,
-                spread = 8 + 4 * j;
-              ctx.beginPath();
-              ctx.moveTo(x, y);
-              ctx.lineTo(x + spread, y + 37);
-              ctx.lineTo(x - spread, y + 37);
-              ctx.fill();
-            }
-          }
-        }),
-      );
-      sheet(6, 8.8, 38, 77, 21, sky, front);
-      sheet(36, 8.8, 6, 67, 21, sky, side);
-      sheet(-27, 8.8, 22, 46, 21, sky, -side);
-      const lamps = [
-        [-4, 15.1],
-        [5.9, 16.4],
-        [15.7, 11.2],
-        [9.6, 22.5],
-        [14.8, 0],
-      ];
-      const shops = [
-        [2, 26, front, 'PIZZA PALACE', '#ff5c50', '#ffdfa0'],
-        [10.5, 26, front, 'STAR RECORDS', '#60e7ff', '#ffe7cd'],
-        [19, 26, front, 'ONE HOUR PHOTO', '#ff9480', '#ffe6aa'],
-        [24, 12, side, 'BAY DINER', '#ff6c8c', '#ffd891'],
-        [24, 3.5, side, 'BOOKS', '#68f4dd', '#ffe6a8'],
-      ];
-      const asphalt = texture(1536, 1280, (ctx, w, h) => {
-        // Ground UVs span x=-20..28, z=-8..32. Align painted reflections with each lamp.
-        const road = ctx.createLinearGradient(0, 0, 0, h);
-        road.addColorStop(0, '#13162a');
-        road.addColorStop(0.44, '#383951');
-        road.addColorStop(0.83, '#14182c');
-        ctx.fillStyle = road;
-        ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#c2b28c93';
-        for (let i = -5; i <= 6; i++) {
-          const x = (20 + i * 3.1) * 32;
-          ctx.fillRect(x, 18.1 * 32, 2.5, 149);
-          ctx.fillRect(x, 27.4 * 32, 2.5, 149);
-        }
-        for (let i = -3; i <= 3; i++) ctx.fillRect(962, (8 + i * 3.1) * 32, 145, 3);
-        function streak(x, z, color, width, length) {
-          ctx.save();
-          ctx.translate((20 + x) * 32, (8 + z) * 32);
-          ctx.rotate(-Math.atan2(x, z - 3));
-          ctx.scale(width, length);
-          const light = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-          light.addColorStop(0, color + '82');
-          light.addColorStop(1, color + '00');
-          ctx.fillStyle = light;
-          ctx.fillRect(-1, -1, 2, 2);
-          ctx.restore();
-          for (let i = 0; i < 1350; i++) {
-            const t = random(),
-              dx = (random() - random()) * width * 1.3;
-            const px = (20 + x * (1 - t * 0.57)) * 32 + dx,
-              py = (8 + z - (z - 3) * t * 0.57) * 32 - (dx * x) / (Math.abs(z - 3) < 1 ? 1 : z - 3);
-            ctx.globalAlpha = (1 - t) * random() * 0.68;
-            ctx.fillStyle = color;
-            ctx.fillRect(px, py, random() * 10 + 1, random() * 2.2 + 0.7);
-          }
-          ctx.globalAlpha = 1;
-        }
-        shops.forEach(([x, z, , , color]) => streak(x, z, color, 69, 224));
-        lamps.forEach(([x, z]) => streak(x, z, '#ffbd70', 32, 144));
-        for (const x of [3.93, 5.07]) streak(x, 10.62, '#ffc880', 10, 58);
-        for (let i = 0; i < 48000; i++) {
-          ctx.fillStyle = i % 2 ? '#03062239' : '#eed9ff11';
-          ctx.fillRect(random() * w, random() * h, 2 + random() * 10, random() * 2);
-        }
-      });
-      sheet(4, -0.108, 12, 48, 40, basic(asphalt), 0, side);
-      box(0, -0.07, 9.05, 16, 0.13, 1.8, concrete);
-      box(8.8, -0.07, 2.1, 1.75, 0.13, 15.7, concrete);
-      for (let x = -7.8; x < 8; x += 1.72) box(x, -0.002, 9.05, 0.012, 0.006, 1.8, trim);
-      box(0, -0.059, 9.975, 16, 0.105, 0.04, yellow);
-      for (const x of [-6.8, -1.6, 1.6, 6.8]) {
-        box(x, 0.39, 9.4, 0.15, 0.9, 0.15, yellow);
-        box(x, 0.74, 9.4, 0.16, 0.08, 0.16, black);
-      }
-      // Layer window frames, a back-lit interior and projecting storefront signs.
-      shops.forEach(([x, z, angle, name, color, light], index) => {
-        const place = (u, y, d, w, h, t, mat) =>
-          box(
-            x + u * Math.cos(angle) + d * Math.sin(angle),
-            y,
-            z - u * Math.sin(angle) + d * Math.cos(angle),
-            w,
-            h,
-            t,
-            mat,
-            angle,
-          );
-        const height = index % 2 ? 4.15 : 4.55;
-        place(0, height / 2, -1.5, 8.4, height, 3, dark);
-        place(0, 2.83, 0.31, 8.5, 0.25, 0.94, trim);
-        place(0, 2.69, 0.68, 8.42, 0.045, 0.09, gold);
-        place(0, 0.02, 0.46, 8.45, 0.18, 1.65, concrete);
-        place(0, height, 0.04, 8.48, 0.12, 0.55, trim);
-        for (let j = -4; j <= 4; j += 2) place(j, 1.45, 0.25, 0.15, 2.78, 0.18, trim);
-        const windowMap = texture(768, 416, (ctx, w, h) => {
-          ctx.fillStyle = '#282339';
-          ctx.fillRect(0, 0, w, h);
-          const interior = ctx.createLinearGradient(0, 0, 0, h);
-          interior.addColorStop(0, '#261e2e');
-          interior.addColorStop(0.54, light);
-          interior.addColorStop(0.99, '#7e4e4c');
-          ctx.fillStyle = interior;
-          ctx.fillRect(0, 174, w, 214);
-          ctx.fillStyle = '#fff5dc';
-          for (let j = 0; j < 6; j++) ctx.fillRect(23 + 127 * j, 193, 82, 6);
-          for (let j = 0; j < 50; j++) {
-            ctx.fillStyle = ['#83514c', '#361e35', '#ae654b', '#584958'][j % 4];
-            const x = random() * w,
-              y = 268 + random() * 90;
-            ctx.fillRect(x, y, 7 + random() * 47, 390 - y);
-          }
-          for (let j = 0; j < 4; j++) {
-            ctx.fillStyle = '#231e33';
-            ctx.fillRect(j * 192 + 98, 174, 6, 219);
-            ctx.fillStyle = '#ffddc543';
-            ctx.fillRect(j * 192 + 8, 175, 48, 211);
-          }
-          ctx.fillStyle = '#353044';
-          ctx.fillRect(0, 156, w, 12);
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.font = '900 76px Arial';
-          ctx.shadowColor = color;
-          ctx.shadowBlur = 28;
-          ctx.fillStyle = color;
-          for (let j = 0; j < 3; j++) ctx.fillText(name, w / 2, 89, w * 0.91);
-          ctx.shadowBlur = 6;
-          ctx.strokeStyle = light;
-          ctx.lineWidth = 2;
-          ctx.strokeText(name, w / 2, 89, w * 0.91);
-        });
-        sheet(
-          x + 0.04 * Math.sin(angle),
-          height / 2,
-          z + 0.04 * Math.cos(angle),
-          8.26,
-          height,
-          basic(windowMap),
-          angle,
-        );
-      });
-      const glow = basic(
-        texture(128, 128, (ctx) => {
-          const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-          g.addColorStop(0, '#fff4cb');
-          g.addColorStop(0.12, '#ffc07dad');
-          g.addColorStop(0.37, '#ffb05a1e');
-          g.addColorStop(1, '#ff8b3700');
-          ctx.fillStyle = g;
-          ctx.fillRect(0, 0, 128, 128);
-        }),
-        { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false },
-      );
-      lamps.forEach(([x, z]) => {
-        box(x, 2.26, z, 0.105, 4.7, 0.105, dark);
-        box(x, 0.37, z, 0.34, 0.93, 0.34, trim);
-        box(x, 4.55, z - 0.34, 0.25, 0.16, 0.88, dark);
-        box(x, 4.43, z - 0.63, 0.48, 0.105, 0.53, gold);
-        sheet(x, 4.36, z - 0.7, 3.5, 3.5, glow, Math.atan2(-x, 5 - z));
-      });
-
-      // Three-quarter profiles and tinted windows evoke the boxy family sedans
-      // of the era. Wheels are instanced, and headlights have no live shadows.
-      const wheels = [],
-        hubs = [];
-      const wheel = own(new THREE.CylinderGeometry(0.32, 0.32, 0.19, 16));
-      wheel.rotateX(Math.PI / 2);
-      const carBody = new THREE.Shape();
-      carBody.moveTo(-2.16, 0.27);
-      for (const [u, y] of [
-        [-2.14, 0.72],
-        [-1.15, 0.9],
-        [-0.5, 1.39],
-        [0.82, 1.4],
-        [1.45, 0.94],
-        [2.15, 0.85],
-        [2.17, 0.27],
-      ])
-        carBody.lineTo(u, y);
-      carBody.closePath();
-      const sedan = own(
-        new THREE.ExtrudeGeometry(carBody, { depth: 1.64, bevelThickness: 0.052, bevelSize: 0.05, bevelSegments: 2 }),
-      );
-      sedan.translate(0, 0, -0.82);
-      const windscreen = basic(
-        texture(256, 96, (ctx, w, h) => {
-          const g = ctx.createLinearGradient(0, 0, 24, h);
-          g.addColorStop(0, '#8881a0');
-          g.addColorStop(0.55, '#313350');
-          g.addColorStop(1, '#161a31');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.moveTo(0, 96);
-          ctx.lineTo(70, 0);
-          ctx.lineTo(188, 0);
-          ctx.lineTo(256, 96);
-          ctx.fill();
-          ctx.fillStyle = '#212033';
-          ctx.fillRect(123, 0, 9, h);
-          ctx.fillStyle = '#ffd7816a';
-          ctx.fillRect(74, 4, 103, 4);
-        }),
-        { alphaTest: 0.4 },
-      );
-      const windshield = basic(
-        texture(256, 128, (ctx, w, h) => {
-          const g = ctx.createLinearGradient(0, 0, 30, h);
-          g.addColorStop(0, '#8581a2');
-          g.addColorStop(0.27, '#514966');
-          g.addColorStop(0.85, '#27263f');
-          ctx.fillStyle = g;
-          ctx.fillRect(0, 0, w, h);
-          ctx.fillStyle = '#191f34';
-          ctx.fillRect(0, 110, w, 18);
-          ctx.fillRect(124, 0, 8, 18);
-          ctx.fillRect(104, 17, 47, 9);
-          ctx.fillStyle = '#ffe5bb46';
-          ctx.fillRect(12, 8, 74, 2);
-          ctx.fillStyle = '#d7eaff0c';
-          ctx.beginPath();
-          ctx.moveTo(91, 0);
-          ctx.lineTo(144, 0);
-          ctx.lineTo(215, 128);
-          ctx.lineTo(135, 128);
-          ctx.fill();
-          ctx.fillStyle = '#161a2f';
-          for (const x of [54, 169]) {
-            ctx.save();
-            ctx.translate(x, 110);
-            ctx.rotate(-0.1);
-            ctx.fillRect(-42, -2, 89, 4);
-            ctx.restore();
-          }
-        }),
-      );
-      const cars = [
-        [4.49, 12.75, 1.52, '#a94542'],
-        [-4.6, 12.95, 1.51, '#ced1cc'],
-        [12.35, 4.5, 0.11, '#526581'],
-        [12.6, -1.52, 3.08, '#983f42'],
-        [1.44, 21.7, -1.55, '#3c6882'],
-        [7.58, 21.8, 1.6, '#c8aa75'],
-        [13.92, 21.55, 1.47, '#42757c'],
-        [18.6, 12.6, 0.14, '#988fa4'],
-      ];
-      for (const [x, z, angle, color] of cars) {
-        const c = Math.cos(angle),
-          s = Math.sin(angle);
-        const at = (u, y, d) => [x + c * u + s * d, y - 0.108, z - s * u + c * d];
-        const car = new THREE.Mesh(sedan, material(color, 0.36, { metalness: 0.18 }));
-        car.position.set(...at(0, 0, 0));
-        car.rotation.y = angle;
-        scene.add(car);
-        sheet(x, -0.101, z, 6, 3.2, shadowMaterial, 0, side).rotation.z = angle;
-        for (const sign of [-1, 1]) {
-          sheet(...at(0.2, 1.15, 0.882 * sign), 2.47, 0.46, windscreen, angle + (sign > 0 ? 0 : Math.PI));
-          box(...at(0, 0.5, 0.88 * sign), 3.9, 0.065, 0.025, dark, angle);
-          box(...at(0.1, 0.8, 0.88 * sign), 0.18, 0.047, 0.03, steel, angle);
-          box(...at(0.93, 1.01, 0.94 * sign), 0.23, 0.1, 0.2, trim, angle);
-          for (const end of [-1, 1]) {
-            const m = new THREE.Matrix4().makeRotationY(angle);
-            m.setPosition(...at(end * 1.35, 0.32, 0.83 * sign));
-            wheels.push(m);
-            const hub = new THREE.Matrix4().makeRotationY(angle).scale(new THREE.Vector3(0.58, 0.58, 0.11));
-            hub.setPosition(...at(end * 1.35, 0.32, 0.934 * sign));
-            hubs.push(hub);
-            for (let lug = 0; lug < 5; lug++) {
-              const a = (lug * 2 * Math.PI) / 5;
-              box(
-                ...at(end * 1.35 + 0.105 * Math.cos(a), 0.32 + 0.105 * Math.sin(a), 0.949 * sign),
-                0.04,
-                0.04,
-                0.015,
-                dark,
-                angle,
-              );
-            }
-            box(...at(end * 2.19, 0.69, sign * 0.57), 0.08, 0.16, 0.43, end === 1 ? gold : rose, angle);
-          }
-          box(...at(sign * 2.18, 0.4, 0), 0.14, 0.16, 1.69, trim, angle);
-          box(...at(sign * 2.25, 0.47, 0), 0.03, 0.15, 0.35, pale, angle);
-          box(...at(sign * 2.19, 0.68, 0), 0.06, 0.14, 0.58, dark, angle);
-          const glass = sheet(...at(0.17 + sign * 1.055, 1.24, 0), 1.53, 0.75, windshield, angle - sign * side);
-          glass.rotation.order = 'YXZ';
-          glass.rotation.x = -0.88;
-        }
-      }
-      for (const [batch, mat] of [
-        [wheels, dark],
-        [hubs, steel],
-      ]) {
-        const mesh = own(new THREE.InstancedMesh(wheel, mat, batch.length));
-        batch.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
-        scene.add(mesh);
-      }
     }
 
     function buildRoom() {
@@ -869,12 +573,14 @@
         side: THREE.DoubleSide, toneMapped: false,
       }));
 
-      const carpet = texture(1024, 1024, paint.carpet);
+      const fineFloors = !coarsePointer.matches;
+      const twice = (draw, size) => fineFloors ? texture(size * 2, size * 2, (ctx) => { ctx.scale(2, 2); draw(ctx, size, size); }) : texture(size, size, draw);
+      const carpet = twice(paint.carpet, 1024);
       carpet.wrapS = carpet.wrapT = THREE.RepeatWrapping;
       carpet.repeat.set(5.2, 4.65);
       const floor = { fine: 0.1, broad: 0.42, scuff: 0, grunge: 0, scale: 0.55 };
       sheet(0, 0, -0.95, 15.6, 13.95, aged('#ffffff', 1, { map: carpet, envMapIntensity: 0.4 }, floor), 0, -Math.PI / 2);
-      const tiles = texture(512, 512, paint.vinyl);
+      const tiles = twice(paint.vinyl, 512);
       tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping;
       tiles.repeat.set(17, 2.3);
       sheet(0, 0, 7.08, 15.6, 2.12, aged('#ffffff', 0.24, { map: tiles }, { ...floor, scuff: 0.4, broad: 0.3 }), 0, -Math.PI / 2);
@@ -917,9 +623,9 @@
       box(0, 1.65, -7.83, 15.7, 3.3, 0.16, wall, 0, true);
       box(-7.83, 1.65, 0.16, 0.16, 3.3, 16.15, wall, 0, true);
       box(7.83, 1.65, -2.10, 0.16, 3.3, 11.64, wall, 0, true);
-      box(7.83, 3.05, 5.9, 0.16, .54, 4.42, cream, 0, true);
-      box(7.83, .36, 5.9, .16,.72,4.42,navy,0,true);
-      for (const z of [3.77, 5.94, 8.09]) box(7.82,1.75,z,.14,2.16,.072,steel);
+      box(7.83, 3.05, 5.915, 0.16, .54, 4.39, cream, 0, true);
+      box(7.83, .36, 5.915, .16,.72,4.39,navy,0,true);
+      for (const z of [3.77, 5.94, 8.09]) box(7.81,1.75,z,.14,2.16,.072,steel);
       sheet(7.82,1.75,5.92,4.3,2.1,glass,-Math.PI/2);
       // Royal blue above the sign band, with a yellow pinstripe.
       box(0, 3.06, -7.735, 15.5, 0.54, 0.02, blue);
@@ -937,8 +643,8 @@
       box(7.61, 2.365, -1.5, 0.08, 0.045, 12.35, blue);
       plaque('NEW RELEASES', -4.8, 2.58, -7.615, 4.1, 0.28);
       plaque('NEW RELEASES', 4.8, 2.58, -7.615, 4.1, 0.28);
-      plaque('ADVENTURE  /  MYSTERY  /  FAMILY', -7.615, 2.58, -1.6, 10.0, 0.28, Math.PI / 2);
-      plaque('COMEDY  /  DRAMA  /  THRILLERS', 7.615, 2.58, -1.6, 10.0, 0.28, -Math.PI / 2);
+      plaque('TOP RENTALS OF THE ’90s', -7.615, 2.58, -1.6, 10.0, 0.28, Math.PI / 2);
+      plaque('TOP RENTALS OF THE 2000s', 7.615, 2.58, -1.6, 10.0, 0.28, -Math.PI / 2);
       ticket(0, 2.91, -7.56, 3.7, 0.70);
 
       // Six rear bays, four rows. At the sides the same
@@ -946,20 +652,21 @@
       for (let bay = 0; bay < 6; bay++) {
         const cx = -5.75 + bay * 2.3;
         box(cx, 1.24, -7.6, 2.22, 2.25, 0.08, slat, 0, true);
-        box(cx, 0.10, -7.32, 2.27, 0.20, 0.56, blue);
-        for (const edge of [-1.1, 1.1]) box(cx + edge, 1.25, -7.28, 0.045, 2.3, 0.48, rack);
+        // Posts stand on the base. Sharing its front plane made them flicker.
+        box(cx, 0.10, -7.35, 2.29, 0.20, 0.5, blue);
+        for (const edge of [-1.1, 1.1]) box(cx + edge, 1.302, -7.28, 0.045, 2.196, 0.48, rack);
         for (let row = 0; row < 4; row++) {
           const y = 0.25 + row * 0.51;
           box(cx, y, -7.30, 2.22, 0.035, 0.5, rack);
-          box(cx, y + 0.02, -7.04, 2.22, 0.022, 0.018, steel);
-          box(cx, y - 0.012, -7.04, 2.22, 0.05, 0.022, blue);
-          strip(cx, y - 0.012, -7.0275, 2.22, 0);
+          box(cx, y + 0.026, -7.046, 2.212, 0.022, 0.018, steel);
+          box(cx, y - 0.016, -7.04, 2.22, 0.05, 0.022, blue);
+          strip(cx, y - 0.012, -7.023, 2.22, 0);
           for (let column = 0; column < 6; column++) {
             const globalColumn = bay * 6 + column;
             const focusIndex = row > 0 && globalColumn >= 14 && globalColumn < 22
               ? (3 - row) * 8 + globalColumn - 14 : null;
             addCase(cx - 0.91 + column * 0.365, y + 0.245, -7.18, 0.313, 0.455, 0,
-              24 + (3 - row) * 36 + globalColumn, 0.065, focusIndex);
+              'new', bay * 24 + (3 - row) * 6 + column, 0.065, focusIndex);
           }
         }
       }
@@ -967,17 +674,18 @@
         const cz = -5.2 + bay * 3.55;
         const angle = side < 0 ? Math.PI / 2 : -Math.PI / 2;
         box(side * 7.6, 1.24, cz, 0.08, 2.25, 3.35, slat, 0, true);
-        box(side * 7.33, 0.10, cz, 0.56, 0.20, 3.4, blue);
-        for (const edge of [-1.66, 1.66]) box(side * 7.28, 1.24, cz + edge, 0.48, 2.3, 0.045, rack);
+        box(side * 7.35, 0.10, cz, 0.5, 0.20, 3.4, blue);
+        for (const edge of [-1.66, 1.66]) box(side * 7.28, 1.302, cz + edge, 0.48, 2.196, 0.045, rack);
         for (let row = 0; row < 4; row++) {
           const y = 0.25 + row * 0.51;
           box(side * 7.3, y, cz, 0.50, 0.035, 3.34, rack);
-          box(side * 7.04, y + 0.02, cz, 0.018, 0.022, 3.34, steel);
-          box(side * 7.04, y - 0.012, cz, 0.022, 0.05, 3.34, blue);
-          strip(side * 7.0275, y - 0.012, cz, 3.34, angle);
+          box(side * 7.046, y + 0.026, cz, 0.018, 0.022, 3.332, steel);
+          box(side * 7.04, y - 0.016, cz, 0.022, 0.05, 3.34, blue);
+          strip(side * 7.023, y - 0.012, cz, 3.34, angle);
           for (let column = 0; column < 9; column++) {
             addCase(side * 7.18, y + 0.245, cz - 1.47 + column * 0.3675,
-              0.313, 0.455, angle, 36 * bay + row * 9 + column + (side > 0 ? 108 : 0));
+              0.313, 0.455, angle, side < 0 ? 'nineties' : 'thousands',
+              side < 0 ? (2 - bay) * 36 + (3 - row) * 9 + 8 - column : bay * 36 + (3 - row) * 9 + column);
           }
         }
       }
@@ -990,7 +698,9 @@
         ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h);
       });
       const shadowMaterial = basic(shadowMap, { transparent: true, opacity: 0.48, depthWrite: false });
-      const genres = ['ACTION & ADVENTURE', 'STAFF PICKS', 'THRILLERS', 'COMEDY & CULT'];
+      // Left and right face of each rack, as seen from the doors.
+      const faces = [['drama', 'action'], ['scifi', 'comedy'], ['family', 'crime'], ['suspense', 'horror']];
+      const titles = { drama: 'DRAMA', action: 'ACTION', scifi: 'SCI-FI & FANTASY', comedy: 'COMEDY', family: 'FAMILY', crime: 'CRIME', suspense: 'SUSPENSE', horror: 'HORROR' };
       const centers = [-5.1, -2.05, 2.05, 5.1];
       centers.forEach((cx, index) => {
         const cz = -1.25;
@@ -1006,14 +716,16 @@
         for (const side of [-1, 1]) {
           for (let row = 0; row < 4; row++) {
             const y = 0.20 + row * 0.385;
-            box(cx + side * 0.28, y, cz, 0.49, 0.028, 6.18, rack);
-            box(cx + side * 0.53, y + 0.018, cz, 0.016, 0.02, 6.18, steel);
-            box(cx + side * 0.53, y - 0.012, cz, 0.02, 0.05, 6.18, blue);
-            strip(cx + side * 0.5415, y - 0.012, cz, 6.18, side > 0 ? Math.PI / 2 : -Math.PI / 2);
+            box(cx + side * 0.28, y, cz, 0.49, 0.028, 6.13, rack);
+            box(cx + side * 0.524, y + 0.024, cz, 0.016, 0.02, 6.12, steel);
+            box(cx + side * 0.53, y - 0.016, cz, 0.02, 0.05, 6.13, blue);
+            strip(cx + side * 0.5455, y - 0.012, cz, 6.13, side > 0 ? Math.PI / 2 : -Math.PI / 2);
             for (let column = 0; column < 24; column++) {
+              // Each metre and a half reads from the top shelf down, left to right.
+              const along = side > 0 ? 23 - column : column, part = Math.floor(along / 6);
               addCase(cx + side * 0.445, y + 0.193, cz - 2.94 + column * 0.256,
                 0.232, 0.344, side > 0 ? Math.PI / 2 : -Math.PI / 2,
-                column + row * 29 + index * 41 + (side > 0 ? 0 : 73), 0.054);
+                faces[index][side > 0 ? 1 : 0], part * 24 + (3 - row) * 6 + along % 6, 0.054);
             }
           }
         }
@@ -1022,15 +734,25 @@
           for (let row = 0; row < 4; row++) {
             const y = 0.20 + row * 0.385;
             box(cx, y, z, 1.08, 0.03, 0.24, rack);
-            box(cx, y + 0.018, z + end * 0.13, 1.08, 0.02, 0.018, steel);
-            strip(cx, y - 0.012, z + end * 0.1225, 1.08, end > 0 ? 0 : Math.PI);
+            box(cx, y + 0.026, z + end * 0.118, 1.072, 0.02, 0.018, steel);
+            strip(cx, y - 0.012, z + end * 0.1255, 1.08, end > 0 ? 0 : Math.PI);
             for (let column = 0; column < 3; column++) {
               addCase(cx - 0.342 + column * 0.342, y + 0.193, z + end * 0.02,
-                0.232, 0.344, end > 0 ? 0 : Math.PI, index * 12 + row * 3 + column, 0.054);
+                0.232, 0.344, end > 0 ? 0 : Math.PI, 'staff',
+                (end > 0 ? 0 : 48) + index * 12 + (3 - row) * 3 + (end > 0 ? column : 2 - column), 0.054);
             }
           }
         }
-        for (const end of [-1, 1]) plaque(genres[index], cx, 2.02, cz + end * 3.33, 1.13, 0.25, end > 0 ? 0 : Math.PI, true);
+        for (const end of [-1, 1]) {
+          const [left, right] = end > 0 ? faces[index] : faces[index].slice().reverse();
+          plaque('‹ ' + titles[left] + '   ' + titles[right] + ' ›', cx, 2.02, cz + end * 3.33, 1.13, 0.25, end > 0 ? 0 : Math.PI, true);
+        }
+        // Section boards stand along the top of every rack.
+        for (const along of [-1.75, 1.75]) {
+          box(cx, 2.0, cz + along, 0.036, 0.235, 1.9, blue);
+          for (const foot of [-0.7, 0.7]) box(cx, 1.89, cz + along + foot, 0.06, 0.02, 0.05, steel);
+          for (const side of [-1, 1]) plaque(titles[faces[index][side > 0 ? 1 : 0]], cx + side * 0.022, 2.0, cz + along, 1.84, 0.2, side * Math.PI / 2);
+        }
       });
 
       // Flat hanging category cards and suspension rods, not neon signs.
@@ -1114,7 +836,7 @@
       plaque('BE KIND. REWIND.', 2.938, 0.36, 4.39, 0.72, 0.15, -Math.PI / 2, true);
 
       sheet(2.66, 0.008, 3.49, 1.04, 1.66, shadowMaterial, 0, -Math.PI / 2);
-      box(2.76, 0.58, 3.49, 0.44, 1.16, 0.84, navy, 0, true);
+      box(2.76, 0.575, 3.49, 0.44, 1.15, 0.84, navy, 0, true);
       const snacks = [
         ['POPS!', '#d23f33'],
         ['TWISTS', '#872d51'],
@@ -1196,13 +918,36 @@
       sheet(0, 1.53, 8.12, 15.4, 2.93, glass, Math.PI);
       for (const x of [-0.13, 0.13]) box(x, 1.1, 8.02, 0.032, 0.38, 0.07, steel);
       box(0, 1.52, 8.1, 0.04, 2.98, 0.09, steel);
-      plaque('OPEN', -0.42, 1.92, 8.015, 0.48, 0.21, Math.PI, true);
+      const tubes = texture(512, 224, (ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+        ctx.lineJoin = ctx.lineCap = 'round';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const bend = (color, wide, blur, draw) => { ctx.shadowColor = color; ctx.shadowBlur = blur; ctx.strokeStyle = color; ctx.lineWidth = wide; draw(); };
+        const ring = () => { ctx.beginPath(); ctx.roundRect(22, 22, w - 44, h - 44, 74); ctx.stroke(); };
+        const word = () => ctx.strokeText('OPEN', w / 2, h * 0.53, w * 0.72);
+        ctx.font = '700 118px Arial';
+        bend('#2f7dff', 11, 26, ring); bend('#ff3a2c', 11, 26, word);
+        bend('#d6e6ff', 4, 0, ring); bend('#ffe0d2', 4, 0, word);
+      });
+      sheet(-2.6, 2.28, 8.03, 0.78, 0.34, own(new THREE.MeshBasicMaterial({ map: tubes, transparent: true, depthWrite: false, color: new THREE.Color('#ffffff').multiplyScalar(1.5) })), Math.PI).renderOrder = 5;
+      for (const x of [-2.9, -2.3]) box(x, 2.68, 8.03, 0.006, 0.46, 0.006, black);
       plaque('THANKS. SEE YOU SOON.', -4.0, 2.63, 8.015, 3.8, 0.28, Math.PI, true);
-      buildPlaza({steel, pale, yellow, black, shadowMaterial});
+      const weather = window.GosterStorePlaza;
+      if (weather) {
+        weather.build({ THREE, scene, own, box, sheet, texture, shadowMaterial, light: coarsePointer.matches });
+        const drops = own(new THREE.MeshBasicMaterial({ map: texture(2048, 1024, weather.rain), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+        drops.map.wrapS = THREE.RepeatWrapping;
+        drops.map.repeat.set(3, 1);
+        sheet(0, 1.9, 8.135, 15.4, 2.1, drops, Math.PI).renderOrder = 4;
+        const beside = sheet(7.835, 1.75, 5.92, 4.3, 2.1, drops, -Math.PI / 2);
+        beside.renderOrder = 4;
+      }
       const matMap = label('GOSTBUSTERS', 1024, 256, '#173963', '#d6b64e', 'MAKE IT A MOVIE NIGHT');
       sheet(0, 0.009, 7.12, 2.75, 1.3, basic(matMap), 0, -Math.PI / 2);
 
       buildFittings({ cream, wall, slat, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial });
+      window.GosterStoreProps?.build({ THREE, scene, own, box, sheet, texture, basic, plaque, material, dice: paint.dice,
+        mats: { steel, black, blue, navy, yellow, red, cream, white, rack, pale, shadowMaterial } });
       flushStrips();
       flushBatches();
     }
@@ -1228,11 +973,11 @@
         sheet(...at(0, 2.79, 0.184), 0.57, 0.4, picture, angle);
       }
 
-      // Film posters in lit frames. They reuse the large covers of the first
-      // shelf, so they stay selectable and need no further images.
-      [[5.0, 1], [6.05, 5], [7.1, 10]].forEach(([z, title]) => {
+      // Film posters in lit frames. They are printed large, and can
+      // be picked up like any case.
+      [[5.0, 0], [6.05, 1], [7.1, 2]].forEach(([z, title]) => {
         box(-7.71, 1.55, z, 0.06, 1.24, 0.86, black);
-        addCase(-7.675, 1.55, z, 0.76, 1.14, Math.PI / 2, title, 0.02);
+        addCase(-7.675, 1.55, z, 0.76, 1.14, Math.PI / 2, 'posters', title, 0.02);
         slots[slots.length - 1].framed = true;
       });
       plaque('COMING SOON', -7.67, 2.36, 6.05, 2.9, 0.24, Math.PI / 2, true);
@@ -1248,10 +993,10 @@
       for (const dx of [-0.55, 0.55]) box(bx + dx, 0.735, bz, 0.04, 0.025, 0.86, yellow);
       const sleeves = [cream, blue, black, red, white, yellow, navy, black];
       for (let i = 0; i < 64; i++) {
-        const u = (random() - 0.5) * 0.84, v = (random() - 0.5) * 0.58, y = 0.585 + random() * 0.14;
+        const u = (random() - 0.5) * 0.84, v = (random() - 0.5) * 0.58, y = 0.585 + ((i * 37) % 64) * 0.0022;
         const turn = random() * 3;
         box(bx + u, y, bz + v, 0.115, 0.03, 0.2, sleeves[i % 8], turn);
-        box(bx + u, y + 0.0155, bz + v, 0.085, 0.002, 0.12, sleeves[(i + 3) % 8], turn);
+        box(bx + u, y + 0.0151, bz + v, 0.085, 0.002, 0.12, sleeves[(i + 3) % 8], turn);
       }
       for (const dx of [-0.46, 0.46]) box(bx + dx, 1.02, bz - 0.41, 0.022, 0.62, 0.022, steel);
       box(bx, 1.36, bz - 0.415, 1.12, 0.44, 0.03, yellow);
@@ -1345,7 +1090,7 @@
     function stopImages() {
       clearTimeout(uploadTimer);
       uploadTimer = null;
-      nearbyCovers = null;
+      nearbyCovers = turnCover = null;
       imageJobs.length = 0;
       pendingCells.length = 0;
       for (const image of imageLoads) {
@@ -1421,21 +1166,18 @@
         image.onload = () => {
           if (!destroyed && currentRevision === revision && atlasContext && image.naturalWidth && image.naturalHeight) {
             try {
-              const [x,y,cellW,cellH] = job.rect;
-              const scale = Math.min((cellW - 4) / image.naturalWidth, (cellH - 4) / image.naturalHeight);
-              const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
-              atlasContext.fillStyle = '#162c45'; atlasContext.fillRect(x, y, cellW, cellH);
-              atlasContext.drawImage(image, x + (cellW - w) / 2, y + (cellH - h) / 2, w, h);
-              // Bounded CPU-side thumbnails keep previous jackets on adjacent
-              // shelves when turning a page. Full poster images are released.
-              if (!thumbnails.has(job.url)) {
-                const thumb = document.createElement('canvas');
-                [thumb.width, thumb.height] = thumbSize;
-                thumb.getContext('2d').drawImage(atlas.image, x, y, cellW, cellH, 0, 0, thumb.width, thumb.height);
-                if (thumbnails.size >= MAX_CASES) thumbnails.delete(thumbnails.keys().next().value);
-                thumbnails.set(job.url,thumb);
+              // The same jacket can stand on the bank and on its own shelf.
+              for (const cell of cells) {
+                if (cell.url !== job.url) continue;
+                const [x, y, cellW, cellH] = cell.rect;
+                const scale = Math.min((cellW - 4) / image.naturalWidth, (cellH - 4) / image.naturalHeight);
+                const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+                atlasContext.fillStyle = '#162c45'; atlasContext.fillRect(x, y, cellW, cellH);
+                atlasContext.imageSmoothingQuality = 'high';
+                atlasContext.drawImage(image, x + (cellW - w) / 2, y + (cellH - h) / 2, w, h);
+                cell.loaded = true;
+                pendingCells.push(cell.rect);
               }
-              pendingCells.push(job.rect);
               uploadTimer ??= setTimeout(() => {
                 uploadTimer = null;
                 atlasDirty = true;
@@ -1451,197 +1193,255 @@
     }
 
     // Copy a few finished covers per frame instead of the whole sheet.
-    function uploadCells() {
-      const batch = pendingCells.splice(0, 6);
-      const ready = renderer.properties.get(atlas).__webglTexture && !atlas.needsUpdate;
-      if (batch.length && ready) {
-        batch.forEach(([x, y, w, h], index) => {
-          const cell = document.createElement('canvas');
-          cell.width = w; cell.height = h;
-          cell.getContext('2d').drawImage(atlas.image, x, y, w, h, 0, 0, w, h);
-          const part = new THREE.CanvasTexture(cell);
-          part.colorSpace = atlas.colorSpace;
-          atlas.generateMipmaps = index === batch.length - 1;
-          renderer.copyTextureToTexture(part, atlas, null, { x, y: atlas.image.height - y - h, z: 0 });
-          part.dispose();
-        });
-        atlas.generateMipmaps = true;
+    // Covers go to a small holding texture first, and the graphics card copies them onto the
+    // sheet. Writing to the sheet itself holds up a whole frame, because the card
+    // is still reading it. The small sizes are rebuilt now and then.
+    let loader = null;
+    function openLoader(gl) {
+      const width = Math.max(...cells.map(cell => cell.rect[2])), height = Math.max(...cells.map(cell => cell.rect[3]));
+      loader = { width, height, texture: gl.createTexture(), from: gl.createFramebuffer(), to: gl.createFramebuffer() };
+      renderer.state.bindTexture(gl.TEXTURE_2D, loader.texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.SRGB8_ALPHA8, width * 8, height);
+    }
+    function closeLoader() {
+      if (!loader) return;
+      const gl = renderer.getContext();
+      gl.deleteTexture(loader.texture); gl.deleteFramebuffer(loader.from); gl.deleteFramebuffer(loader.to);
+      loader = null;
+    }
+    const cellCanvas = document.createElement('canvas');
+    let smallerAt = 0, smallerDue = false;
+    function uploadCells(now) {
+      const batch = pendingCells.splice(0, 8);
+      const stored = renderer.properties.get(atlas).__webglTexture;
+      if (stored && !atlas.needsUpdate) {
+        const gl = renderer.getContext();
+        renderer.state.activeTexture(gl.TEXTURE0);
+        if (batch.length) {
+          if (!loader) openLoader(gl);
+          renderer.state.bindTexture(gl.TEXTURE_2D, loader.texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+          gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+          gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+          batch.forEach(([x, y, w, h], slot) => {
+            cellCanvas.width = w; cellCanvas.height = h;
+            cellCanvas.getContext('2d', { willReadFrequently: true }).drawImage(atlas.image, x, y, w, h, 0, 0, w, h);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, slot * loader.width, 0, gl.RGBA, gl.UNSIGNED_BYTE, cellCanvas);
+          });
+          renderer.state.disable(gl.SCISSOR_TEST);
+          renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, loader.from);
+          gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, loader.texture, 0);
+          renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, loader.to);
+          gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, stored, 0);
+          batch.forEach(([x, y, w, h], slot) => {
+            const left = slot * loader.width, low = atlas.image.height - y - h;
+            gl.blitFramebuffer(left, 0, left + w, h, x, low, x + w, low + h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+          });
+          renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+          renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+          renderer.state.bindFramebuffer(gl.FRAMEBUFFER, null);
+          smallerDue = true;
+        }
+        if (smallerDue && now - smallerAt > (walk.on || transition ? 900 : 250)) { renderer.state.bindTexture(gl.TEXTURE_2D, stored); gl.generateMipmap(gl.TEXTURE_2D); smallerAt = now; smallerDue = false; }
       } else if (batch.length) { atlas.needsUpdate = true; pendingCells.length = 0; }
-      atlasDirty = pendingCells.length > 0;
-      if (atlasDirty) invalidate();
+      atlasDirty = pendingCells.length > 0 || smallerDue;
+      if (pendingCells.length) invalidate();
+      else if (smallerDue) setTimeout(invalidate, 300);
     }
 
-    function update(movies) {
+    const keyOf = (movie) => String(movie.imdbId || movie.id || movie.title + ':' + movie.year);
+
+    function update(movies, stockFloor) {
       if (destroyed) return;
       const next = shortlist(movies);
-      const signature = next.map(movie =>
-        String(movie.imdbId || movie.id || movie.title) + ':' + movie.year + ':' + movie.title + ':' + poster(movie)
-      ).join('|');
-      if (signature === stockSignature) return;
+      if (stockFloor) floor = stockFloor;
+      const around = floor || { staff: next };
+      const room = Object.entries(around).map(([zone, list]) => zone + ':' + list.map(keyOf).join()).join('|');
+      const signature = next.map((movie) => keyOf(movie) + ':' + movie.year + ':' + movie.title + ':' + poster(movie)).join('|');
+      const sameRoom = atlas && room === floorSignature, sameShelf = signature === stockSignature;
+      if (sameRoom && sameShelf) return;
+      if (!sameShelf && (!next.length || selectedMovies[0]?.id !== next[0].id || bank * BANK >= next.length)) bank = 0;
+      floorSignature = room;
       stockSignature = signature;
-      const sameShelf = next.length && selectedMovies[0]?.id === next[0].id;
-      if (!sameShelf || bank * BANK >= next.length) bank = 0;
       selectedMovies = next;
+      if (!sameRoom) stockRoom(around);
       stockBank();
     }
 
-    function stockBank() {
-      revision++;
-      const currentRevision = revision;
+    // Fill every shelf once. Turning the middle shelf afterwards repaints only
+    // its own covers, so the rest of the shop stays as it is.
+    function stockRoom(around) {
+      const currentRevision = ++revision;
       unhighlight();
+      const printed = new Map(cells.filter((cell) => cell.loaded).map((cell) => [cell.url, cell.rect]));
+      const before = atlas?.image;
       disposeDynamic();
-      layoutShelf();
-      const start = bank * BANK;
-      const next = selectedMovies.slice(start).concat(selectedMovies.slice(0, start));
-      if (!next.length) {
-        invalidate();
-        return;
-      }
 
-      // One atlas. Full-sized covers for the active bank, smaller printed jackets
-      // for the rest. Paging never requests 240 images or retains old atlases.
-      // Desktop graphics get sharper surrounding covers for close browsing.
-      const sharp = !coarsePointer.matches && renderer.capabilities.maxTextureSize >= 4096;
-      const cellW = sharp ? 252 : Math.min(252, Math.floor(renderer.capabilities.maxTextureSize / 72) * 6);
-      const cellH = cellW * 1.5;
-      const across = sharp ? 12 : 6;
-      const smallW = sharp ? 168 : cellW / 3, smallH = smallW * 1.5;
-      const bankH = (BANK / across) * cellH;
-      const at = (i) =>
-        i < BANK
-          ? [(i % across) * cellW, Math.floor(i / across) * cellH, cellW, cellH]
-          : [((i - BANK) % 18) * smallW, bankH + Math.floor((i - BANK) / 18) * smallH, smallW, smallH];
-      const atlasWidth = cellW * across,
-        atlasHeight = bankH + (next.length > BANK ? 12 * smallH : 0);
-      thumbSize = [smallW, smallH];
-      atlas = texture(
-        atlasWidth,
-        atlasHeight,
-        (ctx) => {
-          atlasContext = ctx;
-          ctx.fillStyle = '#183759';
-          ctx.fillRect(0, 0, atlasWidth, atlasHeight);
-          next.forEach((movie, index) => {
-            const thumb = thumbnails.get(poster(movie));
-            if (thumb) ctx.drawImage(thumb, ...at(index));
-            else drawFallback(ctx, movie, ...at(index));
-          });
-        },
-        true,
-      );
-      placements = slots.filter((slot) =>
-        slot.focusIndex !== null
-          ? start + slot.focusIndex < next.length
-          : next.length >= BANK || slot.title % BANK < next.length,
-      );
-      const bodies = own(new THREE.InstancedMesh(cube, caseBodyMaterial, placements.length), true);
-      const positions = [],
-        normals = [],
-        uv = [],
-        indices = [];
-      placements.forEach((slot, index) => {
+      // Desktop graphics get sharper covers for close browsing.
+      const limit = renderer.capabilities.maxTextureSize, sharp = !coarsePointer.matches && limit >= 4096;
+      const cellW = sharp ? 252 : Math.min(252, Math.floor(limit / 72) * 6), cellH = cellW * 1.5;
+      const across = sharp ? 12 : 6, atlasWidth = cellW * across;
+      const smallW = sharp ? 144 : cellW / 3, smallH = smallW * 1.5, columns = atlasWidth / smallW;
+      const large = BANK + FRAMES, largeH = Math.ceil(large / across) * cellH;
+      const most = Math.max(1, Math.min(sharp ? 32 : 28, Math.floor((limit - largeH) / smallH))) * columns;
+      const at = (i) => i < large
+        ? [(i % across) * cellW, Math.floor(i / across) * cellH, cellW, cellH]
+        : [((i - large) % columns) * smallW, largeH + Math.floor((i - large) / columns) * smallH, smallW, smallH];
+
+      // Smaller graphics memory carries fewer titles, spread over all shelves.
+      const everything = Object.values(around).flat(), allowed = new Set();
+      const lists = Object.entries(around).filter(([zone, list]) => zone !== 'posters' && list.length).map(([, list]) => list);
+      for (let i = 0; i < MAX_CASES * 4 && allowed.size < most; i++) {
+        for (const list of lists) if (i < list.length && allowed.size < most) allowed.add(keyOf(list[(i * 7919) % list.length]));
+      }
+      const fill = window.GosterStoreStock?.fill || ((list, places) => Array.from({ length: list.length ? places : 0 }, (_, i) => list[i % list.length]));
+      const zones = new Map();
+      for (const slot of slots) {
+        slot.movie = null;
+        if (slot.focusIndex !== null) continue;
+        if (!zones.has(slot.zone)) zones.set(slot.zone, []);
+        zones.get(slot.zone).push(slot);
+      }
+      const index = new Map();
+      cells = Array.from({ length: large }, (_, i) => ({ movie: null, url: '', rect: at(i), loaded: false }));
+      for (const [zone, places] of zones) {
+        const framed = zone === 'posters';
+        let list = around[zone]?.length ? around[zone] : everything;
+        if (!framed) list = list.filter((movie) => allowed.has(keyOf(movie)));
+        places.sort((a, b) => a.order - b.order);
+        const row = fill(list, places.length);
+        places.forEach((slot, i) => {
+          const movie = row[i];
+          if (!movie) return;
+          slot.movie = movie;
+          if (framed) {
+            slot.cell = BANK + i;
+            Object.assign(cells[slot.cell], { movie, url: poster(movie) });
+            return;
+          }
+          const key = keyOf(movie);
+          if (!index.has(key)) {
+            index.set(key, cells.length);
+            cells.push({ movie, url: poster(movie), rect: at(cells.length), loaded: false });
+          }
+          slot.cell = index.get(key);
+        });
+      }
+      for (const slot of bankSlots) slot.cell = slot.focusIndex;
+      const atlasHeight = largeH + Math.max(1, Math.ceil((cells.length - large) / columns)) * smallH;
+      atlas = texture(atlasWidth, atlasHeight, (ctx) => {
+        atlasContext = ctx;
+        ctx.fillStyle = '#183759';
+        ctx.fillRect(0, 0, atlasWidth, atlasHeight);
+        for (const cell of cells) {
+          if (!cell.movie) continue;
+          const old = printed.get(cell.url);
+          if (old && before) { ctx.drawImage(before, ...old, ...cell.rect); cell.loaded = old[2] >= cell.rect[2]; }
+          else drawFallback(ctx, cell.movie, ...cell.rect);
+        }
+      }, true);
+
+      placements = slots.filter((slot) => slot.focusIndex !== null || slot.movie);
+      const count = placements.length;
+      const bodies = own(new THREE.InstancedMesh(tray, caseBodyMaterial, count), true);
+      // Plain rental boxes wait behind each cover, as they did on the shelf.
+      const copies = own(new THREE.InstancedMesh(cube, rentalMaterial, count), true);
+      const plastics = ['#e9e6da', '#1c4c9c', '#e9e6da', '#23262b', '#d8d4c5'].map((color) => new THREE.Color(color));
+      const positions = new Float32Array(count * 12), normals = new Float32Array(count * 12), uv = new Float32Array(count * 8), indices = [];
+      placements.forEach((slot, i) => {
+        slot.placement = i;
+        const sin = Math.sin(slot.ry), cos = Math.cos(slot.ry);
+        const [cx, cy, cw, ch] = cells[slot.cell].rect;
+        const u0 = (cx + 2) / atlasWidth, u1 = (cx + cw - 2) / atlasWidth;
+        const v0 = 1 - (cy + ch - 2) / atlasHeight, v1 = 1 - (cy + 2) / atlasHeight;
+        for (let k = 0; k < 4; k++) normals.set([sin, 0, cos], i * 12 + k * 3);
+        uv.set([u0, v0, u1, v0, u1, v1, u0, v1], i * 8);
+        indices.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+        copies.setColorAt(i, plastics[(slot.order * 7 + i) % plastics.length]);
+      });
+      // Put a case on its shelf, or leave the place empty.
+      const put = (slot, filled) => {
+        const i = slot.placement, sin = Math.sin(slot.ry), cos = Math.cos(slot.ry), size = filled ? 1 : 0;
         transform.position.set(slot.x, slot.y, slot.z);
         transform.rotation.set(0, slot.ry, 0);
-        transform.scale.set(slot.w, slot.h, slot.depth);
+        transform.scale.set(slot.w * size, slot.h * size, slot.depth * size);
         transform.updateMatrix();
-        bodies.setMatrixAt(index, transform.matrix);
-        const sin = Math.sin(slot.ry),
-          cos = Math.cos(slot.ry);
-        const fw = slot.w * 0.945,
-          fh = slot.h * 0.948,
-          offset = slot.depth / 2 + 0.001;
-        const cell = slot.focusIndex ?? slot.title % next.length;
-        slot.cell = cell;
-        slot.movie = next[cell];
-        const [cx, cy, cw, ch] = at(cell);
-        const u0 = (cx + 2) / atlasWidth,
-          u1 = (cx + cw - 2) / atlasWidth;
-        const v0 = 1 - (cy + ch - 2) / atlasHeight,
-          v1 = 1 - (cy + 2) / atlasHeight;
-        [
-          [-fw / 2, -fh / 2],
-          [fw / 2, -fh / 2],
-          [fw / 2, fh / 2],
-          [-fw / 2, fh / 2],
-        ].forEach(([x, y]) => {
-          positions.push(slot.x + cos * x + sin * offset, slot.y + y, slot.z - sin * x + cos * offset);
-          normals.push(sin, 0, cos);
-        });
-        uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
-        const base = index * 4;
-        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-      });
-      // Plain rental boxes wait behind each cover, as they did on the shelf.
-      const copies = own(new THREE.InstancedMesh(cube, rentalMaterial, placements.length), true);
-      const plastics = ['#e9e6da', '#1c4c9c', '#e9e6da', '#23262b', '#d8d4c5'].map((color) => new THREE.Color(color));
-      placements.forEach((slot, index) => {
-        const depth = slot.depth * 0.9, back = slot.depth / 2 + depth / 2 + 0.006;
-        transform.position.set(slot.x - Math.sin(slot.ry) * back, slot.y - 0.004, slot.z - Math.cos(slot.ry) * back);
-        transform.rotation.set(0, slot.ry, 0);
-        if (slot.framed) transform.scale.set(0, 0, 0);
-        else transform.scale.set(slot.w + 0.02, slot.h * 0.975, depth);
+        bodies.setMatrixAt(i, transform.matrix);
+        const fw = slot.w * 0.4725 * size, fh = slot.h * 0.474 * size, offset = slot.depth / 2;
+        [[-fw, -fh], [fw, -fh], [fw, fh], [-fw, fh]].forEach(([x, y], k) => positions.set(
+          [slot.x + cos * x + sin * offset, slot.y + y, slot.z - sin * x + cos * offset], i * 12 + k * 3));
+        const depth = slot.depth * 0.9, back = slot.depth / 2 + depth / 2 + 0.006, copy = slot.framed ? 0 : size;
+        transform.position.set(slot.x - sin * back, slot.y - 0.004, slot.z - cos * back);
+        transform.scale.set((slot.w + 0.02) * copy, slot.h * 0.975 * copy, depth * copy);
         transform.updateMatrix();
-        copies.setMatrixAt(index, transform.matrix);
-        copies.setColorAt(index, plastics[(slot.title * 7 + index) % plastics.length]);
-      });
-      copies.castShadow = copies.receiveShadow = true;
-      stock.add(copies);
-      bodies.castShadow = bodies.receiveShadow = true;
-      bodies.instanceMatrix.needsUpdate = true;
-      bodies.computeBoundingBox();
-      bodies.computeBoundingSphere();
-      stock.add(bodies);
+        copies.setMatrixAt(i, transform.matrix);
+      };
+      placements.forEach((slot) => put(slot, true));
+      for (const mesh of [copies, bodies]) {
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.computeBoundingBox();
+        mesh.computeBoundingSphere();
+        stock.add(mesh);
+      }
       const geometry = own(new THREE.BufferGeometry(), true);
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       geometry.setIndex(indices);
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
-      coverMesh = new THREE.Mesh(
-        geometry,
-        own(
-          // Print under a clear sleeve: it catches the ceiling lights.
-          new THREE.MeshStandardMaterial({
-            map: atlas,
-            emissive: '#ffffff',
-            emissiveMap: atlas,
-            emissiveIntensity: 0.36,
-            roughness: 0.27,
-            envMapIntensity: 0.85,
-          }),
-          true,
-        ),
-      );
+      // Print under a clear sleeve: it catches the ceiling lights.
+      coverMesh = new THREE.Mesh(geometry, own(new THREE.MeshStandardMaterial({
+        map: atlas, emissive: '#ffffff', emissiveMap: atlas, emissiveIntensity: 0.36, roughness: 0.27, envMapIntensity: 0.85,
+      }), true));
       coverMesh.name = 'GOSTBUSTERS real movie covers';
       coverMesh.receiveShadow = true;
-      renderer.shadowMap.needsUpdate = true;
       stock.add(coverMesh);
-      const queued = new Set();
-      const enqueue = (index, first = false) => {
-        if (queued.has(index)) return;
-        queued.add(index);
-        const url = poster(next[index]);
-        if (url && (index < BANK || !thumbnails.has(url))) imageJobs[first ? 'unshift' : 'push']({ index, url, rect: at(index) });
+
+      const enqueue = (i, first = false) => {
+        const cell = cells[i];
+        if (!cell?.movie || !cell.url || cell.loaded || cell.asked) return;
+        cell.asked = true;
+        imageJobs[first ? 'unshift' : 'push']({ index: i, url: cell.url });
       };
-      for (let i = 0; i < Math.min(BANK, next.length - start); i++) enqueue(i);
+      turnCover = (slot, movie) => {
+        const cell = cells[slot.cell], url = movie ? poster(movie) : '';
+        slot.movie = movie;
+        Object.assign(cell, { movie, url, loaded: false, asked: false });
+        put(slot, Boolean(movie));
+        if (!movie) return;
+        // Start from the small print on its own shelf while the large one loads.
+        const small = cells.find((other) => other !== cell && other.url === url && other.loaded);
+        if (small) atlasContext.drawImage(atlas.image, ...small.rect, ...cell.rect);
+        else drawFallback(atlasContext, movie, ...cell.rect);
+        pendingCells.push(cell.rect);
+      };
+      turnCover.done = () => {
+        for (const mesh of [copies, bodies]) mesh.instanceMatrix.needsUpdate = true;
+        geometry.getAttribute('position').needsUpdate = true;
+        // Covers of the shelf that just left no longer need to load.
+        for (let i = imageJobs.length; i--;) if (imageJobs[i].index < BANK) imageJobs.splice(i, 1);
+        for (let i = BANK; i--;) enqueue(i, true);
+        for (let i = BANK; i < large; i++) enqueue(i);
+        atlasDirty = true;
+        renderer.shadowMap.needsUpdate = true;
+        nearbyCovers?.();
+      };
       nearbyCovers = () => {
         // Only ask for surrounding art visible in the chosen view. Priority
         // scales with projected size, so the nearby racks fill in first.
         if (!navigator.connection?.saveData) {
-          const view = views[viewIndex],
-            probe = camera.clone();
+          const view = views[viewIndex], probe = camera.clone();
           if (view) {
             probe.position.set(...view.position);
             probe.lookAt(...view.target);
           }
           probe.updateMatrixWorld();
-          const point = new THREE.Vector3();
-          const ranking = new Map();
+          const point = new THREE.Vector3(), ranking = new Map();
           for (const slot of placements) {
-            if (slot.cell < BANK) continue;
-            const dx = probe.position.x - slot.x,
-              dz = probe.position.z - slot.z;
+            if (slot.cell < large || cells[slot.cell].asked || cells[slot.cell].loaded) continue;
+            const dx = probe.position.x - slot.x, dz = probe.position.z - slot.z;
             const facing = dx * Math.sin(slot.ry) + dz * Math.cos(slot.ry);
             if (facing <= 0) continue;
             point.set(slot.x, slot.y, slot.z).project(probe);
@@ -1653,12 +1453,20 @@
             .sort((a, b) => b[1] - a[1])
             .slice(0, sharp ? 150 : 48)
             .reverse()
-            .forEach(([index]) => enqueue(index, true));
+            .forEach(([i]) => enqueue(i, true));
         }
         pumpImages(currentRevision);
       };
-      nearbyCovers();
       scene.updateMatrixWorld(true);
+    }
+
+    // The 24 reachable cases in the middle of the back wall.
+    function stockBank() {
+      unhighlight();
+      layoutShelf();
+      if (!turnCover) return;
+      bankSlots.forEach((slot, i) => turnCover(slot, selectedMovies[bank * BANK + i] || null));
+      turnCover.done();
       invalidate();
     }
 
@@ -1670,6 +1478,41 @@
     function invalidate() {
       if (destroyed || !compiled || !active || !contextAvailable || !inViewport || document.hidden || frame) return;
       frame = requestAnimationFrame(render);
+    }
+
+    // Hand the maps to the graphics card a few at a time, and wait for each
+    // batch without holding up the page. The first frame then has nothing to do.
+    async function settle() {
+      const gl = renderer.getContext();
+      const fence = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const limit = performance.now() + 4000;
+      do await new Promise(resolve => setTimeout(resolve, 12));
+      while (!destroyed && contextAvailable && fence && performance.now() < limit && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED);
+      if (fence && !destroyed) gl.deleteSync(fence);
+    }
+    const primed = new Set();
+    async function prime(inView) {
+      const maps = new Set(), seen = new THREE.Frustum();
+      camera.updateMatrixWorld();
+      scene.updateMatrixWorld();
+      seen.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      scene.traverse(object => {
+        if (inView && object.frustumCulled && object.geometry && !seen.intersectsObject(object)) return;
+        for (const material of [object.material].flat()) if (material) {
+          for (const value of [...Object.values(material), ...Object.values(material.uniforms || {}).map(uniform => uniform.value)])
+            if (value?.isTexture && !value.isRenderTargetTexture && value.image && !primed.has(value)) maps.add(value);
+        }
+      });
+      let pixels = 0;
+      for (const map of maps) {
+        if (destroyed || !contextAvailable) return;
+        primed.add(map);
+        renderer.initTexture(map);
+        pixels += (map.image.width || 0) * (map.image.height || 0);
+        if (pixels > 3e6) { pixels = 0; await settle(); }
+      }
+      await settle();
     }
 
     function samplePath(path, distance) {
@@ -1702,7 +1545,7 @@
         pendingPointer = null;
         highlight(pick(pending));
       }
-      if (atlasDirty && atlas) uploadCells();
+      if (atlasDirty && atlas) uploadCells(now);
       if (countdown) countdown.offset.x = (Math.floor(now / 1000) % 4) / 4;
       if (finish) finish.render(scene, camera);
       else renderer.render(scene, camera);
@@ -1738,6 +1581,7 @@
       ...[-5.1, -2.05, 2.05, 5.1].map((x) => [x - 0.57, x + 0.57, -4.6, 2.1]),
       [2.9, 7.1, 3.6, 4.95], [2.38, 3.0, 3.02, 3.95], [3.95, 4.45, 2.85, 3.6],
       [-4.27, -3.13, 3.9, 4.8], [-6.8, -5.95, 3.2, 3.9],
+      ...(window.GosterStoreProps?.blocks || []),
       [-1.19, -1.05, 6.68, 7.32], [1.05, 1.19, 6.68, 7.32], [-2.6, -2.1, 7.0, 7.6],
     ].map(([a, b, c, d]) => [a - REACH, b + REACH, c - REACH, d + REACH]);
     const free = (x, z) => Math.abs(x) < (z < 4.3 ? 6.78 : 7.4) && z > -6.78 && z < 7.72 &&
@@ -1771,7 +1615,7 @@
         ? [['Left stick', 'Walk'], ['Right stick', 'Look'], ['A', 'Pick up'], ['LB / RB', 'Next spot'], ['B', 'Stop']]
         : coarsePointer.matches
           ? [['Left thumb', 'Walk'], ['Drag', 'Look'], ['Tap', 'Pick up a case']]
-          : [['W A S D', 'Walk'], ['Mouse', 'Look'], ['Click', 'Pick up'], ['Shift', 'Hurry'], ['Esc', 'Stop']];
+          : [['W A S D', 'Walk'], ['Mouse', 'Look'], ['Click', 'Pick up'], ['Shift', 'Hurry'], ['M', 'Sound'], ['Esc', 'Stop']];
       hint.replaceChildren(...input.map(([key, action]) => {
         const item = element('span');
         item.append(element('kbd', '', key), action);
@@ -1824,18 +1668,24 @@
       status.textContent = 'Stopped. Choose a spot, or browse the cases below.';
     }
 
+    function choose(movie) {
+      sound?.lift();
+      sound?.soften(true);
+      options.onSelect?.(movie);
+    }
+
     function pickUp(hit = highlighted) {
       if (!hit) return;
       keys.clear();
       walk.vx = walk.vz = 0;
       walk.quiet = walk.locked;
       if (document.pointerLockElement === canvas) document.exitPointerLock();
-      options.onSelect?.(hit.movie);
+      choose(hit.movie);
     }
 
     const placeAt = (x, z) => z < -4.6 ? ['THE BACK WALL', 'New releases']
-      : z < 2.1 ? (Math.abs(x) < 1.6 ? ['CENTER AISLE', 'Staff picks & thrillers'] : x < -5.1 ? ['LEFT WALL', 'Adventure, mystery, family']
-        : x > 5.1 ? ['RIGHT WALL', 'Comedy, drama, thrillers'] : x < 0 ? ['AISLE 1', 'Action & staff picks'] : ['AISLE 2', 'Thrillers & cult'])
+      : z < 2.1 ? (Math.abs(x) < 1.6 ? ['CENTER AISLE', 'Comedy & family'] : x < -5.1 ? ['LEFT WALL', 'Drama & the ’90s']
+        : x > 5.1 ? ['RIGHT WALL', 'Horror & the 2000s'] : x < 0 ? ['AISLE 1', 'Action, sci-fi & fantasy'] : ['AISLE 2', 'Crime & suspense'])
         : x > 2 ? ['CHECKOUT', 'Be kind. Rewind.'] : x < -2.6 ? ['BARGAINS', 'Ex-rental, 3 for $10'] : ['THE FRONT', 'Inside GOSTBUSTERS.'];
 
     function step(now) {
@@ -1855,7 +1705,12 @@
       if (free(x, camera.position.z)) camera.position.x = x; else walk.vx = 0;
       if (free(camera.position.x, z)) camera.position.z = z; else walk.vz = 0;
       const pace = Math.hypot(walk.vx, walk.vz);
+      const strides = Math.floor(walk.stride * 8.4 / (Math.PI * 2));
       walk.stride += pace * dt;
+      if (Math.floor(walk.stride * 8.4 / (Math.PI * 2)) !== strides) sound?.step(camera.position.z > 6.02);
+      // The door chime notices anybody who passes the gates.
+      const outside = camera.position.z > 7.05;
+      if (outside !== walk.outside) { if (walk.outside !== undefined && Math.abs(camera.position.x) < 1.1) sound?.door(); walk.outside = outside; }
       const sway = reducedMotion.matches ? 0 : Math.sin(walk.stride * 8.4) * 0.016 * Math.min(1, pace / 2);
       const rise = EYE + sway - camera.position.y;
       camera.position.y += rise * Math.min(1, dt * 11);
@@ -1871,6 +1726,7 @@
         walk.near = [camera.position.x, camera.position.z, walk.yaw, now];
         camera.updateMatrixWorld();
         nearbyCovers?.();
+        sound?.place(camera.position.x, camera.position.z);
       }
       return Boolean(ahead || side || spin || pad.tilt) || pace > 0.01 || Math.abs(rise) > 0.02;
     }
@@ -1885,6 +1741,7 @@
       } else if (spot) move(Number(spot[1]) - 1);
       else if (event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') { if (!event.repeat) pickUp(); }
       else if (event.code === 'Escape' || event.code === 'Backspace') leaveWalk();
+      else if (event.code === 'KeyM') { if (!event.repeat) switchSound(); }
       else return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1900,7 +1757,10 @@
       if (locked) walk.quiet = false;
     });
     listen(document, 'close', (event) => {
-      if (!walk.on || event.target.id !== 'storeFilmDialog') return;
+      if (event.target.id !== 'storeFilmDialog') return;
+      sound?.soften(false);
+      sound?.shelve();
+      if (!walk.on) return;
       if (walk.quiet) lockPointer();
       invalidate();
     }, true);
@@ -2140,6 +2000,7 @@
       leaveWalk();
       if (window.gmStoreWalk === controllerWalk) delete window.gmStoreWalk;
       destroyed = true;
+      sound?.destroy();
       revision++;
       cancelAnimationFrame(frame); frame = 0;
       transition = null; pendingPointer = null;
@@ -2152,12 +2013,12 @@
       clerk?.userData.dispose?.();
       resources.clear(); dynamicResources.clear();
       batches.clear(); occluders.length = 0; slots.length = 0;
-      placements = []; selectedMovies = []; coverMesh = null;
-      thumbnails.clear();
+      placements = []; selectedMovies = []; coverMesh = null; cells = [];
       atlasContext = null; atlas = null;
       scene.clear();
       finish?.dispose();
       environment?.dispose();
+      closeLoader();
       renderer.dispose();
       shell.remove();
       stage.classList.remove('is-three-ready');
@@ -2198,7 +2059,7 @@
       if (!down || down.turning) { if (down?.turning) nearbyCovers?.(); return; }
       if (document.pointerLockElement === canvas) { pickUp(); return; }
       const hit = pick(event);
-      if (hit) { if (walk.on) pickUp(hit); else options.onSelect?.(hit.movie); }
+      if (hit) { if (walk.on) pickUp(hit); else choose(hit.movie); }
       else if (walk.on) lockPointer();
     });
     listen(canvas, 'pointercancel', () => { pointerDown = null; });
@@ -2227,6 +2088,7 @@
       heading.lastElementChild.textContent = 'Inside GOSTBUSTERS.';
       [...viewButtons, explore].forEach(button => { button.disabled = false; });
       if (atlas) atlas.needsUpdate = true;
+      loader = null;
       buildEnvironment();
       renderer.shadowMap.needsUpdate = true;
       resize();
@@ -2257,11 +2119,18 @@
       resize();
       update(options.movies);
       // Graphics programs build in the background, so the page stays usable.
-      await (finish ? finish.compile(scene, camera) : renderer.compileAsync(scene, camera));
+      await Promise.all([finish ? finish.compile(scene, camera) : renderer.compileAsync(scene, camera), prime(true)]);
+      if (!destroyed && contextAvailable) {
+        if (finish) finish.render(scene, camera);
+        else renderer.render(scene, camera);
+        await settle();
+      }
       if (destroyed) throw new Error('The store is no longer open.');
       compiled = true;
       stage.classList.add('is-three-ready');
       invalidate();
+      // The car park and the far corners follow while the visitor looks around.
+      prime(false).catch(() => {});
     } catch (_) {
       destroy();
       throw new Error('The room is unavailable. The movie shelves are ready below.');
@@ -2270,9 +2139,11 @@
     return {
       update,
       move,
+      sale() { sound?.sale(); },
       setActive(value) {
         if (destroyed) return;
         active = Boolean(value);
+        sound?.set(active);
         if (!active) {
           leaveWalk();
           finishTransition(); unhighlight();

@@ -73,7 +73,7 @@ Microsoft references: [Windows Firewall rules](https://learn.microsoft.com/en-us
 
 ## 5. Larger catalog, separate source discovery
 
-Expand film and series metadata search on demand through verified catalog APIs, with bounded pagination, caching, and request limits. Keep the nostalgic GOSTBUSTERS shelves within their existing 1990–2010 range; broader library discovery can expose the larger catalog without changing those shelves. Present real titles, years, type, cast, artwork, and provenance. Do not advertise an unverified catalog size.
+Expand film and series metadata search on demand through verified catalog APIs, with bounded pagination, caching, and request limits. Keep the nostalgic GOSTBUSTERS shelves within their existing 1990–2012 range; broader library discovery can expose the larger catalog without changing those shelves. Present real titles, years, type, cast, artwork, and provenance. Do not advertise an unverified catalog size.
 
 Retain existing canonical IDs and deduplicate new metadata by verified external identity, then title/year/type where appropriate. Use the existing catalog registration and backup paths so additions survive reload and reach the PC without erasing selections. A metadata refresh must not rewrite watched states, reactions, notes, Inspo, or progress.
 

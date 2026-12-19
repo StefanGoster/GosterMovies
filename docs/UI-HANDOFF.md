@@ -51,7 +51,7 @@ PC desktop starts compact on high-resolution monitors. A connected gamepad can a
 
 Left and Right follow the camera controls in display order, including **Browse the cases**. In **New releases**, Up enters a three-row shelf of selectable covers. **Previous shelf** and **Next shelf** page through up to 240 distinct titles from the current selection. The accessible case grid remains available without WebGL. TV navigation advances one whole row at a time and reserves space for the fixed header and controller hints. Back from details restores the selected case. **Surprise me** uses local tastes and a runtime filter, with no archive changes from drawing a ticket.
 
-Year shelves are session-only filters: All years, 1995–2005, 1990–1994, and 2006–2010. They apply to local titles, remote search, and discovery requests without writing viewing history. The default still spans 1990–2010 and orders the 1995–2005 group first. A receipt appears only after the existing successful persistence callback; it confirms the saved selection and does not imply PC acknowledgement, media availability, a payment, or playback progress.
+Year shelves are session-only filters: All years, 1995–2005, 1990–1994, and 2006–2012. They apply to local titles, remote search, and discovery requests without writing viewing history. The default still spans 1990–2012 and orders the 1995–2005 group first. A receipt appears only after the existing successful persistence callback; it confirms the saved selection and does not imply PC acknowledgement, media availability, a payment, or playback progress.
 
 Visual reference material includes the original store photographs in [Billboard / Retail Merchandiser, January 11, 2003, page 42](https://www.worldradiohistory.com/Archive-All-Music/Billboard/00s/2003/BB-2003-01-11.pdf#page=42), the interior photograph in a [2010 property listing, page 3](https://www.clarkisenhour.com/wp-content/uploads/Blockbuster-3-8-10.pdf#page=3), and the [dated 2007 rental-rack photograph by calaggie](https://www.flickr.com/photos/calaggie/1374646521/). These guide room proportions, shelf density, lighting, and signage; no reference photographs are bundled in the app.
 
@@ -59,7 +59,7 @@ Visual reference material includes the original store photographs in [Billboard 
 
 `GosterVideoStore.mount({container, catalog, getState, getPoster, onTakeHome, onInspo})` returns `show()`, `hide()`, `refresh(catalog)`, `focusSearch()`, and `destroy()`. The optional 3D scene is mounted asynchronously. Semantic buttons and a title dialog remain usable when WebGL is unavailable.
 
-The store derives catalog and search requests from [Cinemeta's official manifest](https://v3-cinemeta.strem.io/manifest.json). Both local and remote results require a known movie year within **1990–2010**; **1995–2005** sorts first. New metadata uses observed IMDb IDs, validates HTTPS artwork/source URLs, and never constructs unverified poster size variants. Existing titles retain their stable catalog IDs. New canonical IDs use `imdb-tt…`.
+The store derives catalog and search requests from [Cinemeta's official manifest](https://v3-cinemeta.strem.io/manifest.json). Both local and remote results require a known movie year within **1990–2012**; **1995–2005** sorts first. New metadata uses observed IMDb IDs, validates HTTPS artwork/source URLs, and never constructs unverified poster size variants. Existing titles retain their stable catalog IDs. New canonical IDs use `imdb-tt…`.
 
 `onTakeHome(candidate)` registers metadata and saves the title for later. `onInspo(candidate)` registers metadata when necessary and saves inspiration independently. Both callbacks must resolve to `{success: true, entry: canonicalMovie, saved: true}` before the store shows success. Failure must remain visible and retryable. Neither callback should mark a film watched or start media discovery.
 
@@ -101,7 +101,7 @@ Playback progress remains a separate store with revisions. An empty public seed 
 
 ## Integration checks
 
-- Confirm store results exclude unknown years and films outside 1990–2010. Verify full title metadata and a real poster before saving.
+- Confirm store results exclude unknown years and films outside 1990–2012. Verify full title metadata and a real poster before saving.
 - Take home a new title, reload, and confirm its metadata persists while its viewing state remains unmarked.
 - Save a new title directly to Inspo, retaining independent watchlist/watching state and editable notes/tags.
 - Confirm an unavailable consumer leaves the metadata queue pending, and a successful PC acknowledgement clears it without touching personal history.

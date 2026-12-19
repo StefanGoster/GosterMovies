@@ -60,10 +60,15 @@
     interval = interval === undefined ? 120 : interval;
     var held = null;
     var nextAt = 0;
+    var seen = 0;
     return {
       next: function (key, now) {
         if (!key) { held = null; nextAt = 0; return false; }
+        // A page that stood still cannot tell a tap from a held direction.
+        var stalled = now - seen > 200;
+        seen = now;
         if (key !== held) { held = key; nextAt = now + delay; return true; }
+        if (stalled) { nextAt = Math.max(nextAt, now + interval); return false; }
         if (now >= nextAt) { nextAt = now + interval; return true; }
         return false;
       },
@@ -797,7 +802,7 @@
       searchTarget = target;
       var inStore = target.id === 'storeSearch';
       $('tvSearchTitle').textContent = editing ? 'Edit your note' : inStore ? 'Search GOSTBUSTERS' : 'Search your library';
-      $('tvSearchPrompt').textContent = editing ? 'Movie note' : inStore ? 'Find a film from 1990–2010' : 'Search titles, actors, or story details';
+      $('tvSearchPrompt').textContent = editing ? 'Movie note' : inStore ? 'Find a film from 1990–2012' : 'Search titles, actors, or story details';
       var input = searchDialog.prepare(editing);
       input.placeholder = editing ? target.placeholder : inStore ? 'Find a film from back then' : 'Title, actor, or a detail you remember';
       if (target.id === 'ruSearch') {

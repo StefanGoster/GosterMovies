@@ -1,0 +1,874 @@
+/* The lot outside GOSTBUSTERS: a wet evening in a small Pacific Northwest
+   town. Cedar shingles, timber posts and river rock, an espresso hut, a fuel
+   stop, firs and a snow-covered volcano. All names here are invented.
+   Everything is drawn from fixed seeds. A second, upside-down copy of the lot
+   lies under the asphalt, which lets it through where it is wet. */
+(() => {
+  'use strict';
+
+  const GROUND = -0.108;
+  const FOG = '#76869a';
+
+  function dice(seed) {
+    return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  }
+
+  // --- Painted maps --------------------------------------------------------
+  function mix(a, b, t, alpha = 1) {
+    const p = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    const x = p(a), y = p(b);
+    return 'rgba(' + x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(',') + ',' + alpha + ')';
+  }
+
+  // One painted fir: a trunk and drooping whorls that widen toward the ground.
+  function fir(ctx, x, base, height, random, dark, light, lean = 0) {
+    const width = height * (0.16 + random() * 0.03);
+    ctx.strokeStyle = dark;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = height * 0.014;
+    ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x + lean, base - height); ctx.stroke();
+    const whorls = 46;
+    for (let i = 0; i < whorls; i++) {
+      const t = (i + 0.3) / whorls, y = base - height * (1 - t * 0.94);
+      const reach = width * Math.pow(t, 0.82) * (0.7 + random() * 0.45);
+      const cx = x + lean * (1 - t);
+      for (let k = 0; k < 10; k++) {
+        const side = k % 2 ? 1 : -1, length = reach * (0.35 + random() * 0.7), drop = length * (0.3 + random() * 0.4);
+        ctx.strokeStyle = random() > 0.66 ? light : dark;
+        ctx.lineWidth = height * (0.004 + random() * 0.006);
+        ctx.beginPath();
+        ctx.moveTo(cx, y);
+        ctx.quadraticCurveTo(cx + side * length * 0.6, y + drop * 0.2, cx + side * length, y + drop);
+        ctx.stroke();
+        // Hanging needles give the ragged outline.
+        for (let n = 0; n < 8; n++) {
+          const s = 0.2 + random() * 0.8;
+          ctx.lineWidth = height * 0.0035;
+          ctx.beginPath();
+          ctx.moveTo(cx + side * length * s, y + drop * s * s);
+          ctx.lineTo(cx + side * length * (s + 0.04), y + drop * s * s + height * (0.01 + random() * 0.022));
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  function sky(ctx, w, h) {
+    const random = dice(1980);
+    const air = ctx.createLinearGradient(0, 0, 0, h);
+    air.addColorStop(0, '#4b5b70'); air.addColorStop(0.36, '#6b7c90'); air.addColorStop(0.62, '#98a1ad');
+    air.addColorStop(0.74, '#c9ab9b'); air.addColorStop(0.82, '#dcb08c'); air.addColorStop(1, '#8b93a0');
+    ctx.fillStyle = air; ctx.fillRect(0, 0, w, h);
+    // Broken stratus, lit from below by the last light.
+    for (let i = 0; i < 1500; i++) {
+      const y = Math.pow(random(), 0.8) * h * 0.74, low = y / h, size = (40 + random() * 250) * (0.7 + low * 0.5) * (w / 4096), x = random() * w;
+      const tone = random();
+      const pair = tone > 0.55 ? ['#66778c', '#9a9ca6'] : tone > 0.22 ? ['#3f4e62', '#6f7c8f'] : ['#8c9bad', '#f0c8aa'];
+      ctx.save();
+      ctx.translate(x, y); ctx.scale(1, 0.2 + random() * 0.24);
+      const puff = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+      puff.addColorStop(0, mix(...pair, low, 0.3)); puff.addColorStop(1, mix(...pair, low, 0));
+      ctx.fillStyle = puff; ctx.fillRect(-size, -size, size * 2, size * 2);
+      ctx.restore();
+    }
+    // The volcano stands alone above the foothills.
+    const peak = w * 0.43, top = h * 0.43, foot = h * 0.82, half = w * 0.098;
+    const outline = [[-1, 1], [-0.72, 0.8], [-0.46, 0.52], [-0.27, 0.27], [-0.13, 0.09], [-0.06, 0.02], [0.03, 0], [0.09, 0.035], [0.16, 0.13], [0.31, 0.33], [0.5, 0.57], [0.75, 0.82], [1, 1]];
+    const trace = () => { ctx.beginPath(); outline.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](peak + x * half, top + y * (foot - top))); ctx.closePath(); };
+    const snow = ctx.createLinearGradient(peak - half * 0.5, 0, peak + half * 0.6, 0);
+    snow.addColorStop(0, '#e6c8ba'); snow.addColorStop(0.45, '#c3bfc9'); snow.addColorStop(1, '#7f8ca3');
+    trace(); ctx.fillStyle = snow; ctx.fill();
+    ctx.save(); trace(); ctx.clip();
+    for (let ridge = 0; ridge < 34; ridge++) {
+      const lean = (ridge / 33) * 2 - 1 + (random() - 0.5) * 0.08, start = random() * 0.16;
+      let x = peak + lean * half * start, y = top + start * (foot - top);
+      for (let k = 0; k < 26 && y < foot; k++) {
+        const step = (foot - top) / 24, nx = x + lean * half / 24 + (random() - 0.5) * half * 0.03, t = (y - top) / (foot - top), wide = half * (0.012 + t * 0.05);
+        // The lee side of every ridge is in shade, and rock shows low down.
+        ctx.fillStyle = mix('#8c99b0', '#4c5a70', t, 0.16 + t * 0.4);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, y + step); ctx.lineTo(nx + wide * (1 + random()), y + step); ctx.lineTo(x + wide, y); ctx.fill();
+        ctx.fillStyle = 'rgba(255,236,224,' + 0.2 * (1 - t) + ')';
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, y + step); ctx.lineTo(nx - wide * 0.8, y + step); ctx.lineTo(x - wide * 0.5, y); ctx.fill();
+        for (let n = 0; n < t * 7; n++) {
+          const rx = nx + (random() - 0.5) * wide * 6, ry = y + random() * step, size = wide * (0.1 + random() * 0.35);
+          ctx.fillStyle = mix('#66748a', '#3e4b5e', random(), 0.5); ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + lean * size * 2 + size, ry + size * 3); ctx.lineTo(rx + lean * size * 2 - size * 0.3, ry + size * 2.2); ctx.fill();
+        }
+        x = nx; y += step;
+      }
+    }
+    const haze = ctx.createLinearGradient(0, top, 0, foot);
+    haze.addColorStop(0.2, '#a9a3a900'); haze.addColorStop(0.95, '#b9a9a6');
+    ctx.fillStyle = haze; ctx.fillRect(peak - half, top, half * 2, foot - top);
+    ctx.restore();
+    // Four ridges of timber, with mist lying in the valleys between them.
+    ['#8d97a5', '#6d7c8c', '#4d5f6b', '#2f434a'].forEach((color, layer) => {
+      const at = h * (0.735 + layer * 0.045);
+      const ridge = (x) => at + Math.sin(x * 0.0031 + layer * 2.1) * h * 0.028 + Math.sin(x * 0.0093 + layer) * h * 0.011;
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.moveTo(0, h);
+      for (let x = 0; x <= w + 6; x += 6) ctx.lineTo(x, ridge(x));
+      ctx.lineTo(w, h); ctx.fill();
+      for (let x = 0; x < w; x += 3 + layer * 2.2) {
+        const size = (5 + layer * 7) * (0.55 + random());
+        ctx.beginPath(); ctx.moveTo(x, ridge(x) + 3); ctx.lineTo(x + size * 0.17, ridge(x) - size); ctx.lineTo(x + size * 0.34, ridge(x) + 3); ctx.fill();
+      }
+      const mist = ctx.createLinearGradient(0, at, 0, at + h * 0.075);
+      mist.addColorStop(0, '#b3b9c000'); mist.addColorStop(1, layer < 3 ? '#b3b9c0b0' : FOG);
+      ctx.fillStyle = mist; ctx.fillRect(0, at, w, h * 0.076);
+    });
+    ctx.fillStyle = FOG; ctx.fillRect(0, h * 0.945, w, h * 0.06);
+  }
+
+  function shingles(ctx, w, h) {
+    const random = dice(64), rows = 8, tall = h / rows;
+    ctx.fillStyle = '#4a3b30'; ctx.fillRect(0, 0, w, h);
+    for (let row = 0; row < rows; row++) {
+      for (let x = -20; x < w;) {
+        const wide = 20 + random() * 34, shade = random();
+        const color = mix('#5a4636', shade > 0.8 ? '#8d8072' : '#7a5f48', random());
+        ctx.fillStyle = color; ctx.fillRect(x, row * tall, wide - 2, tall - 3 + random() * 2);
+        ctx.fillStyle = '#1c140f88'; ctx.fillRect(x + wide - 2, row * tall, 2, tall);
+        ctx.globalAlpha = 0.16;
+        for (let i = 0; i < 6; i++) { ctx.fillStyle = random() > 0.5 ? '#231a14' : '#b39a80'; ctx.fillRect(x + random() * wide, row * tall, 1, tall); }
+        ctx.globalAlpha = 1;
+        x += wide;
+      }
+      const drop = ctx.createLinearGradient(0, row * tall, 0, row * tall + tall * 0.3);
+      drop.addColorStop(0, '#0b0806b0'); drop.addColorStop(1, '#0b080600');
+      ctx.fillStyle = drop; ctx.fillRect(0, row * tall, w, tall * 0.3);
+    }
+    for (let i = 0; i < 190; i++) {
+      const size = 2 + random() * 9;
+      ctx.fillStyle = random() > 0.4 ? '#56663a66' : '#75824d55';
+      ctx.beginPath(); ctx.ellipse(random() * w, Math.ceil(random() * rows) * tall - random() * 8, size * 1.6, size * 0.6, 0, 0, 7); ctx.fill();
+    }
+  }
+
+  function cedar(ctx, w, h) {
+    const random = dice(17), boards = 8, wide = w / boards;
+    for (let i = 0; i < boards; i++) {
+      ctx.fillStyle = mix('#6b4a33', '#93694a', random()); ctx.fillRect(i * wide, 0, wide, h);
+      for (let k = 0; k < 60; k++) {
+        ctx.fillStyle = random() > 0.5 ? '#2d1c1230' : '#d6a77b22';
+        ctx.fillRect(i * wide + random() * wide, random() * h, 1 + random(), 30 + random() * h * 0.6);
+      }
+      ctx.fillStyle = '#1b110bcc'; ctx.fillRect(i * wide, 0, 3, h);
+      ctx.fillStyle = '#ffffff16'; ctx.fillRect(i * wide + 3, 0, 2, h);
+    }
+  }
+
+  function rock(ctx, w, h) {
+    const random = dice(88);
+    ctx.fillStyle = '#3b3a38'; ctx.fillRect(0, 0, w, h);
+    const tones = ['#7d7a74', '#918b80', '#676a6d', '#a09a8e', '#70685d', '#85888a'];
+    for (let i = 0; i < 420; i++) {
+      const x = random() * w, y = random() * h, a = 12 + random() * 24, b = a * (0.55 + random() * 0.35), turn = random() * 3, tone = tones[i % 6];
+      for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) {
+        if (x + dx < -a || x + dx > w + a || y + dy < -a || y + dy > h + a) continue;
+        ctx.save(); ctx.translate(x + dx, y + dy); ctx.rotate(turn);
+        ctx.fillStyle = '#1e1d1c'; ctx.beginPath(); ctx.ellipse(1, 3, a + 2, b + 2, 0, 0, 7); ctx.fill();
+        const lit = ctx.createRadialGradient(-a * 0.3, -b * 0.4, 1, 0, 0, a);
+        lit.addColorStop(0, mix(tone, '#ffffff', 0.22)); lit.addColorStop(1, mix(tone, '#15140f', 0.42));
+        ctx.fillStyle = lit; ctx.beginPath(); ctx.ellipse(0, 0, a, b, 0, 0, 7); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  function concrete(ctx, w, h) {
+    const random = dice(5);
+    ctx.fillStyle = '#86857f'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 16000; i++) {
+      ctx.fillStyle = random() > 0.5 ? '#5d5d5a2e' : '#b5b3ab2e';
+      ctx.fillRect(random() * w, random() * h, 1 + random() * 2, 1 + random() * 2);
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = random() * w, y = random() * h, r = 10 + random() * 70;
+      const stain = ctx.createRadialGradient(x, y, 0, x, y, r);
+      stain.addColorStop(0, '#3c3f4340'); stain.addColorStop(1, '#3c3f4300');
+      ctx.fillStyle = stain; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    ctx.fillStyle = '#33343688'; ctx.fillRect(0, 0, w, 4); ctx.fillRect(0, 0, 4, h);
+  }
+
+  function asphalt(ctx, w, h) {
+    const random = dice(101);
+    ctx.fillStyle = '#34373b'; ctx.fillRect(0, 0, w, h);
+    const stones = ['#23262a', '#454a4f', '#5a5f63', '#2b2e32', '#3b3f44', '#6d7072'];
+    for (let i = 0; i < 52000; i++) {
+      ctx.globalAlpha = 0.25 + random() * 0.55;
+      ctx.fillStyle = stones[Math.floor(random() * 6)];
+      const size = 1 + random() * 2.6;
+      ctx.fillRect(random() * w, random() * h, size, size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Paint, patches and cracks over the whole lot. Alpha is coverage.
+  function lot(ctx, w, h, size) {
+    const random = dice(415);
+    const X = (x) => ((x - size.x0) / size.w) * w, Z = (z) => ((z - size.z0) / size.d) * h, m = w / size.w;
+    ctx.clearRect(0, 0, w, h);
+    for (let i = 0; i < 9; i++) {
+      ctx.fillStyle = random() > 0.5 ? '#1f222680' : '#4b4f5270';
+      ctx.fillRect(X(-18 + random() * 40), Z(9 + random() * 14), (1 + random() * 3.5) * m, (0.8 + random() * 2) * m);
+    }
+    const line = (x0, z0, x1, z1, wide = 0.1, color = '#d9d6c8') => {
+      ctx.strokeStyle = color; ctx.lineWidth = wide * m; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(X(x0), Z(z0)); ctx.lineTo(X(x1), Z(z1)); ctx.stroke();
+    };
+    for (let i = -6; i <= 3; i++) line(i * 2.75, 10.3, i * 2.75, 15.2);
+    for (let i = -6; i <= 7; i++) line(i * 2.75 + 0.6, 18.9, i * 2.75 + 0.6, 23.6);
+    for (let i = -2; i <= 2; i++) line(9.9, i * 2.75, 14.6, i * 2.75);
+    // Fire lane at the curb, and arrows in the aisle.
+    line(-16, 10.1, 9.4, 10.1, 0.12, '#b53a2e');
+    for (const [x, turn] of [[-6, 0], [6, Math.PI]]) {
+      ctx.save(); ctx.translate(X(x), Z(17)); ctx.rotate(turn); ctx.scale(m, m); ctx.fillStyle = '#d9d6c8';
+      ctx.fillRect(-1.2, -0.08, 1.5, 0.16);
+      ctx.beginPath(); ctx.moveTo(0.3, -0.36); ctx.lineTo(1.1, 0); ctx.lineTo(0.3, 0.36); ctx.fill(); ctx.restore();
+    }
+    // Tyres have worn the paint.
+    ctx.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 5200; i++) { ctx.globalAlpha = 0.3 + random() * 0.6; ctx.fillRect(random() * w, random() * h, 1 + random() * 5, 1 + random() * 3); }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.75;
+    for (let i = 0; i < 34; i++) {
+      let x = random() * w, y = random() * h, turn = random() * 6.3;
+      ctx.strokeStyle = '#121417'; ctx.lineWidth = 1 + random() * 1.6;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let k = 0; k < 18; k++) { turn += (random() - 0.5) * 1.1; x += Math.cos(turn) * 13; y += Math.sin(turn) * 13; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = X(-20.6 + Math.floor(random() * 15) * 2.75), y = Z(random() > 0.5 ? 12.6 : 21.4) + random() * 20, r = 8 + random() * 22;
+      const oil = ctx.createRadialGradient(x, y, 0, x, y, r);
+      oil.addColorStop(0, '#0b0c0ee0'); oil.addColorStop(1, '#0b0c0e00');
+      ctx.fillStyle = oil; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // White is standing water, dark is merely damp.
+  function water(ctx, w, h) {
+    const random = dice(212);
+    ctx.fillStyle = '#1c1c1c'; ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 260; i++) {
+      const r = 14 + random() * 74, level = Math.round(18 + random() * 46), x = random() * w, y = random() * h, flat = 0.55 + random() * 0.4;
+      for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) {
+        if (x + dx < -r * 1.5 || x + dx > w + r * 1.5 || y + dy < -r || y + dy > h + r) continue;
+        ctx.save(); ctx.translate(x + dx, y + dy); ctx.scale(1.5, flat);
+        const pool = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r);
+        pool.addColorStop(0, 'rgb(' + [level, level, level] + ')'); pool.addColorStop(1, 'rgb(0,0,0)');
+        ctx.fillStyle = pool; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.restore();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Shop interiors in one-point perspective, seen through the front glass.
+  function interior(kind, wall, seed) {
+    return (ctx, w, h) => {
+      const random = dice(seed), l = w * 0.2, r = w * 0.8, t = h * 0.27, b = h * 0.74;
+      const plane = (points, color) => { ctx.fillStyle = color; ctx.beginPath(); points.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y)); ctx.fill(); };
+      const fill = (color, x, y, wide, tall) => { ctx.fillStyle = color; ctx.fillRect(x, y, wide, tall); };
+      plane([[0, 0], [w, 0], [r, t], [l, t]], '#efe9d6');
+      plane([[0, h], [w, h], [r, b], [l, b]], kind === 'laundry' ? '#a7aea8' : '#7c6551');
+      plane([[0, 0], [l, t], [l, b], [0, h]], mix(wall, '#3a2d22', 0.35));
+      plane([[w, 0], [r, t], [r, b], [w, h]], mix(wall, '#3a2d22', 0.28));
+      fill(wall, l, t, r - l, b - t);
+      for (const s of [0.16, 0.5, 0.84]) for (const u of [0.28, 0.72]) {
+        const x = w * (0.5 + (u - 0.5) * (1.45 - s * 0.75)), wide = w * (0.17 - s * 0.07);
+        fill('#fffdf0', x - wide / 2, t * s - 3, wide, Math.max(3, (1 - s) * 15));
+      }
+      if (kind === 'food') {
+        fill('#2b2522', w * 0.27, h * 0.31, w * 0.46, h * 0.13);
+        for (let k = 0; k < 5; k++) {
+          fill(['#d8843a', '#b9412f', '#e0b35a', '#7a9a4a', '#c8663a'][k], w * (0.285 + k * 0.09), h * 0.325, w * 0.034, h * 0.045);
+          for (let j = 0; j < 3; j++) fill('#f5ecd2', w * (0.285 + k * 0.09), h * (0.385 + j * 0.016), w * (0.05 + random() * 0.02), 2.4);
+        }
+        fill('#8d2f25', w * 0.26, h * 0.56, w * 0.48, h * 0.18);
+        fill('#d9c9a4', w * 0.25, h * 0.545, w * 0.5, h * 0.022);
+        fill('#cfd6d6', w * 0.34, h * 0.48, w * 0.06, h * 0.065); fill('#cfd6d6', w * 0.6, h * 0.49, w * 0.04, h * 0.055);
+        for (const x of [0.1, 0.36, 0.66, 0.92]) {
+          fill('#4b2f20', w * (x - 0.07), h * 0.83, w * 0.14, h * 0.025); fill('#4b2f20', w * (x - 0.008), h * 0.84, w * 0.016, h * 0.16);
+          for (const d of [-0.085, 0.085]) fill('#a3322a', w * (x + d - 0.018), h * 0.76, w * 0.036, h * 0.2);
+          fill('#e8e0cc', w * (x - 0.01), h * 0.795, w * 0.01, h * 0.036);
+        }
+      } else if (kind === 'records') {
+        const ink = ['#c8463a', '#e0a83a', '#3a7fa8', '#24252b', '#7b4a8d', '#4c8a5a', '#e6ddc8', '#d06a9a'], pick = () => ink[Math.floor(random() * 8)];
+        for (let row = 0; row < 3; row++) for (let k = 0; k < 13; k++) fill(pick(), l + ((r - l) * (k + 0.1)) / 13, t + (b - t) * (0.06 + row * 0.21), (r - l) / 16, (b - t) * 0.17);
+        for (let row = 0; row < 3; row++) {
+          const y = h * (0.69 + row * 0.11), grow = 1 + row * 0.34;
+          for (let k = 0; k < 24; k++) fill(pick(), w * 0.5 + (k - 12) * w * 0.03 * grow, y - h * 0.04 * grow, w * 0.026 * grow, h * 0.05 * grow);
+          fill('#6f4c31', w * 0.5 - w * 0.37 * grow, y, w * 0.74 * grow, h * 0.05 * grow);
+        }
+      } else if (kind === 'laundry') {
+        for (let row = 0; row < 2; row++) for (let k = 0; k < 9; k++) {
+          const x = l + ((r - l) * (k + 0.5)) / 9, y = t + (b - t) * (0.3 + row * 0.42), s = (r - l) / 20;
+          fill('#e9ece8', x - s * 0.92, y - s * 1.15, s * 1.84, s * 2.3);
+          ctx.fillStyle = '#39434a'; ctx.beginPath(); ctx.arc(x, y + s * 0.15, s * 0.62, 0, 7); ctx.fill();
+          ctx.strokeStyle = '#aab4b6'; ctx.lineWidth = 3; ctx.stroke(); fill('#c8463a', x + s * 0.3, y - s * 0.95, 5, 5);
+        }
+        for (let k = 0; k < 6; k++) { fill('#dd8a2e', w * (0.2 + k * 0.105), h * 0.83, w * 0.085, h * 0.028); fill('#dd8a2e', w * (0.2 + k * 0.105), h * 0.76, w * 0.085, h * 0.05); }
+      } else if (kind === 'photo') {
+        fill('#f5c21e', l, t, r - l, (b - t) * 0.16);
+        ctx.fillStyle = '#b3261e'; ctx.font = '900 ' + h * 0.05 + 'px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('1 HOUR PRINTS', w / 2, t + (b - t) * 0.08, w * 0.5);
+        for (let k = 0; k < 40; k++) fill(mix('#36566e', '#d9a66c', random()), l + ((r - l) * ((k % 10) + 0.14)) / 10, t + (b - t) * (0.22 + Math.floor(k / 10) * 0.12), (r - l) / 13, (b - t) * 0.09);
+        fill('#d7d2c4', w * 0.24, h * 0.64, w * 0.52, h * 0.15); fill('#2e4a6b', w * 0.24, h * 0.76, w * 0.52, h * 0.05);
+      } else {
+        for (let k = 0; k < 5; k++) for (let row = 0; row < 5; row++) {
+          const x = w * (0.23 + k * 0.116), y = h * (0.33 + row * 0.085);
+          fill('#5d5145', x, y + h * 0.052, w * 0.105, h * 0.008);
+          for (let n = 0; n < 9; n++) {
+            const tall = h * (0.02 + random() * 0.03);
+            fill(['#a83a2c', '#d8a73c', '#46617a', '#6b7d4b', '#d8d0bd'][Math.floor(random() * 5)], x + (n * w * 0.105) / 9, y + h * 0.052 - tall, w * 0.009, tall);
+          }
+        }
+        fill('#6a4a33', w * 0.08, h * 0.74, w * 0.3, h * 0.14); fill('#2f5f48', w * 0.62, h * 0.72, w * 0.26, h * 0.17);
+      }
+      // Somebody is always in there.
+      for (let k = 0; k < 2; k++) {
+        const x = w * (0.3 + random() * 0.42), y = h * (0.66 + random() * 0.07), s = h * 0.15;
+        ctx.fillStyle = ['#2d3c4c', '#7c3a34', '#5d6b4a'][Math.floor(random() * 3)]; ctx.beginPath(); ctx.ellipse(x, y + s * 0.55, s * 0.28, s * 0.6, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = '#8c6650'; ctx.beginPath(); ctx.arc(x, y - s * 0.16, s * 0.15, 0, 7); ctx.fill();
+        ctx.fillStyle = '#2a211c'; ctx.beginPath(); ctx.arc(x, y - s * 0.21, s * 0.155, Math.PI, 0); ctx.fill();
+      }
+      // Posters and hours on the glass, then the sky in the panes.
+      for (const [x, y, s] of [[0.03, 0.42, 0.1], [0.145, 0.46, 0.075], [0.87, 0.4, 0.1]]) {
+        fill(['#e8e1cd', '#e5c34a', '#d65a42'][Math.floor(random() * 3)], w * x, h * y, w * s, h * s * 2.6);
+        for (let k = 0; k < 5; k++) fill('#2c3a52', w * (x + s * 0.12), h * (y + s * (0.3 + k * 0.42)), w * s * (0.4 + random() * 0.35), h * s * 0.16);
+      }
+      const glass = ctx.createLinearGradient(0, 0, w * 0.5, h);
+      glass.addColorStop(0, '#9fb2c655'); glass.addColorStop(0.42, '#9fb2c612'); glass.addColorStop(0.5, '#9fb2c634'); glass.addColorStop(0.62, '#9fb2c608');
+      fill(glass, 0, 0, w, h);
+    };
+  }
+
+  // Lit channel letters on clear ground.
+  function letters(text, color, style = '900') {
+    return (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      let size = h * 0.62;
+      ctx.font = style + ' ' + size + 'px Arial';
+      size *= Math.min(1, (w * 0.9) / ctx.measureText(text).width);
+      ctx.font = style + ' ' + size + 'px Arial';
+      ctx.shadowColor = color; ctx.shadowBlur = h * 0.16;
+      ctx.strokeStyle = '#1a1512'; ctx.lineWidth = size * 0.13; ctx.strokeText(text, w / 2, h * 0.53);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = color; ctx.fillText(text, w / 2, h * 0.53);
+      ctx.strokeStyle = '#ffffffb0'; ctx.lineWidth = size * 0.022; ctx.strokeText(text, w / 2, h * 0.53);
+    };
+  }
+
+  // Drops and trails on the outside of the front glass.
+  function rain(ctx, w, h) {
+    const random = dice(72);
+    ctx.clearRect(0, 0, w, h);
+    for (let i = 0; i < 1500; i++) {
+      const x = random() * w, y = random() * h, r = 0.8 + Math.pow(random(), 5) * 6;
+      ctx.fillStyle = 'rgba(20,30,44,0.26)'; ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.2, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(236,244,255,0.42)'; ctx.beginPath(); ctx.ellipse(x - r * 0.15, y + r * 0.45, r * 0.6, r * 0.4, 0, 0, 7); ctx.fill();
+    }
+    for (let i = 0; i < 20; i++) {
+      let x = random() * w;
+      const y = random() * h * 0.7, length = 40 + random() * 190;
+      ctx.strokeStyle = 'rgba(226,238,252,0.07)'; ctx.lineWidth = 2 + random() * 3;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let k = 1; k < 8; k++) { x += (random() - 0.5) * 5; ctx.lineTo(x, y + (length * k) / 8); }
+      ctx.stroke();
+    }
+  }
+
+  // --- Building ------------------------------------------------------------
+  function build({ THREE, scene, own, box, sheet, texture, shadowMaterial, light }) {
+    const random = dice(1999);
+    scene.fog = new THREE.FogExp2(FOG, 0.0125);
+    const mirrored = !light;
+
+    // The shop's lights reach the lot as well, so paint is mixed for dusk.
+    const tint = new THREE.Color('#5f6d80');
+    const solid = (color, roughness = 0.86, extras = {}) => own(new THREE.MeshStandardMaterial({
+      color: new THREE.Color(color).multiply(tint), roughness, envMapIntensity: 0.16, ...extras,
+    }));
+    const tiled = (w, h, draw) => { const map = texture(w, h, draw); map.wrapS = map.wrapT = THREE.RepeatWrapping; return map; };
+    const lit = (color, strength) => own(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) }));
+    const shown = (map, strength = 1, extras = {}) => own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#ffffff').multiplyScalar(strength), ...extras }));
+    const built = (draw, color, roughness = 0.95) => own(new THREE.MeshStandardMaterial({ map: tiled(512, 512, draw), color, roughness, envMapIntensity: 0.12 }));
+
+    const timber = solid('#6f4d35'), beam = solid('#553a28'), metal = solid('#6f767b', 0.4, { metalness: 0.5 }), dark = solid('#22262b', 0.6);
+    const white = solid('#d9d8d0', 0.6), green = solid('#1f5a43', 0.5), red = solid('#a8332a', 0.45), blue = solid('#2a568c', 0.45), curb = solid('#9a9a94');
+    const yellow = solid('#e0b02c', 0.5), bark = solid('#4a3a2e'), leaf = solid('#33492f', 1);
+    const warm = lit('#ffe3b0', 1.35), cool = lit('#eef6ff', 1.4), head = solid('#e8e6dc', 0.15, { envMapIntensity: 0.9 }), tail = lit('#6b1712', 1), amber = solid('#e07a1c', 0.3);
+    const stone = built(rock, '#5f6d80'), roof = built(shingles, '#7d8a9b'), plank = built(cedar, '#a08d84', 0.9), slab = built(concrete, '#79869a', 0.7);
+
+    // A box and its reflection.
+    const both = (x, y, z, w, h, d, mat, ry = 0) => {
+      box(x, y, z, w, h, d, mat, ry);
+      if (mirrored) box(x, 2 * GROUND - y, z, w, h, d, mat, ry);
+    };
+    // Textured faces, measured in metres and drawn once per material.
+    const faces = new Map();
+    const whole = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    function quad(points, uv, mat, reflect = mirrored) {
+      let list = faces.get(mat);
+      if (!list) faces.set(mat, (list = { position: [], uv: [], index: [] }));
+      const add = (corners, order) => {
+        const base = list.position.length / 3;
+        corners.forEach((p, i) => { list.position.push(...p); list.uv.push(...uv[i]); });
+        list.index.push(...order.map((i) => base + i));
+      };
+      add(points, [0, 1, 2, 0, 2, 3]);
+      if (reflect) add(points.map(([x, y, z]) => [x, 2 * GROUND - y, z]), [0, 2, 1, 0, 3, 2]);
+    }
+    // The same, wound so that it faces the given direction.
+    const edgeA = new THREE.Vector3(), edgeB = new THREE.Vector3(), way = new THREE.Vector3();
+    function facing(points, uv, mat, direction, reflect) {
+      const [a, b, , d] = points;
+      edgeA.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      edgeB.set(d[0] - a[0], d[1] - a[1], d[2] - a[2]);
+      if (edgeA.cross(edgeB).dot(way.set(...direction)) < 0) { points = points.slice().reverse(); uv = uv.slice().reverse(); }
+      quad(points, uv, mat, reflect);
+    }
+    function flush() {
+      for (const [mat, list] of faces) {
+        const geometry = own(new THREE.BufferGeometry());
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(list.position, 3));
+        geometry.setAttribute('uv', new THREE.Float32BufferAttribute(list.uv, 2));
+        geometry.setIndex(list.index);
+        geometry.computeVertexNormals();
+        const mesh = new THREE.Mesh(geometry, mat);
+        if (mat.transparent) mesh.renderOrder = 1;
+        scene.add(mesh);
+      }
+    }
+    // u runs along a front, d stands out from it toward the viewer.
+    function frame(ox, oz, angle) {
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const at = (u, y, d) => [ox + u * c + d * s, y, oz - u * s + d * c];
+      const out = [s, 0, c], along = [c, 0, -s];
+      return {
+        at, out, along,
+        box: (u, y, d, w, h, t, mat) => both(...at(u, y, d), w, h, t, mat, angle),
+        wall: (u0, y0, u1, y1, d, mat, tile) => facing([at(u0, y0, d), at(u1, y0, d), at(u1, y1, d), at(u0, y1, d)],
+          tile ? [[u0 / tile, y0 / tile], [u1 / tile, y0 / tile], [u1 / tile, y1 / tile], [u0 / tile, y1 / tile]] : whole, mat, out),
+        end: (u, y0, y1, d0, d1, mat, tile, sign) => facing([at(u, y0, d0), at(u, y0, d1), at(u, y1, d1), at(u, y1, d0)],
+          [[d0 / tile, y0 / tile], [d1 / tile, y0 / tile], [d1 / tile, y1 / tile], [d0 / tile, y1 / tile]], mat, along.map((v) => v * sign)),
+        slope: (u0, u1, y0, d0, y1, d1, mat, tile) => {
+          const rise = Math.hypot(y1 - y0, d1 - d0) / tile;
+          facing([at(u0, y0, d0), at(u1, y0, d0), at(u1, y1, d1), at(u0, y1, d1)], [[u0 / tile, 0], [u1 / tile, 0], [u1 / tile, rise], [u0 / tile, rise]], mat, [0, 1, 0]);
+        },
+        peak: (u0, u1, y0, top, d, mat, tile) => {
+          const m = (u0 + u1) / 2;
+          facing([at(u0, y0, d), at(u1, y0, d), at(m, top, d), at(m - 0.001, top, d)], [[u0 / tile, 0], [u1 / tile, 0], [m / tile, (top - y0) / tile], [m / tile, (top - y0) / tile]], mat, out);
+        },
+      };
+    }
+    const sign = (text, color, w = 1024, h = 160, style) => shown(texture(w, h, letters(text, color, style)), 1.25, { transparent: true, depthWrite: false });
+
+    // Sky all the way round the part that can be seen.
+    const dome = own(new THREE.CylinderGeometry(66, 66, 68, 72, 1, true, (-105 * Math.PI) / 180, (240 * Math.PI) / 180));
+    const heaven = texture(light ? 2048 : 4096, light ? 512 : 1024, sky);
+    // The last row of cloud carries on overhead.
+    heaven.repeat.y = 1.7;
+    const air = shown(heaven, 0.92, { side: THREE.BackSide, fog: false });
+    for (const flip of mirrored ? [1, -1] : [1]) {
+      const mesh = new THREE.Mesh(dome, air);
+      mesh.position.y = flip > 0 ? 30 : 2 * GROUND - 30;
+      mesh.scale.y = flip;
+      scene.add(mesh);
+    }
+
+    // Wet asphalt. It thins where water stands and where the view is low.
+    const depth = tiled(1024, 1024, water);
+    depth.colorSpace = THREE.NoColorSpace;
+    const size = { x0: -30, z0: -8, w: 60, d: 34 };
+    const ground = own(new THREE.ShaderMaterial({
+      transparent: true,
+      uniforms: {
+        tile: { value: tiled(1024, 1024, asphalt) },
+        lot: { value: texture(light ? 2048 : 4096, light ? 1160 : 2320, (ctx, w, h) => lot(ctx, w, h, size)) },
+        water: { value: depth }, haze: { value: new THREE.Color(FOG) }, wet: { value: mirrored ? 1 : 0 },
+        size: { value: new THREE.Vector4(size.x0, size.z0, size.w, size.d) },
+      },
+      vertexShader: 'varying vec3 vWorld; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+      fragmentShader: `
+        uniform sampler2D tile, lot, water;
+        uniform vec3 haze;
+        uniform vec4 size;
+        uniform float wet;
+        varying vec3 vWorld;
+        void main() {
+          vec3 view = cameraPosition - vWorld;
+          float far = length(view);
+          float low = pow(1.0 - clamp(view.y / far, 0.0, 1.0), 4.0);
+          vec3 grain = texture2D(tile, vWorld.xz * 0.42).rgb;
+          vec3 broad = texture2D(tile, vWorld.xz * 0.031).rgb;
+          vec2 spot = (vWorld.xz - size.xy) / size.zw;
+          vec4 mark = texture2D(lot, vec2(spot.x, 1.0 - spot.y));
+          if (spot.x < 0.01 || spot.x > 0.99 || spot.y < 0.01 || spot.y > 0.99) mark = vec4(0.0);
+          float pool = smoothstep(0.29, 0.43, texture2D(water, vWorld.xz * 0.058).r + (broad.r - 0.04) * 1.1);
+          vec3 color = mix(grain * mix(0.95, 0.5, pool), mark.rgb * (0.45 + grain.r * 1.6), mark.a * mix(1.0, 0.55, pool));
+          color *= vec3(1.75, 1.9, 2.1) * (0.8 + broad.r * 3.0) * mix(1.0, 0.45, pool);
+          float mirror = wet * mix((0.05 + low * 0.46) * clamp(1.25 - grain.r * 9.0, 0.25, 1.0), 0.34 + low * 0.5, pool);
+          color = mix(color, haze * 0.85, (1.0 - wet) * (0.1 + pool * 0.2 + low * 0.25));
+          float fog = 1.0 - exp(-pow(far * 0.0125, 2.0));
+          gl_FragColor = vec4(mix(color, haze, fog), 1.0 - clamp(mirror, 0.0, 0.9) * (1.0 - fog));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(120, 80)), ground);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(14, GROUND, 26);
+    floor.renderOrder = -1;
+    scene.add(floor);
+
+    // Pavement around the shop, with a painted curb and wheel stops.
+    const top = (x0, z0, x1, z1, y, mat, tile) => facing([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]],
+      [[x0 / tile, z1 / tile], [x1 / tile, z1 / tile], [x1 / tile, z0 / tile], [x0 / tile, z0 / tile]], mat, [0, 1, 0], false);
+    box(-3.2, -0.074, 9.05, 25.6, 0.13, 1.8, curb);
+    box(8.75, -0.074, 0.2, 1.7, 0.13, 15.9, curb);
+    top(-16, 8.15, 9.6, 9.95, -0.004, slab, 1.8);
+    top(7.95, -7.7, 9.6, 8.15, -0.004, slab, 1.8);
+    box(-3.2, -0.052, 9.97, 25.6, 0.1, 0.05, red);
+    for (let i = -5; i <= 2; i++) both(i * 2.75 + 1.37, -0.035, 10.75, 1.7, 0.14, 0.17, curb);
+    for (const x of [-1.6, 1.6]) { both(x, 0.42, 9.7, 0.15, 0.96, 0.15, yellow); box(x, 0.7, 9.7, 0.16, 0.09, 0.16, dark); }
+
+    // Beside the doors: newspaper boxes and a bin.
+    [['#2a568c', 'THE RIVER DAILY'], ['#a8332a', 'FREE AUTO FINDER'], ['#d9a52a', 'VALLEY WEEKLY']].forEach(([color, text], i) => {
+      const x = -6.7 + i * 0.56;
+      box(x, 0.24, 9.2, 0.08, 0.5, 0.08, dark); box(x, 0.8, 9.2, 0.46, 0.62, 0.4, solid(color, 0.45));
+      quad([[x + 0.2, 0.55, 8.99], [x - 0.2, 0.55, 8.99], [x - 0.2, 1.05, 8.99], [x + 0.2, 1.05, 8.99]], whole, shown(texture(192, 240, (ctx, w, h) => {
+        ctx.fillStyle = color; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#d8d5c8'; ctx.fillRect(16, 60, w - 32, h - 84);
+        ctx.fillStyle = '#23262b'; for (let k = 0; k < 11; k++) ctx.fillRect(26, 118 + k * 9, (k % 3 ? 0.72 : 0.6) * (w - 52), 3);
+        ctx.fillStyle = '#58636b'; ctx.fillRect(26, 72, w - 52, 38); ctx.fillStyle = '#f4efe0'; ctx.font = '900 22px Arial'; ctx.textAlign = 'center'; ctx.fillText(text, w / 2, 38, w - 20);
+      }), 0.55), false);
+    });
+    box(-4.4, 0.45, 9.25, 0.52, 0.9, 0.52, dark); box(-4.4, 0.94, 9.25, 0.58, 0.1, 0.58, beam);
+
+    // --- The strip across the lot ---
+    const strip = frame(3, 27.4, Math.PI), units = [
+      ['PINE STREET PIZZA', '#ffb03a', 'food', '#c9a26a'], ['CEDAR TERIYAKI', '#ff5a3c', 'food', '#b9b08c'], ['SOUND RECORDS & CDS', '#58d7ff', 'records', '#8c8aa0'],
+      ['COIN LAUNDRY', '#fff2d0', 'laundry', '#c8d2c8'], ['1 HOUR PHOTO', '#ffd23a', 'photo', '#cfc9b6'], ['TIMBER HARDWARE', '#8dff9a', 'goods', '#b79f7a'],
+    ];
+    const wide = 6.3, reach = (units.length * wide) / 2;
+    strip.box(0, 2.1, -3.1, reach * 2, 4.4, 5.9, dark);
+    strip.box(0, 0, 1.3, reach * 2 + 0.6, 0.2, 2.9, curb);
+    facing([strip.at(-reach, 0.104, -0.1), strip.at(reach, 0.104, -0.1), strip.at(reach, 0.104, 2.74), strip.at(-reach, 0.104, 2.74)], [[0, 0], [21, 0], [21, 1.6], [0, 1.6]], slab, [0, 1, 0], false);
+    units.forEach(([name, color, kind, wall], i) => {
+      const u = -reach + (i + 0.5) * wide, l = u - wide / 2, r = u + wide / 2;
+      strip.wall(l, 0.1, r, 0.62, 0.02, stone, 1.5);
+      strip.wall(l + 0.12, 0.62, r - 0.12, 2.75, 0, shown(texture(768, 288, interior(kind, wall, 31 + i * 7)), 0.94));
+      strip.wall(l, 2.75, r, 3.1, 0.03, plank, 2);
+      for (let k = 0; k <= 4; k++) strip.box(l + 0.1 + (k * (wide - 0.2)) / 4, 1.7, 0.05, 0.07, 2.2, 0.1, dark);
+      for (const y of [0.64, 2.2, 2.74]) strip.box(u, y, 0.056, wide - 0.15, 0.06, 0.1, dark);
+      // A glass door in the second bay, with its kick plate and bar.
+      const door = l + 0.1 + (1.5 * (wide - 0.2)) / 4;
+      strip.box(door, 0.38, 0.07, 1.4, 0.5, 0.06, dark); strip.box(door - 0.4, 1.2, 0.13, 0.04, 0.5, 0.05, metal);
+      // Letters stand off a cedar board.
+      const gabled = i === 1 || i === 4;
+      strip.box(u, 3.82, 2.5, gabled ? 4.6 : 4.3, 0.95, 0.1, beam);
+      strip.wall(u - 2.05, 3.42, u + 2.05, 4.22, 2.57, sign(name, color));
+      strip.box(u, 4.36, 2.66, 4.2, 0.05, 0.2, dark); strip.box(u, 4.32, 2.68, 4.1, 0.03, 0.08, warm);
+      if (gabled) {
+        strip.peak(u - 2.8, u + 2.8, 4.28, 6.05, 2.46, plank, 2);
+        for (const e of [-1, 1]) facing([strip.at(u + e * 3.1, 4.12, 2.75), strip.at(u + e * 3.1, 4.12, -1.5), strip.at(u, 6.16, -1.5), strip.at(u, 6.16, 2.75)], [[0, 0], [2.5, 0], [2.5, 2.2], [0, 2.2]], roof, [0, 1, 0]);
+      }
+      // Walkway lights, then a timber post on river rock.
+      for (const d of [-1.55, 1.55]) strip.box(u + d, 2.99, 1.2, 0.3, 0.03, 0.3, warm);
+      strip.box(l, 1.75, 2.15, 0.2, 2.9, 0.2, timber);
+      strip.wall(l - 0.28, 0.1, l + 0.28, 1.0, 2.43, stone, 1.5);
+      for (const e of [-1, 1]) strip.end(l + e * 0.28, 0.1, 1.0, 1.87, 2.43, stone, 1.5, e);
+      strip.box(l, 1.02, 2.15, 0.64, 0.07, 0.64, curb);
+    });
+    strip.box(reach, 1.75, 2.15, 0.2, 2.9, 0.2, timber);
+    facing([strip.at(-reach, 3.02, 0), strip.at(reach, 3.02, 0), strip.at(reach, 3.02, 2.4), strip.at(-reach, 3.02, 2.4)], [[0, 0], [19, 0], [19, 1.2], [0, 1.2]], plank, [0, -1, 0]);
+    strip.box(0, 3.14, 2.3, reach * 2 + 0.3, 0.26, 0.14, beam);
+    strip.slope(-reach - 0.2, reach + 0.2, 3.26, 2.45, 4.95, 0.75, roof, 1.7);
+    strip.box(0, 4.98, 0.7, reach * 2 + 0.5, 0.1, 0.24, dark);
+    // Out on the walkway: a drinks machine and two benches.
+    const vend = -reach + 2.4 * wide;
+    strip.box(vend, 1.0, 0.45, 0.95, 1.8, 0.7, blue);
+    strip.wall(vend - 0.42, 0.2, vend + 0.42, 1.82, 0.82, shown(texture(192, 368, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#f2f6ff'); g.addColorStop(1, '#7fb4f0'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.save(); ctx.translate(w * 0.4, h * 0.5); ctx.rotate(-1.3); ctx.fillStyle = '#c4281f'; ctx.font = 'italic 900 74px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('COLD POP', 0, 0, h * 0.86); ctx.restore();
+      ctx.fillStyle = '#28323f'; ctx.fillRect(w * 0.76, h * 0.2, w * 0.17, h * 0.42); ctx.fillStyle = '#e8eef5'; for (let k = 0; k < 7; k++) ctx.fillRect(w * 0.79, h * (0.22 + k * 0.056), w * 0.11, h * 0.034);
+    }), 1.15));
+    for (const u of [-4.7, 8.2]) {
+      strip.box(u, 0.55, 0.75, 1.7, 0.07, 0.46, timber); strip.box(u, 0.86, 0.5, 1.7, 0.34, 0.06, timber);
+      for (const e of [-0.7, 0.7]) strip.box(u + e, 0.32, 0.7, 0.07, 0.44, 0.4, dark);
+    }
+
+    // --- Espresso hut: no town up here is without one ---
+    const hut = frame(15.2, 15.6, -2.35);
+    hut.box(0, 0, 0, 4.4, 0.16, 3.6, curb);
+    hut.wall(-1.45, 0.08, 1.45, 2.6, 1, plank, 1.6);
+    for (const e of [-1, 1]) {
+      hut.end(e * 1.45, 0.08, 2.6, -1, 1, plank, 1.6, e);
+      const gable = [hut.at(e * 1.45, 2.6, 1.15), hut.at(e * 1.45, 2.6, -1.15), hut.at(e * 1.45, 3.46, -0.001), hut.at(e * 1.45, 3.46, 0.001)];
+      facing(gable, [[0, 0], [1.4, 0], [0.7, 0.55], [0.7, 0.55]], plank, hut.along.map((v) => v * e));
+      hut.slope(-1.75, 1.75, 2.48, e * 1.45, 3.55, 0, roof, 1.7);
+    }
+    hut.wall(-0.95, 1.1, 0.95, 2.15, 1.03, shown(texture(512, 288, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#ffdf9e'); g.addColorStop(1, '#b9793c'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#6b4326'; for (const y of [0.3, 0.55]) ctx.fillRect(0, h * y, w * 0.62, 7);
+      for (let k = 0; k < 22; k++) { ctx.fillStyle = ['#f3ead6', '#a2382c', '#31493b', '#d8a440'][k % 4]; ctx.fillRect(10 + (k % 11) * 28, h * (k < 11 ? 0.3 : 0.55) - 26, 17, 26); }
+      ctx.fillStyle = '#aeb6ba'; ctx.fillRect(w * 0.12, h * 0.62, w * 0.34, h * 0.26); ctx.fillStyle = '#33383c'; ctx.fillRect(w * 0.15, h * 0.74, w * 0.28, h * 0.05);
+      ctx.fillStyle = '#2f5a47'; ctx.beginPath(); ctx.ellipse(w * 0.76, h * 0.86, 46, 88, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#b58467'; ctx.beginPath(); ctx.arc(w * 0.76, h * 0.42, 27, 0, 7); ctx.fill();
+      ctx.fillStyle = '#3a2419'; ctx.beginPath(); ctx.arc(w * 0.76, h * 0.38, 29, Math.PI, 0); ctx.fill(); ctx.fillStyle = '#4b2e1c'; ctx.fillRect(0, h * 0.9, w, h * 0.1);
+    }), 1.05));
+    hut.box(0, 1.06, 1.2, 2.2, 0.06, 0.42, timber); hut.box(0, 2.24, 1.3, 2.4, 0.06, 0.6, green);
+    hut.box(0, 3.35, 1.0, 2.7, 0.62, 0.07, dark); hut.wall(-1.3, 3.08, 1.3, 3.62, 1.06, sign('ESPRESSO', '#ffcf70'));
+    hut.wall(0.98, 1.2, 1.4, 1.95, 1.03, shown(texture(128, 224, (ctx, w, h) => {
+      ctx.fillStyle = '#1d2622'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#efe7d0'; ctx.font = '700 17px Arial';
+      ['LATTE', 'MOCHA', 'DRIP', 'CHAI', 'COCOA', 'SCONES'].forEach((t, k) => { ctx.fillText(t, 10, 40 + k * 31, 62); ctx.fillText(['1.95', '2.25', '.95', '2.10', '1.25', '1.10'][k], 82, 40 + k * 31, 38); });
+    }), 0.8));
+    for (let k = 0; k < 13; k++) hut.box(-1.6 + k * 0.267, 2.43 - Math.sin(((k % 4) / 4) * Math.PI) * 0.07, 1.5, 0.045, 0.06, 0.045, warm);
+
+    // --- Fuel stop beyond the side window ---
+    const fuel = frame(27.5, 3.5, -Math.PI / 2);
+    fuel.box(0, 4.75, 0, 11, 0.75, 7.4, white); fuel.box(0, 4.62, 0, 11.06, 0.16, 7.46, green); fuel.box(0, 4.98, 0, 11.06, 0.07, 7.46, yellow);
+    fuel.wall(-2.4, 4.5, 2.4, 5.08, 3.75, sign('EVERGREEN FUEL', '#f7fff2', 1024, 128, 'italic 900'));
+    for (const u of [-3.6, 0, 3.6]) for (const d of [-2, 0, 2]) fuel.box(u, 4.355, d, 1.3, 0.04, 0.6, cool);
+    for (const u of [-3.3, 3.3]) {
+      fuel.box(u, 2.2, 0, 0.32, 4.6, 0.32, white); fuel.box(u, 0, 0, 3.4, 0.22, 1.3, curb);
+      for (const e of [-1, 1]) {
+        fuel.box(u + e, 0.92, 0, 0.62, 1.65, 0.5, white); fuel.box(u + e, 1.6, 0, 0.65, 0.3, 0.53, green); fuel.box(u + e, 0.3, 0, 0.65, 0.4, 0.53, dark);
+        fuel.wall(u + e - 0.22, 1.0, u + e + 0.22, 1.35, 0.262, shown(texture(96, 80, (ctx, w, h) => { ctx.fillStyle = '#19211c'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#f2b23a'; ctx.font = '700 26px monospace'; ctx.fillText('12.40', 8, 32); ctx.fillText(' 8.92', 8, 66); }), 1.1));
+        fuel.box(u + e + 0.36, 0.95, 0.1, 0.07, 0.36, 0.1, dark);
+      }
+    }
+    fuel.box(0, 1.6, -7.8, 10, 3.4, 4, white); fuel.box(0, 3.2, -5.7, 10.1, 0.5, 0.3, green);
+    fuel.wall(-4.4, 0.4, 4.4, 2.7, -5.78, shown(texture(768, 208, interior('goods', '#d9d6c4', 77)), 1));
+    for (const u of [-4.4, -2.2, 0, 2.2, 4.4]) fuel.box(u, 1.55, -5.74, 0.08, 2.3, 0.1, metal);
+    fuel.wall(-1.6, 2.98, 1.6, 3.42, -5.53, sign('FOOD MART', '#fff6d8', 512, 80));
+    // Its price sign, at prices nobody has seen since.
+    const price = frame(18.2, 8.7, -2.0);
+    for (const u of [-0.85, 0.85]) price.box(u, 1.6, 0, 0.14, 3.4, 0.14, metal);
+    price.box(0, 4.0, 0, 2.1, 2.3, 0.3, green);
+    price.wall(-0.98, 2.9, 0.98, 5.1, 0.16, shown(texture(384, 432, (ctx, w, h) => {
+      ctx.fillStyle = '#17513a'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#f4f1e2'; ctx.textAlign = 'center'; ctx.font = 'italic 900 52px Arial'; ctx.fillText('EVERGREEN', w / 2, 66, w * 0.88);
+      [['REGULAR', '1.19'], ['PLUS', '1.29'], ['SUPREME', '1.37']].forEach(([grade, cost], k) => {
+        const y = 96 + k * 108;
+        ctx.fillStyle = '#f4f1e2'; ctx.fillRect(18, y, w - 36, 94); ctx.fillStyle = '#1c2420'; ctx.textAlign = 'left';
+        ctx.font = '900 29px Arial'; ctx.fillText(grade, 30, y + 58, 130); ctx.font = '900 76px Arial'; ctx.fillText(cost, 172, y + 74, 146); ctx.font = '900 30px Arial'; ctx.fillText('9', 326, y + 38);
+      });
+    }), 1.02));
+
+    // Plaza sign at the road, with the shop's own name on top.
+    const pylon = frame(-11.4, 18.6, 2.62);
+    for (const u of [-1.3, 1.3]) {
+      pylon.box(u, 2.6, 0, 0.34, 5.4, 0.34, timber);
+      pylon.wall(u - 0.36, -0.1, u + 0.36, 1.1, 0.36, stone, 1.5);
+      for (const e of [-1, 1]) pylon.end(u + e * 0.36, -0.1, 1.1, -0.36, 0.36, stone, 1.5, e);
+      pylon.box(u, 1.13, 0, 0.8, 0.08, 0.8, curb);
+    }
+    pylon.box(0, 3.75, 0, 3.1, 3.2, 0.36, beam);
+    pylon.wall(-1.45, 2.25, 1.45, 5.25, 0.19, shown(texture(512, 530, (ctx, w, h) => {
+      ctx.fillStyle = '#2b2019'; ctx.fillRect(0, 0, w, h);
+      const row = (y, tall, back, ink, text, style) => { ctx.fillStyle = back; ctx.fillRect(12, y, w - 24, tall); ctx.fillStyle = ink; ctx.font = style; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, w / 2, y + tall / 2 + 2, w - 56); };
+      row(12, 78, '#e9dfc4', '#2f4a39', 'CEDAR RIVER PLAZA', '900 44px Georgia'); row(102, 116, '#174a96', '#ffd23e', 'GOSTBUSTERS', 'italic 900 68px Arial');
+      [['PINE STREET PIZZA', '#b5381f'], ['CEDAR TERIYAKI', '#23262b'], ['SOUND RECORDS', '#1f5f7c'], ['COIN LAUNDRY', '#2d6a4d'], ['TIMBER HARDWARE', '#6b4a2a']].forEach(([t, c], k) => row(230 + k * 59, 51, '#f1ead6', c, t, '900 33px Arial'));
+    }), 1.08));
+    pylon.slope(-1.8, 1.8, 5.33, 0.5, 5.95, 0, roof, 1.7);
+
+    // --- Lights, poles and wires ---
+    const halo = shown(texture(128, 128, (ctx) => {
+      const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, '#fff0cf'); g.addColorStop(0.1, '#ffd79a90'); g.addColorStop(0.35, '#ffc27a20'); g.addColorStop(1, '#ffb06000');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+    }), 1, { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
+    for (const [x, z] of [[-5.2, 16.9], [6.6, 16.9], [12.4, 8.2], [-14.5, 12.5]]) {
+      both(x, 0.3, z, 0.5, 0.85, 0.5, curb); both(x, 3.4, z, 0.13, 6.4, 0.13, dark); both(x, 6.6, z, 1.5, 0.07, 0.08, dark);
+      for (const e of [-1, 1]) { both(x + e * 0.75, 6.56, z, 0.5, 0.16, 0.34, dark); both(x + e * 0.75, 6.46, z, 0.42, 0.06, 0.28, warm); }
+      for (const y of mirrored ? [6.4, 2 * GROUND - 6.4] : [6.4]) sheet(x, y, z - 0.2, 3.6, 2.4, halo, Math.atan2(-x, 4 - z)).renderOrder = 2;
+    }
+    const spill = shown(texture(64, 64, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#ffe2b4'); g.addColorStop(0.35, '#ffe2b470'); g.addColorStop(1, '#ffe2b400');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'destination-in';
+      const across = ctx.createLinearGradient(0, 0, w, 0); across.addColorStop(0, '#0000'); across.addColorStop(0.18, '#000'); across.addColorStop(0.82, '#000'); across.addColorStop(1, '#0000');
+      ctx.fillStyle = across; ctx.fillRect(0, 0, w, h);
+    }), 0.2, { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
+    const glow = (x, z, w, d, turn, y) => { const pool = sheet(x, y, z, w, d, spill, 0, -Math.PI / 2); pool.rotation.z = turn; pool.renderOrder = 1; };
+    glow(0, 9.05, 18, 1.75, 0, 0.001); glow(0, 12, 19, 4, 0, GROUND + 0.006);
+    glow(3, 23.3, reach * 2, 2.6, Math.PI, GROUND + 0.006); glow(8.75, 5.9, 5, 1.7, Math.PI / 2, 0.002);
+    const wires = [], poles = [-25, -9, 7, 23, 39];
+    for (const x of poles) {
+      both(x, 4.6, 33.2, 0.26, 9.6, 0.26, bark); both(x, 8.7, 33.2, 2.3, 0.13, 0.13, bark); both(x, 7.9, 33.2, 1.7, 0.12, 0.12, bark);
+      for (const e of [-1, -0.4, 0.4, 1]) both(x + e, 8.84, 33.2, 0.07, 0.16, 0.07, metal);
+      both(x + 0.35, 7.2, 33.0, 0.42, 0.75, 0.42, metal);
+    }
+    for (let i = 1; i < poles.length; i++) for (const [e, y] of [[-1, 8.9], [-0.4, 8.9], [0.4, 8.9], [1, 8.9], [0, 6.9]]) for (let k = 0; k < 14; k++) for (const s of [k / 14, (k + 1) / 14])
+      wires.push(poles[i - 1] + (poles[i] - poles[i - 1]) * s + e, y - Math.sin(s * Math.PI) * 0.75, 33.2);
+    const wire = own(new THREE.BufferGeometry());
+    wire.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
+    scene.add(new THREE.LineSegments(wire, own(new THREE.LineBasicMaterial({ color: '#20272e' }))));
+
+    // --- Trees ---
+    const place = new THREE.Object3D();
+    const trees = [0, 1, 2].map((k) => {
+      const map = texture(384, 1024, (ctx, w, h) => { ctx.clearRect(0, 0, w, h); fir(ctx, w / 2, h - 2, h * 0.97, dice(300 + k * 91), '#182722', '#3b5243', (k - 1) * 8); });
+      return { mat: own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#a3b3bd'), alphaTest: 0.42, side: THREE.DoubleSide })), list: [] };
+    });
+    const card = own(new THREE.PlaneGeometry(1, 1));
+    card.translate(0, 0.5, 0);
+    function tree(x, z, height, kind = Math.floor(random() * 3)) {
+      const turn = random() * 3;
+      for (const extra of [0, Math.PI / 2]) for (const flip of mirrored ? [1, -1] : [1]) {
+        place.position.set(x, flip > 0 ? GROUND - 0.1 : GROUND + 0.1, z);
+        place.rotation.set(0, turn + extra, 0);
+        place.scale.set(height * 0.42, height * flip, 1);
+        place.updateMatrix();
+        trees[kind].list.push(place.matrix.clone());
+      }
+    }
+    for (let i = 0; i < 46; i++) {
+      const x = -36 + i * 1.65 + random() * 1.6;
+      // Leave a gap for the mountain.
+      if (x > -11 && x < 0.5) { if (i % 2) tree(x, 39 + random() * 4, 4.5 + random() * 2.5); continue; }
+      tree(x, 35 + random() * 9, 10 + random() * 8);
+      tree(x + 0.8 + random(), 44 + random() * 10, 12 + random() * 9);
+    }
+    for (let i = 0; i < 64; i++) tree(38 + random() * 16, -42 + i * 1.15 + random() * 1.5, 9 + random() * 10);
+    for (let i = 0; i < 13; i++) tree(-18 - random() * 8, 6 + i * 2.1 + random(), 9 + random() * 8);
+    tree(-13.4, 13.6, 4.2); tree(20.4, 20.4, 4.8);
+    trees.forEach(({ mat, list }) => {
+      const mesh = own(new THREE.InstancedMesh(card, mat, list.length));
+      list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+      mesh.computeBoundingSphere();
+      scene.add(mesh);
+    });
+    // Planted islands with bark mulch and rhododendrons.
+    const bushes = [];
+    for (const [x, z, w, d] of [[-13.4, 12.6, 1.5, 5], [10.9, 12.8, 1.5, 5], [-13.4, 21.2, 1.5, 5], [20.4, 21.2, 1.5, 5]]) {
+      both(x, -0.02, z, w, 0.18, d, curb); box(x, 0.08, z, w - 0.3, 0.03, d - 0.3, bark);
+      for (let k = 0; k < 16; k++) bushes.push([x + (random() - 0.5) * (w - 0.5), 0.24 + random() * 0.12, z + (random() - 0.5) * (d - 0.7), 0.22 + random() * 0.26]);
+    }
+    const clump = own(new THREE.IcosahedronGeometry(1, 2));
+    const points = clump.getAttribute('position');
+    for (let i = 0; i < points.count; i++) {
+      const n = 1 + Math.sin(points.getX(i) * 13.1 + points.getY(i) * 7.7) * Math.sin(points.getZ(i) * 11.3) * 0.2;
+      points.setXYZ(i, points.getX(i) * n, points.getY(i) * n, points.getZ(i) * n);
+    }
+    clump.computeVertexNormals();
+    const hedge = own(new THREE.InstancedMesh(clump, leaf, bushes.length));
+    bushes.forEach(([x, y, z, s], i) => { place.position.set(x, y, z); place.rotation.set(random(), random() * 6, 0); place.scale.set(s, s * 0.8, s); place.updateMatrix(); hedge.setMatrixAt(i, place.matrix); });
+    scene.add(hedge);
+
+    // --- Parked cars of the time: a sedan, a wagon, a boxy 4x4 and a pickup ---
+    const kinds = {
+      sedan: { belt: 0.9, nose: 0.74, tail: 0.86, roof: 1.4, rear: -1.5, back: -0.95, fore: 0.35, base: 1.12, length: 4.5, wheel: 0.31 },
+      wagon: { belt: 0.92, nose: 0.76, tail: 0.92, roof: 1.5, rear: -2.12, back: -1.86, fore: 0.35, base: 1.12, length: 4.6, wheel: 0.32, rails: true },
+      wheeler: { belt: 1.1, nose: 1.02, tail: 1.1, roof: 1.76, rear: -2.06, back: -1.95, fore: 0.42, base: 0.92, length: 4.3, wheel: 0.38, rails: true },
+      pickup: { belt: 1.02, nose: 0.95, tail: 1.0, roof: 1.68, rear: -0.52, back: -0.4, fore: 0.62, base: 1.2, length: 5.1, wheel: 0.38, bed: true },
+    };
+    const pane = own(new THREE.MeshStandardMaterial({ color: '#0d141b', roughness: 0.12, envMapIntensity: 0.5 }));
+    const rubber = solid('#1a1c1f', 0.9), alloy = solid('#b9c0c5', 0.35, { metalness: 0.6 });
+    const shapes = {};
+    // Shade across gentle edges and keep the hard ones.
+    function softened(geometry) {
+      const spot = geometry.getAttribute('position'), count = spot.count, sides = [], shared = new Map();
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+      for (let i = 0; i < count; i += 3) {
+        a.fromBufferAttribute(spot, i); b.fromBufferAttribute(spot, i + 1).sub(a); c.fromBufferAttribute(spot, i + 2).sub(a);
+        const face = new THREE.Vector3().crossVectors(b, c), area = face.length();
+        face.normalize();
+        for (let k = 0; k < 3; k++) {
+          const key = [spot.getX(i + k), spot.getY(i + k), spot.getZ(i + k)].map((v) => Math.round(v * 2000)).join();
+          if (!shared.has(key)) shared.set(key, []);
+          shared.get(key).push([face, area]);
+          sides.push([key, face]);
+        }
+      }
+      const normals = new Float32Array(count * 3);
+      sides.forEach(([key, face], i) => {
+        a.set(0, 0, 0);
+        for (const [other, area] of shared.get(key)) if (other.dot(face) > 0.72) a.addScaledVector(other, area);
+        a.normalize().toArray(normals, i * 3);
+      });
+      geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      return geometry;
+    }
+    for (const [name, k] of Object.entries(kinds)) {
+      const half = k.length / 2, axle = half - 0.88, arch = k.wheel + 0.07;
+      const lower = new THREE.Shape();
+      lower.moveTo(-half, 0.3);
+      for (const [u, y] of [[-half + 0.02, k.tail], [k.rear, k.belt], [k.base, k.belt], [half - 0.12, k.nose], [half, k.nose - 0.16], [half, 0.3]]) lower.lineTo(u, y);
+      lower.lineTo(axle + arch, 0.3); lower.absarc(axle, 0.3, arch, 0, Math.PI, false);
+      lower.lineTo(-axle + arch, 0.3); lower.absarc(-axle, 0.3, arch, 0, Math.PI, false);
+      lower.closePath();
+      const upper = new THREE.Shape();
+      upper.moveTo(k.rear, k.belt - 0.02); upper.lineTo(k.back, k.roof); upper.lineTo(k.fore, k.roof); upper.lineTo(k.base, k.belt - 0.02); upper.closePath();
+      const solidOf = (shape, deep, bevel, lean) => {
+        const geometry = own(new THREE.ExtrudeGeometry(shape, { depth: deep, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 16 }));
+        geometry.translate(0, 0, -deep / 2);
+        const spot = geometry.getAttribute('position');
+        for (let i = 0; i < spot.count; i++) spot.setZ(i, spot.getZ(i) * lean(spot.getX(i), spot.getY(i)));
+        return softened(geometry);
+      };
+      // The nose and tail narrow a little, and the cabin leans inward.
+      shapes[name] = [
+        solidOf(lower, 1.56, 0.07, (u, y) => 1 - Math.pow(Math.abs(u) / half, 6) * 0.07 - Math.max(0, y - 0.55) * 0.05),
+        solidOf(upper, 1.3, 0.055, (u, y) => 1 - Math.max(0, y - k.belt) * 0.2),
+      ];
+    }
+    const tyre = own(new THREE.CylinderGeometry(1, 1, 0.2, 22)), hub = own(new THREE.CylinderGeometry(0.62, 0.56, 0.21, 16));
+    tyre.rotateX(Math.PI / 2); hub.rotateX(Math.PI / 2);
+    const wheels = [];
+    const cars = [
+      [4.13, 12.9, Math.PI / 2, 'wagon', '#2c5a48'], [-4.12, 12.95, Math.PI / 2, 'sedan', '#c9ccc9'], [-9.6, 12.8, -Math.PI / 2, 'pickup', '#7c2b26'],
+      [12.3, 1.38, 0, 'wheeler', '#27364a'], [12.4, -4.1, Math.PI, 'sedan', '#8a3436'], [1.95, 21.3, -Math.PI / 2, 'wheeler', '#a98e5c'],
+      [7.45, 21.4, Math.PI / 2, 'sedan', '#31506b'], [-6.3, 21.3, Math.PI / 2, 'wagon', '#8d9296'], [23.9, 3.5, Math.PI / 2, 'pickup', '#c8c6bc'],
+    ];
+    for (const [x, z, angle, kind, color] of cars) {
+      const k = kinds[kind], half = k.length / 2, axle = half - 0.88, c = Math.cos(angle), s = Math.sin(angle);
+      const at = (u, y, d) => [x + c * u + s * d, y + GROUND, z - s * u + c * d];
+      const paint = solid(color, 0.3, { metalness: 0.35, envMapIntensity: 0.55 });
+      for (const geometry of shapes[kind]) for (const flip of mirrored ? [1, -1] : [1]) {
+        const mesh = new THREE.Mesh(geometry, paint);
+        mesh.position.set(x, GROUND, z); mesh.rotation.y = angle; mesh.scale.y = flip;
+        scene.add(mesh);
+      }
+      const shade = sheet(x, GROUND + 0.004, z, k.length + 1.3, 2.9, shadowMaterial, 0, -Math.PI / 2);
+      shade.rotation.z = angle; shade.renderOrder = 1;
+      const part = (u, y, d, w, h, t, mat) => both(...at(u, y, d), w, h, t, mat, angle);
+      // Glass sits just proud of the painted pillars.
+      const slant = (y, front) => { const t = (y - k.belt) / (k.roof - k.belt); return front ? k.base + (k.fore - k.base) * t : k.rear + (k.back - k.rear) * t; };
+      const y0 = k.belt + 0.05, y1 = k.roof - 0.07, post = k.bed ? null : (k.fore + k.back) / 2 + 0.1;
+      for (const e of [-1, 1]) {
+        const outward = [s * e, 0, c * e], panes = post === null
+          ? [[slant(y0, false) + 0.1, slant(y0, true) - 0.1, slant(y1, true) - 0.07, slant(y1, false) + 0.08]]
+          : [[slant(y0, false) + 0.12, post - 0.04, post - 0.04, slant(y1, false) + 0.1], [post + 0.04, slant(y0, true) - 0.1, slant(y1, true) - 0.07, post + 0.04]];
+        const low = e * 0.706 * (1 - 0.05 * 0.2) + e * 0.006, high = e * 0.706 * (1 - (y1 - k.belt) * 0.2) + e * 0.006;
+        for (const [a, b, f, g] of panes) facing([at(a, y0, low), at(b, y0, low), at(f, y1, high), at(g, y1, high)], whole, pane, outward);
+        part(0, 0.52, e * 0.856, k.length - 0.5, 0.05, 0.02, rubber); part(0, 0.3, e * 0.83, k.length - 2.5, 0.1, 0.06, rubber);
+        for (const u of [post ?? 0.1, k.base - 0.12, ...(k.bed ? [] : [k.rear + 0.34])]) part(u, (k.belt + 0.36) / 2 + 0.03, e * 0.852, 0.012, k.belt - 0.42, 0.006, rubber);
+        for (const u of k.bed ? [0] : [post - 0.22, post + 0.78]) part(u, k.belt - 0.13, e * 0.862, 0.17, 0.035, 0.025, rubber);
+        part(k.base - 0.22, k.belt + 0.1, e * 0.93, 0.12, 0.14, 0.2, rubber);
+        if (k.rails) part((k.back + k.fore) / 2, k.roof + 0.09, e * 0.58, k.fore - k.back - 0.2, 0.035, 0.04, rubber);
+        part(half + 0.052, k.nose - 0.2, e * 0.55, 0.05, 0.12, 0.3, head); part(half + 0.05, k.nose - 0.2, e * 0.745, 0.06, 0.11, 0.07, amber); part(-half - 0.05, k.tail - 0.2, e * 0.63, 0.05, k.rails || k.bed ? 0.3 : 0.15, k.bed ? 0.14 : 0.24, tail);
+        for (const end of [-1, 1]) wheels.push([at(end * axle, 0.3, e * 0.76), angle, k.wheel]);
+      }
+      for (const front of [true, false]) {
+        const e = front ? 1 : -1, a = slant(y0, front) + e * 0.068, b = slant(y1, front) + e * 0.068;
+        facing([at(a, y0, 0.6), at(a, y0, -0.6), at(b, y1, -0.52), at(b, y1, 0.52)], whole, pane, [c * e, 0, -s * e]);
+        part(e * (half + 0.02), 0.43, 0, 0.14, 0.17, 1.72, rubber);
+      }
+      part(half + 0.052, k.nose - 0.2, 0, 0.04, 0.12, 0.76, rubber); for (const y of [0.17, 0.2, 0.23]) part(half + 0.066, k.nose - y, 0, 0.03, 0.008, 0.74, alloy); part(-half - 0.1, 0.5, 0, 0.02, 0.13, 0.31, white);
+      if (k.bed) { part((-half + k.rear) / 2, k.belt + 0.07, 0, k.rear + half - 0.2, 0.02, 1.4, rubber); part(k.rear - 0.35, k.belt + 0.2, 0, 0.5, 0.26, 1.35, alloy); }
+      if (kind === 'wheeler') part(-half - 0.11, 0.86, 0.1, 0.18, 0.6, 0.6, rubber);
+    }
+    for (const [geometry, mat] of [[tyre, rubber], [hub, alloy]]) {
+      const mesh = own(new THREE.InstancedMesh(geometry, mat, wheels.length));
+      wheels.forEach(([position, angle, radius], i) => { place.position.set(...position); place.rotation.set(0, angle, 0); place.scale.set(radius, radius, 1); place.updateMatrix(); mesh.setMatrixAt(i, place.matrix); });
+      scene.add(mesh);
+    }
+    flush();
+  }
+
+  window.GosterStorePlaza = Object.freeze({ build, rain });
+})();

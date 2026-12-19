@@ -190,7 +190,7 @@ export function library(directory) {
         additions = combinedCatalog([title]);
       }
       const movie = known || additions.find(m => m.id === id);
-      if (!movie || (movie.type || 'movie') !== 'movie' || movie.year < 1990 || movie.year > 2010)
+      if (!movie || (movie.type || 'movie') !== 'movie' || movie.year < 1990 || movie.year > 2012)
         throw Error('Unknown store title.');
       const prev = db.entries[id];
       const value = prev?.value ?? { status: 'unmarked', rating: null, watchlist: false };

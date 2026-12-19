@@ -2,16 +2,17 @@
   'use strict';
 
   const BASE = 'https://v3-cinemeta.strem.io';
-  const ERA = { first: 1990, last: 2010, coreFirst: 1995, coreLast: 2005 };
-  const YEARS = [2000, 1999, 2001, 1998, 2002, 1997, 2003, 1996, 2004, 1995, 2005, 1994, 2006, 1993, 2007, 1992, 2008, 1991, 2009, 1990, 2010];
-  const AISLES = [['for-you', 'Staff picks'], ['mystery', 'Mystery'], ['adventure', 'Adventure'], ['crime', 'Crime'], ['discover', 'Find more films']];
+  const ERA = { first: 1990, last: 2012, coreFirst: 1995, coreLast: 2005 };
+  const YEARS = [2000, 1999, 2001, 1998, 2002, 1997, 2003, 1996, 2004, 1995, 2005, 1994, 2006, 1993, 2007, 1992, 2008, 1991, 2009, 1990, 2010, 2011, 2012];
+  const NEW_FROM = 2010;
+  const AISLES = [['for-you', 'Staff picks'], ['new', 'New releases'], ['action', 'Action'], ['scifi', 'Sci-fi & fantasy'], ['comedy', 'Comedy'], ['family', 'Family'], ['drama', 'Drama'], ['suspense', 'Suspense'], ['crime', 'Crime'], ['horror', 'Horror'], ['discover', 'Find more films']];
+  const NO_STOCK = { movies: [], shelf: movie => movie.shelf || 'suspense', byName: (a, b) => String(a.title).localeCompare(String(b.title)), plan: null };
   const ERA_SHELVES = [
-    { id: 'all', label: 'All years', first: 1990, last: 2010 },
+    { id: 'all', label: 'All years', first: 1990, last: 2012 },
     { id: 'core', label: '1995–2005', first: 1995, last: 2005 },
     { id: 'early', label: '1990–1994', first: 1990, last: 1994 },
-    { id: 'late', label: '2006–2010', first: 2006, last: 2010 }
+    { id: 'late', label: '2006–2012', first: 2006, last: 2012 }
   ];
-  const ADVENTURE_IDS = new Set(['national-treasure-2004', 'national-treasure-book-of-secrets-2007', 'the-mummy-1999', 'the-mummy-returns-2001', 'sahara-2005', 'the-mask-of-zorro-1998', 'the-legend-of-zorro-2005', 'lara-croft-tomb-raider-2001', 'lara-croft-tomb-raider-the-cradle-of-life-2003', 'indiana-jones-and-the-kingdom-of-the-crystal-skull-2008']);
   const STAFF_IDS = ['the-prestige-2006', 'national-treasure-2004', 'the-mummy-1999', 'the-game-1997', 'sneakers-1992', 'memento-2000', 'zodiac-2007', 'the-ninth-gate-1999', 'the-illusionist-2006', 'the-usual-suspects-1995', 'a-simple-plan-1998', 'red-rock-west-1993'];
   const instances = new WeakMap();
   const cache = new Map();
@@ -117,6 +118,8 @@
     if (!container || typeof container.append !== 'function') throw new TypeError('A store container is required.');
     if (instances.has(container)) return instances.get(container);
     const doc = container.ownerDocument;
+    // Well-known rentals stand beside the library. They join it only when taken home.
+    const shop = global.GosterStoreStock || NO_STOCK;
     let catalog = [];
     let byId = new Map(), byIMDb = new Map(), byTitle = new Map();
     let visible = false, destroyed = false, scene = null, scenePromise = null, sceneFailed = false;
@@ -177,12 +180,7 @@
     }
     function genreMatch(movie, value) {
       if (['for-you', 'discover'].includes(value)) return true;
-      const genres = (movie.genres || []).map(genre => String(genre).toLowerCase());
-      if (genres.includes(value)) return true;
-      if (genres.length) return false;
-      if (value === 'adventure') return ADVENTURE_IDS.has(movie.id);
-      if (value === 'mystery') return ['atmospheric', 'symbols', 'detectives', 'twists', 'conspiracies'].includes(movie.category);
-      return movie.category === 'detectives' || /\b(crime|heist|criminal|gangster|police|detective|murder)\b/i.test(movie.description || '');
+      return value === 'new' ? movie.year >= NEW_FROM : shop.shelf(movie) === value;
     }
     function sorted(values, allEras) {
       const seen = new Set();
@@ -204,6 +202,27 @@
         const rankA = STAFF_IDS.indexOf(a.id), rankB = STAFF_IDS.indexOf(b.id);
         return (rankA < 0 ? 100 : rankA) - (rankB < 0 ? 100 : rankB);
       });
+    }
+
+    // Genre shelves run from A to Z. Staff picks keep their own order.
+    function shelfRows() {
+      const own = aisle === 'discover' ? [] : aisle === 'for-you' ? catalog : catalog.concat(shop.movies);
+      const found = sorted(own.concat(remotePool).filter(movie => eligible(movie) && genreMatch(movie, aisle)));
+      return ['for-you', 'discover'].includes(aisle) ? found : found.sort(shop.byName);
+    }
+    // The whole floor, whichever aisle is open.
+    let floor = null, floorKey = '';
+    function shopFloor() {
+      if (!shop.plan) return null;
+      const all = sorted(catalog.concat(shop.movies), true);
+      const key = all.map(movie => movie.id).sort().join();
+      if (key !== floorKey) {
+        floorKey = key;
+        const ready = all.map(movie => Object.assign({}, movie, { poster: poster(movie) }));
+        const known = new Set(catalog.map(movie => movie.id));
+        floor = shop.plan(ready, ready.filter(movie => known.has(movie.id)));
+      }
+      return floor;
     }
 
     const root = el('section', 'video-store');
@@ -320,12 +339,12 @@
       // creates only the visible shelf buttons, deferring additional images.
       sceneMovies = rows.slice(0, 240).map(movie => Object.assign({}, movie, { poster: poster(movie) }));
       if (!visible || destroyed || sceneFailed) return;
-      if (scene) { try { scene.update(sceneMovies); if (scene.setActive) scene.setActive(true); } catch (_) { sceneFailed = true; stage.hidden = true; root.classList.add('no-room'); } return; }
+      if (scene) { try { scene.update(sceneMovies, shopFloor()); if (scene.setActive) scene.setActive(true); } catch (_) { sceneFailed = true; stage.hidden = true; root.classList.add('no-room'); } return; }
       if (scenePromise || !global.GosterStoreScene || typeof global.GosterStoreScene.mount !== 'function') return;
-      scenePromise = Promise.resolve().then(() => global.GosterStoreScene.mount(stage, { movies: sceneMovies, onSelect: movie => openDetail(movie), getPoster: poster })).then(value => {
+      scenePromise = Promise.resolve().then(() => global.GosterStoreScene.mount(stage, { movies: sceneMovies, floor: shopFloor(), onSelect: movie => openDetail(movie), getPoster: poster })).then(value => {
         if (!value || typeof value.update !== 'function') throw new Error('Scene unavailable');
         if (destroyed) { value.destroy(); return; }
-        scene = value; scene.update(sceneMovies); if (scene.setActive) scene.setActive(visible);
+        scene = value; scene.update(sceneMovies, shopFloor()); if (scene.setActive) scene.setActive(visible);
       }).catch(() => { if (!destroyed) { sceneFailed = true; stage.hidden = true; root.classList.add('no-room'); } }).finally(() => { scenePromise = null; });
     }
 
@@ -375,7 +394,6 @@
       updateScene();
     }
 
-    function localRows() { return catalog.filter(movie => eligible(movie) && genreMatch(movie, aisle)); }
     function activeYears() { return YEARS.filter(year => inEra({ type: 'movie', year }, selectedEra)); }
     function eraLabel() { const value = ERA_SHELVES.find(item => item.id === selectedEra); return value.first + '–' + value.last; }
     function chooseEra(value) {
@@ -383,14 +401,14 @@
       selectedEra = value; remoteCursor = 0; shown = 24;
       if (browseController) browseController.abort(); ++browseVersion; setBusy(false);
       if (searchMode && input.value.trim()) { search(); return; }
-      rows = sorted((aisle === 'discover' ? [] : localRows()).concat(remotePool.filter(movie => genreMatch(movie, aisle))));
+      rows = shelfRows();
       status.textContent = 'Browsing ' + eraLabel() + '. Pick a case that takes you back.';
       render(); if (aisle === 'discover' && !rows.length) discover();
     }
     function chooseAisle(value) {
       aisle = value; searchMode = false; query = ''; input.value = ''; shown = 24;
       if (browseController) browseController.abort(); ++browseVersion; setBusy(false);
-      rows = sorted(value === 'discover' ? remotePool : localRows().concat(remotePool.filter(movie => genreMatch(movie, value))));
+      rows = shelfRows();
       status.textContent = value === 'discover' ? 'More films from the same era, ready to take home.' : 'Pick up a case. Read the back. Make it a movie night.';
       render(); if (value === 'discover' && !remotePool.length) discover();
     }
@@ -410,7 +428,7 @@
         remoteCursor += 2; remotePool = sorted(remotePool.concat(...results.map(metas)), true);
         searchMode = false;
         if (genre === 'for-you') aisle = 'discover';
-        rows = sorted((aisle === 'discover' ? [] : localRows()).concat(remotePool.filter(movie => genreMatch(movie, aisle))));
+        rows = shelfRows();
         shown = Math.max(shown, 24);
         status.textContent = rows.length ? 'Real films from the era. Take one home to add it to your library.' : 'No matching films on this shelf. Try the next shelf.';
       } catch (error) {
@@ -423,7 +441,7 @@
       if (!value) { chooseAisle('for-you'); return; }
       query = value; searchMode = true; shown = 24;
       const request = beginBrowse('Looking for “' + value + '”…');
-      const local = catalog.filter(movie => eligible(movie) && titleKey(movie.title).includes(titleKey(value)));
+      const local = catalog.concat(shop.movies).filter(movie => eligible(movie) && titleKey(movie.title).includes(titleKey(value)));
       rows = sorted(local); render();
       try {
         const info = await getManifest(request.signal);
@@ -488,7 +506,7 @@
           const data = await json(BASE + '/meta/movie/' + candidate.imdbId + '.json', detailController.signal);
           const full = normalize(data.meta, 'movie');
           if (!full || full.imdbId !== candidate.imdbId || !eligible(full)) {
-            const error = new Error('This title could not be confirmed within the store’s 1990–2010 collection.');
+            const error = new Error('This title could not be confirmed within the store’s 1990–2012 collection.');
             error.blockTitle = true; throw error;
           }
           candidate = canonical(Object.assign({}, full, { id: candidate.id }));
@@ -516,13 +534,14 @@
       unconfirmed.add(movieKey(movie));
       pendingSave = true; takeHome.disabled = true; inspo.disabled = true; takeHome.textContent = 'Taking home…'; detailStatus.textContent = 'Adding this title to your library…';
       try {
-        const result = await options.onTakeHome(Object.assign({}, movie, { poster: poster(movie) || movie.poster }));
+        const result = await options.onTakeHome(Object.assign({}, movie, { poster: poster(movie) || movie.poster, shelf: undefined, stock: undefined }));
         if (!result || result.success !== true || result.saved !== true || !result.entry || typeof result.entry.id !== 'string') throw new Error(result?.message || 'The title was not saved. Please try again.');
         const entry = result.entry;
         setCatalog(catalog.filter(item => item.id !== entry.id).concat(entry));
         unconfirmed.delete(movieKey(movie));
         confirmed.add(entry.id); if (movie.imdbId) confirmed.add(movie.imdbId);
         receipt = { key: movieKey(Object.assign({}, movie, entry)), kind: 'home' };
+        if (scene && scene.sale) scene.sale();
         if (!destroyed && version === detailVersion && dialog.open) { pendingSave = false; paintDetail(Object.assign({}, movie, entry), 'In your library. Ready for your next movie night.'); }
         render();
       } catch (error) {
@@ -535,7 +554,7 @@
       unconfirmedInspo.add(movieKey(movie)); pendingSave = true;
       takeHome.disabled = true; inspo.disabled = true; inspo.textContent = 'Saving inspiration…'; detailStatus.textContent = 'Adding this title to your inspiration…';
       try {
-        const result = await options.onInspo(Object.assign({}, movie, { poster: poster(movie) || movie.poster }));
+        const result = await options.onInspo(Object.assign({}, movie, { poster: poster(movie) || movie.poster, shelf: undefined, stock: undefined }));
         if (!result || result.success !== true || result.saved !== true || !result.entry || typeof result.entry.id !== 'string') throw new Error(result?.message || 'The inspiration was not saved. Please try again.');
         const entry = result.entry;
         setCatalog(catalog.filter(item => item.id !== entry.id).concat(entry));
@@ -562,7 +581,7 @@
       refresh(nextCatalog) {
         if (destroyed) return;
         if (nextCatalog) setCatalog(nextCatalog);
-        if (!searchMode) rows = sorted((aisle === 'discover' ? [] : localRows()).concat(remotePool.filter(movie => genreMatch(movie, aisle))));
+        if (!searchMode) rows = shelfRows();
         else rows = sorted(rows);
         render(); if (selected && dialog.open) paintDetail(selected);
       },
@@ -573,7 +592,7 @@
         if (scene && scene.destroy) scene.destroy(); closeDetail(); dialog.remove(); root.remove(); instances.delete(container);
       }
     };
-    setCatalog(options.catalog); rows = sorted(localRows()); status.textContent = 'Pick up a case. Read the back. Make it a movie night.'; render(); root.hidden = true;
+    setCatalog(options.catalog); rows = shelfRows(); status.textContent = 'Pick up a case. Read the back. Make it a movie night.'; render(); root.hidden = true;
     instances.set(container, api); return api;
   }
 

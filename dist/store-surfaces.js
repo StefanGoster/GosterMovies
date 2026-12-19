@@ -265,7 +265,8 @@
           float shopRows = vShop.y / max(shopLook.y, 0.01);
           float shopGroove = fract(shopRows);
           float shopSoft = clamp(fwidth(shopRows) * 1.2, 0.02, 0.5);
-          float shopCut = smoothstep(0.16 + shopSoft, 0.16 - shopSoft, shopGroove);
+          // Far grooves melt into an even tone instead of shimmering.
+          float shopCut = mix(smoothstep(0.16 + shopSoft, 0.16 - shopSoft, shopGroove), 0.16, smoothstep(0.3, 0.8, fwidth(shopRows)));
           diffuseColor.rgb *= 1.0 - (1.0 - shopFlat) * shopCut * 0.46 * step(0.001, shopLook.y);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = clamp(roughnessFactor + shopNear.g * 0.22 + (shopWide.b - 0.5) * 0.3, 0.06, 1.0);`)

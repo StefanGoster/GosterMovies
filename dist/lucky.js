@@ -13,7 +13,7 @@
       const v = state[m.id] || {};
       if (
         m.year < 1990 ||
-        m.year > 2010 ||
+        m.year > 2012 ||
         m.type === 'series' ||
         seen.has(m.id) ||
         ['watched', 'possible'].includes(v.status) ||

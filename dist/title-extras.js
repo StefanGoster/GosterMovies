@@ -10,7 +10,7 @@
   };
   const key = (name) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
   const format = (movie) => (movie.type === 'series' ? 'Series' : 'Movie');
-  const storeEra = (movie) => movie.type !== 'series' && movie.year >= 1990 && movie.year <= 2010;
+  const storeEra = (movie) => movie.type !== 'series' && movie.year >= 1990 && movie.year <= 2012;
 
   function freeButton(selection, style = 'catalog-page') {
     const button = node('button', 'Where to watch free', style + ' title-free');
@@ -204,7 +204,7 @@
           const count = results.childElementCount;
           caption.textContent =
             (count ? 'Selected credits · Library and Cinemeta' : 'No other matching credits found yet.') +
-            (openStore ? ' · Movies from 1990–2010' : '') +
+            (openStore ? ' · Movies from 1990–2012' : '') +
             (data.partial ? ' · Some results unavailable' : '');
           next.textContent = 'More credits';
           next.hidden = data.nextPage == null;

@@ -19,6 +19,7 @@ async function open(options = {}, graphics = true) {
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   await noPad(page);
+  await hear(page);
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
     const library = graphics && url.origin === 'https://cdn.jsdelivr.net' && url.pathname.startsWith('/npm/three@');
@@ -33,6 +34,11 @@ async function enter(page) {
   await page.locator('[data-shelf=store]').first().evaluate((el) => el.click());
   await page.waitForSelector('.store-scene-stage.is-three-ready');
 }
+// Real audio contexts, kept where the checks can read them.
+const hear = (page) => page.addInitScript(() => {
+  const Real = window.AudioContext;
+  window.AudioContext = class extends Real { constructor(...all) { super(...all); window.shopAudio = this; } };
+});
 const at = (page) => page.evaluate(() => window.gmStoreWalk.at);
 const hold = async (page, code, ms) => {
   await page.keyboard.down(code);
@@ -94,6 +100,7 @@ async function desktop() {
       assert.ok(Math.abs(x) < 7.5 && z > -6.9 && z < 7.8, 'Inside the walls');
       assert.ok(!solid.some(([c, w]) => Math.abs(x - c) < w && z > -4.6 && z < 2.1), 'Outside the racks');
       assert.ok(!(x > 2.9 && x < 7 && z > 3.6 && z < 4.95), 'Outside the counter');
+      assert.ok(!(x < -7 && z > 3.72 && z < 4.48) && !(x > 3.28 && x < 3.96 && z > 7.02) && !(x > -4.08 && x < -3.03 && z > -5.36 && z < -4.88), 'Outside the cooler, the cabinet and the trolley');
     }
     await page.keyboard.up(code);
   }
@@ -199,6 +206,93 @@ async function controller() {
   console.log('Simulated controller: focus path, both sticks, pick-up and Back passed');
 }
 
+async function sections() {
+  const page = await open();
+  await enter(page);
+  // Every genre shelf opens on the middle of the back wall, from A to Z.
+  const heading = page.locator('.store-scene-heading');
+  await page.click('[data-store-camera="1"]');
+  await page.waitForTimeout(1700);
+  const names = () => page.locator('.store-shelf-button:not([hidden])').evaluateAll((list) => list.map((b) => b.getAttribute('aria-label')));
+  const plain = (title) => title.replace(/^(the|an|a)\s+/i, '');
+  let last = '';
+  for (const aisle of ['new', 'action', 'scifi', 'comedy', 'family', 'drama', 'suspense', 'crime', 'horror']) {
+    await page.click('[data-store-aisle="' + aisle + '"]');
+    const shown = await names();
+    assert.equal(shown.length, 24, aisle + ' fills the shelf');
+    assert.notEqual(shown.join(), last, aisle + ' changes the shelf');
+    last = shown.join();
+    const titles = shown.map((label) => plain(label.slice(0, label.lastIndexOf(' · '))));
+    assert.deepEqual(titles, titles.slice().sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })), aisle + ' runs from A to Z');
+    const years = shown.map((label) => Number(label.slice(-4)));
+    assert.ok(years.every((year) => year >= (aisle === 'new' ? 2010 : 1990) && year <= 2012), aisle + ' stays in its years');
+  }
+  await page.click('[data-page=next]');
+  assert.match(await heading.innerText(), /SHELF 2 OF/);
+  assert.notEqual((await names()).join(), last);
+  // Shop stock joins the library only when somebody takes it home.
+  const before = await page.evaluate(() => [localStorage.length, window.FILM_CATALOG.movies.length]);
+  await page.locator('.store-shelf-button:not([hidden])').first().click();
+  await page.waitForSelector('#storeFilmDialog[open]');
+  await page.locator('.store-detail-close').click();
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, window.FILM_CATALOG.movies.length]), before);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  console.log('Genre shelves, order, years and shelf paging passed');
+}
+
+async function sounds() {
+  const page = await open();
+  // Scripted calls count as a gesture in Chrome, so the page is told otherwise.
+  await page.evaluate(() => { window.acted = { hasBeenActive: false }; Object.defineProperty(navigator, 'userActivation', { value: window.acted }); });
+  await enter(page);
+  assert.equal(await page.evaluate(() => Boolean(window.shopAudio)), false, 'Nothing sounds before the first click');
+  await page.evaluate(() => { window.acted.hasBeenActive = true; });
+  const button = page.locator('.store-sound');
+  const state = () => page.evaluate(() => window.shopAudio?.state);
+  assert.equal(await button.innerText(), 'Sound on');
+  await page.click('[data-store-camera="2"]');
+  await page.waitForFunction(() => window.shopAudio?.state === 'running');
+  await button.click();
+  assert.equal(await button.innerText(), 'Sound off');
+  await page.waitForFunction(() => window.shopAudio.state === 'suspended');
+  await page.reload();
+  await page.waitForFunction(() => window.gmSynced);
+  await enter(page);
+  assert.equal(await button.innerText(), 'Sound off', 'The choice is remembered');
+  await page.click('[data-store-camera="2"]');
+  await page.waitForTimeout(500);
+  assert.equal(await state(), undefined, 'A silent shop starts no audio');
+  // M works while walking.
+  await page.click('.store-walk');
+  await page.waitForSelector('.store-scene.is-walking');
+  await page.keyboard.press('KeyM');
+  await page.waitForFunction(() => window.shopAudio?.state === 'running');
+  await hold(page, 'KeyW', 500);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.store-scene.is-walking'));
+  // A film has the room to itself, and leaving the shop ends its sound.
+  await page.evaluate(async () => {
+    const rate = 8000, data = new DataView(new ArrayBuffer(44 + rate * 4));
+    [...'RIFF'].forEach((c, i) => data.setUint8(i, c.charCodeAt())); data.setUint32(4, 36 + rate * 4, true);
+    [...'WAVEfmt '].forEach((c, i) => data.setUint8(8 + i, c.charCodeAt()));
+    data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, 1, true); data.setUint32(24, rate, true);
+    data.setUint32(28, rate * 2, true); data.setUint16(32, 2, true); data.setUint16(34, 16, true);
+    [...'data'].forEach((c, i) => data.setUint8(36 + i, c.charCodeAt())); data.setUint32(40, rate * 4, true);
+    const film = document.createElement('audio');
+    film.id = 'film'; film.src = URL.createObjectURL(new Blob([data], { type: 'audio/wav' }));
+    document.body.append(film); await film.play();
+  });
+  await page.waitForFunction(() => window.shopAudio.state === 'suspended');
+  await page.evaluate(() => document.querySelector('#film').pause());
+  await page.waitForFunction(() => window.shopAudio.state === 'running');
+  await page.evaluate(() => document.querySelector('[data-shelf=all], [data-shelf=home], .nav-item')?.click());
+  await page.waitForFunction(() => window.shopAudio.state === 'suspended');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  console.log('Shop sound: first click, switch, memory, M while walking, films and leaving passed');
+}
+
 async function phone() {
   const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await enter(page);
@@ -270,7 +364,7 @@ try {
   host = await startHost({ directory, port: 0, config: { sources: [] }, testing: { catalogSearch: async () => ({}) } });
   browser = await chromium.launch({ channel: 'chrome', headless: true, args: gpu });
   const only = process.argv[2];
-  for (const check of [desktop, controller, phone, plain, calm]) if (!only || check.name === only) await check();
+  for (const check of [desktop, sections, sounds, controller, phone, plain, calm]) if (!only || check.name === only) await check();
 } finally {
   await browser?.close();
   await host?.close();
