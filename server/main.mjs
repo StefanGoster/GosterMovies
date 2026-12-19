@@ -46,7 +46,19 @@ const allowed = new Set([
   'offline.js',
   'offline.css',
   'survival.js',
-  'cabin.js',
+  'valley-door.js',
+  'valley-body.js',
+  'valley-land.js',
+  'valley-move.js',
+  'valley-story.js',
+  'valley-view.js',
+  'valley-sound.js',
+  'valley-menu.js',
+  'valley-pose.js',
+  'valley.js',
+  'valley.css',
+  'valley-condensed.woff2',
+  'valley-text.woff2',
   'store-news.js',
   'catalog-search.js',
   'catalog-search.css',
@@ -244,10 +256,10 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           res.setHeader('Content-Type', 'model/gltf-binary');
           return res.end(readFileSync(file));
         }
-        // Private scenery for the store and the cabin: a list, or one listed file.
+        // Private scenery for the store and the game: a list, or one listed file.
         if (name.startsWith('lot/') && req.method === 'GET' && (!remote || proxy || tls.allow)) {
           const folder = join(testing ? directory : join(root, '.runtime'), 'lot'), wanted = name.slice(4);
-          const files = existsSync(folder) ? readdirSync(folder).filter((file) => /^[a-z0-9-]{1,40}\.(glb|webp)$/.test(file)) : [];
+          const files = existsSync(folder) ? readdirSync(folder).filter((file) => /^[a-z0-9-]{1,40}\.(glb|webp|bin|ogg)$/.test(file)) : [];
           if (!wanted) {
             res.setHeader('Content-Type', 'application/json');
             return res.end(JSON.stringify(files));
@@ -255,7 +267,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           const info = files.includes(wanted) && lstatSync(join(folder, wanted), { throwIfNoEntry: false });
           if (!info || !info.isFile() || info.size > 24 * 1024 * 1024) return fail(404);
           res.setHeader('Content-Length', info.size);
-          res.setHeader('Content-Type', wanted.endsWith('.glb') ? 'model/gltf-binary' : 'image/webp');
+          res.setHeader('Content-Type', { glb: 'model/gltf-binary', webp: 'image/webp', ogg: 'audio/ogg', bin: 'application/octet-stream' }[wanted.split('.').pop()]);
           return res.end(readFileSync(join(folder, wanted)));
         }
         // Saved frames are private, behind the same gates as the rest of the library.
@@ -278,13 +290,15 @@ export async function startHost({ directory = join(root, '.private'), port = 808
               .replace('src="host.js"', 'data-pc-host src="host.js"');
           res.setHeader(
             'Content-Type',
-            (name.endsWith('.html')
-              ? 'text/html'
-              : name.endsWith('.js')
-                ? 'text/javascript'
-                : name.endsWith('.svg')
-                  ? 'image/svg+xml'
-                  : 'text/css') + '; charset=utf-8',
+            name.endsWith('.woff2')
+              ? 'font/woff2'
+              : (name.endsWith('.html')
+                  ? 'text/html'
+                  : name.endsWith('.js')
+                    ? 'text/javascript'
+                    : name.endsWith('.svg')
+                      ? 'image/svg+xml'
+                      : 'text/css') + '; charset=utf-8',
           );
           return res.end(data);
         }

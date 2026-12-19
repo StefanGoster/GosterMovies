@@ -1,7 +1,8 @@
-/* The news on the shop television: a short, made-up bulletin that starts the
-   story of the cabin. The station, the place and the event are invented, and
-   the screen says so the whole time. Pictures come from this PC when it has
-   them. Without them the same bulletin is drawn. */
+/* The news on the shop television: tomorrow's bulletin, one evening early. It
+   starts the game. The station, the place and the people are invented, and the
+   screen says so the whole time. Pictures and the anchor's voice are private
+   files on this PC. Without them the bulletin is drawn, and read by a voice
+   that is installed on the computer. */
 (() => {
   'use strict';
   const el = (tag, name, text) => {
@@ -10,17 +11,16 @@
     if (text != null) node.textContent = text;
     return node;
   };
-  // Picture, headline, what is said.
+  // Pictures beside the anchor, headline, what is said, the recorded voice.
   const LINES = [
-    ['news-desk', 'NETWORKS DOWN ACROSS THE REGION', 'Good evening. Phone and internet networks have gone down across most of the region tonight.'],
-    ['news-field', 'REPAIRS MAY TAKE THREE DAYS', 'Power is out in several towns. Crews in the hills say repairs could take about three days.'],
-    ['news-queue', 'SEND A TEXT, KEEP LINES FREE', 'Card machines and most cell towers are offline. If you get a signal, send one short text. Keep calls for emergencies.'],
-    ['map', 'SAFE AND WARM? STAY THERE', 'If your home is safe and warm, stay there. Fill clean containers with water, and check on your neighbors.'],
-    ['news-desk', 'NO HEAT OR WATER? GO NOW', 'If it is not, go to the nearest shelter, or to a place you know has heat and water, before the roads close.'],
-    ['map', 'VALLEY BRIDGE CLOSES AT NINE', 'The valley bridge closes at nine. Never drive through water on the road. Turn around.'],
-    ['news-desk', 'KEEP A BATTERY RADIO ON', 'Keep a battery radio on. We will stay with you for as long as we'],
+    [['tomorrow'], 'TOMORROW’S NEWS, TONIGHT', 'Good evening. I’m Dana Frost, and this is tomorrow’s news, tonight.', 'news-1'],
+    [['map'], 'EVERY SIGNAL IN ALDER PASS GOES DARK', 'At nine fifteen this evening, every signal in Alder Pass went dark. Television. Telephones. All of it.', 'news-2'],
+    [['news-tower', 'news-mill', 'news-ridge'], 'THREE RELAYS. ONE NIGHT.', 'Three relays can bring it back. One on the water tower. One on the mill crane. And one on the ridge, in the storm.', 'news-3'],
+    [['news-gost'], 'VIDEO STORE CLERK FIXES EVERYTHING', 'The man who fixed them works in a video store. Witnesses describe a hood, a skateboard, and a red Porsche.', 'news-4'],
+    [['live'], 'HE IS WATCHING THIS RIGHT NOW', 'He was watching this bulletin at the time. He looked a little worried.', 'news-5'],
+    [['news-gost'], '“THE ROOFS ARE THE QUICK', 'We asked him how he did it. He said the roofs are the quick', 'news-6'],
   ];
-  const TICKER = 'SHELTERS: CEDAR FALLS HIGH SCHOOL, GRANGE HALL, ST. ANNE’S GYM   •   FERRIES SUSPENDED   •   GAS STATIONS NEED POWER TO PUMP   •   BOIL WATER NOTICE FOR CEDAR FALLS: ROLLING BOIL, ONE MINUTE   •   ';
+  const TICKER = 'TOMORROW: RAIN, THEN MORE RAIN   •   FIFTEEN TAPES LOST TO THE WIND, OWNER “NOT ANGRY, JUST DISAPPOINTED”   •   HOTEL SIGN STILL ON, NOBODY KNOWS WHY   •   MILL CLOSED TEN YEARS, LIGHTS ON AGAIN   •   GOSTBUSTERS WAIVES ONE LATE FEE, DETAILS AT ELEVEN   •   ';
 
   function map() {
     const canvas = el('canvas', 'news-picture'), ctx = canvas.getContext('2d');
@@ -37,15 +37,28 @@
     for (const [x, y, w, h] of [[470, 250, 170, 120], [640, 480, 210, 130], [420, 600, 120, 80]]) { ctx.beginPath(); ctx.ellipse(x, y, w, h, 0.2, 0, 7); ctx.fill(); ctx.stroke(); }
     ctx.restore();
     ctx.setLineDash([]); ctx.font = '700 34px Arial'; ctx.textBaseline = 'middle';
-    for (const [x, y, name] of [[440, 240, 'Cedar Falls'], [640, 478, 'Alder Pass'], [400, 606, 'Harbor Point'], [590, 362, 'Valley Bridge']]) {
+    for (const [x, y, name] of [[440, 240, 'Main Street'], [640, 478, 'The ridge'], [400, 606, 'Alder Mill']]) {
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill();
       ctx.strokeStyle = '#08182e'; ctx.lineWidth = 7; ctx.strokeText(name, x + 18, y); ctx.fillText(name, x + 18, y);
     }
-    ctx.fillStyle = '#0a1c3aee'; ctx.fillRect(40, 112, 310, 58); ctx.fillStyle = '#fff'; ctx.font = '800 32px Arial'; ctx.fillText('OUTAGE AREAS', 60, 142);
+    ctx.fillStyle = '#0a1c3aee'; ctx.fillRect(40, 112, 310, 58); ctx.fillStyle = '#fff'; ctx.font = '800 32px Arial'; ctx.fillText('NO SIGNAL', 60, 142);
     return canvas;
+  }
+  // Two drawn inserts: a calendar page that is a day ahead, and the shop itself.
+  function card(name) {
+    const canvas = el('canvas', 'news-picture'), ctx = canvas.getContext('2d'); canvas.width = 1024; canvas.height = 768;
+    const live = name === 'live', photo = live && window.GosterStoreModels?.picture('news-gost'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (live) {
+      ctx.fillStyle = '#0b1220'; ctx.fillRect(0, 0, 1024, 768); if (photo) { ctx.globalAlpha = 0.85; ctx.drawImage(photo, 0, 0, 1024, 768); ctx.globalAlpha = 1; }
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; for (const [x, y, sx, sy] of [[60, 60, 1, 1], [964, 60, -1, 1], [60, 708, 1, -1], [964, 708, -1, -1]]) { ctx.beginPath(); ctx.moveTo(x + sx * 90, y); ctx.lineTo(x, y); ctx.lineTo(x, y + sy * 90); ctx.stroke(); }
+      ctx.fillStyle = '#e02a28'; ctx.beginPath(); ctx.arc(110, 120, 18, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = '800 54px Arial'; ctx.textAlign = 'left'; ctx.fillText('REC', 144, 122); ctx.textAlign = 'center'; ctx.font = '800 46px Arial'; ctx.fillText('CAM 2 · GOSTBUSTERS', 512, 660); return canvas;
+    }
+    const day = new Date(Date.now() + 864e5); ctx.fillStyle = '#123a86'; ctx.fillRect(0, 0, 1024, 768); ctx.fillStyle = '#f6f3ea'; ctx.fillRect(212, 90, 600, 590); ctx.fillStyle = '#e02a28'; ctx.fillRect(212, 90, 600, 150);
+    ctx.fillStyle = '#fff'; ctx.font = '800 84px Arial'; ctx.fillText(day.toLocaleDateString('en-US', { weekday: 'long' }).toUpperCase(), 512, 168, 560); ctx.fillStyle = '#14161c'; ctx.font = '800 330px Arial'; ctx.fillText(String(day.getDate()), 512, 440); ctx.font = '700 58px Arial'; ctx.fillText('TOMORROW', 512, 630); return canvas;
   }
   function picture(name) {
     if (name === 'map') return map();
+    if (name === 'tomorrow' || name === 'live') return card(name);
     const canvas = el('canvas', 'news-picture'), ctx = canvas.getContext('2d'), photo = window.GosterStoreModels?.picture(name);
     canvas.width = 1024; canvas.height = 768;
     if (photo) { ctx.drawImage(photo, 0, 0, 1024, 768); return canvas; }
@@ -79,19 +92,22 @@
     } catch { return () => {}; }
   }
 
+  // The recorded anchor, when this PC has her.
+  function recorded(id) { return window.GosterStoreModels?.has?.('s-' + id + '.ogg') ? '/lot/s-' + id + '.ogg' : ''; }
+
   function play({ sound = true } = {}) {
     return new Promise((resolve) => {
       const dialog = el('dialog', 'news'), set = el('div', 'news-set'), screen = el('div', 'news-screen');
       dialog.id = 'storeNews';
       dialog.setAttribute('aria-label', 'News on the shop television');
       const views = el('div', 'news-views'), bar = el('div', 'news-lower'), head = el('strong'), said = el('p', 'news-said');
-      const live = el('span', 'news-live', 'LIVE'), mark = el('span', 'news-mark');
+      const live = el('span', 'news-live', 'TOMORROW 9:15 PM'), inset = el('div', 'news-inset'), mark = el('span', 'news-mark');
       mark.append(el('b', '', '6'), document.createTextNode('GOST NEWS'));
-      bar.append(el('span', 'news-flag', 'BREAKING NEWS'), head);
+      bar.append(el('span', 'news-flag', 'TOMORROW’S NEWS'), head);
       const ticker = el('div', 'news-ticker'), run = el('span', '', TICKER + TICKER);
       ticker.setAttribute('aria-hidden', 'true');
       ticker.append(run);
-      screen.append(views, mark, live, bar, ticker, el('span', 'news-glass'));
+      screen.append(views, inset, mark, live, bar, ticker, el('span', 'news-glass'));
       set.append(screen);
       said.setAttribute('aria-live', 'polite');
       const foot = el('div', 'news-foot'), next = el('button', 'news-next', 'Next'), skip = el('button', 'news-skip', 'Turn it off');
@@ -100,7 +116,10 @@
       dialog.append(set, said, foot);
       document.body.append(dialog);
       const shots = new Map(), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      let at = -1, timer, over = false, quiet = () => {};
+      let at = -1, timer, turning, over = false, quiet = () => {}, speech = null;
+      const hush = () => { speech?.pause(); speech = null; window.speechSynthesis?.cancel(); };
+      // Each insert swings in beside her. Several take turns.
+      const beside = (names) => { clearInterval(turning); let i = 0; const put = () => { if (!shots.has(names[i])) shots.set(names[i], picture(names[i])); const view = shots.get(names[i]).cloneNode(); view.getContext('2d').drawImage(shots.get(names[i]), 0, 0); inset.replaceChildren(view); i = (i + 1) % names.length; }; put(); if (names.length > 1) turning = setInterval(put, 2400); };
       const speaker = sound ? voice() : null;
       const shot = (name) => {
         if (!shots.has(name)) shots.set(name, picture(name));
@@ -110,26 +129,31 @@
       };
       function lose() {
         over = true;
-        speechSynthesis?.cancel?.();
+        clearInterval(turning); hush();
         if (sound) quiet = burst(0.8, 0.07);
         dialog.classList.add('is-lost');
         head.textContent = 'SIGNAL LOST';
-        said.textContent = 'The picture breaks up, and the sign outside goes quiet.';
+        said.textContent = 'Every screen in the shop goes to snow. The clock over the counter says nine fifteen.';
         next.textContent = 'Back to the store';
         skip.hidden = true;
         next.focus();
       }
       function step() {
         clearTimeout(timer);
-        window.speechSynthesis?.cancel();
+        hush();
         if (over) return dialog.close('seen');
         if (++at >= LINES.length) return lose();
-        const [name, title, text] = LINES[at], mine = at;
-        shot(name);
+        const [name, title, text, id] = LINES[at], mine = at;
+        shot('news-desk'); beside(name);
         head.textContent = title;
         said.textContent = text + (at === LINES.length - 1 ? '…' : '');
         const on = () => { if (at === mine && !over && dialog.open) step(); };
-        if (speaker) {
+        const voiced = sound && recorded(id), soon = at === LINES.length - 1 ? 40 : 420;
+        if (voiced) {
+          speech = new Audio(voiced); speech.volume = 0.95; speech.onended = () => { timer = setTimeout(on, soon); };
+          const fail = () => { clearTimeout(timer); if (at === mine) timer = setTimeout(on, 2300 + text.length * 46); };
+          speech.onerror = fail; speech.play().catch((error) => { if (error.name !== 'AbortError') fail(); }); timer = setTimeout(on, 16000);
+        } else if (speaker) {
           const speech = new SpeechSynthesisUtterance(text);
           speech.voice = speaker; speech.rate = 1.04; speech.volume = 0.85;
           speech.onend = () => { timer = setTimeout(on, at === LINES.length - 1 ? 60 : 450); };
@@ -140,12 +164,12 @@
         } else timer = setTimeout(on, 2300 + text.length * 46);
       }
       next.onclick = step;
-      skip.onclick = () => dialog.close(at > 3 ? 'seen' : 'off');
+      skip.onclick = () => dialog.close(at > 2 ? 'seen' : 'off');
       dialog.addEventListener('close', () => {
         clearTimeout(timer);
-        quiet();
-        window.speechSynthesis?.cancel();
-        const result = dialog.returnValue || (at > 3 ? 'seen' : 'off');
+        clearInterval(turning); quiet();
+        hush();
+        const result = dialog.returnValue || (at > 2 ? 'seen' : 'off');
         dialog.remove();
         resolve(result);
       }, { once: true });

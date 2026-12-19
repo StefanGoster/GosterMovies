@@ -544,7 +544,6 @@
     }
     function back() {
       var dialog = topDialog();
-      if (dialog?.id === 'cabinGame') { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
       if (dialog) { dialog.close(); return; }
       var menu = $('toolsMenu');
       if (menu && menu.open) { menu.open = false; focus(menu.querySelector('summary')); return; }
@@ -857,8 +856,6 @@
       if (action === 'tv') return toggleMode();
       if (action === 'help') return toggleShortcuts();
       if (dialog && dialog === searchDialog && !['back','select'].includes(action)) return dialog.shortcut(action);
-      // The cabin road reads the stick itself.
-      if (dialog?.hasAttribute('data-driving') && action !== 'back') return;
       if (dialog && dialog.id === 'playerDialog') {
         if (['previousPage','nextPage','audio','subtitles'].includes(action)) {
           if (!dialog.classList.contains('ready') || dialog.classList.contains('confirming')) return;
@@ -902,6 +899,8 @@
       var list = pads(); updatePadStatus(list);
       var usable = list.filter(function (pad) { return pad.mapping === 'standard'; });
       var pad = usable.find(function (item) { return item.index === padIndex; }) || usable[0];
+      // The game reads the controller itself, menus included.
+      if (pad && topDialog()?.hasAttribute('data-game')) { priming = true; repeater.reset(); frame = requestAnimationFrame(poll); return; }
       if (!pad) { stopPolling(); return; }
       if (pad.index !== padIndex) { padIndex = pad.index; priming = true; repeater.reset(); }
       var input = standardInput(pad);
@@ -942,6 +941,7 @@
       var target = event.target;
       if (!target.matches || !target.matches(selector)) return;
       var dialog = target.closest('dialog[open]');
+      if (dialog?.hasAttribute('data-game')) return;
       if (dialog && (!lastFocus || lastFocus.dialog !== dialog) && !dialogReturns.has(dialog)) dialogReturns.set(dialog, lastFocus);
       lastFocus = describe(target);
       if (ring && ring !== target) ring.classList.remove('tv-focus');

@@ -34,7 +34,7 @@
     store: ['FRIDAY NIGHT, FOREVER', 'GOSTBUSTERS.', 'A video store caught somewhere around the year 2000.'],
     ru: ['RU', 'Russian cinema', 'Movies, series and documentaries.'],
     vibe: ['VIBE', 'What’s your mood?', 'Choose a cloud to find your next movie.'],
-    offline: ['OFFLINE', 'Offline', 'Saved films, the survival guide and the cabin.'],
+    offline: ['OFFLINE', 'Offline', 'Saved films, the survival guide and the game.'],
     new: ['MORE OF YOUR KIND OF MYSTERY', 'New discoveries.', 'More mysteries, clever investigations, and adventures selected around your favourites, now including TV shows.']
   };
   const shelfHints = {
@@ -954,7 +954,7 @@
       offline.show(offlineTab, offlineTopic);
       offlineTab = offlineTopic = null;
       if (activeFilm && $('filmDialog').open) updateFilmState();
-      if (announce) $('resultAnnouncement').textContent = 'Offline. Saved films, the survival guide and the cabin.';
+      if (announce) $('resultAnnouncement').textContent = 'Offline. Saved films, the survival guide and the game.';
       return;
     }
     if (inStore) { renderVideoStore(); return; }

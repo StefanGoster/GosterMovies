@@ -25,7 +25,7 @@
   // Photographs are decoded before the room is built. The wait is bounded.
   function prepare(wait = 2500) {
     waiting ??= (async () => {
-      const photos = [...await list()].filter((name) => name.endsWith('.webp'));
+      const photos = [...await list()].filter((name) => name.endsWith('.webp') && !name.startsWith('v-')); // v- belongs to the valley, which loads its own
       await Promise.all(photos.map(async (name) => {
         try { pictures.set(name.slice(0, -5), await bitmap(await (await fetched(name)).blob())); } catch { /* Its drawing is used. */ }
       }));
@@ -137,5 +137,8 @@
     return group;
   }
 
-  window.GosterStoreModels = Object.freeze({ list, arrange, prepare, model, picture: (name) => pictures.get(name) || null, has: (name) => Boolean(names?.has(name + '.glb') || pictures.has(name)) });
+  // One other private file, such as movements or a voice.
+  const bytes = async (name) => (await list()).has(name) ? (await fetched(name)).arrayBuffer() : null;
+
+  window.GosterStoreModels = Object.freeze({ list, arrange, prepare, model, bytes, picture: (name) => pictures.get(name) || null, has: (name) => Boolean(names?.has(name + '.glb') || names?.has(name) || pictures.has(name)) });
 })();

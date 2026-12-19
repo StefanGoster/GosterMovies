@@ -1,4 +1,4 @@
-/* The offline page: saved films, the survival guide and the cabin. */
+/* The offline page: saved films, the survival guide and the game. */
 .offline-pill{border:1px solid #e9a94a66;border-radius:2em;background:#e9a94a1f;color:#ffd79a;font-size:.82rem;font-weight:600;min-height:36px;padding:.35em .95em;white-space:nowrap}
 .offline-pill[hidden]{display:none}
 .offline-toast{position:fixed;z-index:2147483000;left:50%;bottom:max(2rem,env(safe-area-inset-bottom));transform:translate(-50%,1rem);max-width:min(34rem,calc(100vw - 2rem));padding:.85em 1.2em;border-radius:.8em;background:#f3ead9;color:#1c1813;font-weight:600;line-height:1.35;box-shadow:0 12px 40px #000a;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
@@ -79,6 +79,10 @@ body.offline-view .history-shelves,body.offline-view .page-footer,body.offline-v
 @media(prefers-reduced-motion:reduce){.offline-toast,.offline-lamp{transition:none}}
 body.tv-mode #offlineScreen{font-size:1.12em}
 
+.news-inset{position:absolute;top:13%;right:4.2%;width:44%;aspect-ratio:4/3;overflow:hidden;border:.45cqw solid #f3f4f6;background:#0b2c6d;box-shadow:0 1cqw 3cqw #0009;transform:perspective(60cqw) rotateY(-7deg)}
+.is-lost .news-inset{display:none}
+.news:not(.is-lost) .news-views{left:-24%}
+.news-picture{object-fit:cover}
 /* The news on the shop television */
 .news{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:max(1.2rem,env(safe-area-inset-top)) 1.2rem max(1rem,env(safe-area-inset-bottom));border:0;background:#060709;color:#f2f4f8}
 .news[open]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.9rem}
@@ -109,79 +113,14 @@ body.tv-mode #offlineScreen{font-size:1.12em}
 @keyframes news-snow{to{background-position:420px 260px}}
 .is-calm :is(.news-picture,.news-ticker span,.news-views){animation:none!important}
 
-/* The cabin */
-.cabin-card{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);overflow:hidden;border:1px solid #ffffff1f;border-radius:.8rem;background:#101318}
-.cabin-art{min-height:19rem;background:linear-gradient(#33465d,#141c1a)}
-.cabin-art canvas{display:block;width:100%;height:100%;object-fit:cover}
-.cabin-copy{padding:clamp(1.2rem,2.6vw,2.2rem)}
-.cabin-copy h2{margin:0 0 .5rem;font-size:clamp(1.5rem,2.4vw,2.2rem)}
-.cabin-copy p{max-width:46ch}
-.cabin-best{color:#ffce3a;font-weight:700}
-.cabin-actions{display:flex;flex-wrap:wrap;gap:.7rem;margin:1.2rem 0}
-@media(max-width:760px){.cabin-card{grid-template-columns:1fr}.cabin-art{min-height:0;aspect-ratio:16/9}}
-
-.cabin{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden;background:#05070a;color:#f4f5f7;outline:none}
-.cabin::backdrop{background:#000}
-.cabin [hidden]{display:none!important}
-.cabin-view,.cabin-still{position:absolute;inset:0;width:100%;height:100%}
-.cabin-still{background:linear-gradient(#33465d,#0f1614)}
-.cabin-still canvas{width:100%;height:100%;object-fit:cover}
-.cabin-shade{position:absolute;inset:0;z-index:8;background:#000;opacity:0;pointer-events:none;transition:opacity .5s}
-.cabin-shade.is-dark{opacity:1}
-.cabin-leave{position:absolute;z-index:6;top:max(1rem,env(safe-area-inset-top));right:max(1rem,env(safe-area-inset-right));min-height:var(--control);padding:.4em 1.1em;border:1px solid #ffffff40;border-radius:.5rem;background:#0b0e13cc;color:#fff}
-.cabin-hud{position:absolute;z-index:3;top:max(1rem,env(safe-area-inset-top));left:max(1rem,env(safe-area-inset-left));display:flex;flex-direction:column;gap:.55rem;pointer-events:none;text-shadow:0 1px 4px #000c}
-.cabin-hud:empty{display:none}
-.cabin-hud:not(:has(.cabin-road)){padding:.8rem 1rem;border-radius:.6rem;background:#0b0e13c4}
-.cabin-time{font-size:1.05rem}
-.cabin-bars{display:grid;gap:.4rem}
-.cabin-bar{display:grid;grid-template-columns:4.6rem 9rem;align-items:center;gap:.6rem;font-size:.95rem}
-.cabin-bar i{height:.5rem;border-radius:1rem;background:linear-gradient(90deg,#f0b64a 0 0) 0/calc(var(--level)*100%) 100% no-repeat,#ffffff26;transition:background-size .5s}
-.cabin-bar.is-low i{background-image:linear-gradient(90deg,#ff5a48 0 0)}
-.cabin-stock{display:flex;gap:1rem;font-size:.95rem}
-.cabin-hud .is-low{color:#ff9d90}
-.cabin-road{font-size:1.05rem}
-.cabin-road b{font-size:2.5rem;font-variant-numeric:tabular-nums}
-.cabin-road span{display:block}
-.cabin-talk{position:absolute;z-index:5;left:50%;bottom:max(1.4rem,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(50rem,calc(100% - 2rem));padding:1.1rem 1.3rem 1.2rem;border:1px solid #ffffff24;border-radius:.8rem;background:#0b0e13e8}
-.cabin-talk.is-chat{width:min(38rem,calc(100% - 2rem));padding:.8rem 1.2rem;pointer-events:none}
-.cabin-who{margin:0 0 .25rem;color:#ffce3a;font-weight:800}
-.cabin-line{min-height:2.9em;margin:0;font-size:clamp(1.05rem,1.35vw,1.28rem);line-height:1.45}
-.is-chat .cabin-line{min-height:1.45em}
-.cabin-picks{display:grid;gap:.45rem;margin-top:.7rem}
-.cabin-picks:empty{display:none}
-.cabin-pick{min-height:var(--control);padding:.55em .95em;border:1px solid #ffffff33;border-radius:.5rem;background:#1a1f27;color:#fff;font-size:1.05rem;text-align:left}
-.cabin-pick:hover,.cabin-pick:focus-visible{background:#ffce3a;border-color:#ffce3a;color:#171204}
-.cabin-spots{position:absolute;inset:0;z-index:4}
-.cabin-spot{position:absolute;transform:translate(-50%,-50%);display:grid;gap:.1rem;min-height:var(--control);padding:.5rem .85rem;border:1px solid #ffffff4d;border-radius:.55rem;background:#0b0e13d9;color:#fff;text-align:left;white-space:nowrap}
-.cabin-spot span{color:#c3c9d2;font-size:.9rem}
-.cabin-spot:not(:disabled):is(:hover,:focus-visible){z-index:2;background:#ffce3a;border-color:#ffce3a;color:#171204}
-.cabin-spot:not(:disabled):is(:hover,:focus-visible) span{color:#3d3108}
-.cabin-spot:disabled{opacity:.62}
-.cabin-panel{position:absolute;z-index:5;top:50%;left:50%;transform:translate(-50%,-50%);width:min(60rem,calc(100% - 2rem));max-height:calc(100dvh - 7rem);overflow:auto;padding:clamp(1.2rem,2.6vw,2.2rem);border:1px solid #ffffff24;border-radius:.9rem;background:#0b0e13f0}
-.cabin-panel h1{margin:0 0 .3rem;font-size:clamp(1.7rem,3vw,2.7rem)}
-.cabin-panel h2{margin:1.2rem 0 .5rem;font-size:1.2rem}
-.cabin-hint{margin:0 0 1rem;color:#cdd3dc;font-size:1.08rem}
-.cabin-trunk{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.55rem;margin-bottom:1.1rem}
-.cabin-thing{min-height:3.2rem;padding:.6rem .9rem;border:1px solid #ffffff2e;border-radius:.55rem;background:#181d24;color:#fff;font-size:1.02rem;text-align:left}
-.cabin-thing[aria-pressed=true]{background:#ffce3a;border-color:#ffce3a;color:#171204;font-weight:700}
-.cabin-panel .button:disabled{opacity:.45}
-.cabin-score{margin:0;color:#ffce3a;font-size:1.3rem;font-weight:800}
-.cabin-lessons{display:grid;gap:.5rem;margin:0;padding:0;list-style:none}
-.cabin-lessons li{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.65rem .9rem;border-radius:.5rem;background:#181d24;line-height:1.4}
-.cabin-lessons button{flex:none;min-height:var(--control);padding:.3em .9em;border:1px solid #ffffff38;border-radius:.5rem;background:none;color:#fff}
-.cabin-pause{position:absolute;inset:0;z-index:9;display:grid;place-items:center;background:#000b}
-.cabin-pause>div{display:grid;gap:.7rem;width:min(22rem,calc(100% - 2rem));padding:1.6rem;border-radius:.9rem;background:#12161c}
-.cabin-pause :is(h2,p){margin:0}
-.cabin :focus-visible{outline:3px solid #fff;outline-offset:2px}
-.cabin:focus-visible{outline:none}
-.cabin-steer{display:none}
-@media(pointer:coarse){.cabin-steer{position:absolute;z-index:4;inset:auto 0 max(1.4rem,env(safe-area-inset-bottom));display:flex;justify-content:space-between;padding:0 1.2rem;pointer-events:none}
-.cabin-steer button{width:5.2rem;height:5.2rem;border:1px solid #ffffff55;border-radius:50%;background:#0b0e1399;color:#fff;font-size:1.7rem;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
-.cabin[data-driving] .cabin-talk{bottom:8.4rem}}
-@media(orientation:portrait){.cabin-spots{inset:auto 1rem max(8.2rem,calc(env(safe-area-inset-bottom) + 7.4rem));display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
-.cabin-spot{position:static;transform:none;white-space:normal}}
-@media(max-width:620px){.cabin-bar{grid-template-columns:4.2rem 6rem}.cabin-trunk{grid-template-columns:1fr 1fr}.cabin-thing{padding:.5rem .7rem;font-size:.98rem}.cabin-lessons li{flex-wrap:wrap}}
-@media(prefers-reduced-motion:reduce){.cabin-shade,.cabin-bar i{transition:none}}
+/* The card that opens the game */
+.game-card{position:relative;display:flex;align-items:flex-end;min-height:min(38rem,70vh);overflow:hidden;border-radius:.4rem;background:linear-gradient(160deg,#2a2233,#0b0b0d 70%);isolation:isolate}
+.game-card canvas{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}
+.game-card::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#08080af2 0,#08080ab0 42%,#08080a14 75%)}
+.game-copy{max-width:34rem;padding:clamp(1.3rem,3.4vw,3rem)}
+.game-copy h2{margin:0;font-size:clamp(2.4rem,5.4vw,4.6rem);font-style:italic;font-weight:800;line-height:.95}
+.game-copy p{margin:1rem 0 0;color:#e2e2e6;font-size:1.1rem;line-height:1.5}
+.game-copy .button{margin-top:1.4rem}
 
 /* The survival guide on paper */
 @media print{

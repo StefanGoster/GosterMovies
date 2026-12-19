@@ -63,13 +63,13 @@
     // The bulletin, the offer and the car. 'news', 'out' and 'drive' are acts of the room.
     tv: { say: [['It’s been on all night with the sound down. Turn it up if you want.', 'point']], ask: [['Turn it up', 'news'], ['Pick me something good', 'mood'], ['I’m good. Thanks', 'bye']] },
     warned: {
-      say: [['So that’s why the card machine died. Okay. I’ve got a cabin up past Alder Pass. Stove, radio, water. You want in?', 'think']],
-      ask: [['Let’s go', 'leave'], ['What about the store?', 'lockup'], ['Is it that bad?', 'bad'], ['Not tonight', 'stay']],
+      say: [['Okay. That was tomorrow’s news. And that was me in it. The relay’s on the water tower, and it’s nine fourteen. You coming?', 'think']],
+      ask: [['Let’s go', 'leave'], ['What about the store?', 'lockup'], ['You’re on the news?', 'bad'], ['Not tonight', 'stay']],
     },
-    lockup: { say: [['The tapes can look after themselves. I already flipped the sign.', 'shrug']], ask: [['Let’s go', 'leave'], ['Is it that bad?', 'bad'], ['Not tonight', 'stay']] },
-    bad: { say: [['Probably three quiet days. I’d rather be warm and bored than clever and cold.', 'open']], ask: [['Let’s go', 'leave'], ['What about the store?', 'lockup'], ['Not tonight', 'stay']] },
-    leave: { say: [['Good. Red Porsche, right out front. Walk, don’t run. It’s wet.', 'point']], ask: [['Right behind you', 'out'], ['Skip to the drive', 'drive']] },
-    ready: { say: [['Get in. I brought snacks. Mostly snacks.', 'wave'], ['You’re getting rained on. Get in.', 'open']], ask: [['Get in', 'drive'], ['One second', 'stay']] },
+    lockup: { say: [['It’s a video store in a blackout. Nobody’s stealing the drama section.', 'shrug']], ask: [['Let’s go', 'leave'], ['You’re on the news?', 'bad'], ['Not tonight', 'stay']] },
+    bad: { say: [['Apparently I fix it. I’d like to know how before it happens.', 'open']], ask: [['Let’s go', 'leave'], ['What about the store?', 'lockup'], ['Not tonight', 'stay']] },
+    leave: { say: [['Good. Meet me out front by the red Porsche. Bring your knees. There’s climbing.', 'point']], ask: [['Right behind you', 'out'], ['Start right away', 'drive']] },
+    ready: { say: [['Roofs first. The car’s for later.', 'wave'], ['You’re getting rained on. Ready?', 'open']], ask: [['Let’s do this', 'drive'], ['One second', 'stay']] },
     stay: { say: [['Suit yourself. The offer stands.', 'nod']], close: true },
     place: {
       say: [['Same carpet since ninety-one. Eight aisles of it, A to Z. New stuff on the back wall, staff picks on the ends.', 'point'], ['People come in for one film and leave with three. That’s the whole business.', 'open']],
@@ -137,6 +137,19 @@
       return { text, pose, close: Boolean(node.close), ask: node.ask || (node.close ? [] : NODES[node.next || 'again'].ask) };
     }
     return { go, aside: (place) => ASIDES[place] ? turn('a' + place, ASIDES[place]) : '' };
+  }
+
+  // --- His recorded voice ---
+  // A line is put together from short recordings, so any film on the shelves
+  // can be named: [what comes before] [title] [year] [the rest]. A recording's
+  // file name is made from its words.
+  function clip(words) { let h = 0x811c9dc5; for (const c of words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()) h = Math.imul(h ^ c.codePointAt(0), 0x01000193) >>> 0; return 'h-' + h.toString(16).padStart(8, '0'); }
+  function clips(text, movie) {
+    let line = text;
+    if (movie) { const both = movie.title + ', ' + movie.year; line = line.includes(both) ? line.replace(both, '\u0001\u0002') : line.replace(movie.title, '\u0001').replace(String(movie.year), '\u0002'); }
+    const out = []; for (const sentence of line.match(/[^.!?]+(?:[.!?]+(?!\S)|$)/g) || []) for (const part of sentence.split(/([\u0001\u0002])/)) {
+      const words = part === '\u0001' ? movie.title : part === '\u0002' ? String(movie.year) : part.replace(/^[\s,.]+/, '').trim(); if (/[\p{L}\p{N}]/u.test(words)) out.push(words);
+    } return out;
   }
 
   // How a mouth looks for a letter: jaw, pucker, smile, pressed, lip tucked
@@ -248,5 +261,5 @@
     };
   }
 
-  return Object.freeze({ NAME, talk, mouth, figure, MOODS: Object.freeze(MOODS), NODES: Object.freeze(NODES), ASIDES: Object.freeze(ASIDES), POSES: Object.freeze(Object.keys(POSES)) });
+  return Object.freeze({ NAME, talk, clip, clips, mouth, figure, MOODS: Object.freeze(MOODS), NODES: Object.freeze(NODES), ASIDES: Object.freeze(ASIDES), POSES: Object.freeze(Object.keys(POSES)) });
 });

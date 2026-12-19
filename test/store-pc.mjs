@@ -469,7 +469,9 @@ async function story() {
   await page.waitForFunction(() => !document.querySelector('#storeNews'));
   assert.equal(await page.evaluate(() => gmStoreWalk.story), 'calm', 'turning it off early starts nothing');
   await page.mouse.click(...spot);
-  for (let i = 0; i < 8; i++) await page.locator('.news-next').click();
+  // One press for each line, and one more on the lost picture.
+  const bulletin = await page.evaluate(() => GosterStoreNews.LINES.length + 1);
+  for (let i = 0; i < bulletin; i++) await page.locator('.news-next').click();
   await page.waitForFunction(() => gmStoreWalk.story === 'warned' && gmStoreWalk.hero.open);
   const answer = async (name) => {
     const choice = page.locator('.store-talk-choice', { hasText: name });
@@ -489,18 +491,14 @@ async function story() {
   await page.keyboard.up('KeyW');
   assert.ok((await page.evaluate(() => gmStoreWalk.at))[1] > 8.4, 'the doors let you out');
   await page.keyboard.press('KeyE');
-  await page.waitForSelector('#cabinGame[open] [data-thing]');
-  for (const button of (await page.locator('[data-thing]').all()).slice(0, 8)) await button.click();
-  await page.getByRole('button', { name: 'Close the trunk' }).click();
-  await page.waitForSelector('#cabinGame[data-driving]');
-  await page.waitForFunction(() => GosterCabin.now.drive.speed > 8);
-  const x = await page.evaluate(() => GosterCabin.now.drive.x);
-  await page.keyboard.down('ArrowLeft');
-  await page.waitForFunction((from) => GosterCabin.now.drive.x < from - 1, x);
-  await page.keyboard.up('ArrowLeft');
+  // The game starts outside the shop, and leaving it leads back into the store.
+  await page.waitForFunction(() => window.GosterGame?.now?.playing, null, { timeout: 40000 });
+  assert.equal(await page.locator('#valleyGame[open]').count(), 1);
+  assert.equal(await page.evaluate(() => GosterGame.now.task.id), 'roof');
+  await page.waitForTimeout(400);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Leave the cabin' }).click();
-  await page.waitForFunction(() => !document.querySelector('#cabinGame') && document.body.classList.contains('offline-view'));
+  await page.locator('#valleyLeave').click();
+  await page.waitForFunction(() => !document.querySelector('#valleyGame') && document.querySelector('.store-scene-stage'));
   assert.deepEqual(page.errors, []);
   await page.close();
   console.log('The news, the offer, the walk out and the drive passed');

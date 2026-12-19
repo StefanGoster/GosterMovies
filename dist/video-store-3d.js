@@ -1706,14 +1706,27 @@
       if (!value && !highlighted) { tooltip.hidden = true; canvas.style.cursor = ''; }
     }
 
-    function say(text, pose, ask = []) {
+    // His recorded voice, one clip after another. Without the files the line is only read.
+    let voice = null;
+    function voiced(text, movie) {
+      voice?.stop(); voice = null;
+      const names = window.GosterStoreHero?.clips(text, movie).map(window.GosterStoreHero.clip) || [], store = window.GosterStoreModels;
+      if (!sound?.on || !navigator.userActivation?.hasBeenActive || !names.length || !names.every((name) => store?.has(name + '.ogg'))) return;
+      const list = names.map((name) => { const item = new Audio('/lot/' + name + '.ogg'); item.preload = 'auto'; item.volume = 0.9; return item; }), mine = voice = { stop() { for (const item of list) { item.pause(); item.onended = null; } if (voice === mine) { voice = null; sound?.soften(false); } } };
+      sound.soften(true);
+      const next = (i) => { if (voice !== mine) return; if (i >= list.length) return mine.stop(); list[i].onended = () => next(i + 1); list[i].play().catch(() => mine.stop()); };
+      // The letters keep time with the recording.
+      Promise.race([Promise.all(list.map((item) => new Promise((done) => { if (item.duration) done(item.duration); item.onloadedmetadata = () => done(item.duration); item.onerror = () => done(0); }))), new Promise((done) => setTimeout(done, 500))]).then((times) => { if (voice !== mine) return; if (times && !speech.done) { const total = times.reduce((a, b) => a + b, 0); if (total > 0.2) { speech.rate = speech.text.length / total; speech.from = performance.now(); hero?.gesture(speech.pose, speech.from / 1000, Math.max(1.8, total + 0.4)); } } next(0); });
+    }
+    function say(text, pose, ask = [], movie = null) {
       clearTimeout(speech.ends);
-      Object.assign(speech, { text, ask, from: performance.now(), done: false, pick: 0, letter: '', shown: -1 });
+      Object.assign(speech, { text, ask, from: performance.now(), done: false, pick: 0, letter: '', shown: -1, rate: 0, pose });
       talkText.textContent = '';
       talkHeard.textContent = text;
       talkList.replaceChildren();
       talkBox.hidden = false;
       hero?.gesture(pose, speech.from / 1000, Math.max(1.8, text.length / 24 + 0.5));
+      voiced(text, movie);
       if (reducedMotion.matches || !hero) finishLine();
       invalidate();
     }
@@ -1741,7 +1754,7 @@
     }
     function speak(key) {
       speech.node = script.go(key);
-      say(speech.node.text, speech.node.pose, speech.node.ask);
+      say(speech.node.text, speech.node.pose, speech.node.ask, speech.node.movie);
     }
     function startTalk() {
       if (!script || speech.open || (!hero && story.state !== 'warned')) return;
@@ -1761,6 +1774,7 @@
     }
     function endTalk(resume = true) {
       clearTimeout(speech.ends);
+      if (speech.node && !speech.node.close) voice?.stop();
       const spoken = speech.open;
       Object.assign(speech, { open: false, done: true, letter: '', node: null });
       talkBox.hidden = true;
@@ -1781,7 +1795,7 @@
     }
     // --- The night the networks went down ---------------------------------
     // The news on any set, an offer from the counter and the red Porsche out
-    // front. The drive and the cabin are a page of their own.
+    // front. The game is a page of its own.
     const SETS = [[0, 2.79, 2.32], [0, 2.79, 1.66], [-6.85, 2.79, 5.3]].map(([x, y, z]) => new THREE.Box3(new THREE.Vector3(x - 0.44, y - 0.36, z - 0.4), new THREE.Vector3(x + 0.44, y + 0.34, z + 0.4)));
     const CAR = { x: 1.42, z: 12.75 }, BEHIND = { ...HERO };
     const fade = element('div', 'store-fade');
@@ -1835,6 +1849,7 @@
       out() {
         dim(() => {
           story.state = 'leaving';
+          window.GosterGame?.warm().catch(() => {});
           stand({ x: 3.05, z: 11.7, turn: -2.45 }, -0.108);
           if (exit) exit.rotation.y = 1.4;
           if (!walk.on) enterWalk(false);
@@ -1853,8 +1868,10 @@
           if (exit) exit.rotation.y = 0;
           camera.position.set(0.55, EYE, 6.2);
           leaveWalk();
-          window.GosterMoviesNavigation?.offline?.('cabin');
-          window.GosterCabin?.start({ drive: true });
+          // The room is put away while the valley has the graphics card.
+          window.GosterMoviesNavigation?.offline?.('game');
+          const back = () => document.querySelector('[data-shelf=store]')?.click();
+          window.GosterGame?.start({ begin: !window.GosterGame.saved() }).then((how) => { if (how !== 'open') back(); }, () => {});
         });
       },
     };
@@ -1890,13 +1907,13 @@
       const dt = Math.min(0.1, Math.max(0.001, (now - heroLast) / 1000));
       heroLast = now;
       if (!speech.done) {
-        const count = Math.floor((performance.now() - speech.from) / 1000 * 27);
+        const count = Math.floor((performance.now() - speech.from) / 1000 * (speech.rate || 27));
         if (count >= speech.text.length) finishLine();
         else if (count !== speech.shown) {
           speech.shown = count;
           talkText.textContent = speech.text.slice(0, count + 1);
           const letter = speech.text[count];
-          if (/[aeiouy]/i.test(letter) && !/[aeiouy]/i.test(speech.letter || ' ')) sound?.murmur?.(letter, speech.open ? 1 : 0.5);
+          if (/[aeiouy]/i.test(letter) && !/[aeiouy]/i.test(speech.letter || ' ') && !speech.rate) sound?.murmur?.(letter, speech.open ? 1 : 0.5);
           speech.letter = letter;
         }
       }

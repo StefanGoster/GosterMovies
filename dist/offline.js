@@ -1,5 +1,5 @@
 /* Everything that keeps working without a network. One page holds the films
-   saved on the PC, the survival guide and the cabin. The same module knows
+   saved on the PC, the survival guide and the game. The same module knows
    whether the outside world answers, swaps missing covers for the copies on
    the PC, and stops a title that is not saved from searching for a source. */
 (() => {
@@ -166,7 +166,7 @@
   }
 
   // --- The page -------------------------------------------------------------
-  const TABS = [['films', 'Saved films'], ['guide', 'Survival guide'], ['cabin', 'The cabin']];
+  const TABS = [['films', 'Saved films'], ['guide', 'Survival guide'], ['game', 'The Long Signal']];
   const parts = {};
   function poster(id) {
     const frame = el('span', 'offline-poster'), movie = find(id);
@@ -243,7 +243,7 @@
   function paint(force = false) {
     if (!root || root.hidden) return;
     const on = active();
-    parts.state.textContent = chosen ? 'Offline mode is on. The app uses only what is on this PC.' : !on ? 'The network is up. Anything saved here also plays without it.' : 'No network found. Saved films, the guide and the cabin all still work.';
+    parts.state.textContent = chosen ? 'Offline mode is on. The app uses only what is on this PC.' : !on ? 'The network is up. Anything saved here also plays without it.' : 'No network found. Saved films, the guide and the game all still work.';
     parts.toggle.textContent = chosen ? 'Leave offline mode' : 'Go offline';
     parts.toggle.setAttribute('aria-pressed', String(chosen));
     parts.lamp.classList.toggle('is-lit', on);
@@ -265,7 +265,7 @@
     parts.body.replaceChildren();
     parts.body.dataset.tab = name;
     if (name === 'guide') window.GosterSurvival?.mount(parts.body, topic);
-    if (name === 'cabin') window.GosterCabin?.mount(parts.body);
+    if (name === 'game') window.GosterGame?.mount(parts.body);
     paint(true);
   }
   function mount(target, options) {

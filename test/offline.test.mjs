@@ -182,52 +182,14 @@ test('private scenery and covers are served by exact name only, and 3D needs no 
   t.after(() => host.close());
   const page = await (await fetch(host.origin)).text(), cookie = (await fetch(host.origin)).headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
   const get = (path) => fetch(host.origin + path, { headers: { cookie } });
-  assert.match(page, /cabin\.js/);
+  assert.match(page, /valley-door\.js/);
   assert.deepEqual(await (await get('/lot/')).json(), ['road.webp']);
   assert.equal((await get('/lot/road.webp')).status, 200);
   for (const path of ['/lot/notes.txt', '/lot/..%2Fconfig.json', '/lot/missing.webp', '/covers/tt0278504', '/covers/..%2F..%2Fconfig.json']) assert.equal((await get(path)).status, 404, path);
-  for (const path of ['/vendor/three.module.js', '/vendor/three.core.min.js', '/cabin.js', '/survival.js', '/store-news.js', '/offline.js', '/offline.css', '/store-models.js']) assert.equal((await get(path)).status, 200, path);
+  for (const path of ['/vendor/three.module.js', '/vendor/three.core.min.js', '/valley-door.js', '/valley.js', '/valley.css', '/valley-view.js', '/survival.js', '/store-news.js', '/offline.js', '/offline.css', '/store-models.js']) assert.equal((await get(path)).status, 200, path);
 });
 
-// --- The cabin ------------------------------------------------------------
-function page(files) {
-  const window = {}, context = vm.createContext({ window, addEventListener() {}, document: { querySelector: () => null }, localStorage: { getItem: () => null, setItem() {} }, console });
-  for (const file of files) vm.runInContext(readFileSync(new URL('../dist/' + file, import.meta.url), 'utf8'), context);
-  return window;
-}
-test('every question in the cabin has one safe answer, a plain fact and a topic in the guide', () => {
-  const { GosterCabin: cabin, GosterSurvival: guide } = page(['survival.js', 'cabin.js']);
-  const topics = new Set(guide.TOPICS.map((topic) => topic.id ?? topic[0]));
-  assert.equal(cabin.EVENTS.length, 9);
-  for (const event of cabin.EVENTS) {
-    assert.ok(topics.has(event.topic), event.topic);
-    assert.ok(event.fact.length > 40);
-    assert.equal(event.answers.length, 3);
-    assert.ok((event.answers[0][2].health ?? 0) >= 0, 'the right answer never hurts: ' + event.text);
-    const cost = ([, , change]) => Object.values(change).reduce((sum, value) => sum + value, 0);
-    for (const wrong of event.answers.slice(1)) assert.ok(cost(wrong) < cost(event.answers[0]), wrong[0]);
-  }
-});
-test('a careful run in the cabin goes well, and doing nothing useful does not', () => {
-  const { GosterCabin: { rules, EVENTS, ITEMS, ACTS } } = page(['survival.js', 'cabin.js']);
-  const play = (packed, answer, plan) => {
-    const state = rules.begin(new Set(packed));
-    for (state.turn = 0; state.turn < 9 && state.health > 0; state.turn++) {
-      state.done = new Set();
-      rules.apply(state, EVENTS[state.turn].answers[answer][2]);
-      state.answers.push({ right: answer === 0 });
-      for (let i = 0; i < 2; i++) rules.act(state, plan(state).find((name) => !rules.blocked(state, name)));
-      rules.pass(state);
-    }
-    return rules.judge(state, true);
-  };
-  const best = play(['water', 'cans', 'opener', 'crank', 'aid', 'bags', 'alarm', 'bank'], 0, (s) => [...(s.water < 6 ? ['boil'] : []), ...(s.warmth < 60 ? ['stove'] : []), ...(s.wood < 2 ? ['axe'] : []), ...(s.food < 4 ? ['line'] : []), 'tape', 'bunk', 'radio']);
-  const worst = play(['heater', 'grill', 'pizza', 'tv', 'tapes', 'cash', 'bank', 'light'], 1, () => ['radio', 'tape', 'bunk', ...Object.keys(ACTS)]);
-  assert.ok(best.lived && best.score >= 88, String(best.score));
-  assert.ok(worst.score < 45, String(worst.score));
-  assert.ok(Object.keys(ITEMS).length >= 16);
-});
-test('the news on the shop television says it is a story and gives sound advice', () => {
+test('the news on the shop television says it is a story', () => {
   const source = readFileSync(new URL('../dist/store-news.js', import.meta.url), 'utf8');
   assert.match(source, /Not a real alert/);
   assert.doesNotMatch(source, /Emergency Alert System|\bEAS\b|853|960/);

@@ -1,6 +1,6 @@
 /* Run with node test/offline-pc.mjs on the Windows player host.
    A temporary library saves one generated film, then every page has to work
-   with all other addresses blocked: Play, the guide, the store and the cabin. */
+   with all other addresses blocked: Play, the guide, the store and the game. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -96,32 +96,26 @@ try {
   await page.emulateMedia({ media: 'screen' });
   console.log('guide works and prints');
 
-  // The store and the cabin both start from this PC's own 3D library.
+  // The store and the game both start from this PC's own 3D library.
   await page.evaluate(() => document.querySelector('[data-shelf=store]').click());
   await page.waitForSelector('.is-three-ready', { timeout: 40000 });
   await page.waitForFunction(() => window.gmStoreWalk?.on);
-  await page.evaluate(() => { gmStoreWalk.act('back'); GosterMoviesNavigation.offline('cabin'); });
-  await page.click('#cabinStart');
-  for (const thing of ['water', 'cans', 'opener', 'crank', 'aid', 'bags', 'alarm', 'light']) await page.click('[data-thing=' + thing + ']');
-  assert.equal(await page.locator('[data-thing=tapes]').getAttribute('aria-pressed'), 'false');
-  await page.click('[data-thing=tapes]');
-  assert.equal(await page.locator('[data-thing=tapes]').getAttribute('aria-pressed'), 'false', 'a full trunk takes nothing more');
-  await page.getByRole('button', { name: 'Close the trunk' }).click();
-  await page.getByRole('button', { name: 'Let’s do it' }).click();
-  await page.locator('.cabin-pick').nth(1).waitFor();
+  await page.evaluate(() => { gmStoreWalk.act('back'); GosterMoviesNavigation.offline('game'); });
+  await page.click('#gameStart');
+  await page.waitForFunction(() => window.GosterGame?.now?.ready, null, { timeout: 40000 });
+  await page.click('#valleyPlay');
+  await page.waitForFunction(() => GosterGame.now.playing && GosterGame.now.task && !GosterGame.now.pending && !GosterGame.now.busy);
+  await page.waitForTimeout(400);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Keep going' }).click();
-  assert.equal(await page.locator('#cabinGame[open]').count(), 1);
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Leave the cabin' }).click();
-  await page.waitForFunction(() => !document.querySelector('#cabinGame') && document.activeElement?.id === 'cabinStart');
-  console.log('store and cabin open offline');
+  await page.click('#valleyLeave');
+  await page.waitForFunction(() => !document.querySelector('#valleyGame') && document.activeElement?.id === 'gameStart');
+  console.log('store and game open offline');
   await page.close();
 
   // A phone has no sideways scroll and can reach every tab.
   page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.waitForSelector('body.offline-view');
-  for (const tab of ['guide', 'cabin', 'films']) {
+  for (const tab of ['guide', 'game', 'films']) {
     await page.tap('[data-offline-tab=' + tab + ']');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), tab + ' scrolls sideways on a phone');
   }
