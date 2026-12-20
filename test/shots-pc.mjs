@@ -5,7 +5,7 @@
    every shot, filters by tag and exports to a folder, adding only. Nothing
    here may change the archive or start a source request. The controller part
    uses a simulated gamepad, not a physical one. */
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';

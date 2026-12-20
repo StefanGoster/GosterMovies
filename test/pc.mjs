@@ -1,4 +1,4 @@
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';

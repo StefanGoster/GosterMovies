@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { startHost } from '../server/main.mjs';
 import { library } from '../server/library.mjs';
 import { withoutPads } from './no-pad.mjs';

@@ -3,7 +3,7 @@
    right time from the start and after a seek, and turns them off again. The
    Matroska clip is converted for the browser and the MP4 clip plays directly.
    The controller part uses a simulated gamepad, not a physical one. */
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';

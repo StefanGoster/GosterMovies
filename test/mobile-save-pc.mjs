@@ -1,5 +1,5 @@
 // Exercise the actual store buttons, local archive and PC sync through a fresh mobile context.
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync } from 'node:fs';

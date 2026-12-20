@@ -1,7 +1,7 @@
 // The video store as a full window: room size, walking, picking up a case,
 // touch, a simulated controller and the plain shelves without 3D graphics.
 // Needs Windows Chrome. Only the public catalog and generated jackets are used.
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,8 +29,10 @@ async function open(options = {}, graphics = true) {
     if (own) return route.continue();
     return route.abort();
   });
+  await page.addInitScript(() => document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) window.gmLocks = (window.gmLocks || 0) + 1; }));
   await page.goto(host.origin, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.gmSynced);
+  assert.ok(await page.evaluate(() => window.gmFakeLock), 'The real mouse is never fenced by a test');
   return page;
 }
 // The store opens in walking mode. Most checks start from the buttons instead.
@@ -455,6 +457,7 @@ async function talking() {
   await page.waitForTimeout(250);
   if (!(await page.evaluate(() => window.gmStoreWalk.hero.open))) await page.keyboard.press('KeyE');
   await page.waitForFunction(() => window.gmStoreWalk.hero.open && !document.pointerLockElement);
+  assert.ok(await page.evaluate(() => window.gmLocks > 0), 'the view held the mouse before the talk');
   await finished(page);
   const asked = (await told(page)).text;
   await page.mouse.click(middle.x + 60, middle.y + middle.height / 2);

@@ -3,7 +3,7 @@
    source, leaving the title lets it go and the switch turns the check off for
    this browser. A title with no working source says so before Play is
    pressed. The controller part uses a simulated gamepad, not a physical one. */
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';

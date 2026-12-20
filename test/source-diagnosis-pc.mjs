@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { noPad } from './no-pad.mjs';
 import { Engine } from '../server/engine.mjs';
 import { Health } from '../server/health.mjs';

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { library } from '../server/library.mjs';
 import { startHost } from '../server/main.mjs';
 import { seed } from './seed.mjs';

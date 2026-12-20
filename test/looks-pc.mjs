@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { startHost } from '../server/main.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'gm-looks-'));

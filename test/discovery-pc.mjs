@@ -1,6 +1,6 @@
 // Opt-in Windows Chrome + ffmpeg acceptance check. No external media,
 // metadata calls, personal browser profile or production library.
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { join, dirname, basename } from 'node:path';

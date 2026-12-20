@@ -9,7 +9,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import jsQR from 'jsqr';
 import { startHost } from '../server/main.mjs';
 

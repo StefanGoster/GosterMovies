@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { chromium } from './browser.mjs';
 import { noPad } from './no-pad.mjs';
 import { startHost } from '../server/main.mjs';
 import { sample } from './seed.mjs';
