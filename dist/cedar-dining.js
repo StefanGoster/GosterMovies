@@ -46,26 +46,7 @@
       for(let k=0;k<count;k++)quad([[x,y,z],pos(k),pos(k+1),[x,y,z]],[[.5,.5],tex(k),tex(k+1),[.5,.5]],mat);
     }
     function register(x,z) {
-      b(x,1.184,z,.455,.108,.414,ink);
-      b(x,1.255,z+.014,.405,.055,.327,plaster);
-      b(x,1.35,z-.072,.399,.169,.186,cloth);
-      b(x,1.42,z-.071,.21,.055,.14,plaster);
-      b(x-.122,1.48,z-.072,.074,.12,.074,ink);
-      b(x-.122,1.558,z-.072,.247,.104,.073,dark);
-      b(x-.122,1.558,z-.11,.22,.071,.009,ink);
-      for(let j=0;j<5;j++){
-        const a=x-.079-j*.02;
-        b(a,1.556,z-.116,.015,.029,.004,'#7ce7a5');
-        b(a,1.556,z-.119,.007,.019,.003,ink);
-      }
-      b(x-.169,1.542,z-.116,.006,.004,.004,'#7ce7a5');
-      for(let j=0;j<13;j++)b(x+.068+j*.008,1.342,z-.168,.004,.074,.006,metal);
-      b(x-.073,1.369,z-.168,.131,.029,.006,metal);
-      b(x-.073,1.369,z-.172,.111,.009,.003,ink);
-      b(x-.129,1.181,z-.213,.154,.023,.023,alloy0);
-      b(x+.134,1.183,z-.211,.031,.012,.015,metal);
-      for(let j=0;j<3;j++)b(x,1.289,z+.064+j*.044,.36,.018,.032,j===2?metal:ink);
-      b(x+.137,1.456,z-.061,.065,.08,.009,cloth);
+      till({box:b,face:f,quad,print,materials,i},x,1.131,z);
     }
     function counter(x,z,w,m) {
       block(x,z,w,.69);b(x,.6,z,w-.1,.972,.585,m);
@@ -947,5 +928,82 @@
       }
     }
   }
-  window.GosterDining={build};
+  // Same model as the key counter. The insert carries the till tape,
+  // fluorescent customer display, product keys and service plates.
+  function till({box,face,quad,print,materials:m,i},x,y,z){
+    const {chromed,ink,dark,plaster,cloth,metal}=m;
+    const boxAt=(a,b,c,w,h,d,color)=>box(x+a,y+b,z+c,w,h,d,color);
+    const owner=['PIZZA HUT','TACO TIME','TOWER RECORDS','','','ACE HARDWARE'][i];
+    const strip=print(512,512,c=>{
+      const rect=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h);};
+      const type=(s,x,y,size,w,col)=>{c.fillStyle=col;c.font='bold '+size+'px Courier New';c.textAlign='center';c.fillText(s,x,y,w);};
+      const g=c.createLinearGradient(0,0,0,144);
+      for(const [t,v] of [[0,'#131f1e'],[.3,'#2e4140'],[.32,'#1a2525'],[1,'#091417']])g.addColorStop(t,v);
+      rect(0,0,512,146,g);
+      type('AMOUNT        TAX    CHANGE',238,28,20,411,'#b6c0aa');
+      const price=i===5?'0.99':'0.00';
+      type('$',61,106,61,48,'#8ceca8');
+      c.shadowColor='#67f3aa';c.shadowBlur=11;
+      type(price,362,114,92,243,'#a4ffcb');c.shadowBlur=0;
+      for(let k=0;k<144;k+=4)rect(0,k,512,1,'#030d183f');
+      rect(0,146,330,166,'#40433f');
+      for(let k=0;k<4;k++)for(let l=0;l<11;l++){
+        const a=5+29*l,b=151+39*k;
+        rect(a,b,26,34,l<2?'#689695':l>8?'#bb6757':l>4?'#d7d0bd':'#b2a78a');
+        rect(a+1,b+2,24,2,'#fffad7a3');type(String((l+3*k)%10),a+13,b+24,18,18,'#1f2021');
+      }
+      rect(0,314,330,80,'#262b2b');type('ECR   4500',152,358,43,288,'#ece7d6');
+      type('ELECTRONIC  CASH  REGISTER',159,385,18,289,'#ebd6b8');
+      rect(0,396,330,116,'#d9d0bc');type('SERVICE  •  206 555 0118',161,427,21,306,'#362a24');
+      for(let j=0;j<57;j++)rect(10+j*5.4,436,1+(j*19)%4,42,'#23201e');
+      type('S/N  94-0'+(i+3)+'4519',164,503,22,275,'#191614');
+      rect(332,146,180,366,'#fff8dc');type(owner,422,182,22,158,'#30312e');
+      const lines=['CEDAR RIVER, WA','10/31/99   21:16','REG 0'+(i+1)+'   CL 07','---------------',i===5?'KEY CUT    0.99':'BALANCE    0.00','---------------','CASH       '+price,'CHANGE     0.00','','THANK YOU'];
+      lines.forEach((s,k)=>type(s,422,213+30*k,17,153,'#3c3b39'));
+      for(let j=0;j<1500;j++)rect(j*127.8%512,j*j*.917%512,2,1,'#683d2b30');
+    },[0,0,119,0]);
+    const cut=(a,b,w,h)=>[[a,b+h],[a+w,b+h],[a+w,b],[a,b]].map(([u,v])=>[u/512,1-v/512]);
+    const faceAt=(a,b,c,w,h,...uv)=>face(x+a,y+b,z+c,w,h,strip,'front',cut(...uv));
+    // Rubber feet, split drawer, key lock and stamped steel top.
+    for(const s of [-1,1])for(const t of [-1,1])boxAt(.186*s,.006,.158*t,.056,.012,.051,dark);
+    boxAt(0,.062,0,.455,.101,.414,ink);
+    boxAt(0,.065,-.209,.424,.069,.008,'#373638');
+    boxAt(0,.114,0,.457,.009,.413,metal);
+    boxAt(0,.061,-.218,.18,.018,.017,metal);
+    boxAt(0,.071,-.226,.173,.006,.011,chromed);
+    boxAt(.168,.065,-.217,.03,.029,.01,chromed);
+    boxAt(.168,.065,-.223,.004,.018,.004,ink);
+    boxAt(0,.141,.011,.401,.045,.345,plaster);
+    boxAt(0,.165,.011,.396,.006,.338,metal);
+    boxAt(0,.177,.011,.401,.018,.342,cloth);
+    // Overhanging paper hood with angled front and rear shoulders.
+    const profile=[[-.16,.185],[-.16,.287],[-.147,.302],[-.131,.309],[-.014,.309],[.003,.301],[.016,.282],[.029,.185]];
+    const at=(s,j)=>[x+s*.2,y+profile[j][1],z+profile[j][0]],uv=[[0,0],[1,0],[1,1],[0,1]];
+    for(let j=1;j<profile.length;j++){
+      quad([at(-1,j-1),at(1,j-1),at(1,j),at(-1,j)],uv,cloth);
+      for(const s of [-1,1])quad([at(s,0),at(s,j-1),at(s,j),at(s,0)],uv,plaster);
+    }
+    boxAt(0,.193,-.163,.383,.007,.007,plaster);
+    for(let j=0;j<14;j++)boxAt(.051+j*.009,.244,-.162,.004,.057,.005,metal);
+    for(const s of [-1,1]){
+      for(let j=0;j<7;j++)boxAt(s*.201,.204+j*.01,-.071,.003,.004,.103,metal);
+      for(const dx of [-.183,.183])boxAt(dx,.238+.038*s,-.162,.006,.006,.003,metal);
+    }
+    faceAt(-.08,.263,-.161,.135,.031,3,316,323,76);
+    faceAt(-.108,.217,-.161,.075,.027,2,397,326,113);
+    boxAt(-.116,.337,-.079,.054,.084,.049,dark);
+    boxAt(-.116,.404,-.074,.239,.095,.064,ink);
+    boxAt(-.116,.404,-.107,.222,.075,.007,metal);
+    strip.userData.shopFinish=[0,0,103,168];
+    faceAt(-.116,.404,-.112,.216,.07,1,1,510,143);
+    strip.userData.shopFinish=[0,0,69,0];
+    boxAt(.108,.312,-.08,.126,.009,.077,plaster);
+    boxAt(.108,.318,-.067,.096,.004,.017,ink);
+    const tape=cut(335,150,174,357);
+    quad([[x+.07,y+.32,z-.066],[x+.146,y+.32,z-.066],[x+.146,y+.415,z-.041],[x+.07,y+.415,z-.041]],tape,strip);
+    boxAt(0,.192,.1,.365,.012,.131,ink);
+    face(x,y+.199,z+.1,.354,.123,strip,'top',cut(0,147,330,164));
+    if(i===5)face(x+.54,y+.003,z-.04,.127,.26,strip,'top',tape);
+  }
+  window.GosterDining={build,till};
 })();

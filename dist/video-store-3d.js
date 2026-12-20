@@ -1856,14 +1856,17 @@
     let noticed = '';
     const invites = { ...window.GosterCedarRiver?.prompts, hero: 'Talk to ' + window.GosterStoreHero?.NAME, set: 'Turn up the news' };
     function notice(value) {
-      if (value === noticed && value!=='car' && value!=='record' && value!=='tower') return;
+      if (value === noticed && value!=='car' && value!=='record' && value!=='tower' && value!=='soda') return;
       noticed = value;
       if (value) {
         const world=outside?.river;
-        tooltip.textContent = value==='record' && world?.recommended ? 'Pick up '+world.recommended.title :
+        const message = value==='soda' && world?.drink ? 'Select '+world.drink+'  /  $1.00' :
+          value==='record' && world?.recommended ? 'Pick up '+world.recommended.title :
           value==='car' && world?.read ? 'Rewind the first night' :
           value==='car' && world?.ending ? 'Collect Gost’s staff pick' :
-          value==='tower' && world?.trail.active ? 'Read the next clue' : outside?.tenants?.prompts[value] || invites[value]; tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
+          value==='tower' && world?.trail.active ? 'Read the next clue' : outside?.tenants?.prompts[value] || invites[value];
+        if (message!==tooltip.textContent)tooltip.textContent=message;
+        tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
       tooltip.classList.toggle('is-person', Boolean(value));
       if (!value && !highlighted) { tooltip.hidden = true; canvas.style.cursor = ''; }
     }

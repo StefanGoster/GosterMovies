@@ -115,11 +115,20 @@
     const [front,rear,r,w]=liners[name];
     const rubber='#090a0a';
     for(const x of [front,rear]){
-      c.block(rubber,x,r+.092,0,2*r+.15,.405,w*1.42);
+      c.block(rubber,x,r+.092,0,2*r+.15,.435,w*1.43);
+      if(name==='volvo240'||name==='taxi'||name==='bmw'||name==='lexus'){
+        c.pad(rubber,x,1.68*r,0,2*r+.122,1.29*r,1.81*w);
+      }
       for(let i=0;i<12;i++){
         const a=(i+.5)*Math.PI/12, arc=r+.06;
-        c.block(rubber,x+arc*Math.cos(a),r+arc*Math.sin(a),0,.036,arc*.285,2*w,0,0,a);
+        c.block(rubber,x+arc*Math.cos(a),r+arc*Math.sin(a),0,
+          name==='volvo240'||name==='taxi'?.076:.048,arc*.323,2*w,0,0,a);
       }
+    }
+    if(name==='volvo240'){
+      // The bumper's upper edge is open below the turn signals.
+      // Back it with a recessed lower radiator support.
+      c.block('#17191a',2.01,.477,0,.36,.218,1.45);
     }
     if(name==='bmw'){
       c.block('#121315',1.925,.608,0,.064,.207,1.296);
@@ -156,6 +165,101 @@
     for(const [key,value] of Object.entries(g.attributes))shape.setAttribute(key,value);
     const [t,m,b,tl,tr,bl,br]=ids;
     shape.setIndex([...g.index.array,...(far?[t,m,b,t,b,tl]:[t,m,tl,t,tr,m,m,b,bl,m,br,b])]);
+    mesh.geometry=shape;
+  }
+
+  // The top halves of the inboard tread rings were removed from the 240.
+  // Recover each full ring from its outer shoulder. Do this after axle
+  // extraction so the moving car still steers and spins around its hubs.
+  function treadBands(T,own,model,cache){
+    model.traverse(mesh=>{
+      if(mesh.material?.name!=='parts')return;
+      const g=mesh.geometry, p=g.attributes.position, n=g.attributes.normal;
+      if(!g.index || !n || p.count!==13601)return;
+      let repair=cache.get(p);
+      if(!repair){
+        const zone=new Uint8Array(p.count), wheels=Array.from({length:4},()=>new Map());
+        for(let i=0;i<p.count;i++){
+          const x=p.getX(i), z=p.getZ(i), dx=x-(x>0?1.43372:-1.18324), dy=p.getY(i)-.31522;
+          if(Math.abs(z)<.58 || Math.abs(z)>.77 || Math.abs(Math.hypot(dx,dy)-.31522)>.0001)continue;
+          const wheel=(x>0?0:2)+(z>0?1:0);
+          zone[i]=wheel+1;
+          if(Math.abs(z)>.75 && Math.abs(n.getZ(i))>.8)
+            wheels[wheel].set((Math.round(Math.atan2(dx,dy)*16/Math.PI)+32)%32,i);
+        }
+        if(wheels.some(ring=>ring.size!==32))return;
+        const attrs={};
+        for(const [key,attr] of Object.entries(g.attributes)){
+          const data=new attr.array.constructor((p.count+256)*attr.itemSize);
+          data.set(attr.array);
+          attrs[key]=new T.BufferAttribute(data,attr.itemSize,attr.normalized);
+        }
+        const patches=wheels.map((ring,wheel)=>{
+          const faces=[], start=p.count+64*wheel, right=wheel%2;
+          for(let j=0;j<32;j++){
+            const i=ring.get(j), a=start+2*j, b=start+2*((j+1)%32);
+            for(const k of [a,a+1]){
+              for(const [key,attr] of Object.entries(attrs))attr.copyAt(k,g.attributes[key],i);
+              attrs.normal.setXYZ(k,Math.sin(j*Math.PI/16),Math.cos(j*Math.PI/16),0);
+            }
+            attrs.position.setZ(a+1,right ? .5949 : -.6015);
+            if(right)faces.push(a,b,a+1,b,b+1,a+1);
+            else faces.push(a,a+1,b,b,a+1,b+1);
+          }
+          return faces;
+        });
+        repair={zone,attrs,patches};
+        cache.set(p,repair);
+      }
+      const {zone,attrs,patches}=repair, ids=g.index.array, indices=[], found=new Set();
+      for(let i=0;i<ids.length;i+=3){
+        const a=ids[i], b=ids[i+1], c=ids[i+2];
+        if(zone[a] && zone[a]===zone[b] && zone[b]===zone[c])found.add(zone[a]-1);
+        else indices.push(a,b,c);
+      }
+      if(!found.size)return;
+      for(const wheel of found)indices.push(...patches[wheel]);
+      const shape=own(new T.BufferGeometry());
+      for(const [key,attr] of Object.entries(attrs))shape.setAttribute(key,attr);
+      shape.setIndex(indices);
+      mesh.geometry=shape;
+    });
+  }
+
+  // On the detailed 240 the flared lip and surrounding body are two
+  // open shells. Bridge the gap with the original paint vertices, keeping
+  // the UVs, surface normals and the slight asymmetry of the two stampings.
+  function wingSeams(T,own,mesh){
+    const g=mesh.geometry, p=g.attributes.position;
+    if(!g.index || p.count!==2847 || Math.abs(p.getX(802)-1.2622)>.0001 ||
+       Math.abs(p.getZ(1394)-.7964)>.0001)return;
+    const shape=own(new T.BufferGeometry()), index=Array.from(g.index.array);
+    for(const [key,attr] of Object.entries(g.attributes))shape.setAttribute(key,attr);
+    function seam(body,lip,side){
+      const join=(a,b,c)=>{
+        const nz=(p.getX(b)-p.getX(a))*(p.getY(c)-p.getY(a))-
+          (p.getY(b)-p.getY(a))*(p.getX(c)-p.getX(a));
+        if(nz*side>0)index.push(a,b,c);
+        else index.push(a,c,b);
+      };
+      for(let i=1;i<body.length;i++){
+        if(body[i-1]!==body[i])join(body[i-1],body[i],lip[i-1]);
+        if(lip[i-1]!==lip[i])join(body[i],lip[i],lip[i-1]);
+      }
+    }
+    seam([521,728,840,1789,806,804,802,802,893,893,817,817,1805,1802,902,901,904,1794],
+         [46,116,116,23,25,28,159,160,161,2,158,97,51,42,35,38,38,38],-1);
+    seam([589,1317,1430,1820,1391,1393,1394,1394,1479,1479,1406,1406,1840,1839,1488,1489,1494,1831],
+         [217,281,281,196,193,250,331,332,333,170,327,264,259,211,208,206,206,206],1);
+    // Rear quarter panels use a shallower crease above the wheel.
+    seam([910,565,570,907,571,905],[1869,1869,1871,1849,1942,1942],-1);
+    seam([1500,633,638,1496,640,1495],[1996,1996,1994,1976,2067,2067],1);
+    // Close the small opening above the bumper returns.
+    seam([824,825,825],[827,827,903],-1);
+    seam([1414,1415,1415],[1417,1417,1493],1);
+    // Small overlap at the crown where the crease doubles back.
+    index.push(802,160,28,1394,250,332);
+    shape.setIndex(index);
     mesh.geometry=shape;
   }
 
@@ -431,69 +535,184 @@
       g.setIndex(ids);model.add(new T.Mesh(g,material));
     }
 
-    // The front pair is already steered in the supplied mesh. Project
-    // sidewall lettering and tread in each tyre's own axle space.
-    function tyres(material){
-      const size=light?512:1024;
-      const stamp=texture(size,size,c=>{
-        c.translate(size/2,size/2);c.scale(size/1024,size/1024);
-        c.fillStyle='#787878';c.fillRect(-512,-512,1024,1024);
-        for(const radius of [393,398,409,451,456,463]){
-          for(const h of [-1,1]){
-            c.beginPath();c.arc(0,h,radius,0,Math.PI*2);
-            c.strokeStyle=h===1?'#999':'#404040';c.lineWidth=1.7;c.stroke();
+    // The original meshes range from shared material atlases (BMW and
+    // Volvo) to tyres with their own surface. Coordinates are measured at
+    // axle level, not in world space, so the markings roll with the wheel.
+    // [surface, front X, rear X, front track/2, rear track/2, centre Y,
+    //  outer radius, bead seat, half width, texture strip, front steer]
+    const fitment={
+      porsche:['rubber',1.19677,-1.24468,.74434,.75095,.329,.329,.261,.136,0,-.337],
+      volvo240:['parts',1.43372,-1.18324,.67888,.67888,.31522,.31522,.206,.095,1,0],
+      bmw:['parts',1.411,-1.173,.722,.722,.306,.308,.222,.106,2,0],
+      taxi:['wheels_and_parts.001',1.595,-1.354,.827,.827,.345,.345,.204,.128,3,0],
+      civic:['Tire_MAT.001',1.225,-1.409,.719,.753,.296,.303,.214,.13,4,0],
+      lexus:['Material.018',1.421,-1.257,.75,.75,.315,.322,.268,.153,5,0]
+    };
+    // One shared mould atlas. Each strip wraps around one size. The last
+    // strip contains the original-style pressed centre cap markings.
+    let mould;
+    function sidewalls(){
+      if(mould)return mould;
+      mould=texture(2048,1024,c=>{
+        c.fillStyle='#808080';c.fillRect(0,0,2048,1024);
+        const rows=[
+          ['SPORT   RADIAL','ZR 20    XL'],
+          ['ALL SEASON','185 / 70 R 14  •  88 T'],
+          ['TOURING','205 / 55 R 16  •  91 V'],
+          ['CITY  TOURING','225 / 70 R 15  •  M+S'],
+          ['ROAD  SPORT','205 / 45 R 17  •  88 W'],
+          ['SPORT  SERIES','ZR 20    XL']
+        ];
+        c.textAlign='center';c.textBaseline='middle';
+        for(let i=0;i<rows.length;i++){
+          c.save();c.translate(0,128*i+64);
+          function label(str,x,y,font,width){
+            c.font=font;
+            c.fillStyle='#272727';c.fillText(str,x+1,y+2,width);
+            c.fillStyle='#dadada';c.fillText(str,x-1,y-2,width);
+            c.fillStyle='#9d9d9d';c.fillText(str,x,y,width);
           }
+          for(const edge of [-43,-35,31,42]) {
+            c.fillStyle='#585858';c.fillRect(0,edge+2,2048,2);
+            c.fillStyle='#999999';c.fillRect(0,edge,2048,2);
+          }
+          for(let j=0;j<256;j++){
+            c.fillStyle=j%4?'#8f8f8f':'#5b5b5b';
+            c.fillRect(j*8,-49,3,j%4?5:11);
+          }
+          label(rows[i][0],968,-1,'900 39px Arial',360);
+          label(rows[i][1],1399,0,'900 24px Arial',310);
+          label('TUBELESS   •   STEEL BELTED',375,0,'bold 21px Arial',357);
+          label('OUTSIDE',1815,0,'900 29px Arial',177);
+          label('DOT  RD  H6P',678,1,'bold 17px Arial',128);
+          c.fillStyle='#979797';
+          for(let j=0;j<12;j++) c.fillRect(1560+j*10,-17,3,33);
+          c.restore();
         }
-        function type(text,angle,font,gap){
-          c.save();c.rotate(angle-(text.length-1)*gap*.5);
-          c.font='900 '+font+'px Arial';c.textAlign='center';c.textBaseline='middle';
-          for(const ch of text){
-            c.fillStyle='#3a3a3a';c.fillText(ch,1,-427);
-            c.fillStyle='#bababa';c.fillText(ch,-1,-431);
-            c.fillStyle='#868686';c.fillText(ch,0,-429);
-            c.rotate(gap);
+        for(let k=0;k<2;k++){
+          c.save();c.translate(128+k*256,896);
+          c.fillStyle='#21232b';c.beginPath();c.arc(0,0,125,0,Math.PI*2);c.fill();
+          c.strokeStyle='#b2b5b3';c.lineWidth=5;c.stroke();
+          if(k){
+            for(let i=0;i<4;i++){
+              c.fillStyle=i%2?'#45769e':'#d7dad8';
+              c.beginPath();c.moveTo(0,0);c.arc(0,0,84,i*Math.PI/2,(i+1)*Math.PI/2);c.closePath();c.fill();
+            }
+            c.fillStyle='#eceded';c.font='bold 28px Arial';
+            for(const ch of ['B','M','W']){
+              c.save();c.rotate((ch==='B'?-1:ch==='W'?1:0)*.59);c.fillText(ch,0,-103);c.restore();
+            }
+          }else{
+            c.lineWidth=10;c.beginPath();c.arc(0,0,83,0,Math.PI*2);c.stroke();
+            c.fillStyle='#203450';c.fillRect(-106,-24,212,48);
+            c.fillStyle='#ecece9';c.font='900 36px Georgia';c.fillText('VOLVO',0,0,185);
           }
           c.restore();
         }
-        type('SPORT  RADIAL',-.38,32,.059);
-        type('ZR 20   XL',.85,21,.041);
-        type('TUBELESS    •    STEEL BELTED',2.92,18,.037);
-        type('OUTSIDE',4.65,23,.044);
-        for(let i=0;i<288;i++){
-          c.fillStyle=i%4?'#898989':'#606060';
-          c.fillRect(0,466,2,i%4?5:9);
-          c.rotate(Math.PI/144);
-        }
       });
-      const compile=material.onBeforeCompile;
-      material.customProgramCacheKey=()=>'motors-radial-v1';
+      return mould;
+    }
+
+    // The two distance levels of a parked car share its paint and rubber.
+    // Install the tire shader once on the shared material.
+    const dressedTyres=new WeakSet(), treadCache=new WeakMap();
+    function tyres(material,profile){
+      if(dressedTyres.has(material))return;
+      dressedTyres.add(material);
+      const [,front,rear,fw,rw,cy,r,bead,half,row,angle]=profile;
+      const compile=material.onBeforeCompile,stamp=sidewalls();
+      material.customProgramCacheKey=()=>'motors-radial-v2';
       material.onBeforeCompile=(shader,renderer)=>{
         compile.call(material,shader,renderer);
-        shader.uniforms.rubberStamp={value:stamp};
+        Object.assign(shader.uniforms,{
+          rubberStamp:{value:stamp},
+          axles:{value:new T.Vector4(front,rear,fw,rw)},
+          section:{value:new T.Vector4(cy,r,bead,half)},
+          tread:{value:new T.Vector4(row,Math.cos(angle),Math.sin(angle),row===0?72:56)}
+        });
         shader.fragmentShader=shader.fragmentShader
-          .replace('uniform vec4 gmPaint;', 'uniform vec4 gmPaint;\nuniform sampler2D rubberStamp;')
+          .replace('uniform vec4 gmPaint;',`uniform vec4 gmPaint;
+            uniform sampler2D rubberStamp;
+            uniform vec4 axles, section, tread;`)
           .replace('#include <normal_fragment_begin>',`
-            float side=sign(vGm.z);
+            float side=sign(vGm.z), row=tread.x;
             bool front=vGm.x>0.;
-            vec2 axle=vGm.xz-(front?(side>0.?vec2(1.15996,.74822):vec2(1.23358,-.74047)):vec2(-1.24468,side*.75095));
-            if(front)axle=mat2(.94375,-.33066,.33066,.94375)*axle;
-            vec2 q=vec2(axle.x*side,vGm.y-.329);
-            float r=length(q);
-            float stamp=texture2D(rubberStamp,vec2(.5)+q/.68).r;
-            float shoulder=smoothstep(.297,.324,r);
-            float track=abs(axle.y);
-            float spin=atan(q.y,q.x)*10.185916;
-            float edge=abs(fract(spin+track*11.5)-.5);
-            float aa=min(.19,fwidth(q.x+q.y)*11.+.022);
-            float cut=(1.-smoothstep(.075-aa,.075+aa,edge))*smoothstep(.015,.11,track);
-            float channel=min(abs(track-.022),abs(track-.073));
-            cut=max(cut,1.-smoothstep(.003,.007,channel));
-            cut*=shoulder*(1.-smoothstep(.08,.19,aa));
-            float sidewall=clamp(stamp*4.2,.24,2.6);
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.026,.027,.029),.67)
-              *mix(sidewall,1.,shoulder)*(1.-cut*.83);
-            roughnessFactor=.64+cut*.28-.16*gmRain;
-            #include <normal_fragment_begin>`);
+            vec2 axle=vGm.xz-(front?vec2(axles.x,side*axles.z):vec2(axles.y,side*axles.w));
+            if(row==0. && front) axle-=vec2(-.03681*side,.00387);
+            if(row==1.) axle.y+=.0021;
+            if(row==2.) axle.y+=.003;
+            if(row==4.) axle.y+=front?.008:.011;
+            if(front)axle=mat2(tread.y,tread.z,-tread.z,tread.y)*axle;
+            vec2 q=vec2(axle.x*side,vGm.y-section.x);
+            float r=length(q), track=abs(axle.y)/section.w;
+            float wall=(r-section.z)/(section.y-section.z);
+            float heightRubber=0.;
+            vec3 treadSlope=vec3(0.);
+            float mm=max(length(dFdx(q)),length(dFdy(q)));
+            float fine=1.-smoothstep(.0025,.009,mm);
+            bool inWheel=track<1.085 && r<section.y+.016;
+            if(inWheel && wall>-.015){
+              float phase=atan(q.x,q.y)*.15915494+.5;
+              float lod=clamp(log2(max(1.,mm*1240.)),0.,4.);
+              float sidewall=textureLod(rubberStamp,vec2(phase,1.-(row+clamp(.86-wall*.87,.06,.94))*.125),lod).r;
+              float shoulder=smoothstep(.64,.925,wall);
+              float bite=smoothstep(.01,.72,track);
+              float pitch=phase*tread.w;
+              float line=fract(pitch+track*track*1.23+.24*track)-.5;
+              float edge=abs(line);
+              float aa=min(.168,mm*21.+.017);
+              float cut=(1.-smoothstep(.086-aa,.086+aa,edge))*bite;
+              float channel=min(abs(track-.193),abs(track-.611));
+              cut=max(cut,1.-smoothstep(.021,.059,channel));
+              float siping=abs(fract(pitch*2.+.5+track*3.37)-.5);
+              cut=max(cut,(1.-smoothstep(.013,.073,siping))*bite*.38);
+              cut*=shoulder*fine;
+              float grain=fract(52.982*fract(dot(floor(vec2(phase*2600.,wall*128.+track*185.)),vec2(.06711,.00584))));
+              float relief=mix((sidewall-.216)*2.6,0.,shoulder)*fine;
+              // Derive the faces of the tread channels in axle space.
+              // Differentiating a hard mask in screen space produces
+              // flickering 2x2 highlights on the outer shoulder.
+              float bevel=sign(line)*(1.-smoothstep(.018,.125,abs(edge-.089)))*bite;
+              float groove=track-(track<.402?.193:.611);
+              float lip=sign(groove)*(1.-smoothstep(.012,.062,abs(abs(groove)-.046)));
+              vec2 tangent=vec2(q.y*side,-q.x)/max(.05,r);
+              vec3 slopeLocal=vec3(tangent*bevel*.21,sign(axle.y)*(lip*.29+bevel*.15));
+              if(front)slopeLocal.xz=mat2(tread.y,-tread.z,tread.z,tread.y)*slopeLocal.xz;
+              treadSlope=normalMatrix*slopeLocal*shoulder*fine;
+              heightRubber=relief*.0005;
+              float residue=1.+.085*(grain-.5)*fine+.096*sin(phase*37.699);
+              vec3 carbon=mix(vec3(.036,.037,.038),vec3(.029,.029,.028),shoulder);
+              diffuseColor.rgb=carbon*residue*clamp(1.+relief,.46,1.65)*(1.-cut*.77);
+              metalnessFactor=0.;
+              roughnessFactor=.709+cut*.15-.138*gmRain+.035*(grain-.5)*fine;
+            }else if(inWheel && (row==1. || row==2.) && track>.29){
+              float cap=row==1.?.053:.038;
+              if(r<cap){
+                vec2 at=vec2((row-.5)*.125,.125)+q/cap*vec2(.0625,.125);
+                diffuseColor.rgb=textureLod(rubberStamp,at,clamp(log2(max(1.,mm*128./cap)),0.,5.)).rgb;
+                metalnessFactor=.23;roughnessFactor=.295;
+              }else{
+                float ring=(.5+.5*sin(r*670.))*fine;
+                float wear=1.-smoothstep(.0,.009,abs(r-section.z+.006));
+                diffuseColor.rgb*=vec3(.87,.89,.91)*(.91+.085*ring-.23*wear);
+                metalnessFactor=row==1.?.28:.51;
+                roughnessFactor=(row==1.?.458:.37)+.044*ring+.15*wear;
+              }
+            }
+            #include <normal_fragment_begin>`)
+          .replace('#include <normal_fragment_maps>',`vec3 castNormal=normal;
+            #include <normal_fragment_maps>
+            if(inWheel && wall>-.015){
+              // Do not layer the old embossed tyre branding over the new mould.
+              normal=normalize(mix(normal,castNormal,.95)-treadSlope);
+            }
+            // A screen-space surface gradient turns the grooves into
+            // actual shading relief under the changing plaza lights.
+            vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+            vec3 cx=cross(dy,normal),cy=cross(normal,dx);
+            float det=dot(dx,cx);
+            vec3 slope=(cx*dFdx(heightRubber)+cy*dFdy(heightRubber))*sign(det);
+            normal=normalize(normal-slope/max(max(abs(det),length(slope)*4.4),1.e-10));`);
       };
     }
 
@@ -585,6 +804,35 @@
       };
     }
 
+    function indicators(material){
+      const compile=material.onBeforeCompile;
+      material.customProgramCacheKey=()=>'motors-indicators-v1';
+      material.onBeforeCompile=(shader,r)=>{
+        compile.call(material,shader,r);
+        shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          // Recess the old solid headlamp backing behind the moulded lens.
+          if(position.x>2.05 && position.y>.61 && position.y<.81 && abs(position.z)>.38){
+            float tab=smoothstep(2.25,2.39,position.x);
+            transformed.x-=.029*tab;
+            transformed.z-=sign(position.z)*.016*tab;
+          }`);
+        shader.fragmentShader=shader.fragmentShader
+          .replace('#include <normal_fragment_begin>',`
+            if(vGm.x>2.05 && vGm.y>.61 && vGm.y<.81 && abs(vGm.z)>.38){
+              vec2 ribs=vec2(vGm.x*551.,vGm.y*673.);
+              vec2 cut=sin(ribs)*(1.-smoothstep(vec2(.55),vec2(2.8),fwidth(ribs)));
+              float face=.75+.13*cut.x+.09*cut.y;
+              float surround=smoothstep(.0,.008,min(vGm.y-.629,.794-vGm.y))*smoothstep(.72,.79,abs(vGm.z));
+              diffuseColor.rgb=mix(vec3(.019),vec3(.54,.121,.018)*face,surround);
+              totalEmissiveRadiance=diffuseColor.rgb*vec3(.68,.53,.33);
+              roughnessFactor=.14;
+              metalnessFactor=.14;
+            }
+            #include <normal_fragment_begin>`);
+      };
+    }
+
     function trim(model,name,travelling) {
       const info=cabins[name];
       if(!info)return;
@@ -599,6 +847,7 @@
         taxi:['main_frame.001',.54,.615,.916,1.082]
       })[name];
 
+      if(name==='volvo240')treadBands(T,own,model,treadCache);
       let glazed=false,door;
       if(travelling){
         const hinge=new T.Group();
@@ -610,11 +859,20 @@
       }
       for(const mesh of model.children.slice()){
         if(!mesh.isMesh)continue;
+        if(name==='taxi' && mesh.material.name==='parts')indicators(mesh.material);
         if(name==='taxi' && mesh.material.name==='main_frame.001' && mesh.material.map) cabDoors(mesh.material);
         if(mesh.material.name===mirror?.[0])mesh.material.userData.sideMirror=mirror.slice(1);
+        if(mesh.material.name===fitment[name]?.[0])tyres(mesh.material,fitment[name]);
+        // Both faces of the original wheel use the same disc UVs. Reverse
+        // only the outer right pair so the pressed lettering reads upright.
+        if(name==='lexus' && mesh.material.name==='Material.015' && mesh.geometry.attributes.uv){
+          mesh.geometry=own(mesh.geometry.clone());
+          const {position,uv}=mesh.geometry.attributes;
+          for(let i=0;i<uv.count;i++)if(position.getZ(i)>0)uv.setX(i,1-uv.getX(i));
+        }
         if(name==='porsche'){
           if(mesh.material.name==='window'){mesh.material=windowLook; glazed=true;}
-          if(mesh.material.name==='rubber')tyres(mesh.material);
+
           if(mesh.material.name==='glass'){
             mesh.material.transparent=true;
             mesh.material.opacity=.24;
@@ -630,6 +888,7 @@
         }
         const paint = mesh.material.name==='paint';
         if(name==='civic' && paint) nose(T,own,mesh);
+        if(name==='volvo240' && paint) wingSeams(T,own,mesh);
         if(mesh.material.name!=='parts' && !(paint && travelling))continue;
         const g=mesh.geometry, {uv,position:pos}=g.attributes;
         if(!g.index||!pos||!uv)continue;

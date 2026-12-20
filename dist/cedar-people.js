@@ -66,6 +66,23 @@
       c.fillStyle='rgba(100,36,18,'+(.05+.42*random())+')';
       c.beginPath(); c.arc(x,y,.9+random()*4,0,Math.PI*2); c.fill();
     }
+    // The headphone wearer's empty cap-label cell holds four rows of
+    // directional eyebrow hairs, from the bridge towards the temple.
+    c.clearRect(512,128,256,128);
+    for(let row=0;row<4;row++) {
+      const arch=[.43,1.24,.71,.93][row],weight=[1,.64,.92,.8][row];
+      for(let i=0;i<340;i++) {
+        const u=random(),x=525+u*205,h=weight*(.87-.67*u);
+        const y=128+32*row+20+3*u-8*Math.sin(2.9*u)*arch+(random()-.5)*15*h;
+        const dy=-10*h-4+18*u*u;
+        const dx=4+u*16+random()*7;
+        c.lineWidth=.44+random()*.99;
+        c.strokeStyle=random()>.78?'#68402a87':row===1?'#3e211a7a':'#160d0de0';
+        c.beginPath();c.moveTo(x,y);
+        c.quadraticCurveTo(x+dx*.4,y+dy*.85-1,x+dx,y+dy);
+        c.stroke();
+      }
+    }
     const tex=own(new T.CanvasTexture(paper));
     tex.flipY=false;tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
     return tex;
@@ -146,10 +163,11 @@
             z+=.006*Math.max(0,Math.min(1,(y-1.72)/.06));
           }
           if(id===2) {
-            const fringe=Math.min(1,Math.max(0,(z-.008)/.067));
-            const part=Math.exp(-Math.pow((x+.024)/.024,2));
-            y=1.718+(y-1.718)*.77+fringe*(.013+.009*part+.002*Math.sin(304*x))*Math.min(1,Math.max(0,(1.77-y)/.037));
-            z*=z<.0?.985:.928;x*=.971;
+            // The original head mesh ends under the hat. Keep the crown to
+            // close that opening and roll the knit brim inside the scalp.
+            const root=Math.min(1,Math.max(0,(y-1.747)/.052));
+            y=1.718+(y-1.718)*.747;
+            z*=.74+.16*root;x*=.72+.19*root;
           }
         }
         if(layer===8&&id===0) { x*=1.01; z*=1.01; }
@@ -166,7 +184,12 @@
           const waist=Math.max(0,1-Math.abs(y-1.163)*6.3);
           const tension=Math.max(0,1-Math.abs(a-.18)*12);
           const drape=1.7*Math.sin(11*x+id)+1.42*Math.sin(23*x+id+6*y);
-          const ripple=waist*Math.sin(67*y+9*x+drape)+tension*Math.sin(81*y+37*a+id);
+          const cut=Math.exp(-Math.pow((y-1.31)*8.6,2))*Math.min(1,a*24);
+          const wrinkle=Math.sin(y*77+a*55+drape*.91+Math.sin(x*29+y*14)*2.3);
+          const strain=Math.min(1,Math.abs(z)*15)*Math.max(0,1-Math.abs(a-.139)*8);
+          z+=Math.sign(z)*.0046*wrinkle*strain*cut;
+          if(a<.032&&z>.05&&id!==2)z-=.0024*Math.exp(-Math.pow(x/.009,2));
+          const ripple=waist*Math.sin(67*y+9*x+drape)+tension*Math.sin(81*y+37*a+id)+.58*waist*Math.sin(94*y-17*a+1.03*drape);
           z+=Math.min(1,a*16)*Math.sign(z)*.0047*fold*ripple;
           if(a>.238)x+=Math.sign(x)*fold*.0041*Math.sin(62*y-23*z+id);
         }
@@ -288,9 +311,10 @@
             // Soften the painted-in orbital shadow; leave the occlusion
             // under the actual lid, nose and eyebrows intact.
             vec3 skinBase=diffuse*vec3(.408,.186,.115);
-            float bag=(1.-smoothstep(.27,1.18,tear))*front;
+            float bag=(1.-smoothstep(.38,1.29,tear))*front;
             diffuseColor.rgb=mix(diffuseColor.rgb,skinBase,.58*bag*(walker==.0?.62:1.));
-            diffuseColor.rgb*=1.+(walker==1.?.71:walker==2.?.89:.47)*bag;
+            diffuseColor.rgb*=1.+(walker==1.?.57:walker==2.?.68:.51)*bag;
+            diffuseColor.rgb+=bag*vec3(.024,.017,.016);
             if(walker==3.)diffuseColor.rgb*=vec3(.84,1.13,1.31);
             if(walker==1.||walker==2.) {
               float mouth=length(vec2(p.x*31.,(p.y-1.627)*75.));
@@ -299,6 +323,24 @@
               diffuseColor.rgb=mix(diffuseColor.rgb,skinBase*.85,smoothJaw*cover);
             }
             diffuseColor.rgb*=1.-.14*front*smoothstep(1.709,1.731,p.y);
+            if(walker==2.||walker==1.||walker==.0) {
+              float lateral=1.-smoothstep(.036,.09,p.z);
+              float back=1.-smoothstep(-.043,.004,p.z);
+              float strand=cos(1050.*(p.x+.12*p.y+.48*p.z))*.001;
+              float hairline=1.746-.042*lateral-.057*back+strand+.002*cos(p.x*166.);
+              float root=smoothstep(hairline-.012,hairline+.002,p.y);
+              if (walker!=2.)root*=lateral;
+              float ear=length(vec2((p.z+.009)*32.,(p.y-1.677)*28.));
+              root*=smoothstep(.72,1.03,ear);
+              vec3 base=walker==1.?vec3(.073,.034,.014):vec3(.025,.014,.010);
+              diffuseColor.rgb=mix(diffuseColor.rgb,base*(1.+strand*132.),root);
+            }
+            vec2 arc=vec2((abs(p.x)-.007)/.058,(1.720-p.y+sign(p.x)*.0007)/.013);
+            if(min(arc.x,arc.y)>.0&&max(arc.x,arc.y)<1.&&p.z>.048) {
+              vec4 brow=texture2D(portraitSheet,vec2(.5+.25*arc.x,.125+.03125*(walker+arc.y)));
+              float border=smoothstep(.01,.13,min(arc.y,1.-arc.y))*smoothstep(.06,.24,arc.x);
+              diffuseColor.rgb=mix(diffuseColor.rgb,brow.rgb,.65*brow.a*border);
+            }
             float age=smoothstep(1.717,1.73,p.y)*(1.-smoothstep(1.742,1.754,p.y));
             if(walker==.0) {
 
@@ -316,17 +358,20 @@
               diffuseColor.rgb=mix(diffuseColor.rgb,grain.rgb,grain.a*whiskers*(1.-smoothstep(.024,.031,abs(p.x))));
             }
           }`)
-          .replace('vEyeAt.y - 1.42', 'vEyeAt.y + .88')
+          .replace('vEyeAt.y - 1.42', 'vEyeAt.y + .36')
+          .replace('vEyeAt.x - eyeGaze.x * 4.4','vEyeAt.x - eyeGaze.x * 5.8 + sign(facePoint.x)*.18')
+          .replace('eyeGaze.y * 2.4','eyeGaze.y * 4.7')
+          .replace('float under = vEyeLids.x -','float under = vEyeLids.x - (walker==1.?.61:.18)*(1.-eyeBlink) -')
           .replace('diffuseColor.rgb = mix(diffuseColor.rgb, mix(lid, ball, seen), here);',`
           // Match the moving lid to the surrounding skin across a full blink.
           float aperture=1.-smoothstep(.0,1.,eyeBlink);
-          float lashes=1.-smoothstep(.14,.91,abs(under+.17));
-          float rim=1.-smoothstep(.06,.79,abs(over+.12));
+          float lashes=1.-smoothstep(.11,walker==1.?1.16:.91,abs(under+.17));
+          float rim=1.-smoothstep(.06,.71,abs(over+.14));
           float socket=1.-smoothstep(.0,2.4,abs(under+1.1));
           lid=mix(lid,vec3(.314,.132,.085),.63)*(walker==3.?vec3(.63,.43,.34):walker==1.?vec3(1.14,1.06,1.03):vec3(1.));
           lid*=1.-.17*socket;
           lid=mix(lid,vec3(.018,.007,.004),.88*lashes);
-          lid+=vec3(.083,.037,.031)*rim*aperture;
+          lid+=vec3(.059,.027,.024)*rim*aperture*(1.-smoothstep(7.,14.,abs(vEyeAt.x)));
           float iris=smoothstep(.101,.118,length(spot-.5));
           float falloff=1.-smoothstep(6.,15.,abs(vEyeAt.x));
           float lightLeak=smoothstep(.1,4.,under)*smoothstep(-.7,1.8,over);
@@ -341,7 +386,11 @@
           vec3 dye=walker==1.?vec3(.83,1.14,1.22):walker==2.?vec3(.81,1.14,1.46):walker==3.?vec3(.51,.34,.24):vec3(.91,.63,.49);
           diffuseColor.rgb*=mix(vec3(1.),dye,eyeWet*(1.-iris));
           float skyStrip=(1.-smoothstep(.0,.033,abs(spot.y-.54)))*(1.-smoothstep(.043,.11,abs(spot.x-.50)));
-          diffuseColor.rgb+=eyeWet*vec3(.71,.83,.92)*((1.-smoothstep(.0,.022,length(glint)))+.043*skyStrip);`);
+          diffuseColor.rgb+=eyeWet*vec3(.71,.83,.92)*((1.-smoothstep(.0,.02,length(glint)))+.053*skyStrip);
+          diffuseColor.rgb+=eyeWet*vec3(.034,.031,.028)*(1.-smoothstep(.1,.66,over));
+          `)
+          .replace('mix(normal, nonPerturbedNormal, eyeWet)', `mix(normal, nonPerturbedNormal,
+          max(eyeWet,(1.-smoothstep(.35,1.1,length(vec2((abs(facePoint.x)-.033)*38.,(facePoint.y-1.681)*72.))))*.69))`);
       };
       skin.customProgramCacheKey=()=>'Cedar street portraits';
       return skin;
@@ -360,6 +409,7 @@
           .replace('#include <common>',`#include <common>
           varying vec4 outfit; uniform vec3 coatDye,jeansDye,capDye,handDye;
           uniform sampler2D printSheet,fibres; uniform float walker;
+          float ridge=0.,teeth=0.;
           float stitch(float p,float d) {
             float w=max(.0003,fwidth(p));
             return 1.-smoothstep(d-w,d+w,abs(p));
@@ -378,12 +428,20 @@
             vec3 cloth=diffuseColor.rgb;
             float nap=texture2D(fibres,vMapUv*vec2(35.,25.)+vMapUv.yx*vec2(9.,-14.)).r;
             if (part==1.) {
-              float rib=cos(atan(p.x,p.z)*168.);
+              float knitAngle=atan(p.x,p.z)*168.;
+              float rib=cos(knitAngle)*(1.-smoothstep(1.34,3.26,fwidth(knitAngle)));
               float knit=.70+.38*clamp(dot(cloth,vec3(90.)),0.,1.)+.066*rib;
               vec3 dye=capDye;
+              if(walker==.0) {
+                float arc=atan(p.x,p.z);
+                float join=sin(arc*3.)*.029;
+                float side=stitch(abs(join)-.0025,.00052);
+                knit*=1.-.25*stitch(join,.0018)+side*.29*(.7+.3*cos(p.y*1760.));
+                ridge=.0009*stitch(join,.003)+.00014*side;
+              }else ridge=.00029*rib;
               if(walker==2.) {
                 float a=atan(p.x,p.z)+1.34*(p.y-1.74);
-                knit=.88+.32*cos(53.*a)+.14*cos(217.*a);
+                knit=.88+.32*cos(53.*a)+.14*cos(217.*a)*(1.-smoothstep(.006,.015,fwidth(a)));
               }
               if(walker!=2.&&p.z>.04) {
                 vec2 q=vec2(.5+p.x/.078,((walker==.0?1.791:1.775)-p.y)/.039);
@@ -419,11 +477,19 @@
               weave*=.8+.254*nap+filterKnit*.105*cos(threadUv.x)*sin(threadUv.y);
               weave*=.92+.08*cos(18.*p.y+7.*ax)+.035*cos(57.*p.y+20.*p.z);
               vec3 dye=coatDye;
+              ridge=.00044*(nap-.75)+.00009*filterKnit*cos(threadUv.x)*sin(threadUv.y);
               bool chest=part==7.||part==11.;
               bool sleeve=vMapUv.x>.65&&ax>.20;
               float along=dot(vec2(ax-.183,1.445-p.y),vec2(.49,.87));
               float level=sleeve?1.445-along:p.y;
               if(part==9.) dye*=.59;
+              if(sleeve){
+                float seam=level-1.37+.015*p.z;
+                float groove=stitch(seam,.0013);
+                float top=stitch(abs(seam)-.0032,.00058);
+                ridge+=.00051*top-.0012*groove;
+                weave*=1.-groove*.43+.24*top*(.64+.36*sin(1570.*p.z));
+              }
               if(walker==.0) {
                 // Shoulder yoke with worn reflective piping and antique brass zip.
                 if(chest && level>1.31)dye*=vec3(.21,.28,.36);
@@ -457,16 +523,27 @@
                   float ink=.84+.12*nap;
                   if(walker==2.)ink*=smoothstep(.47,.68,nap);
                   dye=mix(dye,print.rgb,ink*print.a);
+                  if(walker!=2.) {
+                    float d=min(.1*min(q.x,1.-q.x),.05*min(q.y,1.-q.y));
+                    float rim=stitch(d-.0047,.00072);
+                    ridge+=.00115*print.a+.00035*rim;
+                    dye*=1.+rim*(.36+.3*sin((q.x+q.y)*229.));
+                  }else ridge+=.00019*print.a;
                 }
                 if(walker!=2.&&p.y<1.456) {
-                  float zip=stitch(p.x,.009);
+                  float zip=stitch(p.x,.0073);
                   // Double topstitch follows the placket down to the hem.
-                  float dash=.47+.39*sin(1320.*p.y);
-                  dye*=1.+.40*dash*stitch(abs(ax-.016)-.0014,.00056);
+                  float dash=.51+.42*sin(1460.*p.y);
+                  float stitches=stitch(abs(ax-.0118)-.0014,.0005);
+                  dye*=1.+.46*dash*stitches;
                   dye=mix(dye,vec3(.008,.009,.007),zip);
-                  dye=mix(dye,vec3(.24,.18,.115),stitch(p.x,.003)*(.72+.26*cos(1630.*p.y)));
-                  dye*=1.-.34*stitch(ax-.012,.00085);
-                  dye=mix(dye,vec3(.18,.14,.09),stitch(p.x,.008)*stitch(p.y-1.412,.004));
+                  float interlock=cos(2770.*p.y+1.18*sign(p.x));
+                  float fine=1.-smoothstep(.001,.0026,fwidth(p.y));
+                  teeth=stitch(p.x,.0027)*(.71+.26*interlock*fine);
+                  dye=mix(dye,vec3(.21,.156,.102),teeth);
+                  dye*=1.-.42*stitch(ax-.0082,.00073);
+                  ridge+=.00121*teeth-.00085*zip+.00055*stitches*dash;
+                  dye=mix(dye,vec3(.11,.074,.052),stitch(p.x,.006)*stitch(p.y-1.412,.0035));
                   if(walker==.0) {
                     // Weathering at the hem, shoulder seam and slant pockets.
                     float patchAge=clamp(.28+.72*(.55+.45*sin(137.*p.x+27.*p.y))*cos(p.z*94.),.0,1.);
@@ -486,16 +563,28 @@
                 if(!sleeve&&p.z>.02) {
                   float binding=p.y-1.39-ax*.53;
                   weave*=1.-.3*smoothstep(-.035,.036,binding)*smoothstep(.02,.08,p.z)*(1.-smoothstep(.10,.176,ax));
-                  float seam=p.y-1.301-ax*.17;
+                  float seam=p.y-(walker==3.?1.31:1.301);
                   if(walker==3.||walker==.0) {
-                    float joins=stitch(seam,.002);
-                    weave*=1.-.37*joins+.28*stitch(seam-.003,.001);
+                    float joins=stitch(seam,.00095);
+                    float top=stitch(seam-.0027,.00072);
+                    ridge+=.00066*top-.00087*joins;
+                    weave*=1.-.32*joins+.27*top*(.63+.37*sin(1430.*ax));
                   }
                 }
               }
               diffuseColor.rgb=dye*weave;
             }
-          }`);
+          }`)
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            roughnessFactor=mix(roughnessFactor,.39,teeth);`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            // The normal map retains the fabric grain. Layer seam relief in
+            // view space so it stays on a curved, skinned sleeve in motion.
+            vec3 du=dFdx(-vViewPosition),dv=dFdy(-vViewPosition);
+            vec3 ru=cross(dv,normal),rv=cross(normal,du);
+            float det=dot(du,ru);
+            vec3 grad=(ru*dFdx(ridge)+rv*dFdy(ridge))*sign(det)/max(1.e-9,abs(det));
+            normal=normalize(normal-grad*min(.63,.27/max(.002,length(grad))));`);
       };
       jacket.customProgramCacheKey=()=>'Cedar tailoring';
       return jacket;
@@ -545,12 +634,13 @@
       const r=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
       const base=new T.Color(['#382b24','#65442c','#412c26'][id]);
       const grain=[];
-      const addLock=(start,turn,end,wide,vary)=>{
+      const addLock=(start,turn,end,wide,vary,finish)=>{
         const startIndex=vertices.length/3;
         const distant=(lockIndex++%2)===0;
         const length=light?6:8;
         const tone=base.clone().multiplyScalar((.56+r()*.92)*vary);
-        const path=new T.QuadraticBezierCurve3(new T.Vector3(...start),new T.Vector3(...turn),new T.Vector3(...end));
+        const path=finish ? new T.CubicBezierCurve3(new T.Vector3(...start),new T.Vector3(...turn),new T.Vector3(...finish),new T.Vector3(...end))
+          :new T.QuadraticBezierCurve3(new T.Vector3(...start),new T.Vector3(...turn),new T.Vector3(...end));
         const n=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3();
         const pos=new T.Vector3(),axis=new T.Vector3();
         for(let j=0;j<=length;j++) {
@@ -560,13 +650,13 @@
           n.set(pos.x,pos.y-.157,pos.z-.017).normalize();
           u.crossVectors(n,axis).normalize();
           v.crossVectors(axis,u).normalize();
-          const width=wide*(1-t*t);
+          const width=wide*(.035+.965*Math.pow(1-t*t,.82));
           const ripple=Math.sin(t*Math.PI)*Math.sin(startIndex+t*6.5)*(id===1?.0035:.0016);
           pos.x+=u.x*ripple;pos.y+=u.y*ripple;pos.z+=u.z*ripple;
           for(let k=0;k<3;k++) {
-            const q=k-1,d=k===1?.53:0;
+            const q=k-1,d=k===1?.32:0;
             vertices.push(pos.x+(u.x*q+v.x*d)*width,pos.y+(u.y*q+v.y*d)*width,pos.z+(u.z*q+v.z*d)*width);
-            const light=(k===1?1.28:.67)*(.51+.59*Math.sin(t*2.61));
+            const light=(k===1?1.22:.70)*(.49+.56*Math.sin(t*2.85));
             grain.push(q,t);
             colors.push(tone.r*light,tone.g*light,tone.b*light);
             const a=startIndex+j*3+k;
@@ -576,35 +666,53 @@
         }
       };
       // Thick hair at the nape and two narrower sweeps over the ears.
-      const count=id===0?82:id===1?337:207;
+      const count=id===0?128:id===1?326:105;
       for(let j=0;j<count;j++) {
         const t=(j+r())/count,angle=(t-.5)*4.1;
         const x=Math.sin(angle),z=-Math.cos(angle);
         const temple=Math.abs(t-.5)>.35;
-        const length=(id===1?.139:id===2?.068:.051)*(.78+r()*.37);
-        const endY=.157-length+(temple?.027:0)+(id===1?.012*Math.sin(15*t):0);
-        const w=id===0?.0013:id===1?.003:.0038;
-        addLock([.066*x,.192,.014+.089*z],[(id===0?.086:.102)*x,.127,.016+.117*z],
-          [((id===0?.068:.077)+r()*.015)*x+.007*Math.sin(17*t),endY,.009+(.095+r()*.018)*z],w*(.5+r()*.96),1);
+        const length=(id===1?.147:id===2?.086:.054)*(.71+r()*.48);
+        const endY=.157-length+(temple?.027:0)+(id===1?.012*Math.sin(15*t):0)+(id===0?.021*Math.exp(-Math.pow(z*4.8,2)):0);
+        const w=id===0?.0016:id===1?.0029:.0032;
+        addLock([.066*x,.192,.014+.089*z],[(id===0?.088:.102)*x,.127,.016+.119*z],
+          [((id===0?.071:.074)+r()*.014)*x+.009*Math.sin(17*t),endY,.009+(.092+r()*.017)*z],w*(.5+r()*.96),1);
       }
       if(id===2) {
-        // A side part and a looser fringe that tapers in small groups.
-        for(let j=0;j<348;j++) {
-          const a=r()*Math.PI*2;
-          const x=Math.sin(a),z=Math.cos(a),front=z>.57;
-          const h=.122+r()*.024+(front?.018+.026*Math.exp(-Math.pow((x+.26)/.23,2))+.006*Math.cos(a*11):0);
-          const w=.00065+.0048*r();
-          const part=Math.tanh(14*(x+.26));
-          const spread=(front?.011:.004)*part;
-          addLock([x*.015-.018,.232,.016+z*.022],
-            [x*.118-.004,.237+r()*.032,.021+z*.156],
-            [x*.081+spread,h+.004*x,.010+z*(.108+r()*.014)],w,1);
+        // Swept hair follows the dome of the head. The part is above the
+        // left brow, and the locks turn behind the ear into the nape.
+        for(let j=0;j<425;j++) {
+          const a=(j+r())*(Math.PI*2/425);
+          const x=Math.sin(a),z=Math.cos(a),side=Math.tanh(10*(x+.34));
+          const fringe=Math.max(0,Math.min(1,(z-.40)/.40));
+          const back=Math.max(0,-z);
+          const width=.00088+.00322*r();
+          const length=.103+.045*fringe-.05*back+.028*r()+.007*Math.cos(a*16);
+          const part=Math.exp(-Math.pow((x+.32)*3.9,2))*fringe;
+          const radius=.984+.027*r()+.013*Math.cos(21*a);
+          const drift=(.011*side+.009)*fringe;
+          const yaw=a+drift*6.9;
+          const reach=Math.cos(yaw),span=Math.sin(yaw);
+          addLock([-.022+.005*x,.226+.009*r(),.018+z*.042],
+            [.109*x-.028*fringe,.265+.014*r()+.004*fringe,.012+z*.112],
+            [span*(.083-.005*back),length+.017*part,.012+reach*(reach>0?.118:.087)],
+            width,1.03,[.098*span*radius+.013*side, .166+.043*fringe-.033*back,.013+reach*(reach>0?.139:.123)*radius]);
         }
-        for(let i=0;i<126;i++) {
-          const x=.135*(r()-.5),s=Math.tanh((x+.021)*130),height=.145+.030*r();
-          const depth=.125-5*x*x;
-          addLock([-.026+.016*r(),.222,.046],[x+.019*s,.24,depth+.036],
-            [x+.009*s,height,depth+.005*r()],.0004+.0018*r(),1.17);
+        // Smaller interleaved groups soften the line of the fringe without
+        // transparent polygons or a second layer over the eyes.
+        for(let i=0;i<108;i++) {
+          const t=i/108,x=.122*(t-.5),s=Math.tanh((x+.022)*140),depth=.130-5.24*x*x;
+          const tip=.149+.019*r()+.007*Math.cos(t*31)+.014*(1-Math.abs(s));
+          addLock([-.028+.017*r(),.222,.042],[x-.026,.244,depth-.003],
+            [x+.011*s,tip,depth+.002*r()],.00034+.00154*r(),1.2,
+            [x+.005*s,.212,depth+.003]);
+        }
+      } else if(id===1) {
+        // Soft wisps folded around the glasses and the top of the ear.
+        for(const s of [-1,1]) for(let j=0;j<55;j++) {
+          const t=j/55,z=-.024+.091*t;
+          addLock([s*.047,.179,z*.61],[s*.098,.135,z*.86],
+            [s*(.067+.014*r()),.004+.052*r(),z+.016*Math.sin(14*t)],
+            .0008+r()*.0024,1.09,[s*(.084+.008*r()),.091,z+.012]);
         }
       }
       const g=own(new T.BufferGeometry());
@@ -629,9 +737,10 @@
         const peak=new T.Group();bone.add(peak);
         const bill=(v,t)=>{
           const q=2*t-1;
-          return [.085*q*(1+.04*v),.183-.029*q*q-.012*v,.115-.046*q*q+v*(.092-.029*q*q)];
+          return [.075*q*(1+.155*v),.183-.027*q*q-.014*v,.107-.055*q*q+v*(.098-.021*q*q)];
         };
-        mesh(peak,surface(5,28,bill),cap);
+        mesh(peak,surface(6,28,bill),cap);
+        for(const sign of [-1,1])lineTube(peak,cap,Array.from({length:8},(_,i)=>bill(i/7,sign>0?1:0)),.0024);
         for (const [m,v,r] of [[cap,1,.0027],[edge,.91,.00052],[edge,.86,.00039]]) {
           lineTube(peak,m,Array.from({length:14},(_,i)=>bill(v,i/13)),r);
         }
@@ -729,14 +838,14 @@
     // ends sit against the chest, clear of the woven name patches.
     function fastenings(id,chest) {
       const frame=new T.Group();chest.add(frame);
-      const brass=basic(id===2?'#9c9181':'#ad8760',.44,.57);
+      const brass=basic(id===2?'#988f83':id===3?'#908b7c':'#987b5d',.33,.68);
       if(id!==3) {
         const braid=basic(['#412c22','#ceae77','#d7c8a4'][id]);
-        const eyelet=own(new T.TorusGeometry(.0066,.0016,6,16));
+        const eyelet=own(new T.TorusGeometry(.0058,.00145,7,20));
         const tip=own(new T.CylinderGeometry(.0032,.003,.017,8));
         for(const sign of [-1,1]) {
           const x=.044*sign,stop=(id===2?-.004:-.034)+sign*.012;
-          mesh(frame,eyelet,brass,x,.085,.125).rotation.x=-.15;
+          mesh(frame,eyelet,brass,x,.085,.1267).rotation.x=-.15;
           const end=x+sign*.006-.006;
           lineTube(frame,braid,[[x,.085,.119],[x,.084,.131],[x+.002,.071,.134],
             [x-.003,.028,.133],[end,stop,.141]],.0029);
@@ -745,11 +854,14 @@
         combine(frame,braid);
       }
       if(id!==2) {
-        const loop=own(new T.TorusGeometry(.005,.0017,6,13));
-        mesh(frame,loop,brass,0,.014,.13).rotation.y=Math.PI/2;
-        const tab=own(new T.BoxGeometry(.0105,.017,.003));
-        mesh(frame,tab,brass,.001,.002,.136).rotation.x=-.3;
-        mesh(frame,loop,brass,.001,-.011,.14).rotation.x=-.3;
+        const slider=own(new T.BoxGeometry(.009,.0075,.005));
+        mesh(frame,slider,brass,0,.012,.129);
+        const curve=own(new T.TorusGeometry(.00345,.00124,6,15));
+        mesh(frame,curve,brass,0,.011,.132).rotation.y=Math.PI/2;
+        const tab=own(new T.CylinderGeometry(.003,.0045,.012,8));
+        const grip=mesh(frame,tab,brass,0,.003,.135);
+        grip.scale.z=.37;grip.rotation.x=-.29;
+        mesh(frame,curve,brass,0,-.006,.138).rotation.x=-.29;
       }
       combine(frame,brass);
       return frame;
@@ -777,6 +889,18 @@
       const shaped=portrait(id);
       const full=geometry(face,shaped,face.index,true),reduced=geometry(face,shaped,lowFace,true);
       const sculpted=sculptNormals(shaped);
+      // The original lower lid has two strongly downward-facing ridges.
+      // Reduce the sharpness below the lash line for the younger faces.
+      const pos=face.attributes.position;
+      for(let i=0;i<pos.count;i++) {
+        const y=pos.getY(i);
+        if(y<1.670||y>1.692||pos.getZ(i)<.053)continue;
+        const dx=(Math.abs(pos.getX(i))-.032)/.024,dy=(y-1.684)/.012;
+        const weight=Math.max(0,1-dx*dx-dy*dy)*[.41,.84,.71,.63][id];
+        const x=sculpted.getX(i),z=sculpted.getZ(i),h=sculpted.getY(i)*(1-weight);
+        const inv=1/Math.max(.001,Math.hypot(x,h,z));
+        sculpted.setXYZ(i,x*inv,h*inv,z*inv);
+      }
       full.setAttribute('normal',sculpted);reduced.setAttribute('normal',sculpted);
       const {walkingCoat,distantCoat}=tailor(id);
       const figure=skinned(walkingCoat,wardrobe(id,coatColor,denim,hat,tint));

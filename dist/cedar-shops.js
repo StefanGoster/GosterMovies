@@ -98,7 +98,35 @@
       quad([p(-.5,-.5),p(.5,-.5),p(.5,.5),p(-.5,.5)],[[a,b+e],[a+d,b+e],[a+d,b],[a,b]].map(([s,t])=>[s/1920,1-t/1368]),mat);
     };
     const light=timed(shown(texture(512,224,neon),1.4,{transparent:true,depthWrite:false}),'neon');
-    const pin=(x,y,z)=>strip.at(x,y,z);
+    // Wrap every pier as a continuous sleeve. A reduced copy of the
+    // fieldstone scan gives the beds of mortar shallow physical relief.
+    const profile=document.createElement('canvas');
+    profile.width=profile.height=96;
+    const pc=profile.getContext('2d');
+    pc.drawImage(stone.map.image,0,0,96,96);
+    const samples=pc.getImageData(0,0,96,96).data;
+    const relief=(u,v)=>{
+      const x=Math.floor((u-Math.floor(u))*96),y=95-Math.floor((v-Math.floor(v))*96);
+      return samples[(x+y*96)*4+1]/255;
+    };
+    const sides=options.light?11:20,rows=options.light?15:28;
+    const xyz=[],uvs=[],indices=[];
+    function pier(l,id){
+      const width=sides*4,offset=xyz.length/3;
+      for(let j=0;j<=rows;j++)for(let k=0;k<=width;k++){
+        const face=Math.floor(k/sides)%4,q=2*(k%sides)/sides-1,t=j/rows;
+        const x=[-1,q,1,-q][face],z=[q,1,-q,-1][face];
+        const u=id*.381+k/width*2,v=id*.269+t*.694;
+        const h=relief(u,v);
+        const radius=(.27+.026*Math.min(1,h*1.81))/(Math.abs(x)**12+Math.abs(z)**12)**(1/12);
+        xyz.push(...strip.at(l+x*radius,.184+.773*t,2.15+z*radius));
+        uvs.push(u,v);
+        if(k<width&&j<rows){
+          const a=offset+k+j*(width+1),b=a+width+1;
+          indices.push(a,a+1,b,a+1,b+1,b);
+        }
+      }
+    }
     units.forEach(([name,color,kind,wall,photo],i)=>{
       const l=-reach+i*wide,u=l+wide/2,r=l+wide,bay=(wide-.2)/4,door=l+.1+1.5*bay;
       if(i===4){
@@ -149,12 +177,13 @@
       box(l,.145,2.15,.616,.084,.611,curb);
       box(l,1.023,2.15,.644,.078,.647,curb);
       box(l,.969,2.15,.598,.031,.603,metal);
+      pier(l,i);
+      box(l,1.068,2.15,.329,.019,.329,metal);
+      for(const a of [-.137,.137])for(const b of [-.137,.137]){
+        box(l+a,1.079,2.15+b,.024,.009,.024,dark);
+        box(l+a,1.088,2.15+b,.015,.012,.015,alloy0);
+      }
       for(const e of [-1,1]){
-        strip.end(l+e*.28,.183,.958,1.87,2.43,stone,1.5,e);
-        const a=pin(l-.28,.183,2.15+e*.28),b=pin(l+.28,.183,2.15+e*.28);
-        const c=pin(l+.28,.958,2.15+e*.28),d=pin(l-.28,.958,2.15+e*.28);
-        const u=l*.227+e*.21,v=l*.069;
-        quad(e>0?[a,b,c,d]:[b,a,d,c],[[u,v],[u+.41,v],[u+.41,v+.56],[u,v+.56]],stone);
         for(const y of [1.137,2.828]){
           const z=y<2?2.2775:2.3115;
           box(l+e*.064,y,z+.003,.041,.042,.007,metal);
@@ -162,6 +191,13 @@
         }
       }
     }
+    const jacket=own(new THREE.BufferGeometry());
+    jacket.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+    jacket.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+    jacket.setIndex(indices);jacket.computeVertexNormals();
+    const piers=new THREE.Mesh(jacket,stone);
+    piers.name='River rock • arcade piers';
+    options.scene.add(piers);
     return window.GosterTenants?.build({...options,circuit});
   }
   window.GosterShops={build};

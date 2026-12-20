@@ -863,13 +863,49 @@
     const footprint=own(new THREE.DataTexture(heights||transmission,sw,sh,heights?THREE.RGFormat:THREE.RedFormat));
     footprint.magFilter=THREE.LinearFilter;footprint.minFilter=THREE.LinearMipmapLinearFilter;
     footprint.generateMipmaps=true;footprint.needsUpdate=true;
+    // Warm grit in the pores, darker joints at the splash line and
+    // sheltered mortar below the cap. Geometry supplies the broad relief.
+    stone.bumpMap=stone.map;
+    stone.bumpScale=light?.0016:.0027;
+    stone.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec3 pier;\n'+shader.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\npier=(modelMatrix*vec4(transformed,1.)).xyz;');
+      shader.uniforms.stoneRain=showers;
+      shader.fragmentShader='varying vec3 pier;uniform float stoneRain;\n'+shader.fragmentShader
+        .replace('#include <map_fragment>',`
+          #include <map_fragment>
+          float foot=abs(pier.y);
+          float flood=1.-smoothstep(.115,.38,foot+.047*diffuseColor.r);
+          float shadeCap=smoothstep(.86,.96,foot);
+          float patina=smoothstep(.045,.29,diffuseColor.g);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.052,.049,.042),.21*(1.-patina));
+          diffuseColor.rgb*=vec3(.94,.975,.99)*(.94-.35*shadeCap);
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.54,.63,.46),flood*(.72+.28*stoneRain));
+        `)
+        .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor-=.35*flood*stoneRain+.07*patina;');
+    };
     // The walkway has a dry band at the glass, a darker wet lip and
     // individual poured slabs. The supporting posts interrupt the spill.
     slab.customProgramCacheKey=()=> 'poured-sidewalk';
     slab.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{streetMask:{value:footprint},sun,showers,duskLight});
       shader.vertexShader='varying vec3 worldTile;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldTile=(modelMatrix*vec4(transformed,1.)).xyz;');
-      shader.fragmentShader='varying vec3 worldTile;uniform sampler2D streetMask;uniform float sun,showers,duskLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      shader.fragmentShader='varying vec3 worldTile;uniform sampler2D streetMask;uniform float sun,showers,duskLight;\n'+shader.fragmentShader
+        .replace('#include <map_fragment>',`
+          // Choose a different area of the scan at each actual saw cut.
+          // Use continuous gradients so mip selection survives the cut.
+          vec2 tile=floor((worldTile.xz+vec2(.47,-.05))/vec2(1.575,1.416));
+          vec2 offset=fract(tile*mat2(.371,.823,.127,.479));
+          vec2 st=worldTile.xz*.422;
+          vec4 coat=textureGrad(map,st+offset,dFdx(st),dFdy(st));
+          vec4 tooth=texture2D(map,worldTile.zx*1.02+.331);
+          float salt=fract(dot(offset,vec2(2.179,11.512)));
+          diffuseColor*=mix(coat,tooth,.22)*(.905+.15*salt);
+          diffuseColor.g=mix(diffuseColor.g,diffuseColor.r,.093);
+          diffuseColor.b=mix(diffuseColor.b,diffuseColor.r,.17);
+        `)
+        .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+tooth.g*.22-.134*showers,.25,.92);')
+        .replace('#include <opaque_fragment>',`
         vec2 p=worldTile.xz;
         if(worldTile.y<.12 && worldTile.y>-.014){
           float ao=texture2D(streetMask,(p+vec2(20.,10.))/vec2(56.,40.)).r;
@@ -884,7 +920,9 @@
           vec3 sky=mix(vec3(.48,.59,.71),vec3(.86,.90,.94),sun);
           outgoingLight*=mix(sky+lamp,vec3(.41,.49,.54)+lamp,film*.72);
           outgoingLight+=film*(vec3(.024,.038,.053)+lamp*.13)*(.36+.64*sun);
-          outgoingLight*=mix(.12,1.,ao)*(1.-.52*joint);
+          float lip=1.-smoothstep(.003,.011+min(.034,fwidth(p.x)),min(gap.x,gap.y));
+          outgoingLight*=mix(.12,1.,ao)*(1.-.65*joint+.127*lip);
+          outgoingLight*=1.-.19*film*(1.-smoothstep(.0,.075,edge));
         }
         #include <opaque_fragment>`);
     };
@@ -1177,22 +1215,15 @@
     strip.slope(-reach - 0.2, reach + 0.2, 3.26, 2.45, 4.95, 0.75, roof, 1.7);
     strip.box(0, 4.98, 0.7, reach * 2 + 0.5, 0.1, 0.24, dark);
     // A pay phone, gumball machines and the ice chest.
-    const phone = -reach + 4 * wide, gum = -reach + 3 * wide + 0.62, ice = reach - 1.0, frost = inner('#dfe6ea', 0.35, 0.2), steel = inner('#a9b1b6', 0.3, 0.12, { metalness: 0.5, envMapIntensity: 0.8 });
+    const phone = -reach + 4 * wide, gum = -reach + 3 * wide + 0.62, ice = reach - 1.0, steel = inner('#a9b1b6', 0.3, 0.12, { metalness: 0.5, envMapIntensity: 0.8 });
     strip.box(phone, 1.42, 0.12, 0.5, 0.95, 0.2, steel); strip.box(phone, 1.96, 0.26, 0.56, 0.16, 0.5, blue); for (const e of [-1, 1]) strip.box(phone + e * 0.27, 1.5, 0.26, 0.025, 0.8, 0.46, metal);
     strip.box(phone, 1.46, 0.25, 0.28, 0.46, 0.1, chromed); strip.box(phone - 0.08, 1.5, 0.32, 0.06, 0.26, 0.05, ink); strip.box(phone - 0.08, 1.6, 0.33, 0.07, 0.07, 0.07, ink); strip.box(phone - 0.08, 1.39, 0.33, 0.07, 0.07, 0.07, ink); for (let k = 0; k < 12; k++) strip.box(phone + 0.035 + (k % 3) * 0.036, 1.54 - Math.floor(k / 3) * 0.036, 0.305, 0.024, 0.024, 0.012, white);
     strip.box(phone, 1.06, 0.24, 0.42, 0.06, 0.24, ink);
     strip.wall(phone - 0.25, 1.89, phone + 0.25, 2.03, 0.514, shown(texture(256, 72, (ctx, w, h) => { ctx.fillStyle = '#1c4f9c'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#ffffff'; ctx.font = '900 46px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('PHONE', w / 2, h / 2 + 3); }), 1.15));
-    const globe = own(new THREE.SphereGeometry(0.15, 20, 14)), sweets = inner('#ffffff', 0.3, 0.35, { map: tiled(128, 64, (ctx, w, h) => { const r = dice(9); ctx.fillStyle = '#3a1512'; ctx.fillRect(0, 0, w, h); for (let k = 0; k < 420; k++) { ctx.fillStyle = ['#e23b2e', '#f5c22b', '#3f8fd8', '#f0f0ea', '#57b04a', '#e86aa0'][k % 6]; ctx.beginPath(); ctx.arc(r() * w, r() * h, 3.2, 0, 7); ctx.fill(); } }) });
-    sweets.emissiveMap = sweets.map; sweets.emissive.setScalar(0.4);
-    [red, yellow].forEach((paint, k) => {
-      const [x, , z] = strip.at(gum + k * 0.42, 0, 0.42);
-      tube(x, 0.1, z, 0.15, 0.13, 0.04, dark); tube(x, 0.14, z, 0.035, 0.035, 0.6, metal); tube(x, 0.74, z, 0.12, 0.15, 0.2, paint); tube(x, 1.18, z, 0.09, 0.05, 0.06, paint);
-      for (const flip of mirrored ? [1, -1] : [1]) { const ball = new THREE.Mesh(globe, sweets); ball.position.set(x, flip > 0 ? 1.06 : 2 * GROUND - 1.06, z); scene.add(ball); }
+    const vending=window.GosterCedarProps.vending({
+      T:THREE, scene, own, texture, strip, quad, shown, inner, pictured, light, reflections,
+      gum, ice, vend:-reach+2.4*wide+1.46, metal, chromed, blue, dark, ink, white
     });
-    strip.box(ice, 0.95, 0.5, 1.5, 1.6, 0.72, frost); strip.box(ice, 0.98, 0.87, 1.36, 1.2, 0.03, frost); strip.box(ice, 0.98, 0.89, 0.02, 1.2, 0.03, dark); strip.box(ice + 0.08, 0.95, 0.91, 0.03, 0.3, 0.04, metal);
-    strip.wall(ice - 0.72, 1.6, ice + 0.72, 1.76, 0.866, blue); strip.wall(ice - 0.6, 0.62, ice + 0.6, 1.4, 0.888, shown(texture(384, 256, (ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '900 210px Arial Black, Arial'; ctx.lineWidth = 22; ctx.strokeStyle = '#ffffff'; ctx.strokeText('ICE', w / 2, h / 2 + 8, w - 40); ctx.fillStyle = '#1b62b5'; ctx.fillText('ICE', w / 2, h / 2 + 8, w - 40); ctx.fillStyle = '#eef7ff'; for (let k = 0; k < 9; k++) ctx.fillRect(40 + k * 36, 78 + (k * 37) % 20, 22, 9);
-    }), 0.75, { transparent: true, depthWrite: false }));
 
     // Today's special, in chalk on the board outside the second shop.
     if (models?.has('shops') && !light) {
@@ -1203,14 +1234,7 @@
       }), 0.62, { transparent: true, depthWrite: false }), false);
     }
 
-    // Out on the walkway: a drinks machine and two benches.
-    const vend = -reach + 2.4 * wide + 1.46;
-    strip.box(vend, 1.0, 0.45, 0.95, 1.8, 0.7, blue);
-    strip.wall(vend - 0.42, 0.2, vend + 0.42, 1.82, 0.82, shown(pictured('vend', 192, 368, (ctx, w, h) => {
-      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2f6fd0'); g.addColorStop(1, '#0d2f78'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-      ctx.save(); ctx.translate(w * 0.4, h * 0.5); ctx.rotate(-1.3); ctx.fillStyle = '#f6f8fc'; ctx.font = 'italic 900 92px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('PEPSI', 0, 0, h * 0.86); ctx.restore();
-      ctx.fillStyle = '#28323f'; ctx.fillRect(w * 0.76, h * 0.2, w * 0.17, h * 0.42); ctx.fillStyle = '#e8eef5'; for (let k = 0; k < 7; k++) ctx.fillRect(w * 0.79, h * (0.22 + k * 0.056), w * 0.11, h * 0.034);
-    }), 1.15));
+    // Benches under the arcade.
     for (const u of [-5.37, 10.82]) {
       for (let k = 0; k < 5; k++) strip.box(u, 0.55, 0.56 + 0.094 * k, 1.24, 0.047, 0.085, timber);
       for (let k = 0; k < 3; k++) strip.box(u, 0.75 + k * 0.104, 0.5, 1.24, 0.091, 0.047, timber);
@@ -1872,7 +1896,7 @@
     flush();
     const consequence = window.GosterCedarProps?.build({ THREE, scene, own, texture, light });
     const river = window.GosterCedarRiver?.create({ THREE, scene, own, texture, light, air, warm, halo, spill,
-      sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars:reflectors, pool, consequence, ground: GROUND });
+      sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars:reflectors, pool, consequence, vending, ground: GROUND });
     // Cars drive in one kind at a time, after the room is open.
     async function park(ready, gone) {
       // Real lamp glass and number plates, shaped to each body.
@@ -1937,13 +1961,15 @@
           return paints.get(color);
         };
         if (name === 'volvo240' && river) {
-          const car = (light ? far : near).clone();
+          // One moving sedan. Preserve its shaped wheel islands, so the
+          // moving driver and the parked cars agree at the same distance.
+          const car = near.clone();
           car.traverse(part => {
             if (!part.isMesh) return;
             if (part.material.name==='plate_letters.001' && glass) part.visible=false;
             part.material=painted('#3e5856').get(part.material);
           });
-          const lamps=glass?.getObjectByName(light?'volvo240-far':'volvo240')?.clone();
+          const lamps=glass?.getObjectByName('volvo240')?.clone();
           if (lamps) {
             lamps.traverse(part=>{ if(part.isMesh) part.material=lamp; });
             motors?.plateFor(lamps,name,0,true);
@@ -1953,27 +1979,38 @@
           river.vehicle(car, size.x);
         }
         for (const [x, z, angle, , color = '#ffffff'] of parked.filter((car) => car[3] === name)) for (const flip of mirrored ? [1, -1] : [1]) {
-          // The clue under the Porsche wiper brings the camera right to the
-          // bodywork. Keep the full silhouette there, even on a phone.
-          const detail = flip > 0 && (!light || name === 'porsche');
-          const copy = (detail ? near : far).clone();
-          const frontPlate = glass?.getObjectByName(detail ? name : name + '-far');
-          copy.traverse((part) => {
-            if (!part.isMesh) return;
-            if (frontPlate && ['license','plate_letters.001'].includes(part.material.name)) part.visible = false;
-            part.material = painted(color).get(part.material);
-          });
-          copy.position.set(x, GROUND, z); copy.rotation.y = angle; copy.scale.y = flip;
-          group.add(copy);
-          if (flip > 0) motors?.fit(copy,name);
-          if (name === 'porsche' && flip > 0) river?.ticket(window.GosterWindshield?.build({ THREE, scene, own, texture, light, car: copy }));
-          const front = frontPlate;
-          if (front) {
-            const fitted = front.clone();
-            fitted.traverse((part) => { if (part.isMesh) part.material = LIT.includes(name) ? burning : lamp; });
-            if (flip>0) motors?.plateFor(fitted,name,x,false);
-            fitted.position.copy(copy.position); fitted.rotation.copy(copy.rotation); fitted.scale.copy(copy.scale);
-            group.add(fitted);
+          // In the phone renderer, the parked cars use their low mesh on
+          // the other side of the road. Swap the whole shell and matching
+          // light inserts together, with hysteresis as the viewer walks.
+          const adaptive=light && (name==='bmw'||name==='volvo240'||name==='pickup'||name==='lexus'||name==='civic');
+          const lod=adaptive?new THREE.LOD():null;
+          if(lod){
+            lod.position.set(x,GROUND,z);
+            group.add(lod);
+          }
+          for(const detail of adaptive?[true,false]:[flip>0&&(!light||name==='porsche')]){
+            const container=adaptive?new THREE.Group():group;
+            if(lod)lod.addLevel(container,detail?0:5.35,.12);
+            const copy = (detail ? near : far).clone();
+            const frontPlate = glass?.getObjectByName(detail ? name : name + '-far');
+            copy.traverse((part) => {
+              if (!part.isMesh) return;
+              if (frontPlate && ['license','plate_letters.001'].includes(part.material.name)) part.visible = false;
+              part.material = painted(color).get(part.material);
+            });
+            if(!adaptive)copy.position.set(x, GROUND, z);
+            copy.rotation.y = angle; copy.scale.y = flip;
+            container.add(copy);
+            if (flip > 0) motors?.fit(copy,name);
+            if (name === 'porsche' && flip > 0) river?.ticket(window.GosterWindshield?.build({ THREE, scene, own, texture, light, car: copy }));
+            const front = frontPlate;
+            if (front) {
+              const fitted = front.clone();
+              fitted.traverse((part) => { if (part.isMesh) part.material = LIT.includes(name) ? burning : lamp; });
+              if (flip>0) motors?.plateFor(fitted,name,x,false);
+              fitted.position.copy(copy.position); fitted.rotation.copy(copy.rotation); fitted.scale.copy(copy.scale);
+              container.add(fitted);
+            }
           }
           // Dark wheel wells, so nobody sees through the arches.
           const well = new THREE.Mesh(wells, hollow);

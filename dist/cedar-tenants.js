@@ -430,7 +430,10 @@
       for(let k=0;k<51;k++){c.fillStyle=k%3?'#3f392e':'#26231e';c.fillRect(284,858+3*k,211,2);}
       c.textAlign='center';c.fillStyle='#eadcc0c0';c.font='bold 21px Arial';c.fillText('WELCOME',389,948);
       for(let n=0;n<7;n++){
-        c.save();c.translate(380+(n%2?-15:15)+n*6,959-49*n);c.rotate(.14*(n%2?-1:1)+.12*rand());
+        const direction=[-1,1,1,-1,0,1][i],heel=(n+i)%2?-1:1;
+        c.save();c.translate(385+heel*14+direction*n*n*1.62,970-(46+i%3*4)*n);
+        c.rotate(.133*heel+direction*.054*n+.12*rand());
+        c.scale(.86+(i%3)*.09,.94+(i%2)*.13);
         c.fillStyle='rgba(13,19,21,'+(.35-n*.04)+')';
         c.beginPath();c.ellipse(0,0,8,13,0,0,Math.PI*2);c.ellipse(0,20,6.5,6,0,0,Math.PI*2);c.clip();
         for(let j=-14;j<26;j+=3.4)c.fillRect(-9,j,18,2.7);
@@ -447,10 +450,20 @@
       for(let x=0;x<w;x+=32) { c.fillStyle='#35290f49';c.fillRect(x,347,1.8,165);if(i<3)for(let k=0;k<6;k++){c.fillStyle='#c8874216';c.fillRect(x+rand()*30,347,rand()*4,rand()*160);}}
       if (i===3)for(let y=347;y<h;y+=32)c.fillRect(0,y,w,1.8);
       c.fillStyle='#281f18';c.fillRect(0,341,w,7);c.fillRect(0,490,w,22);
+      for(const x of [0,w]){
+        const edge=c.createLinearGradient(x,0,x?x-55:55,0);
+        edge.addColorStop(0,'#140e0bb3');edge.addColorStop(.32,'#1a0c072f');edge.addColorStop(1,'#1a0c0700');
+        c.fillStyle=edge;c.fillRect(0,0,w,h);
+      }
     });
     wall.userData.shopFinish=[0,0,29,0];
     face(0,1.49,5.941,6.14,2.77,wall);
-    for(const s of [-1,1])face(s*3.066,1.49,2.96,5.95,2.77,wall,s===1?'left':'right');
+    // Overlap the return behind the back wall. A six millimetre gap
+    // was enough for the white sky to shine through behind the cutter.
+    for(const s of [-1,1]){
+      face(s*3.066,1.49,2.969,5.972,2.77,wall,s===1?'left':'right');
+      box(s*3.057,1.486,5.933,.022,2.735,.024,i<3?m.timber:m.metal);
+    }
     // Rubber cove base, cap rail and the narrow L-trim that takes the
     // weight of the suspended ceiling along the perimeter.
     for(const [y,t,d,moulding] of [[.167,.112,.019,m.dark],[1.015,.031,.015,i<3?m.timber:m.metal],

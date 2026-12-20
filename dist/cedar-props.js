@@ -467,5 +467,349 @@
     insert(0,1190,1200,210,'hardware','ACE HARDWARE','#e6e3d6','#b03119',.81);
   }
 
-  window.GosterCedarProps={build,directoryFace};
+  // Outdoor dispensers. Local +Z points towards a customer on the sidewalk.
+  // One printed sheet for the product keys, tariff cards and freezer doors.
+  function vending({T,scene,own,texture,strip,quad,shown,inner,pictured,light,reflections,
+    gum,ice,vend,metal,chromed,blue,dark,ink,white}) {
+    const {box,at}=strip;
+    let seed=3767;
+    const random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+    const drinks=[
+      ['PEPSI','#144897'],['Diet Pepsi','#55739b'],['WILD CHERRY','#951e36'],
+      ['Mountain Dew','#19532d'],['ROOT BEER','#67381a'],['ORANGE','#c44b10'],
+      ['LEMON LIME','#428141'],['SPRING WATER','#296791']
+    ];
+    const labels=shown(texture(1536,1024,c=>{
+      const r=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h)};
+      const line=(words,x,y,font,width,color='#fff8e6')=>{
+        c.fillStyle=color;c.textAlign='center';c.textBaseline='middle';c.font=font;c.fillText(words,x,y,width);
+      };
+      const round=(x,y,radius,color)=>{
+        c.fillStyle=color;c.beginPath();c.arc(x,y,radius,0,Math.PI*2);c.fill();
+      };
+      r(0,0,1536,1024,'#11151a');
+      drinks.forEach(([name,color],i)=>{
+        const y=i*75+3;
+        r(6,y,356,66,'#e7d3a3');r(10,y+4,231,58,color);
+        line(name,125,y+35,'italic 900 36px Arial',213);
+        line('$1.00',301,y+35,'bold 32px Arial',108,'#221f1b');
+        r(13,y+9,342,15,'#fffef029');r(10,y+55,346,10,'#341d1055');
+      });
+      r(6,606,356,87,'#231f1b');r(9,609,350,81,'#ecd589');
+      line('INSERT DOLLAR',185,635,'900 34px Arial',325,'#281e1b');
+      line('FACE UP    •    ONE AT A TIME',185,671,'bold 22px Arial',325,'#281e1b');
+      r(6,709,356,73,'#0d291c');
+      line('1.00',184,749,'bold 73px Courier New',309,'#aaf683');
+      r(6,796,356,62,'#174a84');line('PUSH   •   TAKE CAN',182,829,'900 34px Arial',327);
+      r(6,878,356,111,'#783521');line('CEDAR RIVER',183,906,'bold 39px Georgia',327);
+      line('REFRESHMENT SERVICE',183,943,'bold 24px Arial',330);
+      line('CR-27     •     555-0118',183,971,'bold 23px Courier New',322);
+      for(const [x,y,d,shade] of [[563,193,180,'#72563a'],[563,193,176,'#b49b73'],[563,193,161,'#713a23'],[563,193,155,'#c8af7c']])round(x,y,d,shade);
+      line('GUM BALL',563,114,'900 43px Georgia',242,'#72261b');
+      line('25¢',563,202,'bold 121px Georgia',268,'#5b2114');
+      line('TURN • ONCE',563,282,'bold 32px Arial',230,'#3b2a21');
+      round(562,570,177,'#32322e');round(562,570,171,'#a0a19b');round(562,570,156,'#494540');round(562,570,150,'#c4bfae');
+      line('LIBERTY',562,484,'bold 43px Georgia',210,'#625d55');
+      line('2026',562,572,'bold 81px Georgia',252,'#47423b');
+      line('QUARTER',562,659,'bold 31px Georgia',212,'#625d55');
+      r(387,772,359,119,'#162946');line('ICE COLD',566,809,'italic 900 58px Arial',335);
+      line('12 FL OZ   •   355 mL',566,862,'700 25px Arial',307);
+      r(387,908,359,92,'#e6e4d8');line('COIN RETURN',566,955,'bold 42px Arial',318,'#272828');
+      r(770,4,756,106,'#163d78');
+      line('C A S C A D E    I C E',1148,59,'italic 900 70px Arial',709);
+      for(let j=0;j<2;j++){
+        const x=776+j*379;
+        const enamel=c.createLinearGradient(0,121,0,789);
+        enamel.addColorStop(0,'#8b959b');enamel.addColorStop(.065,'#e2e4e4');
+        enamel.addColorStop(.68,'#c5d0cf');enamel.addColorStop(1,'#878c8b');
+        r(x,121,362,665,enamel);
+        for(let k=0;k<87;k++)r(x+random()*360,121,.5+random()*2,random()**3*460,'#41372e12');
+        const mid=x+181;
+        line('PACKAGED',mid,238,'bold 31px Arial',285,'#183c69');
+        for(const [d,col] of [[9,'#f1f3f2'],[0,'#154984']])line('ICE',mid+d,355+d,'italic 900 154px Arial',302,col);
+        for(let k=0;k<17;k++){
+          const a=x+46+random()*260;
+          c.beginPath();c.moveTo(a,283);c.lineTo(a+8,282);c.lineTo(a+2,293+random()*28);c.fillStyle='#e9f1f3';c.fill();
+        }
+        r(x+56,532,250,86,'#153e70');r(x+61,537,240,76,'#dddfcf');
+        line(j?'10 LB    $1.49':'CUBES    99¢',mid,577,'900 33px Arial',221,'#1d4574');
+        line('PAY INSIDE',mid,663,'bold 27px Arial',257,'#384345');
+        for(let k=0;k<255;k++){
+          const a=x+random()*358,b=779-random()**3*135;
+          r(a,b,random()*3,random()*6,'#4e281653');
+        }
+      }
+      r(777,808,742,187,'#e3e1d7');
+      line('KEEP DOORS CLOSED',1147,872,'900 59px Arial',702,'#963926');
+      line('SERVICE   •   555-0127',1147,941,'bold 37px Courier New',672,'#28272a');
+      for(let j=0;j<27000;j++)r(random()*1536,random()*1024,.9+random()*2,1.5,j%2?'#100c0a19':'#fffced25');
+    }),.86,{side:T.DoubleSide});
+    function label(u,y,d,w,h,x0,y0,dx,dy) {
+      const a=x0/1536,b=(x0+dx)/1536,l=1-(y0+dy)/1024,t=1-y0/1024;
+      quad([at(u-w/2,y-h/2,d),at(u+w/2,y-h/2,d),at(u+w/2,y+h/2,d),at(u-w/2,y+h/2,d)],[[a,l],[b,l],[b,t],[a,t]],labels,false);
+    }
+    const enamel=inner('#d1d7d4',.38,.13,{metalness:.19});
+    // The two doors have individual gaskets and latches. Keep the label
+    // inside each seal so the lettering never spans the crack.
+    box(ice,.931,.482,1.5,1.55,.724,enamel);
+    box(ice,.187,.5,1.454,.16,.686,dark);
+    box(ice,1.729,.478,1.548,.128,.817,blue);
+    box(ice,1.801,.48,1.562,.034,.836,metal);
+    label(ice,1.73,.891,1.397,.108,772,6,751,100);
+    for(const s of [-1,1]){
+      const x=ice+.361*s;
+      box(x,1,.85,.713,1.276,.041,dark);
+      box(x,1,.886,.686,1.253,.041,enamel);
+      label(x,1,.909,.667,1.235,s<0?778:1157,123,358,659);
+      for(const y of [.49,1.502]){
+        box(ice+s*.698,y,.913,.098,.053,.034,metal);
+        box(ice+s*.708,y,.943,.027,.089,.029,chromed);
+        box(ice+s*.664,y,.932,.011,.011,.006,ink);
+      }
+      const latch=ice+s*.071;
+      box(latch,1,.924,.067,.336,.036,metal);
+      for(const y of [.891,1.109])box(latch,y,.958,.036,.038,.067,chromed);
+      box(latch,1,1.002,.029,.249,.041,ink);
+      box(ice+s*.746,.975,.485,.028,1.454,.66,white);
+      for(let i=0;i<13;i++)box(ice+s*.766,.48+i*.024,.49,.025,.01,.454,metal);
+      box(ice+s*.534,.279,.862,.282,.112,.044,ink);
+      for(let j=0;j<4;j++)box(ice+s*.534,.236+.024*j,.89,.271,.009,.029,metal);
+    }
+    label(ice,.276,.85,.467,.109,779,811,737,181);
+    // Keep the original lightbox artwork and replace the photographed
+    // button strip with individual raised selectors and a bill validator.
+    box(vend,1.025,.425,.945,1.753,.693,blue);
+    box(vend,.145,.43,.866,.081,.656,dark);
+    box(vend,1.046,.782,.914,1.656,.044,ink);
+    const poster=pictured('vend',384,736,(c,w,h)=>{
+      c.fillStyle='#103981';c.fillRect(0,0,w,h);
+      c.translate(154,h*.5);c.rotate(-Math.PI/2);
+      c.textAlign='center';c.textBaseline='middle';c.fillStyle='#e9eeea';c.font='italic 900 149px Arial';
+      c.fillText('PEPSI',0,0,644);
+    });
+    const display=shown(poster,.95);
+    const panelX=vend-.104;
+    quad([at(panelX-.326,.409,.819),at(panelX+.326,.409,.819),at(panelX+.326,1.836,.819),at(panelX-.326,1.836,.819)],
+      [[.011,.003],[.815,.003],[.815,.993],[.011,.993]],display);
+    for(const u of [-.443,.234,.441]){
+      box(vend+u,1.039,.823,.014,1.662,.056,metal);
+      for(const y of [.24,.431,1.342,1.815])box(vend+u,y,.853,.008,.008,.007,chromed);
+    }
+    for(const y of [.213,.399,1.851])box(panelX,y,.835,.659,.018,.051,metal);
+    for(const s of [-1,1]){
+      box(vend+s*.475,1.031,.757,.02,1.675,.067,metal);
+      for(let j=0;j<12;j++)box(vend+s*.473,.258+.022*j,.354,.019,.014,.348,dark);
+    }
+    const bank=vend+.337;
+    box(bank,1.06,.817,.179,1.486,.039,dark);
+    for(let i=0;i<8;i++){
+      const y=1.343-i*.082;
+      box(bank,y,.841,.168,.068,.011,ink);
+      box(bank,y,.852,.15,.055,.02,metal);
+      label(bank,y,.863,.137,.041,7,6+i*75,353,62);
+      box(bank+.074,y,.864,.008,.022,.004,i===5?ink:white);
+    }
+    box(bank,1.525,.86,.159,.231,.055,metal);
+    box(bank,1.515,.894,.123,.048,.04,ink);
+    box(bank,1.53,.916,.116,.005,.009,chromed);
+    label(bank,1.599,.89,.137,.036,9,609,351,81);
+    label(bank,1.447,.89,.127,.031,9,710,350,69);
+    label(bank,1.728,.839,.148,.059,8,879,352,106);
+    box(bank,.643,.852,.144,.083,.033,metal);
+    box(bank-.021,.644,.873,.009,.05,.013,ink);
+    box(bank+.036,.644,.881,.029,.029,.024,chromed);
+    box(bank,.463,.859,.143,.104,.041,metal);
+    box(bank,.456,.881,.094,.047,.015,ink);
+    label(bank,.534,.847,.129,.031,389,909,354,88);
+    // A recessed delivery tray, separate from the coin return.
+    box(panelX,.317,.82,.426,.137,.031,dark);
+    box(panelX,.311,.84,.364,.107,.018,ink);
+    box(panelX,.253,.917,.386,.017,.164,metal);
+    box(panelX,.265,1,.387,.024,.012,dark);
+    for(const s of [-1,1])box(panelX+s*.19,.305,.92,.015,.092,.161,metal);
+    box(panelX,.383,.858,.387,.021,.071,metal);
+    label(panelX,.386,.896,.245,.024,7,799,351,55);
+    for(const s of [-1,1])for(let k=0;k<6;k++)box(panelX+s*.269,.251+k*.019,.829,.088,.008,.029,metal);
+
+    function part(geometry,material,u,y,d) {
+      const piece=new T.Mesh(geometry,material);
+      piece.position.set(...at(u,y,d));scene.add(piece);
+      return piece;
+    }
+    const [keyX,,keyZ]=at(bank,0,.863);
+    let selection=0;
+    function select(ray) {
+      selection=0;
+      if(ray.direction.z<.001)return;
+      const t=(keyZ-ray.origin.z)/ray.direction.z;
+      const dx=ray.origin.x+ray.direction.x*t-keyX;
+      const row=Math.round((1.343-ray.origin.y-ray.direction.y*t)/.082);
+      selection=Math.abs(dx)<.12 && row>=0 && row<drinks.length?row:0;
+    }
+    const indicator=part(own(new T.BoxGeometry(.009,.024,.006)),
+      own(new T.MeshBasicMaterial({color:'#a9f479'})),bank+.074,1.343,.869);
+    indicator.visible=false;
+    function printCan(c,[name,body]) {
+      const band=c.createLinearGradient(0,0,0,256);
+      for(const [t,s] of [[0,'#646872'],[.042,'#f6ece0'],[.092,body],[.43,body],[.51,'#ac2823'],[.62,'#e14332'],[.66,'#fbf7e2'],[.85,body],[.96,'#253243'],[1,'#fff']])band.addColorStop(t,s);
+      c.fillStyle=band;c.fillRect(0,0,384,256);c.fillStyle='#fffcf1';c.textAlign='center';
+      c.font='italic 900 48px Arial';for(const x of [95,285])c.fillText(name,x,113,168);
+    }
+    const canPrint=texture(384,256,c=>printCan(c,drinks[0]));
+    const shell=own(new T.LatheGeometry([[0,-.059],[.026,-.059],[.032,-.05],[.032,.048],[.027,.055],[.028,.06],[.025,.06],[.025,.057],[0,.057]].map(([x,y])=>new T.Vector2(x,y)),light?12:24));
+    const can=part(shell,inner('#fff',.23,.13,{map:canPrint,metalness:.29}),panelX,.297,.887);
+    can.name='Vending • can';can.rotation.z=Math.PI*.5;can.visible=false;
+    // Turned cast-metal bases with a coin slide and a rotating crossbar.
+    // Instance all the polished candies together, with real space above
+    // them for the lid. Staggered close-packed rows keep the balls apart.
+    const gumColors=['#a7c934','#4098e3','#d92b35','#fff1bc','#f5b21b','#eb7195','#783875','#56a26c'];
+    const batch=[],dials=[],served=[],quarters=[];
+    const center=.423, height=1.106;
+    const glass=own(new T.ShaderMaterial({
+      transparent:true,depthWrite:false,
+      uniforms:{town:reflections.map,ready:reflections.strength},
+      vertexShader:`varying vec3 normalW,eyeW;
+        void main(){
+          vec4 p=modelMatrix*vec4(position,1.);
+          normalW=mat3(modelMatrix)*normal;
+          eyeW=cameraPosition-p.xyz;
+          gl_Position=projectionMatrix*viewMatrix*p;
+        }`,
+      fragmentShader:`varying vec3 normalW,eyeW;
+        uniform samplerCube town; uniform float ready;
+        void main(){
+          vec3 n=normalize(normalW),v=normalize(eyeW);
+          vec3 bounce=reflect(-v,n);
+          float edge=pow(1.-clamp(dot(n,v),0.,1.),3.);
+          vec3 glint=ready>.5?textureLod(town,bounce,.9).rgb:vec3(.15,.22,.32);
+          vec3 a=abs(bounce-vec3(.09,.82,-.56));
+          float lamp=(1.-smoothstep(.026,.064,a.y))*(1.-smoothstep(.21,.35,a.x))*step(bounce.z,0.);
+          float stripLight=(1.-smoothstep(.014,.042,abs(bounce.x+.58)))*smoothstep(.035,.31,bounce.y)*step(bounce.z,0.);
+          gl_FragColor=vec4(glint+.155*edge+vec3(1.55,1.32,.96)*(lamp+stripLight*.55),.148+.58*edge+.41*lamp+.18*stripLight);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    }));
+    const dome=own(new T.SphereGeometry(.15,light?18:34,light?12:23));
+    const bead=own(new T.SphereGeometry(1,light?6:9,light?4:6));
+    const crank=own(new T.CapsuleGeometry(.011,.065,3,9));
+    const hub=own(new T.CylinderGeometry(.024,.024,.024,16));
+    const disc=own(new T.CircleGeometry(.0175,24));
+    const coin=own(new T.CircleGeometry(.0123,20));
+    for(const [g,x,y,size] of [[disc,563,193,358],[coin,562,570,352]]){
+      const uv=g.attributes.uv;
+      for(let i=0;i<uv.count;i++)uv.setXY(i,(x+(uv.getX(i)-.5)*size)/1536,1-(y-(uv.getY(i)-.5)*size)/1024);
+    }
+    const coat=[inner('#be2318',.246,.22,{metalness:.25}),inner('#edac22',.25,.24,{metalness:.27})];
+    const pedestal=own(new T.LatheGeometry([[.001,.103],[.14,.103],[.151,.111],[.151,.136],[.14,.144],[.07,.151],[.043,.184],[.038,.217],[.031,.228],[.031,.657],[.05,.681],[.098,.696],[.107,.714]].map(p=>new T.Vector2(...p)),light?14:28));
+    const casting=own(new T.LatheGeometry([[0,.705],[.107,.705],[.118,.719],[.118,.731],[.109,.74],[.124,.936],[.14,.948],[.14,.969],[.133,.975],[0,.975]].map(p=>new T.Vector2(...p)),light?14:28));
+    const cap=own(new T.LatheGeometry([[0,1.219],[.103,1.219],[.103,1.232],[.081,1.252],[.029,1.265],[.027,1.275],[0,1.275]].map(p=>new T.Vector2(...p)),light?14:28));
+    for(let j=0;j<2;j++){
+      const u=gum+j*.42;
+      part(pedestal,dark,u,0,center);part(casting,coat[j],u,0,center);part(cap,coat[j],u,0,center);
+      box(u,1.277,center,.023,.006,.021,chromed);box(u,1.281,center,.013,.003,.003,ink);
+      part(dome,glass,u,height,center).renderOrder=3;
+      const radius=light?.0213:.0166;
+      const step=2.006*radius, pitch=step*Math.sqrt(2/3);
+      for(let k=0;k<11;k++){
+        const b=-.131+radius+k*pitch;
+        if(b>(j?.028:.072))break;
+        for(let row=-5;row<=5;row++)for(let col=-5;col<=5;col++){
+          const a=step*(col+(row&1)*.5+(k&1)*.5);
+          const c=step*(row*Math.sqrt(.75)+(k&1)*Math.sqrt(3)/6);
+          if(Math.hypot(a,b,c)>.146-radius)continue;
+          const n=.982+.017*random();
+          const tint=new T.Color(gumColors[Math.floor(gumColors.length*random())]);
+          tint.multiplyScalar((.62+.42*random()+1.77*b)*(.44+Math.min(.7,Math.hypot(a,c)*5.6)));
+          batch.push([at(u+a,height+b,center+c),n*radius,tint]);
+        }
+      }
+      // Recessed coin slide, a crank, chute, and the little coin return.
+      box(u,.853,.54,.127,.211,.055,ink);
+      box(u,.862,.556,.118,.175,.034,metal);
+      box(u,.929,.58,.088,.034,.02,chromed);
+      box(u,.932,.591,.033,.005,.007,ink);
+      for(const side of [-1,1])for(const y of [.926,.807])box(u+.047*side,y,.575,.008,.008,.009,chromed);
+      part(hub,chromed,u,.867,.584).rotation.x=Math.PI/2;
+      const handle=part(crank,chromed,u,.867,.607);
+      handle.name='Vending • crank '+j;
+      handle.rotation.z=Math.PI/2;dials.push(handle);
+      const seal=part(disc,labels,u+.083,.883,.522);
+      seal.rotation.y=Math.PI+.72;
+      box(u,.781,.58,.092,.064,.049,dark);
+      box(u,.778,.607,.066,.042,.006,ink);
+      box(u,.747,.621,.095,.01,.077,metal);
+      box(u,.754,.659,.096,.018,.007,chromed);
+      for(const side of [-1,1])box(u+.045*side,.761,.624,.007,.025,.064,metal);
+      box(u-.076,.827,.534,.039,.015,.052,metal);
+      const change=part(coin,labels,u-.076,.836,.546);
+      change.name='Vending • quarter '+j;
+      change.rotation.x=-Math.PI/2;change.visible=false;quarters.push(change);
+      const ball=part(bead,inner('#96bc53',.21,.11),u,.774,.632);
+      ball.name='Vending • candy '+j;
+      ball.scale.setScalar(.016);ball.visible=false;served.push(ball);
+    }
+    const candy=own(new T.InstancedMesh(bead,own(new T.MeshStandardMaterial({
+      color:'#fff',roughness:.24,envMapIntensity:.65,metalness:.04
+    })),batch.length));
+    const shape=new T.Matrix4();
+    batch.forEach(([p,r,c],i)=>{
+      candy.setMatrixAt(i,shape.makeScale(r,r,r).setPosition(...p));
+      candy.setColorAt(i,c);
+    });
+    scene.add(candy);
+    const ease=t=>Math.min(1,Math.max(0,t));
+    const start=[null,null,null];
+    function update(time,still) {
+      for(let i=0;i<3;i++){
+        if(start[i]===null)continue;
+        const t=still?2:Math.max(0,time-start[i]);
+        if(i<2){
+          const turn=ease(t/.58),drop=ease((t-.45)/.18);
+          dials[i].rotation.z=Math.PI/2+Math.PI*2*turn*turn*(3-2*turn);
+          served[i].visible=t>.45;
+          const bounce=ease((t-.63)/.148);
+          served[i].position.y=.768+.031*(1-drop*drop)+Math.sin(Math.PI*bounce)*.005;
+          served[i].position.z=at(0,0,.607+.028*drop)[2];
+          quarters[i].visible=t>.53;
+          quarters[i].rotation.x=-Math.PI/2+.46*(1-drop);
+        }else{
+          const drop=ease((t-.18)/.22),roll=ease((t-.39)/.34);
+          can.visible=t>.18;
+          can.position.y=.294+.064*(1-drop*drop)+.01*Math.abs(Math.sin(roll*8))*(1-roll);
+          can.position.x=at(vend-.024-.11*roll,0,0)[0];
+          can.position.z=at(0,0,.884+.074*roll)[2];
+          can.rotation.x=roll*2.31;
+          indicator.visible=t<.67;
+        }
+        if(t>.78)start[i]=null;
+      }
+    }
+    return {
+      select,
+      get drink(){return drinks[selection][0];},
+      use(id,time,still,bay,flavour){
+        start[id==='gum'?bay:2]=time;
+        if(id==='gum'){
+          const mat=served[bay].material;
+          mat.color.set(gumColors[flavour]);mat.emissive.copy(mat.color).multiplyScalar(.11);
+        }else{
+          printCan(canPrint.image.getContext('2d'),drinks[selection]);
+          canPrint.needsUpdate=true;
+          indicator.position.y=1.343-selection*.082;
+        }
+        update(time,still);
+        return drinks[selection][0];
+      },
+      update,
+      reset(){
+        start.fill(null);can.visible=indicator.visible=false;
+        for(let i=0;i<2;i++){
+          dials[i].rotation.z=Math.PI/2;
+          quarters[i].visible=served[i].visible=false;
+        }
+      }
+    };
+  }
+  window.GosterCedarProps={build,directoryFace,vending};
 })();

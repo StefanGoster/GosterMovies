@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 
 const window={};
-for (const f of ['river','dining','workshops','tenants','market']) {
+for (const f of ['river','dining','workshops','tenants','market','props']) {
   vm.runInNewContext(readFileSync(new URL('../dist/cedar-'+f+'.js',import.meta.url),'utf8'),{window});
 }
 const {centre,names,build}=window.GosterTenants;
@@ -84,4 +84,68 @@ test('the forecourt reaches the cooler without crossing a pump or passing throug
   for(let z=11;z>3.5;z-=.025)assert.ok(allows(29.6,z));
   for(let x=29.6;x<34.25;x+=.025)assert.ok(allows(x,3.5));
   for(const [x,z] of [[27.3,5.8],[27.3,7.8],[23.6,3.4],[31.65,5.6],[34.5,3.5],[33.1,6.1]])assert.ok(!allows(x,z));
+});
+
+// Use the actual dispenser geometry and interaction clock without requiring
+// a WebGL canvas. Only the lettering and static box batches are skipped.
+function dispensers(light) {
+  const scene=new THREE.Scene();
+  const ctx={createLinearGradient:()=>({addColorStop(){}}),fillRect(){},fillText(){}};
+  const machines=window.GosterCedarProps.vending({
+    T:THREE,scene,own:x=>x,light,reflections:{map:{value:null},strength:{value:0}},
+    texture:()=>new THREE.Texture({getContext:()=>ctx}),
+    strip:{at:(u,y,d)=>[3-u,y,27.4-d],box(){}},quad(){},
+    shown:()=>new THREE.MeshBasicMaterial(),pictured:()=>new THREE.Texture(),
+    inner:(color,roughness,glow,props)=>new THREE.MeshStandardMaterial({color,roughness,...props}),
+    gum:.62,ice:17.9,vend:-2.32,chromed:new THREE.MeshStandardMaterial()
+  });
+  return {machines,get:name=>scene.getObjectByName('Vending • '+name)};
+}
+
+test('drink selection follows the physical buttons from either end of the sidewalk',()=>{
+  for(const light of [false,true]){
+    const {machines,get}=dispensers(light);
+    const names=['PEPSI','Diet Pepsi','WILD CHERRY','Mountain Dew','ROOT BEER','ORANGE','LEMON LIME','SPRING WATER'];
+    for(const x of [4.4,5.5])for(const [i,name] of names.entries()){
+      const from=new THREE.Vector3(x,1.724,25.36);
+      const button=new THREE.Vector3(4.983,1.343-i*.082,26.537);
+      machines.select(new THREE.Ray(from,button.sub(from).normalize()));
+      assert.equal(machines.drink,name);
+      assert.equal(machines.use('soda',2,false),name);
+      assert.equal(get('can').visible,false);
+      machines.update(2.28,false);
+      const can=get('can'),drop=can.position.y;
+      assert.equal(can.visible,true);
+      machines.update(3,false);
+      assert.ok(can.position.y<drop && Math.abs(can.position.y-.294)<.001);
+      assert.ok(can.position.z<26.5 && can.position.z>26.4);
+    }
+    machines.reset();
+    assert.equal(get('can').visible,false);
+    machines.use('soda',4,true);
+    assert.equal(get('can').visible,true);
+  }
+});
+
+test('both gumball machines return the coin, handle reduced motion and clear on rewind',()=>{
+  const {machines,get}=dispensers(false);
+  machines.use('gum',1,false,0,0);
+  machines.update(1.23,false);
+  assert.notEqual(get('crank 0').rotation.z,get('crank 1').rotation.z);
+  assert.equal(get('quarter 0').visible,false);
+  machines.update(1.97,false);
+  assert.equal(get('candy 0').visible,true);
+  assert.equal(get('quarter 0').visible,true);
+  assert.equal(get('candy 1').visible,false);
+  machines.use('gum',2,true,1,1);
+  assert.equal(get('candy 1').visible,true);
+  assert.equal(get('quarter 1').visible,true);
+  assert.notEqual(get('candy 1').material.color.getHex(),get('candy 0').material.color.getHex());
+  machines.reset();
+  for(const bay of [0,1]){
+    assert.equal(get('quarter '+bay).visible,false);
+    assert.equal(get('candy '+bay).visible,false);
+    assert.equal(get('crank '+bay).rotation.z,Math.PI/2);
+  }
+  assert.equal(window.GosterCedarRiver.bounds(-15.4,26.7),false);
 });

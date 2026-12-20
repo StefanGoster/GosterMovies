@@ -84,7 +84,7 @@
     [-12.65,-10.14,17.64,19.63],[4.77,5.62,9.22,10.12],[9.66,10.83,8.2,9.46],
     [11.87,12.98,7.75,8.77],[17,19.28,7.6,9.75],[17.52,18.35,15.04,16.39],
     [-8.67,-6.98,26.02,27.5],[7.5,9.24,26.02,27.5],[4.6,6.05,26.03,27.5],[1.36,2.85,26.35,27.5],
-    [-3.85,-2.8,26.5,27.5],[16.03,17.85,25.52,27.5],[-15.29,-12.72,25.89,27.5],[-11.26,-10.01,26.12,27.5],[10.12,11.43,26.08,27.5],
+    [-3.85,-2.8,26.5,27.5],[16.03,17.85,25.52,27.5],[-15.91,-12.72,25.89,27.5],[-11.26,-10.01,26.12,27.5],[10.12,11.43,26.08,27.5],
   ];
   function bounds(x,z) {
     if (x>18.42 && x<=19.46 && z>9.76 && z<14.05)return true;
@@ -98,7 +98,7 @@
     return !barriers.some(([a,b,c,d])=> x>a && x<b && z>c && z<d);
   }
 
-  function create({ THREE:T, scene, own, texture, light, air, warm, halo, spill, sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars, pool, consequence, ground }) {
+  function create({ THREE:T, scene, own, texture, light, air, warm, halo, spill, sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars, pool, consequence, vending, ground }) {
     const amber = warm.color.clone(), cold = new T.Color('#24344b'), blue = new T.Color('#abbcc9'), peach = new T.Color('#e1a682');
     const skyBlue = new T.Color(.079,.114,.196), skylight = new T.Color(1.54,1.66,1.68);
     // Keep the local cloud panorama. Scatter evening light through the low
@@ -313,6 +313,7 @@
         expose(pos,daylight);
         prevLight=hour;
       }
+      vending?.update(seconds,still);
       drive(dt,pos,sound);
       people(dt,still,pos);
       // Two matching chimes, then one unbroken dip in the power on this row.
@@ -530,6 +531,7 @@
     }
 
     const look = new T.Vector3(), point = new T.Vector3();
+    let gumBay=0;
     function hit(ray,reach) {
       let best=Infinity, found='';
       for (const [id,,x,y,z,r] of stops) {
@@ -550,8 +552,12 @@
         const error=look.distanceTo(point)/r;
         if (error>1 || look.distanceTo(ray.origin)<.09) continue;
         const score=d*.12+error+(r>1?.14:0);
-        if (score<best) { best=score;found=id; }
+        if (score<best) {
+          best=score;found=id;
+          if(id==='gum')gumBay=look.x<2.17?1:0;
+        }
       }
+      if(found==='soda')vending?.select(ray);
       return found;
     }
     const detour=own(new T.MeshStandardMaterial({metalness:.14,roughness:.57,color:'#86775d'}));
@@ -627,9 +633,11 @@
       if (id==='car' && journeyLog.read) {
         journeyLog=window.GosterCedarStory.visit();
         knows=call=found=false;glowUntil=-1;evidence=null;lastCall=-100;
-        setHour(18.35,still);consequence?.('');stamp?.(null);sound?.slide();
+        setHour(18.35,still);vending?.reset();consequence?.('');stamp?.(null);sound?.slide();
         return ['Rewind  /  Sunday, Oct 31','The car is cold again. What if you start somewhere else?'];
       }
+      // The mechanisms still work when the clue changes between chapters.
+      const drink=(id==='gum'||id==='soda') && vending?.use(id,seconds,still,gumBay,flavour%3);
       const message=returns.visit(id,hour);
       if (message) {sound?.slide();return message;}
       if (id!=='photo'||!call) journeyLog.notice(id);
@@ -744,10 +752,11 @@
       sound?.street?.(id==='soda'?'can':'tune');
       const titles=Object.values(shelved||{}).flat().filter(m=>m?.title && (!m.year || Number(m.year)<=1999));
       const pick=titles[playlist++%titles.length];
-      return [id==='record'?'Tower Records  /  Staff soundtrack':'Ice cold  /  Under the cap',pick?'Tonight’s double feature starts with '+pick.title+'.':'Side B is just the sound of rain on a metal roof.'];
+      return [id==='record'?'Tower Records  /  Staff soundtrack':(drink||'Ice cold')+'  /  Under the tab',pick?'Tonight’s double feature starts with '+pick.title+'.':'Side B is just the sound of rain on a metal roof.'];
     }
     return {vehicle, dress, wait,update,blocked,hit,act, resolve, filming,occupied,
       customers:towns,
+      get drink(){return vending?.drink;},
       develop, memory:()=>journeyLog.remember(),
       ticket(draw) { stamp=draw; if (journeyLog.ending) stamp?.(journeyLog.receipt(false)); },
       get ending() {return journeyLog.ending;},

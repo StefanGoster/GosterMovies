@@ -88,6 +88,8 @@
     // Preserve cut-outs on the Porsche lettering, crest and badges.
     if (look.transparent && look.map) made.alphaTest = .34;
     const pane = look.name === 'window';
+    const finish = look.name==='paint' || look.name.startsWith('main_frame') ? 1 :
+      look.name.startsWith('headlights_texture') ? 2 : look.name==='glass' ? 3 : 0;
     if (gloss) { made.clearcoat = 1; made.clearcoatRoughness = 0.045; }
     const paint = new THREE.Vector4(...(color ? new THREE.Color(color).toArray() : [1, 1, 1]), color ? 1 : 0);
     made.onBeforeCompile = (shader) => {
@@ -95,6 +97,7 @@
       Object.assign(shader.uniforms,{
         gmTown:reflections?.map ?? {value:null}, gmLocal:reflections?.strength ?? {value:0},
         gmRain:reflections?.showers ?? {value:1}, gmDay:reflections?.sun ?? {value:.2},
+        gmFinish:{value:finish},
         gmPane:{value:defrost?2:pane?1:0},
         gmMirrorBox:{value:new THREE.Vector4(...(made.userData.sideMirror || [0,0,0,0]))}
       });
@@ -107,7 +110,7 @@
           uniform vec4 gmPaint;
           uniform vec4 gmMirrorBox;
           uniform samplerCube gmTown;
-          uniform float gmPane, gmLocal, gmRain, gmDay;
+          uniform float gmPane, gmLocal, gmRain, gmDay, gmFinish;
           uniform vec2 gmTone;
           uniform mat3 normalMatrix;
           varying vec3 vGm, vGmNormal;
@@ -152,7 +155,28 @@
             vec2 gmTilt = gmBead(gmSpot * 63.) * (1.-smoothstep(.05,.3,gmFar * 63.))
                         + gmBead(gmSpot * 137. + 3.7) * (1.-smoothstep(.05,.29,gmFar * 137.)) * .74;
             gmTilt *= gmRain * gmTone.y * (1.-smoothstep(.25,.55,roughnessFactor)) * step(-0.2, vGmNormal.y);
-            vec3 gmLean = normalize(normalMatrix * gmAlong) * gmTilt.x + normalize(normalMatrix * gmAcross) * gmTilt.y;
+            vec3 gmA=normalize(normalMatrix*gmAlong), gmB=normalize(normalMatrix*gmAcross);
+            vec3 gmLean = gmA * gmTilt.x + gmB * gmTilt.y;
+            if(gmFinish==1. && roughnessFactor<.52){
+              // Tight, filtered orange peel beneath the wet clear coat.
+              vec2 p = gmSpot*320.;
+              vec2 flake = vec2(sin(p.x*2.1+cos(p.y*2.7)),sin(p.y*2.5+sin(p.x*1.7)));
+              float closeUp=1.-smoothstep(.0008,.0034,gmFar);
+              gmLean+=(gmA*flake.x+gmB*flake.y)*.028*closeUp;
+              diffuseColor.rgb*=1.+dot(flake,vec2(.012))*closeUp;
+            }else if(gmFinish==2.){
+              // Fluted headlamp glass on the 240. Retain the original
+              // reflector and let the fine ribs catch the environment.
+              vec2 p=vec2(vGm.z*710.,vGm.y*419.);
+              vec2 ribs=sin(p)*(1.-smoothstep(vec2(.9),vec2(3.),fwidth(p)));
+              gmLean+=gmA*ribs.x*.32+gmB*ribs.y*.087;
+              float energy=.978+dot(ribs,vec2(.076,.034));
+              diffuseColor.rgb*=energy;
+              totalEmissiveRadiance*=energy;
+              roughnessFactor=.146;
+            }else if(gmFinish==3.){
+              diffuseColor.a+=.18*gmRain*length(gmTilt);
+            }
             #ifdef USE_CLEARCOAT
               clearcoatNormal = normalize(clearcoatNormal + gmLean * .18);
             #else
