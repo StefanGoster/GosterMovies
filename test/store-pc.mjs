@@ -574,9 +574,29 @@ async function plain() {
   assert.ok(first.y > sign.y + sign.height, 'The shelves start below the sign');
   await page.locator('.store-case').first().click();
   await page.waitForSelector('#storeFilmDialog[open]');
+  const contrast = await page.locator('#storeFilmDialog').evaluate((dialog) => {
+    function luminance(rgb) {
+      const channels = rgb.match(/[\d.]+/g).slice(0, 3).map((raw) => {
+        const c = Number(raw) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    }
+    const values = [];
+    for (const look of GosterLooks.names) {
+      GosterLooks.use(look);
+      const paper = luminance(getComputedStyle(dialog).backgroundColor);
+      for (const selector of ['h2', '.store-staff-note', '.store-detail-description', '.store-detail-meta', '.store-detail-status']) {
+        const ink = luminance(getComputedStyle(dialog.querySelector(selector)).color);
+        values.push({ look, selector, ratio: (Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05) });
+      }
+    }
+    return values;
+  });
+  for (const { look, selector, ratio } of contrast) assert.ok(ratio >= 4.5, look + ' ' + selector + ' contrast ' + ratio);
   assert.deepEqual(page.errors, []);
   await page.close();
-  console.log('Shelves without the room passed');
+  console.log('Shelves without the room and rental insert contrast across looks passed');
 }
 
 async function calm() {

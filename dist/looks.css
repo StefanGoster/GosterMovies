@@ -40,7 +40,10 @@ html[data-look] body.tv-mode .primary-shelves .nav-item.active:has(>.nav-logo){b
 /* --- Shared surfaces ------------------------------------------------------ */
 html[data-look] body{--accent:var(--accent-line)}
 html[data-look] :is(.home-hero h1,.page-heading h1,.home-row-heading h2,.shelf-heading h2,.dialog h2){font-family:var(--display)}
-html[data-look] .dialog{background:var(--panel)}
+/* The rental insert has its own paper and ink in every look. */
+html[data-look] .dialog:not(.store-detail){background:var(--panel)}
+.store-detail :is(.store-detail-meta,.store-detail-cast,.store-detail-status,.store-detail-eyebrow,.store-source){color:#475f75}
+.store-detail .actor-credit:hover,.store-detail .store-source:hover{color:#0e3569}
 html[data-look] .menu-panel{background:color-mix(in srgb,var(--panel) 97%,transparent)}
 html[data-look] .movie-card{background:var(--card);border-radius:var(--card-round)}
 html[data-look] .home-rail .movie-card{background:transparent}
@@ -64,7 +67,7 @@ html[data-look=glass] body .topbar{backdrop-filter:blur(30px) saturate(170%);-we
 html[data-look=glass] body .primary-shelves .nav-item.active::after{display:none}
 html[data-look=glass] :is(.button,.chooser-chip){border-radius:40px}
 html[data-look=glass] .button.secondary{background:#ffffff1c;border-color:#ffffff33}
-html[data-look=glass] .dialog{border-radius:28px;background:#1b2238f0;border-color:#ffffff33}
+html[data-look=glass] .dialog:not(.store-detail){border-radius:28px;background:#1b2238f0;border-color:#ffffff33}
 html[data-look=glass] .menu-panel{border-radius:22px;backdrop-filter:blur(30px)}
 
 /* --- Magazine ------------------------------------------------------------- */
