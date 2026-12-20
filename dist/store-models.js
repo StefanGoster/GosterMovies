@@ -65,6 +65,7 @@
     const map = (info, color) => {
       if (!info) return null;
       const source = doc.textures[info.index], image = images[source.source ?? source.extensions?.EXT_texture_webp?.source];
+      if (!image) return null;
       const made = new THREE.Texture(image);
       made.flipY = false; made.wrapS = made.wrapT = THREE.RepeatWrapping; made.anisotropy = 4; made.needsUpdate = true;
       if (color) made.colorSpace = THREE.SRGBColorSpace;

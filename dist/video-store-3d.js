@@ -416,6 +416,30 @@
 
     // Metal, sleeves and glass reflect this small stand-in for the ceiling
     // grid. It is rendered once and again after a lost graphics context.
+    // A photographed evening sky for the reflections outside, when this PC has
+    // it: each color is the fourth root of its light, against sixteen.
+    function skyDome(set, pieces) {
+      const photo = window.GosterStoreModels?.picture('dome');
+      if (!photo) return false;
+      const map = new THREE.Texture(photo);
+      map.flipY = false; map.minFilter = map.magFilter = THREE.LinearFilter; map.generateMipmaps = false; map.needsUpdate = true;
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { map: { value: map } }, side: THREE.BackSide, depthWrite: false,
+        vertexShader: 'varying vec3 vWay; void main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform sampler2D map; varying vec3 vWay;
+          void main() {
+            vec3 way = normalize(vWay);
+            vec4 light = textureLod(map, vec2(atan(way.z, way.x) / 6.2831853 + 0.5, 0.5 - asin(clamp(way.y, -1.0, 1.0)) / 3.14159265), 0.0);
+            light *= light; light *= light;
+            gl_FragColor = vec4(min(light.rgb * 16.0, vec3(6.0)) * vec3(0.158, 0.172, 0.19), 1.0);
+          }`,
+      });
+      const shape = new THREE.SphereGeometry(45, 32, 16), mesh = new THREE.Mesh(shape, mat);
+      mesh.renderOrder = -1;
+      set.add(mesh);
+      pieces.push(mat, map, shape);
+      return true;
+    }
     function buildEnvironment() {
       const generator = new THREE.PMREMGenerator(renderer);
       let set = new THREE.Scene();
@@ -435,7 +459,8 @@
       for (const x of [-5.1, -2.05, 2.05, 5.1]) piece(x, -0.6, -1.25, 0.9, 1.7, 6.2, '#4d4a4d', 0.8);
       const next = generator.fromScene(set, 0.02);
       set = new THREE.Scene();
-      window.GosterStorePlaza?.surroundings?.(piece, THREE.BackSide);
+      const dome = skyDome(set, pieces);
+      window.GosterStorePlaza?.surroundings?.(piece, THREE.BackSide, dome);
       const beyond = generator.fromScene(set, 0.015);
       generator.dispose();
       pieces.forEach((mat) => mat.dispose());

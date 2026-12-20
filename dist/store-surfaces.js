@@ -67,6 +67,20 @@
           vec3 l = to / sqrt(d2 + 0.0001);
           shine += (i == 2 ? vec3(0.95, 0.86, 0.66) : vec3(1.0, 0.72, 0.42)) * max(0.0, dot(up, l) * 0.85 + 0.15) * front * 3.4 / (2.4 + d2 * 0.55);
         }
+        // Under the canopy across the lot hang twelve lamps, 3.15 metres apart.
+        if (at.z > 23.6 && at.z < 27.5 && at.y < 3.1 && at.x > -16.5 && at.x < 22.5) {
+          float near = clamp(floor((at.x - 3.0) / 3.15), -6.0, 5.0);
+          for (int i = -1; i <= 1; i++) {
+            float k = near + float(i);
+            if (k < -6.0 || k > 5.0) continue;
+            vec3 to = vec3(3.0 + (k + 0.5) * 3.15, 2.96, 26.2) - at;
+            float d2 = dot(to, to);
+            vec3 l = to / sqrt(d2);
+            float light = (0.25 + 0.75 * smoothstep(0.1, 0.8, l.y)) * 5.2 / (0.9 + d2 * 0.75);
+            shine += vec3(1.0, 0.8, 0.52) * max(0.0, dot(up, l) * 0.72 + 0.28) * light;
+            spark += vec3(1.0, 0.82, 0.56) * pow(max(0.0, dot(up, normalize(l + eye))), sharpness) * light * 0.7;
+          }
+        } else if (at.z >= 27.5 && at.z < 28.8 && at.y < 2.9 && abs(at.x - 3.0) < 18.9) shine += vec3(0.95, 0.88, 0.74) * (0.45 + 0.55 * max(0.0, up.y) + 0.25 * max(0.0, -up.z));
         reflectedLight.directDiffuse += material.diffuseColor * shine * 0.42;
         reflectedLight.directSpecular += spark * (1.0 - roughnessFactor) * 0.35;
       }

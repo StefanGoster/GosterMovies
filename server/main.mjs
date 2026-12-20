@@ -60,7 +60,7 @@ const allowed = new Set([
   'discovery-data.js',
   'artwork.js',
   'video-store.js',
-  'store-surfaces.js',
+  'store-surfaces.js', 'store-materials.js',
   'store-plaza.js',
   'store-stock.js',
   'store-props.js',
