@@ -121,6 +121,7 @@
   function create() {
     const Audio = window.AudioContext || window.webkitAudioContext;
     const listeners = [];
+    let humidity = 1;
     let context = null, out = null, room = null, rain = null, speakers = null, hiss = null;
     let on = true, active = false, busy = 0, current = null, turn = 0, stopped = false, sleeper = 0, ringer = 0, hush = false, trailer = null;
     const tapes = [];
@@ -273,7 +274,50 @@
       place(x, z) {
         if (!rain || context.state !== 'running') return;
         const near = Math.max(0, 1 - Math.min(Math.max(0, 7.9 - z), Math.hypot(Math.max(0, 7.6 - x), Math.max(0, 3.8 - z))) / 6);
-        rain.gain.setTargetAtTime(0.003 + near * near * 0.04, context.currentTime, 0.3);
+        rain.gain.setTargetAtTime((0.003 + near * near * 0.04)*humidity, context.currentTime, 0.3);
+      },
+      rainfall(x,z,wet) { humidity=wet; this.place(x,z); },
+      street(kind,level=1,rate=1) {
+        if (!wanted() || context?.state!=='running') return;
+        if (kind==='engine' || kind==='brake') {
+          // A low four-cylinder note and the hiss of the tyres. Crossfade the
+          // pitch between throttle samples so distant cars do not pulse.
+          const start=context.currentTime, source=context.createBufferSource(), exhaust=filter(context,'lowpass',280,1);
+          source.buffer=hiss;
+          const gain=context.createGain();
+          gain.gain.setValueAtTime(0,start);
+          gain.gain.linearRampToValueAtTime(.11*level,start+.29);
+          gain.gain.setValueAtTime(.11*level,start+.83);
+          gain.gain.linearRampToValueAtTime(0,start+1.16);
+          source.connect(exhaust);exhaust.connect(gain);gain.connect(out);
+          source.start(start);source.stop(start+1.17);
+          const osc=context.createOscillator(), motor=context.createGain();
+          osc.type='triangle';
+          osc.frequency.setValueAtTime(73*rate,start);
+          osc.frequency.linearRampToValueAtTime((kind==='brake'?57:78)*rate,start+1);
+          motor.gain.value=.22;osc.connect(motor);motor.connect(gain);
+          osc.start(start);osc.stop(start+1.17);
+        } else if (kind==='door') {
+          knock(236,.21,.81*level,{type:'lowpass'});knock(1460,.09,.15*level,{after:.036});
+        } else if (kind==='ring') {
+          for (const t of [0,2.2]) for(let i=0;i<10;i++) bell(i%2?1350:1020,.138,.028*level,t+i*.074);
+        } else if (kind==='horn') {
+          for(const hz of [116,174,232])bell(hz,3.6,.012*level,.1);
+        } else if (kind==='gull') {
+          knock(550,2.4,.067*level,{q:.62});knock(780,1.9,.04*level,{after:1.4,q:2});
+        } else if (kind==='echo') {
+          for (const t of [.18,1.51]) { bell(1318.5,.62,.028,t);bell(1046.5,1,.027,t+.24); }
+          knock(160,3.5,.09,{type:'lowpass',after:1.61});
+        } else if (kind==='receiver') {
+          knock(910,.1,.086);bell(425,1.6,.018,.23);bell(350,1.6,.015,.23);
+        } else if (kind==='service') {
+          bell(1532,1.3,.041);bell(2040,.8,.024);
+        } else if (kind==='can') {
+          knock(340,.16,.25);knock(1270,.08,.1,{after:.15});knock(6200,1.72,.034,{after:.34});
+        } else if (kind==='tune') {
+          knock(1650,.61,.023);
+          [293.66,440,493.88,369.99].forEach((hz,i)=>bell(hz,.71,.022,.17+i*.24,'triangle'));
+        }
       },
       step(hard) {
         if (hard) { knock(1500, 0.035, 0.09, { q: 0.8 }); knock(190, 0.07, 0.2, { type: 'lowpass' }); }

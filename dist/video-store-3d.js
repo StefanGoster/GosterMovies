@@ -313,11 +313,68 @@
     listen(stop, 'click', () => leaveWalk());
     // A browser can drop the click of the first tap after a quick drag.
     listen(stop, 'touchend', event => { event.preventDefault(); leaveWalk(); });
+    const preferences = options.walkSettings || { speed: 1 };
+    const adjust = element('button', 'store-walk-adjust', 'Controls');
+    adjust.type = 'button';
+    adjust.hidden = !options.configureWalk;
+    adjust.setAttribute('aria-haspopup', 'dialog');
+    listen(adjust, 'click', configure);
+    listen(adjust, 'touchend', event => { event.preventDefault(); configure(); });
+    const tools = element('div', 'store-walk-tools');
+    const inspect = element('button', 'store-inspect', 'Zoom');
+    inspect.type = 'button';
+    inspect.setAttribute('aria-keyshortcuts', 'Z');
+    inspect.title = 'Zoom in (Z)';
+    listen(inspect, 'click', () => zoomTo(3));
+    listen(inspect, 'touchend', event => { event.preventDefault(); zoomTo(3); });
+    tools.append(inspect, adjust, stop);
+    const zoomTools = element('div', 'store-zoom-tools');
+    zoomTools.setAttribute('role', 'group');
+    zoomTools.setAttribute('aria-label', 'Inspect details');
+    const zoomLabel = element('output', 'store-zoom-value');
+    const zoomOut = element('button', '', '−'), zoomIn = element('button', '', '+');
+    const zoomDone = element('button', 'store-zoom-done', 'Exit zoom');
+    zoomOut.setAttribute('aria-label', 'Zoom out');
+    zoomIn.setAttribute('aria-label', 'Zoom in');
+    for (const button of [zoomOut, zoomIn, zoomDone]) button.type = 'button';
+    listen(zoomOut, 'click', () => zoomBy(-.5));
+    listen(zoomIn, 'click', () => zoomBy(.5));
+    listen(zoomDone, 'click', () => zoomTo(1));
+    listen(zoomDone, 'touchend', event => { event.preventDefault(); zoomTo(1); });
+    zoomTools.append(zoomOut, zoomLabel, zoomIn, zoomDone);
+    walkHud.append(zoomTools);
     const stick = element('div', 'store-stick');
     stick.setAttribute('aria-hidden', 'true');
-    const knob = element('span', 'store-stick-knob');
+    const knob = element('span', 'store-stick-knob', 'Move');
     stick.append(knob);
-    walkHud.append(sight, hint, stick, stop);
+    const look = element('button', 'store-look');
+    look.type = 'button';
+    const lookHandle = element('span', 'store-stick-knob', 'Look');
+    look.append(lookHandle);
+    const almanac = element('button','river-clock'), timeLabel = element('span',''), streetNote = element('div','river-caption');
+    almanac.type = 'button';
+    almanac.title = 'Wait for the next time of day (T)';
+    almanac.append(element('small','','Cedar River  /  Oct 1999'),timeLabel);
+    streetNote.setAttribute('role','status');
+    almanac.hidden = streetNote.hidden = true;
+    let noteTimer, outsideDay, syncTime;
+    function caption([title,body,receipt],image) {
+      streetNote.replaceChildren(element('strong','',title),document.createTextNode(body));
+      streetNote.classList.toggle('has-print',Boolean(image));
+      streetNote.classList.toggle('has-receipt',Boolean(receipt));
+      if (image) { image.setAttribute('aria-label','A print of the payphone, dated October 31, 1999');streetNote.prepend(image); }
+      if (receipt) {
+        streetNote.append(element('b','',receipt.lead+' '+receipt.line),
+          element('strong','','Gost’s pick  /  '+receipt.title),
+          document.createTextNode(receipt.reason),
+          element('small','',receipt.next+'  •  Tower Records has your film. Use the car again to rewind.'));
+      }
+      streetNote.hidden = false;
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(()=>{streetNote.hidden = true;},receipt?21000:image?12500:7700);
+    }
+    listen(almanac, 'click', () => { use('bench'); almanac.blur(); });
+    walkHud.append(sight, hint, stick, look, tools, almanac, streetNote);
     // The conversation with the night shift.
     const talkBox = element('section', 'store-talk');
     talkBox.hidden = true;
@@ -327,13 +384,22 @@
     talkText.setAttribute('aria-hidden', 'true');
     const talkHeard = element('p', 'store-talk-heard');
     talkHeard.setAttribute('aria-live', 'polite');
+    const shopLink = element('a', 'store-talk-link');
+    shopLink.hidden = true;
+    shopLink.href = 'https://gostlum.com/';
+    shopLink.target = '_blank';
+    shopLink.rel = 'noopener noreferrer';
+    const shopCode = element('img', 'store-talk-qr');
+    shopCode.alt = 'Visit GOSTLUM in a new tab or scan this QR code';
+    shopCode.width = shopCode.height = 144;
+    shopLink.append(shopCode);
     const talkList = element('div', 'store-talk-choices');
     // Always one click away, whatever he is saying.
     const talkLeave = element('button', 'store-talk-leave');
     talkLeave.type = 'button';
     talkLeave.append('Leave', element('kbd', '', 'Esc'));
     talkLeave.addEventListener('click', () => { if (walk.locked || walk.quiet) endTalk(); else endTalk(false); });
-    talkBox.append(talkName, talkLeave, talkText, talkHeard, talkList);
+    talkBox.append(talkLeave, talkName, talkText, talkHeard, shopLink, talkList);
     shell.append(canvas, hud, tooltip, controls, walkHud, talkBox, status);
     stage.append(shell);
 
@@ -468,6 +534,7 @@
       environment = next;
       dusk?.dispose();
       dusk = beyond;
+      outside?.resetProbe?.();
       shineOutside();
       scene.environment = next.texture;
       scene.environmentIntensity = 0.46;
@@ -714,6 +781,7 @@
       overhead.shadow.normalBias = 0.02;
       scene.add(overhead);
       const daylight = new THREE.DirectionalLight('#ffc9a0', 0.5);
+      outsideDay = daylight;
       daylight.position.set(-2, 3, 10); scene.add(daylight);
 
       box(0, 1.65, -7.83, 15.7, 3.3, 0.16, wall, 0, true);
@@ -960,6 +1028,20 @@
         ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-31, 47); ctx.moveTo(0, 0); ctx.lineTo(78, 0); ctx.stroke();
         ctx.restore();
       });
+      let shownMinute=-1;
+      syncTime = hour=>{
+        const minute=Math.floor(hour*60);
+        if (minute===shownMinute) return;
+        shownMinute=minute;
+        const canvas=clockMap.image, ctx=canvas.getContext('2d');
+        ctx.save();ctx.setTransform(canvas.width/256,0,0,canvas.height/256,0,0);
+        ctx.translate(128,128);ctx.fillStyle='#efeee2';ctx.beginPath();ctx.arc(0,0,82,0,7);ctx.fill();
+        for (const [a,len,width] of [[hour*Math.PI/6,56,8],[minute*Math.PI/30,79,5]]) {
+          ctx.save();ctx.rotate(a);ctx.fillStyle='#243449';ctx.fillRect(-width/2,-len,width,len+10);ctx.restore();
+        }
+        ctx.fillStyle='#b02919';ctx.beginPath();ctx.arc(0,0,6,0,7);ctx.fill();ctx.restore();
+        clockMap.needsUpdate=true;
+      };
       const clock = new THREE.Mesh(own(new THREE.CircleGeometry(0.25, 40)), basic(clockMap, { transparent: true }));
       clock.position.set(7.6, 2.77, 3.63); clock.rotation.y = -Math.PI / 2; scene.add(clock);
 
@@ -992,6 +1074,7 @@
         outside = weather.build({ THREE, scene, own, box, sheet, texture, pictured, shadowMaterial, light: coarsePointer.matches });
         shineOutside();
         const drops = own(new THREE.MeshBasicMaterial({ map: texture(2048, 1024, weather.rain), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+        outside.glassRain = drops;
         drops.map.wrapS = THREE.RepeatWrapping;
         drops.map.repeat.set(1.35, 1);
         // Nothing runs down the doorway: the drops stop at its frame.
@@ -1253,9 +1336,21 @@
           }
           finish();
         };
-        // A cover that cannot load comes from the copies kept on the PC.
-        image.onerror = () => { const copy = !image.kept && window.GosterOffline?.local(job.url); if (copy) { image.kept = true; image.src = copy; } else finish(); };
-        image.src = (window.GosterOffline?.active() && window.GosterOffline.local(job.url)) || job.url;
+        // The PC's saved jackets are already sized for these shelf prints.
+        // Prefer them even when online, keeping the provider URL as the
+        // atlas key so duplicate cases share their print and retry path.
+        const saved = window.GosterOffline?.local(job.url) || window.GosterArtwork?.cachePath?.(job.movie);
+        let retried = false;
+        image.onerror = () => {
+          if (retried) return finish();
+          // A stale copy can be replaced online. If the PC's inventory
+          // arrived during a failed remote load, give that new copy a turn.
+          const next = saved ? !window.GosterOffline?.active() && job.url : window.GosterOffline?.local(job.url);
+          if (!next || next === (saved || job.url)) return finish();
+          retried = true;
+          image.src = next;
+        };
+        image.src = saved || job.url;
       }
     }
 
@@ -1498,7 +1593,7 @@
         const cell = cells[i];
         if (!cell?.movie || !cell.url || cell.loaded || cell.asked) return;
         cell.asked = true;
-        imageJobs[first ? 'unshift' : 'push']({ index: i, url: cell.url });
+        imageJobs[first ? 'unshift' : 'push']({ index: i, url: cell.url, movie: cell.movie });
       };
       turnCover = (slot, movie) => {
         const cell = cells[slot.cell], url = movie ? poster(movie) : '';
@@ -1648,6 +1743,35 @@
       return camera.position.copy(path[path.length - 1]);
     }
 
+    let opening=null;
+    function endOpening(arrival=false) {
+      if (!opening?.running) return;
+      opening.stop();
+      if (arrival) {
+        visitPlaza();
+        const river = outside?.river;
+        if (river && !river.chapter && !river.trail.active && !river.ending)
+          caption(['Cedar River  /  October 31, 1999', 'A ticket under the red car’s wiper. My name on it. I hadn’t parked here yet.']);
+      } else invalidate();
+    }
+    function playOpening(first) {
+      if (!outside?.river || !window.GosterOpening || !window.GosterCabin || speech.open) return;
+      if (first) {
+        if (reducedMotion.matches || !window.GosterStoreModels?.has('car-porsche')) return;
+        try {
+          if (localStorage.getItem('gm-drive-1999')) return;
+          localStorage.setItem('gm-drive-1999','seen');
+        } catch { return; }
+      }
+      zoomTo(1,true);stopInput();
+      if (transition) finishTransition();
+      if(document.pointerLockElement===canvas) {walk.quiet=true;document.exitPointerLock();}
+      opening??=window.GosterOpening.build({THREE,scene,own,texture,light:coarsePointer.matches,
+        element,shell,sound,river:outside.river,listen,skip:()=>endOpening()});
+      opening.start();
+      invalidate();
+    }
+
     function render(now) {
       frame = 0;
       if (destroyed || !active || !contextAvailable || !inViewport || document.hidden) return;
@@ -1659,12 +1783,29 @@
         camera.lookAt(target);
         if (progress === 1) { transition = null; readAngles(); }
       }
-      const walking = step(now) | swing(now);
+      if (opening?.running) {
+        const view=opening.shoot(now,camera.aspect);
+        if (view) {
+          outside.clock.value=(now/1000)%3600;
+          outside.river.update(now,view.position,false,sound,outsideDay);
+          outside.riverHour.value=outside.river.hour;
+          view.visible=false;
+          outside.reflect?.(renderer,view.position);
+          view.visible=true;
+          if (atlasDirty && atlas) uploadCells(now);
+          if (finish) finish.render(scene,view); else renderer.render(scene,view);
+          invalidate();
+          return;
+        }
+        endOpening(true);
+      }
+      const walking = step(now) | swing(now) | focusZoom(now);
       const lively = liven(now) | rainfall(now);
       if (walk.on && !transition) {
         const met = speech.open ? '' : heroAt(0, 0, HERO.reach) ? 'hero' : thingAt(0, 0, 5.2);
         highlight(speech.open || met ? null : pickAt(0, 0, 3.4));
         notice(met);
+        syncAction();
       }
       else if (pendingPointer && !transition) {
         const pending = pendingPointer;
@@ -1675,8 +1816,10 @@
       }
       if (atlasDirty && atlas) uploadCells(now);
       if (countdown) countdown.offset.x = (Math.floor(now / 1000) % 4) / 4;
+      const reflecting = outside?.reflect?.(renderer,camera.position);
       if (finish) finish.render(scene, camera, speech.open ? camera.position.distanceTo(heroSpot.set(HERO.x, 1.5, HERO.z)) : 0);
       else renderer.render(scene, camera);
+      if (reflecting) again();
       if (transition || walking) { pace(now); invalidate(); }
       else {
         paceLast = 0;
@@ -1689,7 +1832,9 @@
     // --- Somebody at the counter -------------------------------------------
     const HERO = { x: 4.2, z: 3.04, turn: -0.82, reach: 3.7 };
     const speech = { open: false, text: '', from: 0, done: true, pick: 0, node: null, letter: '', aside: 0, heard: new Set() };
-    const script = window.GosterStoreHero?.talk({ films: () => shelved, told: heardBefore(), remember: (list) => { try { localStorage.setItem('gm-store-stories', JSON.stringify(list)); } catch { /* He tells them again next time. */ } } });
+    const script = window.GosterStoreHero?.talk({ films: () => shelved, river: () => outside?.river?.chapter || '',
+      memory: () => outside?.river?.memory() || 'reach', ending: () => outside?.river?.ending || '',
+      resolveRiver: ending => outside?.river?.resolve(ending,reducedMotion.matches,sound), told: heardBefore(), remember: (list) => { try { localStorage.setItem('gm-store-stories', JSON.stringify(list)); } catch { /* He tells them again next time. */ } } });
     function heardBefore() { try { const list = JSON.parse(localStorage.getItem('gm-store-stories')); return Array.isArray(list) ? list.filter((item) => typeof item === 'string').slice(0, 20) : []; } catch { return []; } }
     let hero = null, idler = 0, heroLast = 0;
     const heroBox = new THREE.Box3(new THREE.Vector3(HERO.x - 0.36, 0.2, HERO.z - 0.36), new THREE.Vector3(HERO.x + 0.36, 1.88, HERO.z + 0.36));
@@ -1709,11 +1854,16 @@
       return far <= reach && !occluders.some((bounds) => raycaster.ray.intersectBox(bounds, hitPoint) && hitPoint.distanceTo(raycaster.ray.origin) < far - 0.02);
     }
     let noticed = '';
-    const invites = { hero: 'Talk to ' + window.GosterStoreHero?.NAME, set: 'Turn up the news' };
+    const invites = { ...window.GosterCedarRiver?.prompts, hero: 'Talk to ' + window.GosterStoreHero?.NAME, set: 'Turn up the news' };
     function notice(value) {
-      if (value === noticed) return;
+      if (value === noticed && value!=='car' && value!=='record' && value!=='tower') return;
       noticed = value;
-      if (value) { tooltip.textContent = invites[value]; tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
+      if (value) {
+        const world=outside?.river;
+        tooltip.textContent = value==='record' && world?.recommended ? 'Pick up '+world.recommended.title :
+          value==='car' && world?.read ? 'Rewind the first night' :
+          value==='car' && world?.ending ? 'Collect Gost’s staff pick' :
+          value==='tower' && world?.trail.active ? 'Read the next clue' : invites[value]; tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
       tooltip.classList.toggle('is-person', Boolean(value));
       if (!value && !highlighted) { tooltip.hidden = true; canvas.style.cursor = ''; }
     }
@@ -1722,19 +1872,76 @@
     let voice = null;
     function voiced(text, movie) {
       voice?.stop(); voice = null;
-      const names = window.GosterStoreHero?.clips(text, movie).map(window.GosterStoreHero.clip) || [], store = window.GosterStoreModels;
-      if (!sound?.on || !navigator.userActivation?.hasBeenActive || !names.length || !names.every((name) => store?.has(name + '.ogg'))) return;
-      const list = names.map((name) => { const item = new Audio('/lot/' + name + '.ogg'); item.preload = 'auto'; item.volume = 0.9; return item; }), mine = voice = { stop() { for (const item of list) { item.pause(); item.onended = null; } if (voice === mine) { voice = null; sound?.soften(false); } } };
+      const actor = window.GosterStoreHero, store = window.GosterStoreModels;
+      if (!sound?.on || !navigator.userActivation?.hasBeenActive || !actor) return;
+      const available = parts => parts.length && parts.every(({ name }) => store?.has(name + '.ogg'));
+      let parts = actor.recordings(text, movie);
+      const legacy = !available(parts);
+      if (legacy) {
+        // Older installs can still play the lines they have, sentence by sentence.
+        parts = actor.clips(text, movie).map(words => ({ name: actor.clip(words) }));
+        if (!available(parts)) return;
+      }
+      const list = parts.map(({ name, title }) => {
+        const item = new Audio('/lot/' + name + '.ogg');
+        item.preload = 'auto';
+        item.volume = 0.9;
+        // The title library predates this take. Match its register to his new voice.
+        if (title || legacy) { item.preservesPitch = false; item.playbackRate = 0.94; }
+        return item;
+      });
+      const mine = voice = {
+        stop() {
+          for (const item of list) { item.onended = null; item.onerror = null; item.pause(); }
+          if (voice === mine) { voice = null; sound?.soften(false); }
+        },
+      };
       sound.soften(true);
-      const next = (i) => { if (voice !== mine) return; if (i >= list.length) return mine.stop(); list[i].onended = () => next(i + 1); list[i].play().catch(() => mine.stop()); };
-      // The letters keep time with the recording.
-      Promise.race([Promise.all(list.map((item) => new Promise((done) => { if (item.duration) done(item.duration); item.onloadedmetadata = () => done(item.duration); item.onerror = () => done(0); }))), new Promise((done) => setTimeout(done, 500))]).then((times) => { if (voice !== mine) return; if (times && !speech.done) { const total = times.reduce((a, b) => a + b, 0); if (total > 0.2) { speech.rate = speech.text.length / total; speech.from = performance.now(); hero?.gesture(speech.pose, speech.from / 1000, Math.max(1.8, total + 0.4)); } } next(0); });
+      function next(i) {
+        if (voice !== mine) return;
+        if (i >= list.length) {
+          mine.stop();
+          finishLine();
+          return;
+        }
+        const item = list[i];
+        // Don't run the lips past the title during a pause between two takes.
+        const offset = i ? movie?.title.length || 0 : 0;
+        const limit = parts[i].title ? movie.title.length : text.length;
+        const started = performance.now();
+        if (!legacy) mine.position = () => {
+          if (!Number.isFinite(item.duration) || !item.duration) return null;
+          if (performance.now() - started > 2500 + 1000 * item.duration / item.playbackRate) return null;
+          return Math.min(limit - 1, offset + Math.floor((limit - offset) * item.currentTime / item.duration));
+        };
+        item.onended = () => next(i + 1);
+        item.onerror = () => mine.stop();
+        item.play().catch(() => mine.stop());
+      }
+      // Missing metadata must never block the subtitles or the choices.
+      const times = list.map(item => new Promise(resolve => {
+        const ready = () => resolve(item.duration / item.playbackRate);
+        if (item.duration) ready();
+        else { item.onloadedmetadata = ready; item.onerror = () => resolve(0); }
+      }));
+      Promise.race([Promise.all(times), new Promise(done => setTimeout(done, 500))]).then(durations => {
+        if (voice !== mine) return;
+        const total = durations?.reduce((a, b) => a + b, 0);
+        if (Number.isFinite(total) && total > 0.2 && !speech.done) {
+          speech.rate = text.length / total;
+          speech.from = performance.now();
+          hero?.gesture(speech.pose, speech.from / 1000, Math.max(1.8, total + 0.4));
+        }
+        next(0);
+      });
     }
     function say(text, pose, ask = [], movie = null) {
       clearTimeout(speech.ends);
       Object.assign(speech, { text, ask, from: performance.now(), done: false, pick: 0, letter: '', shown: -1, rate: 0, pose });
       talkText.textContent = '';
       talkHeard.textContent = text;
+      shopLink.hidden = true;
+      talkBox.scrollTop = 0;
       talkList.replaceChildren();
       talkBox.hidden = false;
       hero?.gesture(pose, speech.from / 1000, Math.max(1.8, text.length / 24 + 0.5));
@@ -1747,6 +1954,10 @@
       speech.done = true;
       speech.letter = '';
       talkText.textContent = speech.text;
+      if (speech.open && speech.node?.shop) {
+        if (!shopCode.hasAttribute('src')) shopCode.src = '/api/store-shop-qr';
+        shopLink.hidden = false;
+      }
       talkList.replaceChildren(...speech.ask.map(([label, next], i) => {
         const button = element('button', 'store-talk-choice');
         button.type = 'button';
@@ -1770,8 +1981,8 @@
     }
     function startTalk() {
       if (!script || speech.open || !hero) return;
-      keys.clear();
-      walk.vx = walk.vz = 0;
+      zoomTo(1, true);
+      stopInput();
       speech.open = true;
       notice('');
       highlight(null);
@@ -1791,6 +2002,7 @@
       if (speech.node && !speech.node.close) voice?.stop();
       const spoken = speech.open;
       Object.assign(speech, { open: false, done: true, letter: '', node: null });
+      shopLink.hidden = true;
       talkBox.hidden = true;
       shell.classList.remove('is-talking');
       // Back to looking around with the mouse.
@@ -1814,8 +2026,8 @@
       async news() {
         if (!window.GosterStoreNews || story.playing) return;
         story.playing = true;
-        keys.clear();
-        walk.vx = walk.vz = 0;
+        zoomTo(1, true);
+        stopInput();
         walk.quiet ||= walk.locked;
         if (document.pointerLockElement === canvas) document.exitPointerLock();
         sound?.soften(true);
@@ -1842,19 +2054,35 @@
       return true;
     }
     function thingAt(x, y, reach) {
-      if (!window.GosterStoreNews) return '';
       pointer.set(x, y);
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer, camera);
+      if (camera.position.z > 8.3 && outside?.river?.hit) return outside.river.hit(raycaster.ray, Math.min(reach,3.7));
+      const fixture=outside?.river?.hit?.(raycaster.ray,Math.min(3.7,reach));
+      if (fixture) return fixture;
+      if (!window.GosterStoreNews) return '';
       return SETS.some((set) => raycaster.ray.intersectBox(set, heroSpot) && heroSpot.distanceTo(raycaster.ray.origin) < reach) ? 'set' : '';
     }
     function use(thing = noticed) {
       if (thing === 'hero') startTalk();
       else if (thing === 'set') story.news();
+      else if (thing && outside?.river?.act) {
+        zoomTo(1, true);
+        if (thing==='record' && outside.river.recommended && !outside.river.trail.active) {
+          pickUp({movie:outside.river.recommended});return;
+        }
+        const response=outside.river.act(thing, reducedMotion.matches, sound, shelved);
+        if (thing==='record' && outside.river.recommended && response[0]==='Side B') {
+          pickUp({movie:outside.river.recommended});return;
+        }
+        const print=thing==='photo' ? outside.river.develop(renderer) : null;
+        caption(response,print);
+        invalidate();
+      }
     }
     // A short remark from the counter. It never interrupts and asks nothing.
     function remark(place) {
-      if (!hero || speech.open || !talkBox.hidden || speech.heard.has(place) || document.querySelector('dialog[open]')) return;
+      if (opening?.running || !hero || speech.open || zoom.target > 1 || !talkBox.hidden || speech.heard.has(place) || document.querySelector('dialog[open]')) return;
       const text = script?.aside(place);
       if (!text) return;
       speech.heard.add(place);
@@ -1868,7 +2096,7 @@
       const dt = Math.min(0.1, Math.max(0.001, (now - heroLast) / 1000));
       heroLast = now;
       if (!speech.done) {
-        const count = Math.floor((performance.now() - speech.from) / 1000 * (speech.rate || 27));
+        const count = voice?.position?.() ?? Math.floor((performance.now() - speech.from) / 1000 * (speech.rate || 27));
         if (count >= speech.text.length) finishLine();
         else if (count !== speech.shown) {
           speech.shown = count;
@@ -1892,8 +2120,22 @@
     const view = new THREE.Frustum(), lens = new THREE.Matrix4(), glance = new THREE.Vector3();
     function rainfall(now) {
       if (!outside) return false;
+      const patio = walk.on && camera.position.z > 8.3 && Boolean(outside.river?.update);
+      if (almanac.hidden === patio) {
+        almanac.hidden = !patio;
+        shell.classList.toggle('is-riverside',patio);
+        if (!patio) streetNote.hidden = true;
+      }
+      const stamp = outside.river?.update?.(now, camera.position, reducedMotion.matches, sound, outsideDay);
+      if (patio && stamp !== timeLabel.textContent) timeLabel.textContent = stamp;
+      if (outside.river && outside.riverHour) {
+        outside.riverHour.value=outside.river.hour;
+        syncTime?.(outside.river.hour);
+      }
+      if (outside.glassRain && outside.river) outside.glassRain.opacity = .14+.86*outside.river.wet;
       outside.clock.value = reducedMotion.matches ? 3 : (now / 1000) % 3600;
       if (reducedMotion.matches) return false;
+      if (patio) return true;
       camera.getWorldDirection(glance);
       // From among the shelves the windows are in front only when facing them.
       if (glance.z < -0.35 && (glance.x < 0.5 || camera.position.z < 2)) return false;
@@ -1920,10 +2162,14 @@
     // --- Walking -----------------------------------------------------------
     // Eye-level movement through the real aisles. Fixtures are rectangles on
     // the floor, and the walker slides along them.
-    const walk = { on: false, yaw: 0, pitch: 0, vx: 0, vz: 0, stride: 0, last: 0, locked: false, quiet: false, place: '', near: null };
+    const walk = { on: false, yaw: 0, pitch: 0, nudge: 0, vx: 0, vz: 0, stride: 0, last: 0, locked: false, quiet: false, place: '', near: null };
     const keys = new Set();
     const pad = { x: 0, y: 0, turn: 0, tilt: 0 };
     const thumb = { id: null, x: 0, y: 0 };
+    const aim = { id: null, x: 0, y: 0 };
+    let lastTap = null;
+    let pinch = null;
+    const zoom = { target: 1, start: 1, from: 0, trigger: false, wheel: 0 };
     const EYE = 1.62, REACH = 0.24;
     const blocks = [
       ...[-5.1, -2.05, 2.05, 5.1].map((x) => [x - 0.57, x + 0.57, -4.6, 2.1]),
@@ -1936,7 +2182,7 @@
     // walked.
     const parkedCars = [[-1.2, -0.66, 8.2, 9.2], [0.66, 1.2, 8.2, 9.2], [0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0], ...(window.GosterStorePlaza?.blocks || [])];
     const outdoors = (x, z) => ((z > 7.4 && z < 9.2 && Math.abs(x) < 0.62) ||
-      (z > 8.38 && z < 18 && x > -5.6 && x < 5.5 && !parkedCars.some(([a, b, c, d]) => x > a && x < b && z > c && z < d)));
+      ((window.GosterCedarRiver?.bounds(x,z) ?? (z > 8.38 && z < 18 && x > -5.6 && x < 5.5)) && !outside?.river?.blocked?.(x,z) && !parkedCars.some(([a, b, c, d]) => x > a && x < b && z > c && z < d)));
     const free = (x, z) => Math.abs(x) < (z < 4.3 ? 6.78 : 7.4) && z > -6.78 && z < 7.72 &&
       !blocks.some(([a, b, c, d]) => x > a && x < b && z > c && z < d) || outdoors(x, z);
 
@@ -1964,11 +2210,13 @@
     }
 
     function hints() {
+      shell.classList.toggle('touch-walk', walk.source === 'touch');
+      shell.classList.toggle('swap-sticks', Boolean(preferences.swap));
       const input = walk.source === 'pad'
-        ? [['Left stick', 'Walk'], ['Right stick', 'Look'], ['A', 'Pick up'], ['LB / RB', 'Next spot'], ['B', 'Stop']]
-        : coarsePointer.matches
-          ? [['Left thumb', 'Walk'], ['Drag', 'Look'], ['Tap', 'Pick up a case']]
-          : [['W A S D', 'Walk'], ['Mouse', 'Look'], ['Click', 'Pick up'], ['Shift', 'Hurry'], ['M', 'Sound'], ['Esc', 'Stop']];
+        ? [['Left stick', 'Walk'], ['Right stick', 'Look'], ['A', 'Use'], ['RT', 'Hurry'], ['LT', 'Zoom'], ['Y', 'Controls'], ['B', 'Pause']]
+        : walk.source === 'touch'
+          ? [['Drag', 'Look'], ['Tap', 'Use'], ['Past ring', 'Hurry']]
+          : [['W A S D', 'Walk'], ['Mouse', 'Look'], ['Click / E', 'Use'], ['Shift', 'Hurry'], ['Z', 'Zoom'], ['H', 'Controls'], ['Esc', 'Pause']];
       hint.replaceChildren(...input.map(([key, action]) => {
         const item = element('span');
         item.append(element('kbd', '', key), action);
@@ -1976,8 +2224,104 @@
       }));
     }
 
+    function source(mode) {
+      if (mode === walk.source) return;
+      walk.source = mode;
+      hints();
+      if (mode !== 'keys' && document.pointerLockElement === canvas) {
+        walk.quiet = true;
+        document.exitPointerLock();
+      }
+      if (mode !== 'touch') { resetStick(thumb, knob); resetStick(aim, lookHandle); }
+    }
+
+    // Change the optical field of view, keeping position, collision and
+    // projection-based picking intact. Ease in log space for even magnification.
+    function zoomTo(value, instant = false) {
+      const target = THREE.MathUtils.clamp(value, 1, 6);
+      if (target > 1 && (!walk.on || speech.open || story.playing || transition || document.querySelector('dialog[open]'))) return;
+      if (target === zoom.target && (!instant || camera.zoom === target)) return;
+      if (target > 1 && zoom.target === 1) {
+        resetStick(thumb, knob);
+        resetStick(aim, lookHandle);
+        lastTap = null;
+      }
+      zoom.start = camera.zoom;
+      zoom.target = target;
+      zoom.from = performance.now();
+      selection.visible = Boolean(highlighted && target === 1);
+      shell.classList.toggle('is-inspecting', target > 1);
+      zoomLabel.textContent = Number(target.toFixed(1)) + '×';
+      zoomIn.disabled = target >= 6;
+      zoomDone.textContent = walk.source === 'pad' ? 'B · Exit' : walk.locked ? 'Z · Exit' : 'Exit zoom';
+      if (instant || reducedMotion.matches) focusZoom(zoom.from + 200);
+      invalidate();
+    }
+
+    function zoomBy(delta) { zoomTo(Math.round((zoom.target + delta) * 10) / 10); }
+
+    function focusZoom(now) {
+      if (camera.zoom === zoom.target) return false;
+      const t = reducedMotion.matches ? 1 : THREE.MathUtils.clamp((now - zoom.from) / 180, 0, 1);
+      camera.zoom = t >= 1 ? zoom.target : zoom.start * (zoom.target / zoom.start) ** (t * t * (3 - 2 * t));
+      camera.updateProjectionMatrix();
+      return t < 1;
+    }
+
+    function configure() {
+      if (!walk.on || speech.open || !options.configureWalk || document.querySelector('dialog[open]')) return;
+      zoomTo(1, true);
+      stopInput();
+      if (document.pointerLockElement === canvas) { walk.quiet = true; document.exitPointerLock(); }
+      options.configureWalk(walk.source, (spot) => {
+        if (!walk.on || destroyed) return;
+        hints();
+        if (spot) visit(spot);
+        if (walk.quiet && !opening?.running) lockPointer();
+        invalidate();
+      });
+    }
+
+    function visitPlaza() {
+      loosen();
+      camera.position.set(4.05, EYE-.108, 16.75);
+      camera.lookAt(0,2.05,8);
+      readAngles();
+      walk.place = '';
+      walk.near = null;
+      const arc=outside?.river?.trail;
+      if (arc?.active && !outside.river.ending) caption([arc.chapter+' / '+arc.title,outside.river.hint()]);
+      else if (outside?.river?.ending && !outside.river.read) caption(['One last stop','The ticket under the wiper has changed.']);
+      invalidate();
+    }
+
+    function visit(number) {
+      zoomTo(1, true);
+      stopInput();
+      if (number === 6) playOpening(false);
+      else if (number === 5) visitPlaza();
+      else move(walk.spot = number - 1);
+    }
+
+    function face(around = false) {
+      if (transition) finishTransition();
+      turn(around ? Math.PI : 0, -walk.pitch);
+      invalidate();
+    }
+
+    function syncAction() {
+      const target = highlighted || noticed;
+      if (target === walk.target) return;
+      walk.target = target;
+      const label = highlighted ? 'Pick up' : noticed === 'hero' ? 'Talk' : noticed === 'set' ? 'Watch' : noticed ? 'Use' : 'Look';
+      sight.classList.toggle('has-target', Boolean(target));
+      look.classList.toggle('has-target', Boolean(target));
+      look.setAttribute('aria-label', target ? label + ' · ' + tooltip.textContent : 'Look around. Drag to turn or tap to level the view.');
+      lookHandle.textContent = label;
+    }
+
     function lockPointer() {
-      if (coarsePointer.matches || walk.source === 'pad' || !canvas.requestPointerLock) return;
+      if (coarsePointer.matches || walk.source !== 'keys' || !canvas.requestPointerLock || document.querySelector('dialog[open]')) return;
       try { canvas.requestPointerLock()?.catch?.(() => {}); } catch (_) { /* Dragging still turns the view. */ }
     }
 
@@ -1989,6 +2333,7 @@
       if (document.querySelector('dialog[open]') || document.activeElement?.matches('input,textarea,select')) return;
       explore.focus({ preventScroll: true });
       enterWalk(false);
+      playOpening(true);
     }
 
     function enterWalk(pointerUsed) {
@@ -1997,7 +2342,7 @@
       walk.on = true;
       walk.paused = false;
       shell.classList.remove('is-paused');
-      walk.source = window.gmPadActive?.() && !pointerUsed ? 'pad' : 'keys';
+      walk.source = window.gmPadActive?.() && !pointerUsed ? 'pad' : coarsePointer.matches ? 'touch' : 'keys';
       walk.vx = walk.vz = walk.last = 0;
       if (!free(camera.position.x, camera.position.z)) {
         // Step back from the shelf to the closest clear floor.
@@ -2013,20 +2358,19 @@
       document.body.classList.add('store-walking');
       stage.scrollIntoView({ block: 'start', behavior: 'instant' });
       lockPointer();
-      status.textContent = 'Walking around the store. Press Escape to stop.';
+      status.textContent = 'Walking around the store. Use Pause to browse the shelves.';
       invalidate();
     }
 
     function leaveWalk() {
       if (!walk.on) return;
+      opening?.stop();
+      zoomTo(1, true);
       endTalk(false);
       walk.on = walk.locked = walk.quiet = false;
       walk.paused = active && !destroyed;
       shell.classList.toggle('is-paused', walk.paused);
-      keys.clear();
-      Object.assign(pad, { x: 0, y: 0, turn: 0, tilt: 0 });
-      thumb.id = null;
-      knob.style.transform = '';
+      stopInput();
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       shell.classList.remove('is-walking');
       document.body.classList.remove('store-walking');
@@ -2044,8 +2388,8 @@
 
     function pickUp(hit = highlighted) {
       if (!hit) { use(); return; }
-      keys.clear();
-      walk.vx = walk.vz = 0;
+      zoomTo(1, true);
+      stopInput();
       walk.quiet ||= walk.locked;
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       choose(hit.movie);
@@ -2063,9 +2407,20 @@
       const held = (...names) => names.some((name) => keys.has(name));
       const ahead = Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown')) - pad.y - thumb.y;
       const side = Number(held('KeyD')) - Number(held('KeyA')) + pad.x + thumb.x;
-      const spin = Number(held('ArrowLeft')) - Number(held('ArrowRight')) - pad.turn;
-      if (spin || pad.tilt) turn(spin * dt * 2.1, -pad.tilt * dt * 1.5);
-      const size = Math.max(1, Math.hypot(ahead, side)), speed = (held('ShiftLeft', 'ShiftRight') ? 3.5 : 2.1) / size;
+      // A quick press makes one small, repeatable turn even when keydown and
+      // keyup land between rendered frames. Holding the key accelerates into
+      // a continuous pan. Mouse, stick and swipe remain fully analogue.
+      const arrow = Number(held('ArrowLeft')) - Number(held('ArrowRight'));
+      const nudge = THREE.MathUtils.clamp(walk.nudge, -dt, dt);
+      walk.nudge -= nudge;
+      const spin = (walk.nudge || nudge ? 0 : arrow) - pad.turn - aim.x;
+      const tilt = Number(held('PageUp')) - Number(held('PageDown')) - pad.tilt - aim.y;
+      if (spin || tilt || nudge) {
+        const rate = preferences.speed / camera.zoom;
+        turn((spin * dt * 2.1 + nudge * THREE.MathUtils.degToRad(40)) * rate, tilt * dt * rate * (preferences.invert ? -1.5 : 1.5));
+      }
+      const hurry = held('ShiftLeft', 'ShiftRight') || pad.hurry || thumb.hurry;
+      const speed = (zoom.target > 1 ? .66 : hurry ? 3.5 : 2.1) / Math.max(1, Math.hypot(ahead, side));
       const sin = Math.sin(walk.yaw), cos = Math.cos(walk.yaw), ease = 1 - Math.exp(-dt * 9);
       walk.vx += ((side * cos - ahead * sin) * speed - walk.vx) * ease;
       walk.vz += ((-side * sin - ahead * cos) * speed - walk.vz) * ease;
@@ -2079,8 +2434,8 @@
       // The door chime notices anybody who passes the gates.
       const outside = camera.position.z > 7.05;
       if (outside !== walk.outside) { if (walk.outside !== undefined && Math.abs(camera.position.x) < 1.1) sound?.door(); walk.outside = outside; }
-      const sway = reducedMotion.matches ? 0 : Math.sin(walk.stride * 8.4) * 0.016 * Math.min(1, pace / 2);
-      const rise = EYE + sway - (camera.position.z > 10 ? 0.108 : 0) - camera.position.y;
+      const sway = reducedMotion.matches || preferences.steady || zoom.target > 1 ? 0 : Math.sin(walk.stride * 8.4) * 0.016 * Math.min(1, pace / 2);
+      const rise = EYE + sway - (camera.position.z > 24.65 ? -.104 : camera.position.z > 10 ? 0.108 : 0) - camera.position.y;
       camera.position.y += rise * Math.min(1, dt * 11);
       const [zone, name] = placeAt(camera.position.x, camera.position.z);
       if (walk.place !== zone) {
@@ -2097,12 +2452,21 @@
         nearbyCovers?.();
         sound?.place(camera.position.x, camera.position.z);
       }
-      return Boolean(ahead || side || spin || pad.tilt) || pace > 0.01 || Math.abs(rise) > 0.02;
+      return Boolean(ahead || side || spin || tilt || arrow || walk.nudge) || pace > 0.01 || Math.abs(rise) > 0.02;
     }
 
-    const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+    const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'PageUp', 'PageDown']);
     listen(document, 'keydown', (event) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
+      if (!active || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
+      if (document.activeElement?.matches('input,textarea,select,[contenteditable]')) return;
+      if (opening?.running) {
+        if(event.code==='KeyM') switchSound();
+        else endOpening();
+        if(!/^(?:Digit|Numpad)[1-5]$/.test(event.code)){
+          event.preventDefault();event.stopImmediatePropagation();return;
+        }
+      }
+      if ((event.code === 'Enter' || event.code === 'Space') && document.activeElement?.matches('.store-walk-hud button,.store-talk button,.store-talk a')) return;
       if (speech.open) {
         const number = /^(?:Digit|Numpad)([1-4])$/.exec(event.code), go = { ArrowDown: 1, ArrowUp: -1 }[event.code];
         if (number) { if (!event.repeat) { if (speech.done) answer(Number(number[1]) - 1); else answer(); } }
@@ -2120,16 +2484,30 @@
         return;
       }
       if (!walk.on) {
-        if (!active || !/^Key[WASD]$/.test(event.code) || document.activeElement?.matches('input,textarea,select,[contenteditable]')) return;
+        if (!/^Key[WASD]$/.test(event.code)) return;
         enterWalk(false);
       }
-      const spot = /^Digit([1-4])$/.exec(event.code);
+      const spot = /^(?:Digit|Numpad)([1-6])$/.exec(event.code);
       if (walkKeys.has(event.code)) {
-        if (walk.source !== 'keys') { walk.source = 'keys'; hints(); }
+        source('keys');
+        if (!event.repeat && !keys.has(event.code)) {
+          if (event.code === 'ArrowLeft') walk.nudge += .125;
+          if (event.code === 'ArrowRight') walk.nudge -= .125;
+        }
         keys.add(event.code);
-      } else if (spot) move(Number(spot[1]) - 1);
+      } else if (spot) { if (!event.repeat) visit(Number(spot[1])); }
+      else if (event.code === 'KeyZ') { if (!event.repeat) zoomTo(zoom.target > 1 ? 1 : 3); }
+      else if (['Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract'].includes(event.code)) {
+        zoomBy(event.code === 'Equal' || event.code === 'NumpadAdd' ? .5 : -.5);
+      }
+      else if (event.code === 'KeyF' || event.code === 'KeyQ') { if (!event.repeat) face(event.code === 'KeyQ'); }
+      else if (event.code === 'KeyT' && !almanac.hidden) { if (!event.repeat) use('bench'); }
+      else if (event.code === 'KeyH') { if (!event.repeat) configure(); }
+      else if (event.code === 'Slash' && !event.shiftKey) { if (!event.repeat) { leaveWalk(); options.focusSearch?.(); } }
       else if (event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') { if (!event.repeat) pickUp(); }
-      else if (event.code === 'Escape' || event.code === 'Backspace') leaveWalk();
+      else if (event.code === 'Escape' || event.code === 'Backspace') {
+        if (!event.repeat) { if (zoom.target > 1) zoomTo(1); else leaveWalk(); }
+      }
       else if (event.code === 'KeyM') { if (!event.repeat) switchSound(); }
       else return;
       event.preventDefault();
@@ -2138,16 +2516,20 @@
     }, true);
     listen(document, 'keyup', (event) => { if (keys.delete(event.code)) invalidate(); }, true);
     listen(window, 'blur', () => {
-      keys.clear();
+      stopInput();
       if (document.pointerLockElement === canvas) { walk.quiet = true; document.exitPointerLock(); }
     });
     listen(document, 'pointerlockchange', () => {
       const locked = document.pointerLockElement === canvas;
       // The browser may answer late, when nobody is walking any more.
-      if (locked && (!walk.on || !active || walk.source === 'pad')) { walk.locked = false; document.exitPointerLock(); return; }
+      if (locked && (opening?.running || !walk.on || !active || walk.source !== 'keys' || speech.open || document.querySelector('dialog[open]'))) { walk.locked = false; document.exitPointerLock(); return; }
       // Escape releases the mouse first, and that also means stop.
       // During a conversation it ends that first.
-      if (!locked && walk.locked && walk.on && !walk.quiet) { if (speech.open) { endTalk(); walk.quiet = true; } else leaveWalk(); }
+      if (!locked && walk.locked && walk.on && !walk.quiet) {
+        if (speech.open) { endTalk(); walk.quiet = true; }
+        else if (zoom.target > 1) zoomTo(1);
+        else leaveWalk();
+      }
       walk.locked = locked;
       if (locked) walk.quiet = false;
     });
@@ -2161,32 +2543,101 @@
     }, true);
     listen(document, 'mousemove', (event) => {
       if (document.pointerLockElement !== canvas) return;
-      turn(-event.movementX * 0.0021, -event.movementY * 0.0019);
+      const rate = preferences.speed / camera.zoom;
+      turn(-event.movementX * 0.0021 * rate, event.movementY * (preferences.invert ? 0.0019 : -0.0019) * rate);
       invalidate();
     });
 
-    // The touch stick sits in the lower left corner. Anywhere else looks.
-    const moveStick = (event) => {
-      const box = stick.getBoundingClientRect(), radius = box.width / 2;
-      let x = (event.clientX - box.left - radius) / (radius * 0.72), y = (event.clientY - box.top - radius) / (radius * 0.72);
-      const size = Math.max(1, Math.hypot(x, y));
-      x /= size; y /= size;
-      thumb.x = Math.abs(x) < 0.12 ? 0 : x;
-      thumb.y = Math.abs(y) < 0.12 ? 0 : y;
-      knob.style.transform = 'translate(' + x * radius * 0.6 + 'px,' + y * radius * 0.6 + 'px)';
-      invalidate();
-    };
-    listen(stick, 'pointerdown', (event) => { thumb.id = event.pointerId; stick.setPointerCapture(event.pointerId); moveStick(event); event.preventDefault(); });
-    listen(stick, 'pointermove', (event) => { if (event.pointerId === thumb.id) moveStick(event); });
-    for (const name of ['pointerup', 'pointercancel']) listen(stick, name, (event) => {
-      if (event.pointerId !== thumb.id) return;
-      Object.assign(thumb, { id: null, x: 0, y: 0 });
-      knob.style.transform = '';
+    // The same circular dead zone on both types of stick keeps diagonal
+    // movement even. The camera has a gentler response near the centre.
+    function radial(x, y, dead, power) {
+      const distance = Math.hypot(x, y);
+      const scale = distance > dead ? ((Math.min(distance, 1) - dead) / (1 - dead)) ** power / distance : 0;
+      return [x * scale, y * scale];
+    }
+    function resetStick(state, handle) {
+      if (state.id === null) return;
+      Object.assign(state, { id: null, x: 0, y: 0, hurry: false });
+      handle.style.transform = '';
+      handle.parentElement.classList.remove('is-held', 'is-hurrying');
+      if (state === thumb) handle.textContent = 'Move';
+    }
+    function stopInput() {
+      keys.clear();
+      pointerDown = pendingPointer = lastTap = pinch = null;
+      walk.vx = walk.vz = walk.last = walk.nudge = 0;
+      Object.assign(pad, { x: 0, y: 0, turn: 0, tilt: 0, choice: 0, hurry: false });
+      resetStick(thumb, knob);
+      resetStick(aim, lookHandle);
+    }
+    function interact() {
+      if (!walk.on || speech.open || transition) return;
+      if (highlighted || noticed) pickUp();
+      else face();
+    }
+    function bindStick(node, handle, state) {
+      const looking = state === aim;
+      function drag(event) {
+        if (state.id !== event.pointerId) return;
+        const dx = event.clientX - state.cx, dy = event.clientY - state.cy;
+        const length = Math.hypot(dx, dy);
+        if (looking && length > 7) state.dragged = true;
+        const reach = state.radius * 0.76;
+        [state.x, state.y] = radial(dx / reach, dy / reach, looking ? 7 / reach : 0.12, looking ? 1.6 : 1.15);
+        const scale = state.radius * 0.59 / Math.max(reach, length);
+        handle.style.transform = 'translate(' + dx * scale + 'px,' + dy * scale + 'px)';
+        // Release the sprint slightly inside its threshold to avoid flicker.
+        if (!looking) {
+          const hurry = length > state.radius * (state.hurry ? 0.96 : 1.12);
+          if (state.hurry !== hurry) {
+            state.hurry = hurry;
+            node.classList.toggle('is-hurrying', hurry);
+            handle.textContent = hurry ? 'Run' : 'Move';
+          }
+        }
+        invalidate();
+      }
+      listen(node, 'pointerdown', event => {
+        if (event.button !== 0 || state.id !== null || !walk.on || speech.open) return;
+        event.preventDefault();
+        source('touch');
+        lastTap = null;
+        const box = node.getBoundingClientRect();
+        state.id = event.pointerId;
+        state.radius = box.width / 2;
+        state.dragged = false;
+        state.cx = looking ? event.clientX : box.left + state.radius;
+        state.cy = looking ? event.clientY : box.top + state.radius;
+        node.setPointerCapture(event.pointerId);
+        node.classList.add('is-held');
+        drag(event);
+      });
+      listen(node, 'pointermove', drag);
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) listen(node, name, event => {
+        if (state.id !== event.pointerId) return;
+        resetStick(state, handle);
+        if (looking && name === 'pointerup' && !state.dragged) interact();
+        invalidate();
+      });
+    }
+    bindStick(stick, knob, thumb);
+    bindStick(look, lookHandle, aim);
+    // Keyboard and assistive-tech activation. Pointer taps were handled on up,
+    // even when another finger was still walking and no click was generated.
+    listen(look, 'click', event => { if (!event.detail) interact(); });
+    listen(window, 'gamepaddisconnected', () => {
+      stopInput();
+      if (zoom.trigger) { zoom.trigger = false; zoomTo(1); }
+      if (walk.on) source(coarsePointer.matches ? 'touch' : 'keys');
     });
-
-    const soft = (value) => Math.abs(value) < 0.16 ? 0 : Math.sign(value) * ((Math.abs(value) - 0.16) / 0.84) ** 1.5;
+    listen(window, 'resize', () => {
+      if (thumb.id !== null || aim.id !== null || pointerDown?.touch) stopInput();
+    });
     const controllerWalk = {
       get on() { return walk.on; },
+      get zoom() { return camera.zoom; },
+      get plaza() { return outside?.river?.state; },
+      get film() { return opening?.running ? opening.at : null; },
       get at() { return [camera.position.x, camera.position.z, walk.yaw]; },
       get heroOnScreen() {
         heroSpot.set(HERO.x, 1.35, HERO.z).project(camera);
@@ -2211,33 +2662,44 @@
       get hero() { return hero ? { pose: hero.pose, open: speech.open, done: speech.done, text: speech.text } : null; },
       // Read both sticks and the D-pad of a standard controller.
       drive(device) {
-        const button = (index) => Number(Boolean(device?.buttons?.[index]?.pressed));
-        const axis = (index) => soft(Number(device?.axes?.[index]) || 0);
-        pad.x = axis(0) + button(15) - button(14);
-        pad.y = axis(1) + button(13) - button(12);
+        if (opening?.running) return;
+        const button = (index) => Number(Boolean(device?.buttons?.[index]?.pressed || device?.buttons?.[index]?.value > .5));
+        const axis = (index) => Number(device?.axes?.[index]) || 0;
+        [pad.x, pad.y] = radial(axis(0), axis(1), 0.16, 1.3);
+        pad.hurry = button(7);
+        const inspecting = Boolean(button(6));
+        if (inspecting !== zoom.trigger) {
+          zoom.trigger = inspecting;
+          if (inspecting) source('pad');
+          zoomTo(inspecting ? 3 : 1);
+        }
         if (speech.open) {
           // The D-pad goes through the answers. The sticks still walk away.
           const go = Math.sign(button(13) - button(12) + button(15) - button(14));
           if (go && go !== pad.choice) { point(speech.pick + go); invalidate(); }
           pad.choice = go;
-          pad.x = axis(0); pad.y = axis(1);
           if (Math.hypot(pad.x, pad.y) > 0.75) { speech.away = (speech.away || 0) + 1; if (speech.away > 8) { speech.away = 0; endTalk(); } } else speech.away = 0;
+        } else {
+          pad.x += button(15) - button(14);
+          pad.y += button(13) - button(12);
         }
-        pad.turn = axis(2);
-        pad.tilt = axis(3);
+        [pad.turn, pad.tilt] = radial(axis(2), axis(3), 0.16, 1.5);
         if (pad.x || pad.y || pad.turn || pad.tilt) {
-          if (walk.source !== 'pad') {
-            walk.source = 'pad'; hints();
-            // Somebody who picks up a controller gets the mouse back.
-            if (document.pointerLockElement === canvas) { walk.quiet = true; document.exitPointerLock(); }
-          }
+          source('pad');
           invalidate();
         }
       },
       act(action) {
+        if (opening?.running) {endOpening();return;}
+        source('pad');
         if (action === 'select') { if (speech.open) answer(); else pickUp(); }
-        else if (action === 'back') { if (speech.open) endTalk(); else leaveWalk(); }
+        else if (action === 'back') { if (speech.open) endTalk(); else if (zoom.target > 1) zoomTo(1); else leaveWalk(); }
+        else if (speech.open) return false;
+        else if (action === 'search') configure();
+        else if (action === 'bookmark') switchSound();
+        else if (action === 'audio' || action === 'subtitles') face(action === 'audio');
         else if (action === 'previousShelf' || action === 'nextShelf') {
+          if (zoom.target > 1) { zoomBy(action === 'nextShelf' ? .5 : -.5); return true; }
           walk.spot = ((walk.spot ?? 0) + (action === 'nextShelf' ? 1 : views.length - 1)) % views.length;
           move(walk.spot);
         } else return false;
@@ -2365,7 +2827,7 @@
     function highlight(hit) {
       if (highlighted?.placementIndex === hit?.placementIndex) return;
       highlighted = hit;
-      selection.visible = Boolean(hit);
+      selection.visible = Boolean(hit && zoom.target === 1);
       if (!hit) { tooltip.hidden = true; canvas.style.cursor = ''; return; }
       const slot = hit.slot;
       const offset = slot.depth / 2 + 0.005;
@@ -2423,6 +2885,7 @@
         hero = window.GosterStoreHero?.figure(THREE, group) || null;
         hero?.update(performance.now() / 1000, 1, { viewer: camera.position, still: true });
         scene.add(group);
+        outside?.river?.dress?.(group,camera);
         setTimeout(() => remark('enter'), 900);
         counterLamp.intensity = 2.3;
         renderer.shadowMap.needsUpdate = true;
@@ -2437,6 +2900,7 @@
     function destroy() {
       if (destroyed) return;
       leaveWalk();
+      clearTimeout(noteTimer);
       if (window.gmStoreWalk === controllerWalk) delete window.gmStoreWalk;
       destroyed = true;
       sound?.destroy();
@@ -2469,6 +2933,17 @@
     listen(canvas, 'pointermove', event => {
       if (document.pointerLockElement === canvas) return;
       const down = pointerDown;
+      if (pinch && down) {
+        if (event.pointerId === pinch.id) { pinch.x = event.clientX; pinch.y = event.clientY; }
+        else if (event.pointerId === down.id) { down.lastX = event.clientX; down.lastY = event.clientY; }
+        else return;
+        const span = Math.hypot(pinch.x - down.lastX, pinch.y - down.lastY);
+        if (Math.abs(span - pinch.span) > 6 || pinch.moved) {
+          pinch.moved = true;
+          zoomTo(Math.round(pinch.zoom * span / pinch.span * 20) / 20, true);
+        }
+        return;
+      }
       if (down && down.id === event.pointerId) {
         // Dragging turns the head. A short press still picks up a case.
         const dx = event.clientX - down.lastX, dy = event.clientY - down.lastY;
@@ -2481,7 +2956,9 @@
         down.lastX = event.clientX; down.lastY = event.clientY;
         if (down.turning) {
           const scale = THREE.MathUtils.degToRad(camera.fov) / canvas.clientHeight * 1.25;
-          turn(dx * scale, event.pointerType === 'touch' && !walk.on ? 0 : dy * scale);
+          const factor = down.touch && walk.on ? Math.min(0.005, Math.max(0.0024, scale * 1.3)) : scale;
+          const rate = factor * (walk.on ? preferences.speed / camera.zoom : 1);
+          turn(dx * rate, down.touch && !walk.on ? 0 : dy * rate * (walk.on && preferences.invert ? -1 : 1));
           invalidate();
         }
         return;
@@ -2493,12 +2970,22 @@
     listen(canvas, 'pointerleave', () => { if (!walk.on) unhighlight(); });
     listen(canvas, 'pointerdown', event => {
       if (event.button !== undefined && event.button !== 0) return;
-      pointerDown = { id: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY };
+      const touch = event.pointerType === 'touch';
+      if (touch && pointerDown?.touch && !pinch && walk.on && !speech.open) {
+        const span = Math.hypot(event.clientX - pointerDown.lastX, event.clientY - pointerDown.lastY);
+        pinch = { id: event.pointerId, x: event.clientX, y: event.clientY, span: Math.max(20, span), zoom: zoom.target };
+        return;
+      }
+      if (pointerDown) return;
+      if (walk.on && !speech.open) source(touch ? 'touch' : 'keys');
+      pointerDown = { id: event.pointerId, touch, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY };
     });
     listen(canvas, 'pointerup', event => {
       const down = pointerDown;
+      if (pinch && (pinch.id === event.pointerId || down?.id === event.pointerId)) { pointerDown = pinch = null; return; }
+      if (down?.id !== event.pointerId) return;
       pointerDown = null;
-      if (!down || down.turning) { if (down?.turning) nearbyCovers?.(); return; }
+      if (down.turning) { lastTap = null; nearbyCovers?.(); return; }
       // A click beside the box only finishes the line. Choosing is done on an answer.
       if (speech.open) { if (!speech.done || !speech.ask.length) answer(); return; }
       if (document.pointerLockElement === canvas) { pickUp(); return; }
@@ -2506,12 +2993,29 @@
       if (hit) { if (walk.on) pickUp(hit); else choose(hit.movie); }
       else if (heroAt(...screenPoint(event), walk.on ? HERO.reach : 9)) startTalk();
       else if (thingAt(...screenPoint(event), walk.on ? 5.2 : 9)) use(thingAt(...screenPoint(event), walk.on ? 5.2 : 9));
-      else if (walk.on) lockPointer();
+      else if (walk.on && down.touch) {
+        if (lastTap && event.timeStamp - lastTap.time < 350 && Math.hypot(down.x - lastTap.x, down.y - lastTap.y) < 32) {
+          face(true); lastTap = null;
+        } else lastTap = { x: down.x, y: down.y, time: event.timeStamp };
+      } else if (walk.on) lockPointer();
       // Walking is what the room is for: after a pause, a click on the floor or a wall carries on.
       else if (walk.paused && event.pointerType !== 'touch') enterWalk(true);
     });
-    listen(canvas, 'pointercancel', () => { pointerDown = null; });
+    for (const name of ['pointercancel', 'lostpointercapture']) listen(canvas, name, event => {
+      if (pointerDown?.id === event.pointerId || pinch?.id === event.pointerId) pointerDown = pinch = null;
+    });
     listen(shell, 'wheel', (event) => {
+      if (walk.on && !speech.open && event.deltaY && !event.ctrlKey && !event.metaKey && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        const delta = event.deltaY * (event.deltaMode ? 20 : 1);
+        zoom.wheel += THREE.MathUtils.clamp(-delta * .005, -.5, .5);
+        if (Math.abs(zoom.wheel) >= .095) {
+          const amount = Math.round(zoom.wheel * 10) / 10;
+          zoomBy(amount);
+          zoom.wheel -= amount;
+        }
+        return;
+      }
       if (!speech.open || !speech.done || !event.deltaY) return;
       event.preventDefault();
       if (event.timeStamp - (speech.wheel || 0) < 110) return;
@@ -2519,7 +3023,7 @@
       point(speech.pick + Math.sign(event.deltaY));
     }, { passive: false });
     listen(document, 'visibilitychange', () => {
-      if (document.hidden) { finishTransition(); cancelAnimationFrame(frame); frame = 0; }
+      if (document.hidden) { stopInput(); finishTransition(); cancelAnimationFrame(frame); frame = 0; }
       else { pumpImages(revision); invalidate(); }
     });
     listen(reducedMotion, 'change', () => {

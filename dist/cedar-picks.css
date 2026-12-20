@@ -1,0 +1,28 @@
+/* A single note slipped inside the case. Keep the artwork clear. */
+.store-detail .store-staff-note {
+  display: flex;
+  align-items: baseline;
+  gap: .55rem;
+  margin: .72rem 0 0;
+  color: #153c69;
+  font: italic 1rem/1.35 Georgia, "Times New Roman", serif;
+  text-wrap: pretty;
+}
+.store-staff-note strong {
+  flex: none;
+  padding: .2rem .35rem;
+  background: #ffce26;
+  color: #123665;
+  letter-spacing: .045em;
+  transform: rotate(-2deg);
+  text-transform: uppercase;
+  font: italic 900 .69rem/1 Arial, sans-serif;
+}
+/* Short screens keep the buttons together above even a long synopsis. */
+@media (max-width: 760px), (max-height: 610px) {
+  .store-detail .store-detail-body { display: flex; flex-direction: column; }
+  .store-detail .store-detail-body > :is(.store-detail-description, .store-detail-cast) { order: 1; }
+  .store-detail .store-detail-body > .store-source { order: 2; align-self: start; }
+  .store-detail .store-detail-actions { margin-top: .7rem; }
+  .store-detail .store-staff-note { font-size: .97rem; margin-top: .55rem; }
+}

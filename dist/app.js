@@ -70,6 +70,17 @@
   let featuredId = null;
   let homeFeaturePool = [];
   const homeCards = new Map();
+  // Resizing a shelf or changing card formats can make its hidden end reachable.
+  // Measure the first card too, since the row itself may stay the same width.
+  function refreshRail(rail) {
+    const controls = rail.parentElement.querySelector('.home-row-controls');
+    controls.firstElementChild.disabled = rail.scrollLeft <= 2;
+    controls.lastElementChild.disabled = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 2;
+  }
+  const railObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+    const rails = new Set(entries.map(entry => entry.target.closest('.home-rail')));
+    for (const rail of rails) if (rail?.isConnected) refreshRail(rail);
+  }) : null;
   let inspoSaveTimer = 0;
   let inspoDraftId = null;
   let inspoDraftDirty = false;
@@ -148,6 +159,7 @@
       if (movie.posterFit === 'contain') image.classList.add('poster-contain');
       let fallbackTried = false;
       image.addEventListener('error', () => {
+        if (window.GosterArtwork?.retryCached?.(image, movie)) return;
         if (!fallbackTried && movie.poster && movie.poster !== cover && /^https:\/\//.test(movie.poster)) {
           fallbackTried = true;
           image.removeAttribute('srcset');
@@ -752,6 +764,7 @@
       const scrollPositions = new Map([...screen.querySelectorAll('.home-row')].map(row => [row.dataset.rowId, row.querySelector('.home-rail')?.scrollLeft || 0]));
       const fragment = document.createDocumentFragment();
       homeCards.clear();
+      railObserver?.disconnect();
       if (model.feature) fragment.append(createHomeHero(model.feature, model.discoveryCount));
       fragment.append(createDiscoveryBar());
       for (const row of model.rows) {
@@ -780,14 +793,14 @@
         for (const movie of row.films) rail.append(createHomeCard(movie, row.id).node);
         section.append(heading, rail);
         fragment.append(section);
-        const updateArrows = () => {
-          previous.disabled = rail.scrollLeft <= 2;
-          next.disabled = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 2;
-        };
+        const updateArrows = () => refreshRail(rail);
         rail.addEventListener('scroll', updateArrows, { passive: true });
+        railObserver?.observe(rail);
+        if (rail.firstElementChild) railObserver?.observe(rail.firstElementChild);
         requestAnimationFrame(() => { rail.scrollLeft = scrollPositions.get(row.id) || 0; updateArrows(); });
       }
       screen.replaceChildren(fragment);
+      window.GosterLooks?.prepareRows(screen);
       homeRenderKey = key;
     }
     for (const card of homeCards.values()) {

@@ -11,64 +11,112 @@
   const NAME = 'GOST';
 
   // --- What he says ---------------------------------------------------------
-  // {film} {year} are filled from the shelves. A pose name picks the gesture.
+  // The title is a separate recording so the same reading fits a changing shelf.
   const MOODS = {
-    action: ['Something loud', ['{film}! Turn it up until the neighbours learn the plot!', 'Easy! {film}, {year}. Nobody in it ever just takes the stairs!', '{film}! Popcorn first, because you will not pause it!']],
-    horror: ['Scare me', ['{film}. Take the long way home after. Or don’t.', '{film}, {year}. I watched it alone in here once. Once.', 'You want {film}. Keep one light on. No shame in it.']],
-    comedy: ['I need a laugh', ['{film}. Three people returned it late and none of them were sorry.', '{film}, {year}. Best with somebody who laughs too loud.', '{film}. It still gets me, and I’ve heard it through that wall two hundred times.']],
-    scifi: ['Get me off this planet', ['{film}, {year}! Sit close to the screen!', '{film}! Don’t ask me to explain the ending. Just go!', 'That’d be {film}. The case doesn’t do it justice.']],
-    suspense: ['Keep me guessing', ['{film}. Don’t read the back of the case. It says too much.', '{film}, {year}. You’ll think you’ve got it. You won’t.', '{film}. Phones off for this one.']],
-    crime: ['Something with a heist', ['{film}. Somebody always gets greedy.', '{film}, {year}. Nice suits. Bad decisions.', '{film}. Watch the quiet one.']],
-    drama: ['Something that stays with me', ['{film}. Bring it back when you’re ready. I’ll waive the fee.', '{film}, {year}. Gets quiet in the room at the end. You’ll see.', '{film}. People never say much when they return it. That’s how you know.']],
-    family: ['Something for everybody', ['{film}. The little ones know every word. So do I.', '{film}, {year}. Grown-ups pretend it’s for the kids.', '{film}. Nobody has ever fallen asleep during that one.']],
+    action: ['Something loud', ['For this one I move the tea off the speaker. Once was enough.', 'Good for a bad day at the office. Leave the office in the car.', 'When you remember your popcorn, it will be cold.']],
+    horror: ['Scare me', ['I watched this alone. For the walk home I took a taxi. I live upstairs.', 'The second time, I knew exactly when to close my eyes. Still missed.', 'Leave a little light on in the kitchen. For the kitchen.']],
+    comedy: ['I need a laugh', ['My mother says it’s vulgar. She has seen it eleven times.', 'Bring the friend who laughs before the joke. He is right this time.', 'I know all the lines. They still get me in the middle of a sip.']],
+    scifi: ['Get me off this planet', ['Big ideas. By the end you’ll have a small argument in the car.', 'Watch it twice. Once for the world, once for what it costs to live there.', 'On a little television this is a very big trip.']],
+    suspense: ['Keep me guessing', ['Put the case face down. Whoever wrote the back should be in court.', 'Somewhere in the middle you’ll feel very clever. Enjoy that minute.', 'Watch the hands. A face can rehearse. Hands, usually no.']],
+    crime: ['Bad decisions', ['I keep this one beside the till. A reminder to count the money myself.', 'You see how a reasonable man can ruin his life before lunch.', 'Watch who sits down first. Somebody’s already lost the room.']],
+    drama: ['Something that stays with me', ['Leave the credits running. It gives you time to arrange your face.', 'I rang my brother after this. We discussed the price of petrol for an hour.', 'For this one you need a quiet house and the whole evening.']],
+    family: ['Something for everybody', ['The little ones explain it as you go. Let them. They see more.', 'You say it’s for the children. I write it on the receipt, we both go home happy.', 'I took this home for my nephew. He went to bed. I finished it twice.']],
   };
-  // A few he has opinions about, by title.
+  const PITCHES = {
+    ...Object.fromEntries(Object.entries(MOODS).map(([key, [, lines]]) => [key, lines])),
+    new: ['On the back wall. I put it at eye level so you can find it before my boss does.', 'The sticker’s still wet. I have a good feeling about this one.', 'Just in. First person to bring it back owes me a review.'],
+    staff: ['This stays on my shelf. If you hate it, come in tomorrow. I’ll defend it.', 'My pick. You can tell by the coffee ring on the box.', 'I give you this one with some anxiety. It means a lot to me.'],
+  };
+  // What he noticed on his own last viewing, rather than the blurb on the case.
   const TAKES = {
-    'The Matrix': 'You’ll look at your phone differently after!',
-    'Heat': 'Three hours! The coffee scene alone is worth the two dollars!',
-    'Jurassic Park': 'Still the best sound a glass of water ever made!',
-    'The Big Lebowski': 'We had a rug in the back once. Really tied the room together.',
-    'Fight Club': 'I’m not supposed to talk about it.',
-    'Se7en': 'You already know about the box. Watch it anyway.',
-    'Pulp Fiction': 'Play it in any order. It’s fine.',
-    'Terminator 2: Judgment Day': 'The sequel that never needed an excuse!',
-    'The Fast and the Furious': 'Every copy comes back with the parking lot scene worn out.',
-    'Groundhog Day': 'I’ve rented this one out today. And today. And today.',
-    'The Blair Witch Project': 'The lot out there gets quiet around midnight. Just saying.',
-    'The Lord of the Rings: The Fellowship of the Ring': 'Clear your weekend! There are two more!',
-    'Friday': 'It’s Friday somewhere in this store. Always.',
-    'Drive': 'Barely says a word. I respect it.',
-    'Home Alone': 'Best security system on these shelves.',
-    'Shrek': 'This tape has been through things.',
-    'Memento': 'You should rent it. Did I say that already?',
-    'Office Space': 'I keep it behind the counter for Mondays.',
+    'The Matrix': 'All those machines and they still need a telephone booth. Beautiful.',
+    'Heat': 'Two men have coffee. You can hear the whole city holding its breath.',
+    'Jurassic Park': 'You spend millions on dinosaurs. The glass of water does the acting.',
+    'The Big Lebowski': 'Watch the man try to get his rug back. This is how I feel about my deposit.',
+    'Fight Club': 'He orders a whole life from a catalogue. I did this once. The chair broke.',
+    'Pulp Fiction': 'The dancing, everyone remembers. Me, I worry about the milkshake bill.',
+    'Terminator 2: Judgment Day': 'A boy teaches a machine how to be a father. I pretend I came for the truck.',
+    'The Fast and the Furious': 'Look at that table at dinner. Now you understand why they drive so fast to get home.',
+    'Groundhog Day': 'He gets eternity, and eventually learns piano. I’ve had six winters. Two chords.',
+    'The Blair Witch Project': 'For a week after this I was very polite to the trees.',
+    'The Lord of the Rings: The Fellowship of the Ring': 'You think the ring is heavy? Watch the friend who carries the cooking pots.',
+    'Friday': 'Two men on a porch. By the end you know the whole street.',
+    'Drive': 'Listen to the engine when he goes quiet. They split the dialogue fifty fifty.',
+    'Home Alone': 'Everyone remembers the traps. I remember the old man in the church.',
+    'Shrek': 'He wants a quiet house until he gets one. I understand this fellow.',
+    'Memento': 'He takes pictures to remember his life. Watch what he chooses to leave out.',
+    'Office Space': 'The printer scene is a documentary. I know the printer.',
+    'The Ring': 'A videotape with a seven day deadline. Very difficult film for my profession.',
+    'The Descent': 'Before anything happens, there’s a narrow tunnel. Already I’ve seen enough.',
+    'Scream': 'You answer one phone call and suddenly there’s an exam on cinema.',
+    'Tremors': 'Two handymen against a whole desert. I trust them more than most governments.',
+    '28 Days Later': 'London, empty in the morning. He could cross anywhere and still looks both ways.',
+    'The Town': 'A bank job is the simple part. Try keeping a secret in your own neighbourhood.',
+    'Unstoppable': 'A runaway train, two working men. Finally a thriller about overtime.',
+    'Buried': 'One man in a box with a phone. Mine dies at thirty percent. Unbearable.',
+    'Red Eye': 'Somebody friendly sits beside you on a flight. This is why I ask for the aisle.',
+    'The Score': 'A thief wants to retire and run a jazz club. I think he likes financial danger.',
+    'GoodFellas': 'One walk through a kitchen and you understand why the kid wants in.',
+    'Reservoir Dogs': 'The job takes place off screen. All the trouble is in the meeting afterwards.',
+    'Snatch': 'Watch the little dog. Half the cast could learn discretion from him.',
+    'Jackie Brown': 'Watch her face at the airport. She calculates faster than my till.',
+    'Training Day': 'First day on the job. By lunch I would be back filling out applications.',
+    'Speed': 'One bus has to stay on schedule and the whole city loses its mind.',
+    'Casino Royale': 'Watch the way he sits at the card table. His suit is doing a lot of work.',
+    'Inception': 'A dream inside a dream. Even there, the poor man has meetings.',
+    'The Iron Giant': 'I told my nephew it was dust in my eye. He handed me his sleeve.',
+    'Ratatouille': 'A man takes one bite and goes back to his mother’s kitchen. For me, it’s cabbage rolls.',
+    'Finding Nemo': 'A father crosses an ocean. My father drove four hours to bring me dry socks. Same man.',
+    'Spirited Away': 'The train across the water. Nobody talks. I rewind just for that.',
+    'Toy Story': 'Nobody tells you how hard it is to be the old favourite.',
+    'Good Will Hunting': 'Two men on a park bench. One finally stops trying to win the conversation.',
+    'Lost in Translation': 'A hotel full of people, and one person who understands. I know that feeling.',
+    'The Shawshank Redemption': 'He puts on a record so everybody can hear. That’s the part I take home.',
+    'Clerks': 'A customer once brought this back and asked if I was all right.',
+    'Shaun of the Dead': 'The world ends and he still wants his usual table. A regular is a regular.',
   };
+  const SOLD_OUT = { text: 'Empty shelf. Even the box is out on loan.', pose: 'shrug', ask: [['Try another mood', 'mood'], ['Tell me a story', 'stories'], ['Maybe next time', 'bye']] };
   const NODES = {
     hello: {
-      say: [['Hey. Welcome to GOSTBUSTERS. What are we watching tonight?', 'open'], ['Back again. Good. What do you need?', 'nod'], ['Take your time. The rain’s not going anywhere.', 'shrug']],
-      ask: [['Pick me something good', 'mood'], ['What just came in?', 'fresh'], ['Got a story for me?', 'stories'], ['How’s the night going?', 'night']],
+      say: [['Welcome to GOSTBUSTERS. Coat on the hook. What kind of night have you had?', 'open'], ['Ah, you’re back. I kept the kettle on.', 'nod'], ['Good. A second opinion. What are we watching?', 'shrug']],
+      ask: [['Pick me something good', 'mood'], ['What just came in?', 'fresh'], ['Got a story for me?', 'stories'], ['How’s your night?', 'night']],
     },
     again: {
-      say: [['What else?', 'nod'], ['Anything else you’re after?', 'open'], ['I’m here till two. Ask me things.', 'shrug']],
+      say: [['Nu, what else?', 'nod'], ['Still raining. We have time.', 'open'], ['I’m here till two. Ask me things.', 'shrug']],
       ask: [['What’s your favourite?', 'pick'], ['Got a story for me?', 'stories'], ['Tell me about this place', 'place'], ['I’m good. Thanks', 'bye']],
     },
-    mood: { say: [['Alright. What kind of night is it?', 'think'], ['Give me a mood. I’ll do the rest.', 'open']], moods: true },
+    mood: { say: [['Tell me what you need from the film.', 'think'], ['All right. Let’s try another shelf.', 'open']], moods: true },
     night: {
-      say: [['Slow. Rain keeps them home, then they all come in at nine wanting the same tape.', 'shrug'], ['Somebody returned an empty case. Third one this week. I know who it is.', 'think'], ['Some kid beat my score on the Galaga. I’m being very mature about it.', 'point']],
-      ask: [['Who returns an empty case?', 'empty'], ['Anything on the news?', 'tv'], ['Got any candy?', 'candy'], ['What’s out there?', 'lot']],
+      say: [['A man returned an empty case. I’m sewing up my cuff. Which emergency do we handle first?', 'shrug']],
+      ask: [['Who returns an empty case?', 'empty'], ['Who taught you to sew?', 'thread'], ['Anything on the news?', 'tv'], ['What’s out there?', 'lot']],
     },
-    empty: { say: [['Same guy. Every time. I put a note in it last week. He rented the note.', 'shrug']], next: 'again' },
-    candy: { say: [['Skittles, Twizzlers, Junior Mints, M&M’s. All on the rack there. Coke’s in the cooler.', 'point'], ['Junior Mints go with everything. That’s not an opinion.', 'nod']], next: 'again' },
-    lot: { say: [['Pizza Hut’s open late, Tower has the new CDs, and there’s an espresso hut if you’re driving home.', 'point'], ['Mountain’s behind those clouds. Comes out about twice a year.', 'think'], ['Door’s open if you want some air. There’s some nice metal parked out there tonight.', 'open']], next: 'again' },
-    // 'news' turns up the set on the wall.
-    tv: { say: [['It’s been on all night with the sound down. Turn it up if you want.', 'point']], ask: [['Turn it up', 'news'], ['Pick me something good', 'mood'], ['I’m good. Thanks', 'bye']] },
+    empty: { say: [['Same guy. Last week I put a note in it. He rented the note.', 'shrug']], ask: [['Got any candy?', 'candy'], ['Do you like this job?', 'youjob'], ['Back to the movies', 'mood'], ['What’s out there?', 'lot']] },
+    candy: { say: [['Junior Mints. Put them in the freezer for ten minutes. This is the entire secret of my success.', 'point'], ['My dentist rents here. He calls this rack his pension.', 'nod']], next: 'again' },
+    lot: { say: [['Pizza across the car park. I know the cook. Ask for the part he was saving for me.', 'point'], ['The mountain’s behind those clouds. Twice a year I have a very good view.', 'think'], ['Somebody parked a red Porsche outside. Very practical. Two seats, three hundred tapes.', 'open']], next: 'again' },
+    tv: { say: [['Local news. He’s been pointing at the same cloud for twenty minutes. Shall we listen?', 'point']], ask: [['Turn it up', 'news'], ['Pick me something good', 'mood'], ['I’m good. Thanks', 'bye']] },
     place: {
-      say: [['Same carpet since ninety-one. Eight aisles of it, A to Z. New stuff on the back wall, staff picks on the ends.', 'point'], ['People come in for one film and leave with three. That’s the whole business.', 'open']],
-      ask: [['Where do I find horror?', 'where'], ['Is that Galaga any good?', 'arcade'], ['What’s on your hoodie?', 'hoodie'], ['Let’s talk about you', 'you']],
+      say: [['Same carpet since ninety-one. Eight aisles. And somewhere under the till, my first paycheque.', 'point'], ['People come in for one film and leave with three. That’s the whole business.', 'open']],
+      ask: [['Where’s horror?', 'where'], ['Is Galaga any good?', 'arcade'], ['What’s on your hoodie?', 'hoodie'], ['Let’s talk about you', 'you']],
     },
     where: { say: [['Right side, all the way over. Suspense faces it, so you can warm up first.', 'point']], next: 'again' },
-    arcade: { say: [['Best quarter you’ll spend tonight. Stay off the left edge.', 'nod']], next: 'again' },
-    hoodie: { say: [['This? GOSTLUM. Red thread’s the tell. They don’t sell it here.', 'chest']], next: 'again' },
+    arcade: { say: [['A kid beat my score on Tuesday. I gave him a free rental. He has school tomorrow. I have all night.', 'nod']], next: 'again' },
+    hoodie: { say: [['GOSTLUM. See the red thread? Reminds me of the coat I wore when I left Kazan.', 'chest']], ask: [['Tell me about the coat', 'thread'], ['Where can I buy one?', 'sell'], ['What else?', 'again']] },
+    // Listen to the story instead of asking for the shop. Either a thoughtful
+    // reply or remembering the detail later earns the card.
+    thread: {
+      say: [['My mother. She sewed a little red cross inside my coat. Nineteen years old and I still needed a label, I said.', 'chest']],
+      ask: [['What did she say?', 'train'], ['Was it for the laundry?', 'laundry'], ['Can I buy the hoodie?', 'sell']],
+    },
+    laundry: { say: [['The laundry? We had one washing machine and my father was afraid of it.', 'shrug']], ask: [['Then why the cross?', 'train'], ['Let’s talk films', 'mood']] },
+    train: { say: [['She said, on the night train you can put a finger on that stitch. Then I’ll know where to find you.', 'think']], ask: [['Did it work?', 'platform'], ['You still have the coat?', 'coat'], ['Do you miss home?', 'youmiss']] },
+    coat: { say: [['The coat went to my nephew. The piece with the cross is in my wallet. Don’t tell him.', 'chest']], ask: [['Did it work on the train?', 'platform'], ['How’s your mother?', 'call'], ['Another story', 'stories']] },
+    platform: { say: [['All the way to Moscow, I held that thread. In the morning my finger was red. I was a very brave man.', 'chest']], ask: [['Tell her the stitch held', 'held'], ['You should call her', 'call'], ['I’d have held it too', 'company']] },
+    call: { say: [['We talk on Sundays. First she asks if I’ve eaten. Then she asks what the people here are watching.', 'nod']], ask: [['What does she watch?', 'mamapick'], ['Tell her the stitch held', 'held'], ['What do you watch?', 'pick']] },
+    mamapick: { say: [['Car chases. She shouts the directions at the driver. She’s usually right.', 'open']], ask: [['Give me one for her', 'mood:action'], ['Tell her about the stitch', 'held'], ['What else?', 'again']] },
+    held: { say: [['I’ll tell her. You listened. Here, I have something tucked in the sleeve for you.', 'chest']], ask: [['Let me see', 'card'], ['Save it for next time', 'again']] },
+    company: { say: [['Da. You and I would have shared the tea. I think you should have this.', 'nod']], tone: 'warm', ask: [['What is it?', 'card'], ['Maybe later', 'again']] },
+    sell: { say: [['You see a man pouring out his heart and ask what size he wears. Medium. Now, where was I?', 'shrug']], ask: [['The red thread', 'thread'], ['Sorry. Let’s talk movies', 'mood']] },
+    card: { say: [['GOSTLUM. Scan the card or tap it. And if you see that red thread, you know the story.', 'chest']], ask: [['Pick a film for me', 'mood'], ['Thanks, Gost', 'bye']] },
     // Stories. TALES lists the ways in, and `topics` offers three he has not told yet.
     stories: { say: [['Sit. Well, stand. Which one?', 'open'], ['I have a hundred. You pick, I talk.', 'nod'], ['Nu, the night is long. Choose.', 'shrug']], topics: true },
     tape: { say: [['There’s a tape in the drop box some mornings. No label. Nobody rents it. Nobody returns it.', 'think']], ask: [['Did you watch it?', 'tapeplay'], ['Throw it out!', 'tapeout'], ['Another story', 'stories']] },
@@ -99,34 +147,95 @@
     backsee: { say: [['When yours is done, bring it here. I’ll make room on the shelf. Front row!', 'open']], next: 'again' },
     backsad: { say: [['No, no. Sad is a movie nobody started. These just need one more night.', 'nod']], next: 'again' },
     backno: { say: [['Smart. Most people say that. Then they ask again on the way out.', 'shrug']], next: 'again' },
-    you: { say: [['Me? Sure. The counter’s open, so am I.', 'open']], ask: [['Do you like this job?', 'youjob'], ['Do you ever sleep?', 'yousleep'], ['What if you won the lottery?', 'youluck'], ['Where are you from?', 'youhome']] },
-    youjob: { say: [['I stand next to every movie ever made, and they pay me! Ask me again when the toilet floods.', 'open']], next: 'you' },
-    yousleep: { say: [['When the credits roll. So, not since ninety-four.', 'shrug']], next: 'you' },
+    you: { say: [['You want my biography? Good. The film rights are still available.', 'open']], ask: [['Do you like this job?', 'youjob'], ['Do you ever sleep?', 'yousleep'], ['If you won the lottery?', 'youluck'], ['Where are you from?', 'youhome']] },
+    youjob: { say: [['A man comes in after the worst day of his life. I get to choose how the day ends. Good job.', 'chest']], ask: [['What would you give him?', 'badnight'], ['And on a good day?', 'goodnight'], ['Where are you from?', 'youhome'], ['Tell me about the store', 'place']] },
+    badnight: { say: [['First, I let him talk. Then we decide. Do you want to forget for two hours, or feel a little less alone?', 'think']], ask: [['Let me forget', 'mood:comedy'], ['Less alone', 'mood:drama'], ['Actually, I want company', 'teatime']] },
+    goodnight: { say: [['On a good day? You’re dangerous. You might finally be ready for subtitles.', 'shrug']], ask: [['Surprise me', 'pick'], ['What do you watch?', 'youhome'], ['I’ll take a risk', 'mood:suspense']] },
+    teatime: { say: [['Stay a while, then. The kettle clicks twice. The first time it’s lying.', 'nod']], tone: 'warm', ask: [['How did you get this job?', 'firstday'], ['Tell me something funny', 'stories'], ['Thanks for the tea', 'bye']] },
+    firstday: { say: [['My English was very poor. I knew three words from the movies. Freeze. Run. Duck.', 'shrug']], ask: [['And they hired you?', 'interview'], ['Where did you learn English?', 'youtape'], ['More tea?', 'teatime']] },
+    interview: { say: [['A shelf fell during the interview. I saved the manager’s life with one third of my vocabulary.', 'nod']], ask: [['Duck?', 'duck'], ['Show me an action film', 'mood:action'], ['What else?', 'again']] },
+    duck: { say: [['Exactly. You start Monday.', 'open']], next: 'again' },
+    yousleep: { say: [['During the studio logos. The one with the long staircase, I get a proper rest.', 'shrug']], next: 'you' },
     youluck: { say: [['I buy this place. I change nothing. I fix the light in aisle one.', 'nod']], next: 'you' },
-    youhome: { say: [['Far. Cold. We had one tape in the whole building, and everybody knew every word!', 'chest']], ask: [['What was the tape?', 'youtape'], ['Do you miss it?', 'youmiss'], ['Let’s talk movies', 'mood']] },
-    youtape: { say: [['No idea! One man did all the voices over the top. Even the women. Even the car.', 'open']], next: 'again' },
-    youmiss: { say: [['In winter. Then I put on a film with snow in it, and it passes.', 'think']], next: 'again' },
-    bye: { say: [['Be kind. Rewind.', 'wave'], ['See you. Drive slow, it’s wet out.', 'wave'], ['Later. Bring it back by Friday. Or Saturday. Whatever.', 'wave']], close: true },
+    youhome: { say: [['Kazan, in Russia. One video player for the whole building. The caretaker ran a cinema in his kitchen.', 'chest']], ask: [['What was on?', 'youtape'], ['Do you miss it?', 'youmiss'], ['How did you get here?', 'thread'], ['How’d you get this job?', 'firstday']] },
+    youtape: { say: [['One man dubbed the whole film. The hero, the girl, the dog. Same tired voice. I loved that man.', 'open']], ask: [['Did you copy him?', 'voices'], ['Do you miss it?', 'youmiss'], ['What else?', 'again']] },
+    voices: { say: [['Once, at school. I dubbed the headmaster while he was speaking. A short career.', 'shrug']], next: 'again' },
+    youmiss: { say: [['The chairs scraping on the kitchen floor. That meant somebody came in late and we made room.', 'think']], ask: [['I’ll pull up a chair', 'teatime'], ['What’s on your hoodie?', 'hoodie'], ['Find me a film', 'mood']] },
+    bye: { say: [['Be kind. Rewind.', 'wave'], ['Drive slowly. The road is wet and I like you in one piece.', 'wave'], ['Bring it back by Friday. Saturday if it’s good.', 'wave']], tone: 'warm', close: true },
   };
   // The first line of each story and what it is called in the list.
   const TALES = [['The tape nobody rented', 'tape'], ['Your biggest late fee', 'fee'], ['The last copy', 'copy'], ['The night the power went out', 'storm'], ['The night shift rules', 'rules'], ['Your strangest regular', 'regular']];
-  const LATE = [['Past midnight. Now you’re my kind of customer.', 'nod'], ['You’re up late. Good. The best films start now.', 'open']];
+  const LATE = [['GOSTBUSTERS. After midnight I give better advice. Nobody checks.', 'nod'], ['Welcome to GOSTBUSTERS. You can’t sleep either? Good. Two is a cinema.', 'open']];
   // Said across the room, once per visit, with no choices.
   const ASIDES = {
-    enter: ['Hey. Come on in.', 'Evening. Mind the wet floor.', 'Welcome to GOSTBUSTERS.'],
-    'THE BACK WALL': ['New releases. Top row goes first, always.'],
-    'LEFT WALL': ['That whole wall is the nineties. Take a breath.'],
-    'RIGHT WALL': ['Horror’s down there. Don’t go alone.'],
-    'AISLE 1': ['Action and sci-fi. Good aisle.'],
+    enter: ['Come in. Bring the rain if you must.', 'Evening. Mind the wet floor.', 'Welcome to GOSTBUSTERS.'],
+    'THE BACK WALL': ['New releases. Top row goes first, always.', 'The back wall. Still smells of the truck.'],
+    'LEFT WALL': ['That wall is the nineties. My good knees are in there somewhere.'],
+    'RIGHT WALL': ['Horror’s down there. Take a friend.', 'If anything whispers your name, come back to the counter.'],
+    'AISLE 1': ['Action and science fiction. Both very bad for the furniture.'],
     'AISLE 2': ['Crime on one side, suspense on the other. Pick a lane.'],
-    'CENTER AISLE': ['Comedy on your left. You look like you could use it.'],
+    'CENTER AISLE': ['Comedy on your left. If you hear me laughing, rewind it.'],
     BARGAINS: ['Three for ten. Some of them even work.'],
   };
 
+  // These lines belong to the photograph in envelope 911, not the rotating
+  // stories. The river owns its clues and can advance between counter visits.
+  const PHOTO = {
+    photo: {
+      say: [['See the thumb in the corner? Mine. October, ninety-nine. First picture I took in America.', 'point']],
+      tone: 'warm',
+      ask: [['I was your first friend?', 'photoFriend'], ['They said they got home safe', 'photoSafe'], ['What’s this key for?', 'photoKey'], ['Tell me another story', 'stories']],
+    },
+    photoFriend: {
+      say: [['All week I wore my coat indoors. Then you said, see you tomorrow. So I took it off.', 'chest']],
+      ask: [['See you tomorrow, Gost', 'photoTomorrow'], ['They got home safe', 'photoSafe'], ['What’s this key for?', 'photoKey'], ['How about some tea?', 'teatime']],
+    },
+    photoSafe: {
+      say: [['Home safe. Twenty-seven years I’ve been standing at this window. Give me a minute, please.', 'think']],
+      ask: [['I’ll stay for tea', 'teatime'], ['What’s this key for?', 'photoKey'], ['See you tomorrow, Gost', 'photoTomorrow'], ['Decide what to do about the call', 'river:choose']],
+    },
+    photoKey: {
+      say: [['For the radio in the Porsche. Play side B. That’s my boy laughing. I was doing the shark.', 'nod']],
+      tone: 'warm',
+      ask: [['How good was the shark?', 'photoShark'], ['I was your first friend?', 'photoFriend'], ['I’ll go listen', 'bye'], ['Decide what to do about the call', 'river:choose']],
+    },
+    photoShark: {
+      say: [['One review. Two little hands clapping so hard I had to pull over.', 'chest']],
+      ask: [['See you tomorrow, Gost', 'photoTomorrow'], ['I’ll go listen', 'bye'], ['Tell me another story', 'stories']],
+    },
+    photoTomorrow: {
+      say: [['There. You said it again. I’ll leave your mug beside mine.', 'chest']],
+      ask: [['Save me a good film', 'pick'], ['One more story', 'stories'], ['Good night, Gost', 'bye'], ['Decide what to do about the call', 'river:choose']],
+    },
+  };
+  const RIVER = {
+    choose: {
+      // Same decision, different observations about how you got here.
+      say: [
+        ['You saved the ticket. I saved six seconds of my boy laughing. We could call him. Should we?', 'chest'],
+        ['You made time for people out there. Sit with me a little. If my boy answers, what should I say?', 'nod'],
+        ['You went straight to the phone. I stood here counting rings. If my boy answers, what should I say?', 'think'],
+      ],
+      ask: [['Warn him the bridge is out', 'river:warn'], ['Stay for tea. “See you tomorrow.”', 'river:stay'], ['Tell your son you’re home safe', 'river:send'], ['Leave the tape alone', 'river:leave']],
+    },
+    warn: { say: [['All those times I said, hurry home. Tonight I’ll say, take the long way, son. I can wait.', 'think']] },
+    stay: { say: [['Da. Tea. You know what I missed most? Going to wash one cup and finding two in the sink.', 'chest']] },
+    send: { say: [['I’m home safe, son. I love you. There. Usually I make him figure out that last part.', 'chest']] },
+    leave: { say: [['Leave it. Just before he laughs, he takes a tiny breath. That’s the part I keep rewinding.', 'think']] },
+    receipt: {
+      say: [['There’s a receipt under the wiper of the Porsche. I wrote down a film for you. Just this once, no late fees.', 'wave']],
+      tone: 'warm', close: true,
+    },
+  };
+  const afterCall = [['I’ll go back to the Porsche', 'river:receipt'], ['Have tea together', 'teatime'], ['Tell me a story', 'stories']];
+  const endings = new Set(RIVER.choose.ask.map(([, key]) => key.slice(6)));
   const era = (movie) => movie && movie.year >= 1990 && movie.year <= 2012;
   // `told` is the list of stories somebody has heard, kept by whoever calls this.
-  function talk({ films, random = Math.random, told = [], remember = () => {}, hour = () => new Date().getHours() }) {
-    const said = new Map(), shown = new Set(), heard = new Set(told);
+  function talk({ films, random = Math.random, told = [], remember = () => {}, hour = () => new Date().getHours(),
+    river = () => '', memory = () => 'watch', resolveRiver = () => {}, ending }) {
+    const said = new Map(), shown = new Set(), heard = new Set(told.filter(key => TALES.some(([, tale]) => key === tale)));
+    let hasCard = told.includes('red-stitch');
+    const save = () => remember([...heard, ...(hasCard ? ['red-stitch'] : [])]);
     // Every variant comes by once before one repeats.
     const turn = (key, list) => {
       let left = said.get(key);
@@ -136,20 +245,26 @@
       said.set(key + '!', i);
       return list[i];
     };
+    let previous;
     const film = (zone) => {
       const list = (films()[zone] || []).filter(era);
-      const fresh = list.filter((movie) => !shown.has(movie.title + movie.year));
-      const pool = fresh.length ? fresh : list;
+      const id = movie => movie.title + movie.year;
+      const alternatives = list.filter(movie => id(movie) !== previous);
+      const candidates = alternatives.length ? alternatives : list;
+      const fresh = candidates.filter(movie => !shown.has(id(movie)));
+      // Keep the counter personal without excluding the rest of the shelf.
+      const personal = fresh.filter(movie => Object.hasOwn(TAKES, movie.title));
+      const pool = personal.length && random() < 0.7 ? personal : fresh.length ? fresh : candidates;
       const movie = pool[Math.floor(random() * pool.length)];
-      if (movie) shown.add(movie.title + movie.year);
+      if (movie) { previous = id(movie); shown.add(previous); }
       return movie || null;
     };
-    const offer = (zone, text, pose) => {
+    const offer = (zone, pose) => {
       const movie = film(zone);
-      if (!movie) return { text: 'Somebody cleaned me out. Try the back wall.', pose: 'shrug', ask: [['What else have you got?', 'mood']] };
-      const line = text.replace('{film}', movie.title).replace('{year}', String(movie.year));
-      return { text: TAKES[movie.title] ? line.split('. ')[0].replace(/[.,]?$/, '. ') + TAKES[movie.title] : line, pose, movie,
-        ask: [['Let me see it', 'show'], ['Another one', 'more:' + zone], ['Different mood', 'mood'], ['I’m good. Thanks', 'bye']] };
+      if (!movie) return SOLD_OUT;
+      const pitch = Object.hasOwn(TAKES, movie.title) ? TAKES[movie.title] : turn('pitch:' + zone, PITCHES[zone]);
+      return { text: movie.title + (/[.!?]$/.test(movie.title) ? ' ' : '. ') + pitch, pose, movie,
+        ask: [['Let me see it', 'show'], ['Another one', 'more:' + zone], ['Different mood', 'mood'], ['Rough day, Gost', 'badnight']] };
     };
     // New stories first. Three of them in, there is one more door.
     const tales = () => {
@@ -158,16 +273,58 @@
       if (heard.size >= 3) ask[2] = ['What’s behind that door?', 'back'];
       return [...ask, ['That’s enough for tonight', 'bye']];
     };
-    let met = false;
+    let met = false, deciding = false, resolved = '';
     function go(key) {
-      if (key === 'hello') { const first = !met; met = true; if (!first) { const [text, pose] = turn('hello', NODES.hello.say.slice(1)); return { text, pose, ask: NODES.hello.ask }; } const late = hour() < 5; const [text, pose] = late ? turn('late', LATE) : NODES.hello.say[0]; return { text, pose, ask: NODES.hello.ask }; }
-      if (key === 'fresh') return offer('new', turn('fresh', ['{film}. Came in this week. {year}, back wall, if nobody beat you to it.', '{film}, {year}. Two copies left last time I looked.', '{film}. The sticker’s still wet.']), 'point');
-      if (key === 'pick') return offer('staff', turn('pick', ['Tonight? {film}, {year}. Ask me tomorrow and I’ll lie.', '{film}. I’ve got it on the staff shelf with my name on it.', 'Has to be {film}. Fight me.']), 'chest');
+      // A choice is valid only as the immediate reply to the four options.
+      // Reading a print, changing topics and reopening the counter are safe.
+      const prompted = deciding;
+      deciding = false;
+      if (key === 'hello') {
+        const [text, pose] = met ? turn('hello', NODES.hello.say.slice(1)) : hour() < 5 ? turn('late', LATE) : NODES.hello.say[0];
+        met = true;
+        const ask = NODES.hello.ask.slice();
+        if (river() === 'print') {
+          if (ending) {
+            const current = ending();
+            resolved = endings.has(current) ? current : '';
+          }
+          ask[2] = ['Show Gost the photograph', 'photo'];
+        } else resolved = '';
+        return { text, pose, ask };
+      }
+      if (Object.hasOwn(PHOTO, key)) {
+        if (river() !== 'print') return go('hello');
+        const [text, pose] = turn(key, PHOTO[key].say);
+        const ask = PHOTO[key].ask.map(choice => resolved && choice[1] === 'river:choose' ? afterCall[0] : choice);
+        return { text, pose, ask };
+      }
+      if (typeof key === 'string' && key.startsWith('river:')) {
+        const choice = key.slice(6);
+        if (river() !== 'print' || !Object.hasOwn(RIVER, choice)) return go('hello');
+        if (choice === 'choose' && !resolved) {
+          const index = ['watch', 'stay', 'reach'].indexOf(memory());
+          const [text, pose] = RIVER.choose.say[Math.max(0, index)];
+          deciding = true;
+          return { text, pose, ask: RIVER.choose.ask };
+        }
+        if (!resolved) {
+          if (!prompted || !endings.has(choice)) return go('hello');
+          resolved = choice;
+          resolveRiver(choice);
+        }
+        const node = choice === 'receipt' ? RIVER.receipt : RIVER[resolved];
+        const [text, pose] = node.say[0];
+        return { text, pose, close: Boolean(node.close), ask: node.close ? [] : afterCall };
+      }
+      if (key === 'fresh') return offer('new', 'point');
+      if (key === 'pick') return offer('staff', 'chest');
       const zone = /^(?:mood|more):(\w+)$/.exec(key)?.[1];
       if (zone === 'new' || zone === 'staff') return go(zone === 'new' ? 'fresh' : 'pick');
-      if (zone && MOODS[zone]) return offer(zone, turn('m' + zone, MOODS[zone][1]), turn('mp', ['open', 'nod', 'point']));
-      const node = NODES[key] || NODES.again;
-      if (TALES.some(([, tale]) => tale === key) && !heard.has(key)) { heard.add(key); remember([...heard]); }
+      if (zone && Object.hasOwn(MOODS, zone)) return offer(zone, turn('mp', ['open', 'nod', 'point']));
+      if (key === 'card' && !hasCard) return go('hoodie');
+      if ((key === 'company' || key === 'held') && !hasCard) { hasCard = true; save(); }
+      const node = Object.hasOwn(NODES, key) ? NODES[key] : NODES.again;
+      if (TALES.some(([, tale]) => tale === key) && !heard.has(key)) { heard.add(key); save(); }
       const [text, pose] = turn(key, node.say);
       if (node.topics) return { text, pose, ask: tales() };
       if (node.moods) {
@@ -175,12 +332,22 @@
         const names = turn('moods', [['action', 'horror', 'comedy'], ['scifi', 'suspense', 'family'], ['crime', 'drama', 'comedy']]);
         return { text, pose, ask: [...names.map((name) => [MOODS[name][0], 'mood:' + name]), ['Something else', 'mood']] };
       }
-      return { text, pose, close: Boolean(node.close), ask: node.ask || (node.close ? [] : NODES[node.next || 'again'].topics ? tales() : NODES[node.next || 'again'].ask) };
+      const ask = node.ask || (node.close ? [] : NODES[node.next || 'again'].topics ? tales() : NODES[node.next || 'again'].ask);
+      if (hasCard && (key === 'night' || key === 'hoodie')) return { text, pose, ask: [...ask.slice(0, 3), ['Show me the GOSTLUM card', 'card']] };
+      return { text, pose, close: Boolean(node.close), shop: key === 'card', ask };
     }
     return { go, aside: (place) => ASIDES[place] ? turn('a' + place, ASIDES[place]) : '' };
   }
 
   // --- His recorded voice ---
+  // A whole thought is one performance. Old title recordings stay reusable
+  // even when the shop gets a new voice. No personal movie names are recorded.
+  const takeName = words => clip('counter v2 ' + words);
+  function recordings(text, movie) {
+    if (!movie) return [{ name: takeName(text) }];
+    const pitch = text.slice(movie.title.length).replace(/^\.?\s+/, '');
+    return [{ name: clip(movie.title), title: true }, { name: takeName(pitch) }];
+  }
   // A line is put together from short recordings, so any film on the shelves
   // can be named: [what comes before] [title] [year] [the rest]. A recording's
   // file name is made from its words.
@@ -302,5 +469,5 @@
     };
   }
 
-  return Object.freeze({ NAME, TALES: Object.freeze(TALES), LATE: Object.freeze(LATE), talk, clip, clips, mouth, figure, MOODS: Object.freeze(MOODS), NODES: Object.freeze(NODES), ASIDES: Object.freeze(ASIDES), POSES: Object.freeze(Object.keys(POSES)) });
+  return Object.freeze({ NAME, TALES: Object.freeze(TALES), LATE: Object.freeze(LATE), talk, clip, clips, takeName, recordings, mouth, figure, SOLD_OUT, MOODS: Object.freeze(MOODS), PITCHES: Object.freeze(PITCHES), TAKES: Object.freeze(TAKES), NODES: Object.freeze(NODES), PHOTO: Object.freeze(PHOTO), RIVER: Object.freeze(RIVER), ASIDES: Object.freeze(ASIDES), POSES: Object.freeze(Object.keys(POSES)) });
 });

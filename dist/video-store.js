@@ -33,6 +33,294 @@
     return text(value, 250).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   }
 
+  // Gost's viewing notes belong to the jacket, never to a library entry.
+  // A year keeps a remake from inheriting a clue written for a different film.
+  const filmNotes = new Map([
+    [2006, 'The Prestige', 'First time I watched the hands. Second time, the hats.'],
+    [2004, 'National Treasure', 'A map on a piece of paper. See how they light it like gold.'],
+    [1999, 'The Mummy', 'Watch the librarian with a ladder. I know this kind of shift.'],
+    [1997, 'The Game', 'I kept checking where the camera stood. Who let it in?'],
+    [1992, 'Sneakers', 'Close your eyes for the car ride. Can you find the way back?'],
+    [2000, 'Memento', 'The first photograph tells you how to watch the whole film.'],
+    [2007, 'Zodiac', 'I fear that basement more than anything they show in daylight.'],
+    [1999, 'The Ninth Gate', 'Put the drawings side by side. I brought my reading glasses.'],
+    [2006, 'The Illusionist', 'Look at the edges of the picture. Even the light feels old.'],
+    [1995, 'The Usual Suspects', 'Watch who enjoys the lineup. A very expensive school photo.'],
+    [1998, 'A Simple Plan', 'All that white snow. Where would you hide a thing?'],
+    [1993, 'Red Rock West', 'Watch the face of a man deciding to keep the wrong name.'],
+    [1995, 'Apollo 13', 'He covers the moon with his thumb. Try it on the way home.'],
+    [1998, 'Good Will Hunting', 'On the park bench, see how long it takes to show both men.'],
+    [1997, 'Contact', 'Listen as we leave Earth. You can hear the years going by.'],
+    [1997, 'Gattaca', 'One eyelash. Imagine having to sweep that carefully.'],
+    [1994, 'Speed', 'Listen to the engine. You’ll know the speed before you look.'],
+    [1993, 'Groundhog Day', 'Same little street. Count how many people he learns to see.'],
+    [1993, 'Sleepless in Seattle', 'Listen to her in the car. A radio can fill an empty seat.'],
+    [1999, 'The Iron Giant', 'Look how gently those enormous fingers handle a little boy.'],
+    [1990, 'Back to the Future Part III', 'A steam train as a clock. I was checking my own watch.'],
+    [1995, 'Toy Story', 'Get down on the carpet. There, that’s the camera height.'],
+    [1998, 'You’ve Got Mail', 'I miss that dial-up noise. It meant somebody had written.'],
+    [1999, 'The Matrix', 'Look for green in the whites. Even a shirt can give you a clue.'],
+    [2003, 'The Matrix Reloaded', 'Watch the key maker on the freeway. My kind of action hero.'],
+    [1995, 'Heat', 'In the street, listen to the shots coming back off the buildings.'],
+    [1993, 'Jurassic Park', 'I knew the dinosaurs worked when I saw the man take off his glasses.'],
+    [1997, 'The Lost World: Jurassic Park', 'That sheet of glass. Suddenly you care about every crack.'],
+    [2001, 'Jurassic Park III', 'A telephone rings and I want to leave the island.'],
+    [1998, 'The Big Lebowski', 'Listen for words he borrows. Even the Dude takes notes.'],
+    [1999, 'Fight Club', 'Look at the apartment when the prices come up. I felt accused.'],
+    [1994, 'Pulp Fiction', 'Watch the two of them walk to the door. When does work begin?'],
+    [1991, 'Terminator 2: Judgment Day', 'Look for the red roses. Even the gun gets an entrance.'],
+    [2001, 'The Fast and the Furious', 'They shoot a gear change like a man drawing a pistol.'],
+    [1999, 'The Blair Witch Project', 'When the camera points at the dirt, listen to the trees.'],
+    [2001, 'The Lord of the Rings: The Fellowship of the Ring', 'Look at the size of the door when Gandalf visits for tea.'],
+    [2002, 'The Lord of the Rings: The Two Towers', 'Listen for the rain on the helmets before the battle.'],
+    [2003, 'The Lord of the Rings: The Return of the King', 'The beacons. All those mountains to send one word.'],
+    [1995, 'Friday', 'Two chairs facing the street. Best seats in the neighbourhood.'],
+    [2011, 'Drive', 'First getaway, count the times he chooses to stop.'],
+    [1990, 'Home Alone', 'Watch how the furnace changes when the boy does.'],
+    [2001, 'Shrek', 'Listen to the little pause before the donkey fills it.'],
+    [2002, 'The Ring', 'My first viewing, I unplugged the telephone. Occupational hazard.'],
+    [2006, 'The Descent', 'Notice who has the light. You can only see what they see.'],
+    [1996, 'Scream', 'Keep one eye on the popcorn. It’s timing the whole conversation.'],
+    [1990, 'Tremors', 'Watch the ground. They’ve made the floor of the cinema unsafe.'],
+    [2003, '28 Days Later', 'An empty London costs nothing to imagine. Wait till you hear it.'],
+    [2010, 'The Town', 'Watch how hard it is to have a private conversation in that town.'],
+    [2010, 'Unstoppable', 'Watch how often they cut to a wheel. My palms were wet.'],
+    [2010, 'Buried', 'One box, several colours of light. I counted them to keep calm.'],
+    [2005, 'Red Eye', 'Notice when the armrest stops being a courtesy.'],
+    [2001, 'The Score', 'Watch the hands at work. I wouldn’t trust mine after coffee.'],
+    [1990, 'GoodFellas', 'Follow them through the kitchen. See who has to step aside.'],
+    [1992, 'Reservoir Dogs', 'Listen to the breakfast argument. You already know the whole table.'],
+    [2001, 'Snatch', 'Watch the cuts between countries. A whole flight in a blink.'],
+    [1997, 'Jackie Brown', 'That airport walkway. She stands still and we’re already on her side.'],
+    [2001, 'Training Day', 'Watch the passenger seat. It gets smaller every mile.'],
+    [2006, 'Casino Royale', 'Look at the way each man gets through a wall.'],
+    [2010, 'Inception', 'Listen to the song slow down. Music is the clock here.'],
+    [2007, 'Ratatouille', 'When the critic takes a bite, watch the camera go home.'],
+    [2003, 'Finding Nemo', 'Imagine the whole ocean between you and one little boy.'],
+    [2003, 'Spirited Away', 'On the train, look at the people waiting by the tracks.'],
+    [2003, 'Lost in Translation', 'Watch them sit on the bed. That little gap does a lot of work.'],
+    [1994, 'The Shawshank Redemption', 'Look up at the loudspeaker with the men in the yard.'],
+    [1994, 'Clerks', 'I’ve stood behind that counter. The customers are very accurate.'],
+    [2004, 'Shaun of the Dead', 'Compare the two walks to the shop. Same route, small changes.'],
+    [2008, 'The Dark Knight', 'First scene, count how many times the job changes hands.'],
+    [2005, 'Batman Begins', 'Look at the city from the train. Then look from the alley.'],
+    [1992, 'Batman Returns', 'The windows in that apartment tell you how the day went.'],
+    [2012, 'Skyfall', 'In Shanghai, two shadows have a fight. I barely breathed.'],
+    [1995, 'GoldenEye', 'A tank in a narrow street. Watch the man straighten his tie.'],
+    [2002, 'Spider-Man', 'Listen to him try the web. Even a miracle needs instructions.'],
+    [2004, 'Spider-Man 2', 'The train passengers. Keep watching their faces.'],
+    [2008, 'Iron Man', 'The first suit sounds as heavy as it looks.'],
+    [2000, 'Gladiator', 'Watch the hand over the wheat. That’s where he wants to be.'],
+    [1991, 'Point Break', 'Watch a foot chase turn every back garden into a little stunt.'],
+    [1995, 'Die Hard with a Vengeance', 'Try doing the maths while somebody shouts. I got nowhere.'],
+    [1996, 'The Rock', 'The music takes the general seriously. So did I.'],
+    [1997, 'Con Air', 'The little stuffed rabbit gets as much care as the plane.'],
+    [1997, 'Face/Off', 'Look at the hands. An actor can borrow another man’s habits.'],
+    [1998, 'Rush Hour', 'Watch how much talking Jackie does with his shoulders.'],
+    [2011, 'Fast Five', 'A bank vault. Finally a passenger worse than my brother.'],
+    [2003, 'Kill Bill: Vol. 1', 'Listen for the change in the music when the yellow suit arrives.'],
+    [2004, 'Kill Bill: Vol. 2', 'The sound of a little wood creaking. I sat right up.'],
+    [2001, 'Crouching Tiger, Hidden Dragon', 'Watch the bamboo bend. Even the trees have choreography.'],
+    [2003, 'Master and Commander: The Far Side of the World', 'Listen to that hull. You know the ship before you know the men.'],
+    [2012, 'The Raid: Redemption', 'Count the doors in a hallway. Every one costs him something.'],
+    [2011, 'Warrior', 'Watch the father when nobody’s asking him to speak.'],
+    [1997, 'The Fifth Element', 'There’s a whole city in the traffic outside one window.'],
+    [2007, 'Children of Men', 'When things get ugly, notice how long the camera stays with you.'],
+    [1996, '12 Monkeys', 'Listen for the airport. A sound can come back before a memory.'],
+    [2001, 'A.I. Artificial Intelligence', 'Watch how long the boy can look at somebody without blinking.'],
+    [2004, 'Eternal Sunshine of the Spotless Mind', 'Her hair is a calendar. I wish somebody had told me.'],
+    [2009, 'Avatar', 'Look at the ground when they walk at night. It remembers a step.'],
+    [2009, 'District 9', 'Notice when you stop waiting for the next interview.'],
+    [2009, 'Moon', 'Look for the little things he’s made to pass the time.'],
+    [1999, 'Galaxy Quest', 'Watch the fans. They’ve done all the homework.'],
+    [1996, 'Independence Day', 'See how much warning a shadow gives a city.'],
+    [1997, 'Men in Black', 'A room full of chairs. Watch who moves the table.'],
+    [2012, 'The Avengers', 'See if you can follow the whole team through one moving shot.'],
+    [1996, 'Twister', 'Watch the sky behind the people when they talk.'],
+    [2008, 'WALL·E', 'Two little bits of glass and I can tell exactly how he feels.'],
+    [2009, 'Up', 'Look at the armchairs. I needed a minute after that.'],
+    [2004, 'The Incredibles', 'Watch the shoulders of a very big man in a very small cubicle.'],
+    [1994, 'The Lion King', 'Watch who steps into whose paw print.'],
+    [1993, 'The Nightmare Before Christmas', 'Count how many feelings he gets out of two empty eye sockets.'],
+    [2001, 'Monsters, Inc.', 'I used to think a door was a simple thing.'],
+    [1999, 'Toy Story 2', 'The man who repairs toys. I’d watch an hour of just his hands.'],
+    [2010, 'Toy Story 3', 'The toys play the way a child remembers playing.'],
+    [2002, 'Lilo & Stitch', 'Look at the family photos. A lot can fit in one little frame.'],
+    [1996, 'Matilda', 'A girl alone with a stack of books. I knew that feeling.'],
+    [1995, 'Jumanji', 'Hear the drums? Now imagine trying to sleep upstairs.'],
+    [1993, 'The Sandlot', 'Look at the fence from the boys’ side. That’s a very tall story.'],
+    [2010, 'How to Train Your Dragon', 'Watch the last inch between his hand and the dragon.'],
+    [2000, 'The Emperor’s New Groove', 'The llama keeps interrupting his own film. A difficult customer.'],
+    [1998, 'The Parent Trap', 'Watch how the girls exchange little habits along with the clothes.'],
+    [1991, 'Beauty and the Beast', 'In the ballroom the camera gets a dance of its own.'],
+    [1992, 'Aladdin', 'The carpet has no face. Tell me when you first see it sulk.'],
+    [1994, 'The Mask', 'Watch the suit. Sometimes it gets to the joke before he does.'],
+    [1994, 'Dumb and Dumber', 'It’s the confidence. My brother gives directions exactly like that.'],
+    [2009, 'The Hangover', 'Study the hotel room. It’s practically a table of contents.'],
+    [1992, 'My Cousin Vinny', 'I learned more about tyres here than I did from my mechanic.'],
+    [2001, 'Legally Blonde', 'Watch who treats her interests as useless. Keep a little list.'],
+    [2004, 'Mean Girls', 'Notice who gets to sit down without asking.'],
+    [1995, 'Clueless', 'The computer picks her clothes. Mine can barely print a receipt.'],
+    [2007, 'Superbad', 'Look past the party. Two friends are practising saying goodbye.'],
+    [1999, 'Office Space', 'Listen for the stapler. An office has its own wildlife.'],
+    [2003, 'Elf', 'Watch the size of the desks at the North Pole.'],
+    [1993, 'Mrs. Doubtfire', 'Watch how he carries a tray. Even his elbows are acting.'],
+    [2002, 'The Royal Tenenbaums', 'Read the little labels. Someone packed this family like a suitcase.'],
+    [2006, 'Little Miss Sunshine', 'Watch how they get the van moving. That’s the family portrait.'],
+    [2004, 'Napoleon Dynamite', 'Notice how much space they leave around him. Then comes the music.'],
+    [2003, 'School of Rock', 'Watch him find a job for every kid in the room.'],
+    [1993, 'Dazed and Confused', 'Count the little groups at the party. I can still place myself.'],
+    [2001, 'O Brother, Where Art Thou?', 'Listen for the rhythm before anybody starts singing.'],
+    [2007, 'Juno', 'Watch the chairs. One turns up where you least expect furniture.'],
+    [1998, 'The Truman Show', 'Look for the strange camera angles. Ask who could be standing there.'],
+    [1994, 'Forrest Gump', 'Watch what the feather does when the wind changes.'],
+    [1998, 'Saving Private Ryan', 'When the sound goes thin, look at the captain’s face.'],
+    [1994, 'Schindler’s List', 'Listen to the names being typed. Each key carries a life.'],
+    [1999, 'The Green Mile', 'Watch how gently the big man holds something small.'],
+    [1997, 'Titanic', 'Look at the stairs. Even the ship knows who has money.'],
+    [2002, 'The Pianist', 'Watch the fingers when there’s no sound.'],
+    [2011, 'Moneyball', 'Look at who gets to sit at the table when the scouts talk.'],
+    [2010, 'The King’s Speech', 'See how far they put him from the middle of the picture.'],
+    [2012, 'The Artist', 'I had to unwrap my sweets very slowly.'],
+    [2004, 'The Notebook', 'Look at the hands holding the book. They have a story too.'],
+    [1999, 'The Sixth Sense', 'Keep an eye on the red things. I’ll say no more.'],
+    [2010, 'Black Swan', 'Watch the mirrors when she’s alone. I checked mine twice.'],
+    [2002, 'One Hour Photo', 'Look at his flat. Then look at the colours in the photographs.'],
+    [2011, 'Contagion', 'I started counting how often people touch their faces.'],
+    [1991, 'The Silence of the Lambs', 'Notice who looks straight into the lens when they talk to her.'],
+    [1995, 'Se7en', 'Listen to the rain. I wanted a dry pair of socks.'],
+    [2006, 'The Departed', 'Watch for little crosses in the background.'],
+    [1995, 'Casino', 'Watch how the money moves. Everybody has a pair of eyes on it.'],
+    [2004, 'City of God', 'Follow the chicken. You get a whole neighbourhood in one chase.'],
+    [2002, 'Road to Perdition', 'When the rain starts, listen for what the music covers.'],
+    [1997, 'Donnie Brasco', 'Listen to his vowels when he comes home.'],
+    [1991, 'Boyz n the Hood', 'Hear how much of the street reaches them inside the house.'],
+    [2004, 'Saw', 'Look around that bathroom. The set is part of the puzzle.'],
+    [2007, 'The Mist', 'Watch the supermarket crowd when somebody offers an explanation.'],
+    [2008, 'The Strangers', 'Keep watching the doorway when the person in front stops talking.'],
+    [2009, 'Paranormal Activity', 'At night I found myself watching the clock in the corner.'],
+    [2000, 'Final Destination', 'Try to look at an ordinary household object calmly afterwards.'],
+    [1992, 'Candyman', 'Count the mirrors. My bathroom light stayed on.'],
+    [2012, 'The Cabin in the Woods', 'Those two men at work. I had a lot of questions for them.'],
+    [2009, 'Zombieland', 'Read the rules quickly. Even the letters have to dodge things.'],
+  ].map(([year, title, line]) => [year + ':' + titleKey(title), line]));
+  const shelfNotes = {
+    action: [
+      'Watch the feet. You can tell who’s really tired.',
+      'Try drawing the room before the fight. Can you still find the door?',
+      'Listen for the first quiet second after the noise.',
+      'Count how many cuts it takes to throw a punch.',
+      'I like the fellow who has to clean up afterwards.',
+      'Watch the eyes just before somebody moves.',
+      'See if you can tell which way home is during the chase.',
+      'When the music stops, I put the cup down.',
+    ],
+    comedy: [
+      'Watch the poor soul who has to keep a straight face.',
+      'Listen to the gap before the answer. That’s the expensive part.',
+      'I always miss the next line. Leave the subtitles on.',
+      'Watch the person at the back doing serious work.',
+      'Notice who carries on talking when nobody’s listening.',
+      'One joke will come back in a different coat. Keep an ear out.',
+      'My favourite joke is usually somebody trying to leave.',
+      'See who gets the laugh without moving a muscle.',
+    ],
+    drama: [
+      'Watch the person hearing the news.',
+      'Listen for the question they answer with a different question.',
+      'I look at the hands when somebody says they’re fine.',
+      'Who gets the last look before the scene changes?',
+      'Notice the little errands people invent to stay in a room.',
+      'I like the silences you can hear somebody thinking in.',
+      'Keep an eye on the space between the chairs.',
+      'See who starts a sentence twice. I do that with my father.',
+    ],
+    family: [
+      'Let the youngest one pick a favourite. Ask again at the end.',
+      'Look for the small fellow doing important work in the corner.',
+      'I like to guess which tune the children will take home.',
+      'Watch how big the grown-ups look from down there.',
+      'See who gets to be brave while they’re still frightened.',
+      'Listen for the sound that belongs to just one character.',
+      'My nephew watches the background. He catches everything.',
+      'Who gets the first good idea? I usually guess wrong.',
+    ],
+    horror: [
+      'See how much of the room they leave empty. I keep checking it.',
+      'Listen for the ordinary sound that suddenly goes missing.',
+      'When they show you a doorway twice, keep an eye on it.',
+      'I watch the corners. My brother watches through his fingers.',
+      'A little light behind the television. Trust me.',
+      'Notice how long they let you wait before cutting away.',
+      'Try to remember where the exits are. I always do.',
+      'Listen for a sound that comes from outside the picture.',
+    ],
+    crime: [
+      'Watch who sits down first when there’s bad news.',
+      'I count how many people know the secret. Bad for my nerves.',
+      'See who orders for everybody at the table.',
+      'Listen for the little change in how they say a name.',
+      'Watch the person who has nothing to gain. Or so he says.',
+      'Notice who can interrupt whom. Saves you an explanation.',
+      'I always ask myself who has to go home and explain this.',
+      'Watch the hands when the money comes up.',
+    ],
+    scifi: [
+      'Look at the ordinary things. How do they open a door here?',
+      'Who would have to repair this world? That’s the job I’d get.',
+      'Listen for the hum that tells you where you are.',
+      'I like the moment a very strange thing becomes routine.',
+      'See what they keep from our world. Somebody had to choose.',
+      'Watch the first person who takes the impossible for granted.',
+      'Look for a rule they teach you without saying a word.',
+      'I try to guess what a child here would be afraid of.',
+    ],
+    suspense: [
+      'Notice when you learn something a second before they do.',
+      'Look at what gets left just outside the frame.',
+      'I count the seconds before somebody answers. Old habit.',
+      'Watch the first face they cut to after a question.',
+      'Who’s allowed to see the whole room? I like that seat.',
+      'Listen for the first sound you hear twice.',
+      'Change your mind as often as you like. I did.',
+      'Notice when the camera starts waiting for somebody.',
+    ],
+    other: [
+      'I like to remember the first picture when the last one comes.',
+      'Watch who gets a close-up without saying a word.',
+      'Try one scene with your eyes closed. Whose voice do you know?',
+      'I stay for the music over the names. Somebody chose it.',
+      'Look for the little thing they make time to show you twice.',
+      'Notice the very first sound. Sometimes it’s the whole idea.',
+      'I always ask who I’d want to sit beside on the bus.',
+      'At the end, tell me which face you remember.',
+    ],
+  };
+
+  // Draw without replacement on each shelf. A mounted store has its own
+  // rotation. Checking metadata or saving a film must not change its note.
+  function noteWriter(shop) {
+    const decks = new Map();
+    let lastKey, lastNote;
+    return movie => {
+      const key = movie.year + ':' + titleKey(movie.title);
+      if (key === lastKey) return lastNote;
+      lastKey = key;
+      lastNote = filmNotes.get(key);
+      if (!lastNote) {
+        const shelf = shop.shelf(movie);
+        const pool = Object.hasOwn(shelfNotes, shelf) ? shelfNotes[shelf] : shelfNotes.other;
+        if (!decks.has(pool)) decks.set(pool, { left: [], previous: '' });
+        const deck = decks.get(pool);
+        if (!deck.left.length) deck.left = pool.slice();
+        let i = Math.floor(Math.random() * deck.left.length);
+        if (deck.left[i] === deck.previous) i = (i + 1) % deck.left.length;
+        deck.previous = lastNote = deck.left.splice(i, 1)[0];
+      }
+      return lastNote;
+    };
+  }
+
   function eligible(movie) {
     return movie && (movie.type || 'movie') === 'movie' && Number.isInteger(movie.year) && movie.year >= ERA.first && movie.year <= ERA.last;
   }
@@ -120,6 +408,7 @@
     const doc = container.ownerDocument;
     // Well-known rentals stand beside the library. They join it only when taken home.
     const shop = global.GosterStoreStock || NO_STOCK;
+    const noteFor = noteWriter(shop);
     let catalog = [];
     let byId = new Map(), byIMDb = new Map(), byTitle = new Map();
     let visible = false, destroyed = false, scene = null, scenePromise = null, sceneFailed = false;
@@ -297,6 +586,62 @@
     front.append(sign, shelfInfo);
     root.append(front, room, footer); container.append(root);
 
+    // Preferences stay on this device, independent of the movie library.
+    const walkSettings = { speed: 1, swap: false, invert: false, steady: false };
+    const speeds = [0.7, 1, 1.35, 1.7];
+    try {
+      const saved = JSON.parse(global.localStorage.getItem('gm-store-controls'));
+      if (speeds.includes(saved?.speed)) walkSettings.speed = saved.speed;
+      for (const key of ['swap', 'invert', 'steady']) walkSettings[key] = saved?.[key] === true;
+    } catch (_) { /* Storage may be disabled. */ }
+    const sheet = el('dialog', 'store-control-sheet');
+    sheet.setAttribute('aria-labelledby', 'storeControlTitle');
+    const title = el('h2', '', 'Walking controls'); title.id = 'storeControlTitle';
+    const sheetHead = el('header');
+    const done = button('Done', '', () => sheet.close());
+    sheetHead.append(title, done);
+    const directions = el('p');
+    const steering = el('div', 'store-control-options');
+    const settings = [
+      ['speed', 'Look speed', () => Math.round(walkSettings.speed * 100) + '%'],
+      ['swap', 'Move stick', () => walkSettings.swap ? 'Right' : 'Left'],
+      ['invert', 'Invert vertical look', () => walkSettings.invert ? 'On' : 'Off'],
+      ['steady', 'Steady camera', () => walkSettings.steady ? 'On' : 'Off']
+    ];
+    for (const [key, label, value] of settings) {
+      const item = button(label, '', () => {
+        walkSettings[key] = key === 'speed' ? speeds[(speeds.indexOf(walkSettings.speed) + 1) % speeds.length] : !walkSettings[key];
+        update();
+        try { global.localStorage.setItem('gm-store-controls', JSON.stringify(walkSettings)); } catch (_) { /* Session only. */ }
+      });
+      const state = el('strong');
+      const update = () => {
+        state.textContent = value();
+        if (key === 'invert' || key === 'steady') item.setAttribute('aria-pressed', String(walkSettings[key]));
+      };
+      item.dataset.control = key;
+      item.append(state);
+      update(); steering.append(item);
+    }
+    const places = el('div', 'store-control-places');
+    places.setAttribute('role', 'group'); places.setAttribute('aria-label', 'Go to a spot');
+    ['Entrance', 'New releases', 'Aisles', 'Counter', 'Outside', 'Opening film'].forEach((name, index) => {
+      places.append(button(name, '', () => sheet.close(String(index + 1))));
+    });
+    sheet.append(sheetHead, directions, places, steering);
+    root.append(sheet);
+    function configureWalk(source, resume) {
+      if (sheet.open || !visible || destroyed) return;
+      directions.textContent = source === 'touch'
+        ? 'Push Move past the ring to hurry. Drag the view or Look to turn. Tap Look to level. Tap a case or the lit button to interact. Double-tap empty space to turn around. Pinch or tap Zoom for a closer look.'
+        : source === 'pad'
+          ? 'Walk and look with the sticks. Hold RT to hurry or LT to zoom. LB and RB change spots or adjust zoom. Click the left stick to turn around or the right to level. A interacts, X toggles sound, Y opens controls and B pauses.'
+          : 'Walk with WASD and look with the mouse or arrows. Page Up and Page Down tilt. Shift hurries, E interacts, F levels and Q turns around. Zoom with Z, the wheel or + and −. Use 1–4 for spots, 5 for outside, T to wait outside, 6 for the opening film, / for search, M for sound, H for controls and Esc to pause.';
+      sheet.returnValue = '';
+      sheet.addEventListener('close', () => resume(Number(sheet.returnValue)), { once: true });
+      sheet.showModal(); done.focus();
+    }
+
     const dialog = el('dialog', 'dialog store-detail'); dialog.id = 'storeFilmDialog'; dialog.setAttribute('aria-labelledby', 'storeFilmTitle');
     const close = button('Close', 'store-detail-close', () => closeDetail()); close.setAttribute('aria-label', 'Close film details');
     const layout = el('div', 'store-detail-layout');
@@ -306,6 +651,9 @@
     const body = el('div', 'store-detail-body');
     const detailTitle = el('h2'); detailTitle.id = 'storeFilmTitle';
     const detailMeta = el('p', 'store-detail-meta');
+    const note = el('p', 'store-staff-note');
+    const noteText = el('span');
+    note.append(el('strong', '', 'Gost'), noteText);
     const detailDescription = el('p', 'store-detail-description');
     const detailCast = el('p', 'store-detail-cast');
     const actions = el('div', 'store-detail-actions');
@@ -317,7 +665,7 @@
     const receiptTitle = el('strong', 'store-receipt-title');
     const receiptText = el('span', 'store-receipt-text');
     receiptCard.append(el('span', 'store-receipt-label', 'GOSTBUSTERS · YOUR PICK'), receiptTitle, receiptText, button('Back to the shelves', 'store-receipt-back', () => closeDetail()));
-    actions.append(takeHome, inspo); body.append(el('p', 'store-detail-eyebrow', 'READ THE BACK'), detailTitle, detailMeta, detailDescription, detailCast, actions, detailStatus, receiptCard, source);
+    actions.append(takeHome, inspo); body.append(el('p', 'store-detail-eyebrow', 'READ THE BACK'), detailTitle, detailMeta, note, detailDescription, detailCast, actions, detailStatus, receiptCard, source);
     layout.append(detailSleeve, body); dialog.append(close, layout); doc.body.append(dialog);
 
     async function json(url, signal) {
@@ -356,7 +704,10 @@
       if (!visible || destroyed || sceneFailed) return;
       if (scene) { try { scene.update(sceneMovies, shopFloor()); if (scene.setActive) scene.setActive(true); } catch (_) { sceneFailed = true; stage.hidden = true; root.classList.add('no-room'); } return; }
       if (scenePromise || !global.GosterStoreScene || typeof global.GosterStoreScene.mount !== 'function') return;
-      scenePromise = Promise.resolve().then(() => global.GosterStoreScene.mount(stage, { movies: sceneMovies, floor: shopFloor(), onSelect: movie => openDetail(movie), getPoster: poster })).then(value => {
+      scenePromise = Promise.resolve().then(() => global.GosterStoreScene.mount(stage, {
+        movies: sceneMovies, floor: shopFloor(), onSelect: movie => openDetail(movie), getPoster: poster,
+        walkSettings, configureWalk, focusSearch: api.focusSearch
+      })).then(value => {
         if (!value || typeof value.update !== 'function') throw new Error('Scene unavailable');
         if (destroyed) { value.destroy(); return; }
         scene = value; scene.update(sceneMovies, shopFloor()); if (scene.setActive) scene.setActive(visible);
@@ -387,7 +738,10 @@
           const format = el('span', 'store-case-format', 'MOVIE'); format.setAttribute('aria-hidden', 'true');
           const image = el('img', 'store-cover'); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.referrerPolicy = 'no-referrer';
           const url = poster(movie); if (url) image.src = url;
-          image.addEventListener('error', () => { image.hidden = true; card.classList.add('store-cover-missing'); }, { once: true });
+          image.addEventListener('error', () => {
+            if (global.GosterArtwork?.retryCached?.(image, movie)) return;
+            image.hidden = true; card.classList.add('store-cover-missing');
+          });
           jacket.append(format, image);
           const label = el('span', 'store-case-label');
           label.append(el('span', 'store-case-title', movie.title), el('span', 'store-case-meta', String(movie.year)));
@@ -477,9 +831,11 @@
       detailTitle.textContent = selected.title;
       const bits = [selected.year, selected.runtimeMinutes ? selected.runtimeMinutes + ' min' : '', (selected.genres || []).slice(0, 3).join(' · ')].filter(Boolean);
       detailMeta.textContent = bits.join(' · ');
+      noteText.textContent = noteFor(selected);
       detailDescription.textContent = selected.description || 'A story summary is not available for this title yet.';
       detailCast.textContent = Array.isArray(selected.cast) && selected.cast.length ? selected.cast.slice(0, 5).join(' · ') : '';
       detailCast.hidden = Boolean(options.showExtras) || !detailCast.textContent;
+      delete detailPoster.dataset.kept;
       const image = poster(selected); detailPoster.hidden = !image; if (image) detailPoster.src = image;
       const sourceURL = https(selected.source || selected.descriptionSource); source.hidden = !sourceURL; if (sourceURL) source.href = sourceURL;
       takeHome.textContent = isHome(selected) ? 'In your library' : 'Take home';
@@ -583,7 +939,9 @@
     }
     controls.addEventListener('submit', event => { event.preventDefault(); search(); });
     dialog.addEventListener('close', () => { if (detailController) detailController.abort(); ++detailVersion; restoreDetailFocus(); });
-    detailPoster.addEventListener('error', () => { detailPoster.hidden = true; });
+    detailPoster.addEventListener('error', () => {
+      if (!global.GosterArtwork?.retryCached?.(detailPoster, selected)) detailPoster.hidden = true;
+    });
 
     const api = {
       show(nextCatalog) {
@@ -592,7 +950,7 @@
         visible = true; root.hidden = false; if (scene && scene.setActive) scene.setActive(true);
         global.requestAnimationFrame ? global.requestAnimationFrame(updateScene) : updateScene();
       },
-      hide() { visible = false; root.hidden = true; closeDetail(); if (scene && scene.setActive) scene.setActive(false); },
+      hide() { visible = false; root.hidden = true; if (sheet.open) sheet.close(); closeDetail(); if (scene && scene.setActive) scene.setActive(false); },
       refresh(nextCatalog) {
         if (destroyed) return;
         if (nextCatalog) setCatalog(nextCatalog);

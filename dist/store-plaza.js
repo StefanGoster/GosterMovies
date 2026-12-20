@@ -465,13 +465,63 @@
   function build({ THREE, scene, own, box, sheet, texture, pictured, shadowMaterial, light }) {
     const random = dice(1999), clock = { value: 0 }, shiny = [], models = window.GosterStoreModels;
     scene.fog = new THREE.FogExp2(FOG, 0.0125);
+    const riverHour = {value:18.35};
+    const sun = { value: 0.2 }, duskLight = { value: 0.5 }, showers = { value: 1 }, haze = { value: scene.fog.color };
+    const traffic = { value: new THREE.Vector3(100, 100, 0) };
+    const finishes = new Map();
+    // Look back at the actual storefronts. Capture one face per frame into a
+    // spare cubemap and swap only when all six faces are ready. Never sample
+    // a render target while writing to it. Keep the PMREM sky for broad light.
+    const reflections = { map: {value:null}, strength:{value:0}, sun, showers };
+    const reflectors = [];
+    let probe, writing, ready, side=0, lastSun=-2, lastRim=-2, lastPass=-1;
+    function reflect(renderer,eye) {
+      if (!reflectors.length || eye.z<6 || !renderer.capabilities.isWebGL2) return false;
+      const complete = side===0 && Math.abs(sun.value-lastSun)<.18 && Math.abs(duskLight.value-lastRim)<.24;
+      if (complete || renderer.info.render.frame===lastPass) return false;
+      if (!probe) {
+        const target=()=>own(new THREE.WebGLCubeRenderTarget(light?128:384,{
+          generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter,depthBuffer:true
+        }));
+        writing=target(); ready=target();
+        probe=new THREE.CubeCamera(.1,85,writing);
+        probe.position.set(1.4,1.06,16.8);
+        probe.coordinateSystem=renderer.coordinateSystem;
+        probe.updateCoordinateSystem();
+        probe.updateMatrixWorld(true);
+      }
+      const saved=renderer.getRenderTarget();
+      const active=reflectors.filter(o=>o.visible);
+      try {
+        for (const o of active) o.visible=false;
+        writing.texture.generateMipmaps=side===5;
+        renderer.setRenderTarget(writing,side);
+        renderer.render(scene,probe.children[side]);
+        if (++side===6) {
+          [ready,writing]=[writing,ready];
+          reflections.map.value=ready.texture;
+          reflections.strength.value=1;
+          side=0;lastSun=sun.value;lastRim=duskLight.value;
+        }
+      } finally {
+        renderer.setRenderTarget(saved);
+        for (const o of active) o.visible=true;
+      }
+      lastPass=renderer.info.render.frame;
+      return side!==0;
+    }
+    function resetProbe() { lastSun=-2; side=0;reflections.strength.value=0; }
+    function weathered(material) {
+      finishes.set(material, material.color.clone());
+      return material;
+    }
     const mirrored = !light;
 
     // The shop's lights reach the lot as well, so paint is mixed for dusk.
     const tint = new THREE.Color('#5f6d80');
-    const solid = (color, roughness = 0.86, extras = {}) => own(new THREE.MeshStandardMaterial({
+    const solid = (color, roughness = 0.86, extras = {}) => weathered(own(new THREE.MeshStandardMaterial({
       color: new THREE.Color(color).multiply(tint), roughness, envMapIntensity: 0.16, ...extras,
-    }));
+    })));
     const stuff = window.GosterStoreMaterials;
     let grain = null;
     // The same, with the grain and dirt of a real surface.
@@ -486,14 +536,14 @@
     const shown = (map, strength = 1, extras = {}) => own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#ffffff').multiplyScalar(strength), ...extras }));
     const built = (draw, color, roughness = 0.95, name = '') => {
       const photo = models?.picture(name), map = photo ? repeated(pictured(name)) : tiled(512, 512, draw);
-      return own(new THREE.MeshStandardMaterial({ map, color: photo ? '#8f9cad' : color, roughness, envMapIntensity: 0.12 }));
+      return weathered(own(new THREE.MeshStandardMaterial({ map, color: photo ? '#8f9cad' : color, roughness, envMapIntensity: 0.12 })));
     };
     // A lit room behind glass. The photograph is spread over the walls of a
     // shallow box, so it shifts the way a real room does as you walk past.
     const room = (photo, along, out, size, strength) => own(new THREE.ShaderMaterial({
-      uniforms: { photo: { value: photo }, along: { value: new THREE.Vector3(...along) }, front: { value: new THREE.Vector3(...out) }, size: { value: new THREE.Vector3(...size) }, haze: { value: new THREE.Color(FOG) } },
+      uniforms: { photo: { value: photo }, along: { value: new THREE.Vector3(...along) }, front: { value: new THREE.Vector3(...out) }, size: { value: new THREE.Vector3(...size) }, haze, sun },
       vertexShader: 'varying vec3 vWorld; varying vec2 vSpot; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; vSpot = uv; gl_Position = projectionMatrix * viewMatrix * p; }',
-      fragmentShader: `uniform sampler2D photo; uniform vec3 along, front, size, haze; varying vec3 vWorld; varying vec2 vSpot;
+      fragmentShader: `uniform sampler2D photo; uniform float sun; uniform vec3 along, front, size, haze; varying vec3 vWorld; varying vec2 vSpot;
         void main() {
           vec3 ray = vWorld - cameraPosition;
           if (vWorld.y < ${GROUND.toFixed(3)}) ray.y = -ray.y;
@@ -504,7 +554,7 @@
           vec2 from = vec2(0.5, 0.56), aim = from + (hit.xy - (from - 0.5) * size.xy) * (7.0 / (7.0 + hit.z)) / size.xy;
           vec3 color = texture2D(photo, clamp(aim, 0.004, 0.996)).rgb * ${strength.toFixed(2)};
           float far = length(ray);
-          gl_FragColor = vec4(mix(color, haze, (1.0 - exp(-pow(far * 0.0125, 2.0))) * 0.6), 1.0);
+          gl_FragColor = vec4(mix(color * (1.0 - 0.35 * sun), haze, (1.0 - exp(-pow(far * 0.0125, 2.0))) * 0.6), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -618,18 +668,22 @@
     const row = around(lid);
     for (let i = 0; i < row.count; i++) row.setY(i, 1 - 0.32 * row.getY(i));
     const over = new THREE.Mesh(lid, air);
+    over.scale.set(1.28,1,1.28);
     over.position.y = 76.9;
     scene.add(over);
     for (const flip of mirrored ? [1, -1] : [1]) {
       const mesh = new THREE.Mesh(dome, air);
       mesh.position.y = flip > 0 ? 30 : 2 * GROUND - 30;
-      mesh.scale.y = flip;
+      mesh.scale.set(1.28,flip,1.28);
       scene.add(mesh);
     }
 
     // Wet asphalt. It thins where water stands and where the view is low.
     const depth = tiled(1024, 1024, water);
     depth.colorSpace = THREE.NoColorSpace;
+    // Optional CC0 Worn Asphalt roughness (polyhaven.com/a/worn_asphalt).
+    const pavement = models?.picture('pavement') ? repeated(pictured('pavement')) : depth;
+    pavement.colorSpace = THREE.NoColorSpace;
     const size = { x0: -30, z0: -8, w: 60, d: 34 };
     const ground = own(new THREE.ShaderMaterial({
       transparent: true,
@@ -638,7 +692,7 @@
         lot: { value: texture(light ? 2048 : 4096, light ? 1160 : 2320, (ctx, w, h) => lot(ctx, w, h, size)) },
         soil: { value: models?.picture('forest') ? repeated(pictured('forest')) : tiled(512, 512, litter) }, verge: { value: models?.picture('grass') ? repeated(pictured('grass')) : tiled(512, 512, litter) },
         paved: { value: new THREE.Vector4(...PAVED) }, road: { value: new THREE.Vector2(...ROAD) },
-        water: { value: depth }, haze: { value: new THREE.Color(FOG) }, wet: { value: mirrored ? 1 : 0 }, photo: { value: models?.picture('asphalt') ? 1 : 0 }, clock,
+        pavement: { value: pavement }, water: { value: depth }, haze, sun, showers, duskLight, traffic, wet: { value: mirrored ? 1 : 0 }, photo: { value: models?.picture('asphalt') ? 1 : 0 }, clock,
         size: { value: new THREE.Vector4(size.x0, size.z0, size.w, size.d) },
       },
       vertexShader: 'varying vec3 vWorld; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
@@ -648,7 +702,8 @@
         uniform vec2 road;
         uniform vec3 haze;
         uniform vec4 size;
-        uniform float wet, clock, photo;
+        uniform sampler2D pavement;
+        uniform float wet, clock, photo, sun, showers, duskLight; uniform vec3 traffic;
         // Rings from falling drops, in two sizes of cell.
         float rings(vec2 p, float pace) {
           vec2 cell = floor(p), f = fract(p) - 0.5;
@@ -682,20 +737,34 @@
             vec3 leaves = mix(texture2D(soil, vWorld.xz * 0.43).rgb, texture2D(soil, vWorld.zx * 0.27 + 0.4).rgb, 0.4), turf = mix(texture2D(verge, vWorld.xz * 0.71).rgb, texture2D(verge, vWorld.zx * 0.39).rgb, 0.4);
             color = mix(turf * vec3(0.17, 0.27, 0.16), leaves * vec3(0.2, 0.25, 0.22), smoothstep(0.5, 1.9, beyond + (broad.g - 0.06) * 14.0)) * (0.55 + 0.45 * smoothstep(0.0, 0.35, beyond));
           }
+          vec2 uvStone = mat2(.92, .38, -.38, .92) * vWorld.xz;
+          float grit = texture2D(pavement, uvStone * .48).r * .68 + texture2D(pavement, uvStone.yx * .173).r * .32;
+          float pebbles = clamp((grit - .58) * 2.75, -.6, .63);
+          color *= 1. + pebbles * (1. - earth) * (.52 - .36 * pool);
           float mirror = (1.0 - earth) * wet * mix((0.05 + low * 0.46) * clamp(1.25 - grain.r * 9.0, 0.25, 1.0), 0.34 + low * 0.5, pool);
           color = mix(color, haze * 0.85, (1.0 - wet) * (0.1 + pool * 0.2 + low * 0.25));
           float drop = far < 22.0 && earth < 0.5 ? (rings(vWorld.xz * 2.1, 1.1) + rings(vWorld.xz * 3.4 + 7.3, 1.45)) * (0.3 + pool * 0.7) * smoothstep(22.0, 8.0, far) : 0.0;
-          mirror = clamp(mirror + drop * 0.3, 0.0, 0.9);
+          drop *= showers;
+          mirror *= clamp(.86 - pebbles * .83 + .19 * pool, .36, 1.2);
+          mirror = clamp((mirror + drop * 0.3) * (0.42 + 0.58 * showers), 0.0, 0.9);
           vec3 lamp = vec3(0.0);
           for (int i = 0; i < 4; i++) {
-            vec2 post = i == 0 ? vec2(-5.2, 16.9) : i == 1 ? vec2(6.6, 16.9) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+            vec2 post = i == 0 ? vec2(-6.85, 16.28) : i == 1 ? vec2(6.6, 16.28) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
             float d = length(vWorld.xz - post);
             lamp += vec3(1.0, 0.72, 0.42) * exp(-d * d / 17.0);
           }
           vec2 near = vec2(clamp(vWorld.x, -7.4, 7.4), 9.0) - vWorld.xz, row = vec2(clamp(vWorld.x, -15.0, 18.0), 24.6) - vWorld.xz;
           lamp += vec3(1.0, 0.7, 0.4) * 0.85 / (1.0 + dot(near, near) * 0.22) * step(8.0, vWorld.z) + vec3(0.95, 0.84, 0.62) * 0.7 / (1.0 + dot(row, row) * 0.2);
+          // Cool skylight and the shop's long canopy shadow. Wet lanes catch moving headlights.
+          float shade = smoothstep(9.2, 11.1, vWorld.z) + smoothstep(7.2, 9.0, abs(vWorld.x));
+          float skyLight = .35 + sun * (1.19 + min(shade, 1.0) * 1.12);
+          color *= vec3(0.84, 0.96, 1.13) * skyLight + vec3(0.65, 0.26, 0.05) * duskLight;
+          lamp *= 1.01 - sun * .83;
+          vec2 path = vWorld.xz - traffic.xy;
+          vec2 beam = vec2((path.x * traffic.z - 4.2) * .24, (abs(path.y) - .66) * .88);
+          lamp += vec3(1.,.86,.64) * exp(-dot(beam,beam)) * (1.95 - sun) * step(1.5,path.x * traffic.z);
           color += (color * 2.4 + 0.012) * lamp + max(0.0, drop) * (0.02 + lamp * 0.05);
-          float fog = 1.0 - exp(-pow(far * 0.0125, 2.0));
+          float fog = 1.0 - exp(-pow(far * (.009 + .008*showers + .0045*duskLight), 2.0));
           gl_FragColor = vec4(mix(color, haze, fog), 1.0 - clamp(mirror, 0.0, 0.9) * (1.0 - fog));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -761,8 +830,8 @@
     const wide = 6.3, reach = (units.length * wide) / 2;
     // The front metre of every shop is a real window display; the photographed
     // room carries on behind it.
-    const DEEP = 1.35;
-    strip.box(0, 2.1, -3.05 - DEEP / 2, reach * 2, 4.4, 6 - DEEP, dark); strip.box(0, 3.62, -0.7, reach * 2, 1.4, 1.4, dark); strip.box(0, 0.02, -0.7, reach * 2, 0.16, 1.4, dark);
+    const DEEP = 3.16;
+    strip.box(0, 2.1, -3 - DEEP / 2, reach * 2, 4.4, 6 - DEEP, dark); strip.box(0, 3.62, -DEEP / 2, reach * 2, 1.4, DEEP, dark); strip.box(0, 0.02, -DEEP / 2, reach * 2, 0.16, DEEP, dark);
     const inner = (color, roughness = 0.6, part = 0.42, extras = {}) => solid(color, roughness, { emissive: new THREE.Color(color).multiplyScalar(part), ...extras });
     const plaster = inner('#d8ceb4', 0.9, 0.5), chromed = inner('#c9ced2', 0.25, 0.16, { metalness: 0.8, envMapIntensity: 0.9 }), redSeat = inner('#a3201c', 0.45, 0.3), oak = inner('#8a5a33', 0.5, 0.3), ink = inner('#1b1d21', 0.5, 0.2), cloth = inner('#e9e2d2', 0.8, 0.45), mustard = inner('#d99b1f', 0.5, 0.35), teal = inner('#1d6a63', 0.5, 0.35);
     const window_ = own(new THREE.MeshStandardMaterial({ color: '#0b1014', roughness: 0.04, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 2.4 }));
@@ -771,10 +840,8 @@
       const r = dice(70 + i); for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { ctx.fillStyle = pair[(x + y) % 2]; ctx.fillRect(x * w / 2, y * h / 2, w / 2, h / 2); }
       for (let k = 0; k < 500; k++) { ctx.globalAlpha = r() * 0.12; ctx.fillStyle = r() < 0.5 ? '#000' : '#fff'; ctx.fillRect(r() * w, r() * h, 1 + r() * 3, 1 + r() * 2); } ctx.globalAlpha = 1;
     }), 0.62));
-    const bills = shown(texture(1536, 1024, posters), 0.8, { side: THREE.DoubleSide });
-    const bill = (i, row, u, y, d, w, h) => quad([strip.at(u - w / 2, y - h / 2, d), strip.at(u + w / 2, y - h / 2, d), strip.at(u + w / 2, y + h / 2, d), strip.at(u - w / 2, y + h / 2, d)],
-      [[i / 6, 0.5 - row * 0.5], [(i + 1) / 6, 0.5 - row * 0.5], [(i + 1) / 6, 1 - row * 0.5], [i / 6, 1 - row * 0.5]], bills);
-    const tubes = shown(texture(512, 224, neon), 1.9, { transparent: true, depthWrite: false });
+    window.GosterShops?.build({ THREE, own, texture, sun, riverHour, strip, models, pictured, units, reach, wide, deep: DEEP, quad, shown, interior, neon,
+      materials: { metal, dark, alloy0, warm, beam, timber, ink, cloth, chromed, oak, redSeat, mustard, plaster, teal, curb, stone, plank, window_ } });
     strip.box(0, 0, 1.3, reach * 2 + 0.6, 0.2, 2.9, curb);
     facing([strip.at(-reach, 0.104, -0.1), strip.at(reach, 0.104, -0.1), strip.at(reach, 0.104, 2.74), strip.at(-reach, 0.104, 2.74)], [[0, 0], [21, 0], [21, 1.6], [0, 1.6]], slab, [0, 1, 0], false);
     units.forEach(([name, color, kind, wall, photo], i) => {
@@ -782,9 +849,8 @@
       const bay = (wide - 0.2) / 4, door = l + 0.1 + 1.5 * bay;
       for (const [a, b] of [[l, door - bay / 2], [door + bay / 2, r]]) { strip.wall(a, 0.1, b, 0.62, 0.02, stone, 1.5); strip.box((a + b) / 2, 0.36, -0.08, b - a, 0.54, 0.1, plaster); strip.box((a + b) / 2, 0.635, -0.12, b - a, 0.03, 0.26, oak); }
       facing([strip.at(l, 0.112, -DEEP), strip.at(r, 0.112, -DEEP), strip.at(r, 0.112, 0.03), strip.at(l, 0.112, 0.03)], [[0, 0], [wide / 0.9, 0], [wide / 0.9, 1.5], [0, 1.5]], tiles[i], [0, 1, 0], false);
-      strip.box(l + 0.03, 1.5, -0.66, 0.1, 2.9, DEEP, plaster); strip.box(r - 0.03, 1.5, -0.66, 0.1, 2.9, DEEP, plaster); strip.box(u, 2.9, -0.66, wide, 0.05, DEEP, plaster);
-      for (const e of [-1.6, 1.6]) strip.box(u + e, 2.868, -0.66, 1.2, 0.02, 0.5, cool);
-      behindGlass(strip, photo, l + 0.06, 0.112, r - 0.06, 2.88, -DEEP + 0.02, 768, 288, interior(kind, wall, 31 + i * 7), 0.94);
+      strip.box(l + 0.03, 1.5, -DEEP / 2, 0.1, 2.9, DEEP, plaster); strip.box(r - 0.03, 1.5, -DEEP / 2, 0.1, 2.9, DEEP, plaster); strip.box(u, 2.9, -DEEP / 2, wide, 0.05, DEEP, plaster);
+      if (!window.GosterShops) behindGlass(strip, photo, l + 0.06, 0.112, r - 0.06, 2.88, -DEEP + 0.02, 768, 288, interior(kind, wall, 31 + i * 7), 0.94);
       strip.wall(l, 2.75, r, 3.1, 0.03, plank, 2);
       strip.wall(l + 0.1, 0.13, r - 0.1, 2.75, 0.03, window_);
       for (let k = 0; k <= 4; k++) strip.box(l + 0.1 + k * bay, 1.43, 0.05, 0.07, 2.66, 0.1, dark);
@@ -795,26 +861,15 @@
       for (const [y, h] of [[2.13, 0.09], [0.25, 0.24]]) strip.box(door, y, 0.075, 1.2, h, 0.05, alloy0);
       strip.box(door, 1.12, 0.14, 1.12, 0.045, 0.03, alloy0); strip.box(door + 0.45, 1.12, 0.17, 0.035, 0.42, 0.035, alloy0); strip.box(door - 0.36, 2.08, 0.12, 0.34, 0.06, 0.06, dark); strip.box(door, 0.115, 0.1, 1.4, 0.02, 0.2, alloy0);
       for (const e of [-1, 1]) strip.box(door + e * 0.71, 1.43, 0.05, 0.1, 2.66, 0.08, dark);
-      bill(i, 0, l + 0.1 + bay * (i % 2 ? 0.45 : 0.55), 1.2 + (i % 3) * 0.1, 0.012, 0.62, 0.82); bill(i, 1, l + 0.1 + bay * (i % 2 ? 3.6 : 3.45), 1.55 - (i % 3) * 0.12, 0.012, 0.56, 0.74);
-      if (i !== 4) strip.wall(l + 0.1 + bay * 2.1, 1.68, l + 0.1 + bay * 2.9, 2.14, -0.02, tubes);
-      dress(strip, i, u, l, r, { redSeat, oak, ink, cloth, mustard, teal, chromed, plaster, glow: inner });
-      // Letters stand off a cedar board.
       const gabled = i === 1 || i === 4;
-      strip.box(u, 3.82, 2.5, gabled ? 4.6 : 4.3, 0.95, 0.1, beam);
-      board(strip, photo, name, color, u, 3.82, 4.1, 0.8, 2.57);
-      strip.box(u, 4.36, 2.66, 4.2, 0.05, 0.2, dark); strip.box(u, 4.32, 2.68, 4.1, 0.03, 0.08, warm);
+      if (!window.GosterShops) board(strip, photo, name, color, u, 3.82, 4.1, 0.8, 2.57);
       if (gabled) {
         strip.peak(u - 2.8, u + 2.8, 4.28, 6.05, 2.46, plank, 2);
         for (const e of [-1, 1]) facing([strip.at(u + e * 3.1, 4.12, 2.75), strip.at(u + e * 3.1, 4.12, -1.5), strip.at(u, 6.16, -1.5), strip.at(u, 6.16, 2.75)], [[0, 0], [2.5, 0], [2.5, 2.2], [0, 2.2]], roof, [0, 1, 0]);
       }
       // Walkway lights, then a timber post on river rock.
-      for (const d of [-1.55, 1.55]) strip.box(u + d, 2.99, 1.2, 0.3, 0.03, 0.3, warm);
-      strip.box(l, 1.75, 2.15, 0.2, 2.9, 0.2, timber);
-      strip.wall(l - 0.28, 0.1, l + 0.28, 1.0, 2.43, stone, 1.5);
-      for (const e of [-1, 1]) strip.end(l + e * 0.28, 0.1, 1.0, 1.87, 2.43, stone, 1.5, e);
-      strip.box(l, 1.02, 2.15, 0.64, 0.07, 0.64, curb);
+      for (const d of [-1.62, 1.62]) strip.box(u + d, 2.99, 1.2, 0.359, 0.047, 0.357, warm);
     });
-    strip.box(reach, 1.75, 2.15, 0.2, 2.9, 0.2, timber);
     facing([strip.at(-reach, 3.02, 0), strip.at(reach, 3.02, 0), strip.at(reach, 3.02, 2.4), strip.at(-reach, 3.02, 2.4)], [[0, 0], [19, 0], [19, 1.2], [0, 1.2]], plank, [0, -1, 0]);
     strip.box(0, 3.14, 2.3, reach * 2 + 0.3, 0.26, 0.14, beam);
     strip.slope(-reach - 0.2, reach + 0.2, 3.26, 2.45, 4.95, 0.75, roof, 1.7);
@@ -847,20 +902,25 @@
     }
 
     // Out on the walkway: a drinks machine and two benches.
-    const vend = -reach + 2.4 * wide;
+    const vend = -reach + 2.4 * wide + 1.46;
     strip.box(vend, 1.0, 0.45, 0.95, 1.8, 0.7, blue);
     strip.wall(vend - 0.42, 0.2, vend + 0.42, 1.82, 0.82, shown(pictured('vend', 192, 368, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2f6fd0'); g.addColorStop(1, '#0d2f78'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
       ctx.save(); ctx.translate(w * 0.4, h * 0.5); ctx.rotate(-1.3); ctx.fillStyle = '#f6f8fc'; ctx.font = 'italic 900 92px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('PEPSI', 0, 0, h * 0.86); ctx.restore();
       ctx.fillStyle = '#28323f'; ctx.fillRect(w * 0.76, h * 0.2, w * 0.17, h * 0.42); ctx.fillStyle = '#e8eef5'; for (let k = 0; k < 7; k++) ctx.fillRect(w * 0.79, h * (0.22 + k * 0.056), w * 0.11, h * 0.034);
     }), 1.15));
-    for (const u of [-4.7, 8.2]) {
-      strip.box(u, 0.55, 0.75, 1.7, 0.07, 0.46, timber); strip.box(u, 0.86, 0.5, 1.7, 0.34, 0.06, timber);
-      for (const e of [-0.7, 0.7]) strip.box(u + e, 0.32, 0.7, 0.07, 0.44, 0.4, dark);
+    for (const u of [-5.37, 10.82]) {
+      for (let k = 0; k < 5; k++) strip.box(u, 0.55, 0.56 + 0.094 * k, 1.24, 0.047, 0.085, timber);
+      for (let k = 0; k < 3; k++) strip.box(u, 0.75 + k * 0.104, 0.5, 1.24, 0.091, 0.047, timber);
+      for (const e of [-0.505, 0.505]) {
+        strip.box(u + e, 0.52, 0.46, 0.047, 0.844, 0.041, dark);
+        strip.box(u + e, 0.321, 0.895, 0.046, 0.442, 0.046, dark);
+        strip.box(u + e, 0.51, 0.7, 0.062, 0.05, 0.539, dark);
+      }
     }
 
     // --- Espresso hut: no town up here is without one ---
-    const hut = frame(15.2, 15.6, -2.35);
+    const hut = frame(15.2, 14.47, -2.35);
     hut.box(0, 0, 0, 4.4, 0.16, 3.6, curb);
     hut.wall(-1.45, 0.08, 1.45, 2.6, 1, plank, 1.6);
     for (const e of [-1, 1]) {
@@ -915,22 +975,123 @@
       });
     }), 1.02));
 
-    // Plaza sign at the road, with the shop's own name on top.
-    const pylon = frame(-11.4, 18.6, 2.62);
-    for (const u of [-1.3, 1.3]) {
-      pylon.box(u, 2.6, 0, 0.34, 5.4, 0.34, timber);
-      pylon.wall(u - 0.36, -0.1, u + 0.36, 1.1, 0.36, stone, 1.5);
-      for (const e of [-1, 1]) pylon.end(u + e * 0.36, -0.1, 1.1, -0.36, 0.36, stone, 1.5, e);
-      pylon.box(u, 1.13, 0, 0.8, 0.08, 0.8, curb);
+    // Double-sided road directory. The painted inserts share a single texture,
+    // and all of the rails and post hardware join the existing box batches.
+    {
+      const pylon = frame(-11.4, 18.6, 2.62);
+      const other = frame(-11.4, 18.6, 2.62 + Math.PI);
+      const high = 5.30, low = 1.80;
+      const directory = texture(1200, 1400, ctx => {
+        if (window.GosterCedarProps?.directoryFace) return window.GosterCedarProps.directoryFace(ctx, models);
+        // Remain readable if the helper was absent from a cached page.
+        ctx.fillStyle = '#e8dfca'; ctx.fillRect(0, 0, 1200, 1400);
+        ctx.fillStyle = '#23483b'; ctx.textAlign = 'center'; ctx.font = 'bold 93px Georgia';
+        for (const [y, text] of [[130, 'CEDAR RIVER PLAZA'], [675, 'PIZZA HUT       TACO TIME'], [850, 'TOWER RECORDS'],
+          [992, 'MAYTAG LAUNDRY'], [1145, 'KODAK 1 HOUR PHOTO'], [1333, 'ACE HARDWARE']]) ctx.fillText(text, 600, y, 1120);
+        window.GosterStoreLogo.paint(ctx, 600, 380, 980);
+      });
+      const inserts = own(new THREE.MeshStandardMaterial({
+        color: '#636970', map: directory, roughness: 0.37, envMapIntensity: 0.34,
+        emissive: '#fff4e4', emissiveMap: directory,
+      }));
+      // Light the actual letters through the diffuser. Fade the fluorescent
+      // backlights in daylight, leaving a faint reflection on the acrylic.
+      inserts.onBeforeCompile = shader => {
+        shader.uniforms.plazaDay = sun;
+        shader.fragmentShader = 'uniform float plazaDay;\n' + shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\n' +
+          'float tubeFalloff = 1.0 - 0.13 * pow(abs(vMapUv.x * 2.0 - 1.0), 5.0);\n' +
+          'totalEmissiveRadiance *= mix(1.28 * tubeFalloff, 0.39, plazaDay);'
+        );
+      };
+      shiny.push(inserts);
+      pylon.box(0, 3.55, 0, 3.15, 3.67, 0.42, beam);
+      pylon.box(0, 1.74, 0, 3.24, 0.095, 0.51, dark);
+      pylon.box(0, 1.80, 0, 3.22, 0.035, 0.52, metal);
+      for (const side of [pylon, other]) {
+        side.wall(-1.50, low, 1.50, high, 0.218, inserts);
+        for (const n of [0, 215, 545, 740, 890, 1040, 1190, 1400]) {
+          const y = high - n / 400;
+          side.box(0, y, 0.228, 3.055, 0.036, 0.042, dark);
+          side.box(0, y + 0.011, 0.251, 3.055, 0.007, 0.008, metal);
+        }
+        side.box(-0.36, high - 642.5 / 400, 0.229, 0.037, 0.48, 0.041, dark);
+        for (const s of [-1, 1]) {
+          side.box(1.524 * s, 3.55, 0.225, 0.069, 3.59, 0.07, dark);
+          side.box(1.551 * s, 3.55, 0.261, 0.014, 3.56, 0.01, metal);
+          for (const y of [1.84, 2.72, 3.61, 4.47, 5.26]) side.box(1.517 * s, y, 0.266, 0.021, 0.021, 0.015, alloy0);
+        }
+        // Both slopes seat on a solid soffit and cedar bargeboards.
+        side.slope(-1.83, 1.83, 5.42, 0.59, 5.94, 0, roof, 1.7);
+        side.box(0, 5.367, 0.56, 3.66, 0.108, 0.068, beam);
+        side.box(0, 5.422, 0.588, 3.68, 0.024, 0.024, metal);
+        side.box(0, 5.314, 0.55, 3.66, 0.022, 0.095, dark);
+        for (const u of [-1.52, -0.76, 0, 0.76, 1.52]) side.box(u, 5.31, 0.39, 0.095, 0.095, 0.31, timber);
+      }
+      pylon.box(0, 5.38, 0, 3.65, 0.08, 1.10, timber);
+      pylon.box(0, 5.94, 0, 3.71, 0.052, 0.085, dark);
+      for (const s of [-1, 1]) {
+        const gable = frame(-11.4 + 1.826 * s * pylon.along[0], 18.6 + 1.826 * s * pylon.along[2], 2.62 + s * Math.PI / 2);
+        gable.peak(-0.59, 0.59, 5.42, 5.94, 0, plank, 1.1);
+        for (const u of [-0.18, -0.09, 0, 0.09, 0.18]) gable.box(u, 5.57, 0.006, 0.035, 0.18 - Math.abs(u) * 0.48, 0.015, dark);
+      }
+
+      // Footings run all the way round. Collars, through bolts, a conduit
+      // and isolator box stay visible at pedestrian eye height.
+      const litter = shown(texture(384, 384, ctx => {
+        const r = dice(1031);
+        // Rain carries leaf fragments and grit against the upstream corners.
+        ctx.shadowColor = '#110e0be6'; ctx.shadowBlur = 17;
+        ctx.fillStyle = '#100d08d0'; ctx.fillRect(99, 99, 186, 186);
+        ctx.shadowBlur = 0;
+        for (let k = 0; k < 1050; k++) {
+          const a = r() * Math.PI * 2;
+          const d = 94 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) + 51 * Math.pow(r(), 3);
+          ctx.fillStyle = k % 9 ? '#26180d78' : '#8554229d';
+          ctx.fillRect(192 + Math.sin(a) * d, 192 + Math.cos(a) * d, r() * 3 + 1, r() * 2 + 1);
+        }
+        for (let k = 0; k < 23; k++) {
+          ctx.save();
+          ctx.translate(64 + r() * 228, 277 + r() * 54);
+          ctx.rotate(r() * 6.28);
+          const n = 0.35 + 0.75 * r(); ctx.scale(n, n);
+          ctx.fillStyle = ['#643115', '#884518', '#5e4225', '#836126'][k % 4];
+          ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(-9, 1); ctx.lineTo(-5, 1); ctx.lineTo(-6, -6);
+          ctx.lineTo(-3, -4); ctx.lineTo(0, -11); ctx.lineTo(3, -4); ctx.lineTo(7, -6); ctx.lineTo(5, 1);
+          ctx.lineTo(9, 1); ctx.fill();
+          ctx.fillStyle = '#362212'; ctx.fillRect(-0.5, -6, 1, 18);
+          ctx.restore();
+        }
+      }), 0.84, { transparent: true, depthWrite: false });
+      for (const u of [-1.3, 1.3]) {
+        pylon.box(u, 1.48, 0, 0.34, 0.73, 0.34, timber);
+        pylon.box(u, GROUND + 0.08, 0, 0.86, 0.16, 0.86, curb);
+        pylon.box(u, 0.074, 0, 0.79, 0.052, 0.79, dark);
+        for (const s of [-1, 1]) {
+          pylon.end(u + s * 0.36, 0.1, 1.1, -0.36, 0.36, stone, 1.5, s);
+          const side = s < 0 ? other : pylon;
+          side.wall(s * u - 0.36, 0.1, s * u + 0.36, 1.1, 0.36, stone, u < 0 ? 1.50 : 1.36);
+          for (const y of [1.24, 1.62]) {
+            side.box(s * u, y, 0.181, 0.32, 0.09, 0.026, dark);
+            for (const a of [-0.105, 0.105]) side.box(s * u + a, y, 0.202, 0.035, 0.035, 0.017, metal);
+          }
+        }
+        pylon.box(u, 1.125, 0, 0.81, 0.085, 0.81, curb);
+        pylon.box(u, 1.175, 0, 0.44, 0.025, 0.44, metal);
+        pylon.box(u, 1.24, 0, 0.363, 0.11, 0.363, dark);
+        const y = GROUND + 0.006;
+        const patch = [[-0.9, 0.9], [0.9, 0.9], [0.9, -0.9], [-0.9, -0.9]];
+        if (u > 0) patch.push(patch.shift());
+        facing(patch.map(([x, z]) => pylon.at(u + x, y, z)), whole, litter, [0, 1, 0], false);
+      }
+      pylon.box(-1.109, 1.44, 0, 0.031, 0.57, 0.031, metal);
+      pylon.box(-1.3, 1.433, 0.215, 0.227, 0.25, 0.097, metal);
+      pylon.box(-1.3, 1.433, 0.267, 0.203, 0.219, 0.014, alloy0);
+      pylon.box(-1.225, 1.43, 0.279, 0.018, 0.063, 0.026, dark);
+      pylon.box(-1.32, 1.45, 0.277, 0.13, 0.059, 0.01, yellow);
+      for (let k = 0; k < 3; k++) pylon.box(-1.32, 1.462 - k * 0.013, 0.284, 0.087, 0.006, 0.006, dark);
     }
-    pylon.box(0, 3.75, 0, 3.1, 3.2, 0.36, beam);
-    pylon.wall(-1.45, 2.25, 1.45, 5.25, 0.19, shown(texture(512, 530, (ctx, w, h) => {
-      ctx.fillStyle = '#2b2019'; ctx.fillRect(0, 0, w, h);
-      const row = (y, tall, back, ink, text, style) => { ctx.fillStyle = back; ctx.fillRect(12, y, w - 24, tall); ctx.fillStyle = ink; ctx.font = style; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, w / 2, y + tall / 2 + 2, w - 56); };
-      row(12, 78, '#e9dfc4', '#2f4a39', 'CEDAR RIVER PLAZA', '900 44px Georgia'); row(102, 116, '#174a96', '#ffd23e', '', '900 68px Arial'); window.GosterStoreLogo.paint(ctx, w / 2, 160, 400, { flat: true, club: false });
-      [['PIZZA HUT', '#c22a1c'], ['TACO TIME', '#2d6a4d'], ['TOWER RECORDS', '#c81f1f'], ['MAYTAG LAUNDRY', '#1c4684'], ['ACE HARDWARE', '#c8232c']].forEach(([t, c], k) => row(230 + k * 59, 51, '#f1ead6', c, t, '900 33px Arial'));
-    }), 1.08));
-    pylon.slope(-1.8, 1.8, 5.33, 0.5, 5.95, 0, roof, 1.7);
 
     // --- Lights, poles and wires ---
     const halo = shown(texture(128, 128, (ctx) => {
@@ -938,24 +1099,25 @@
       g.addColorStop(0, '#fff0cf'); g.addColorStop(0.1, '#ffd79a90'); g.addColorStop(0.35, '#ffc27a20'); g.addColorStop(1, '#ffb06000');
       ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     }), 1, { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
-    for (const [x, z] of [[-5.2, 16.9], [6.6, 16.9], [12.4, 8.2], [-14.5, 12.5]]) {
+    for (const [x, z] of [[-6.85, 16.28], [6.6, 16.28], [12.4, 8.2], [-14.5, 12.5]]) {
       tube(x, GROUND, z, 0.3, 0.27, 0.8, slab, 1.1); tube(x, 0.69, z, 0.15, 0.15, 0.05, dark); tube(x, 0.72, z, 0.085, 0.055, 5.9, dark); both(x, 6.6, z, 1.5, 0.07, 0.08, dark);
       for (const e of [-1, 1]) { both(x + e * 0.75, 6.56, z, 0.5, 0.16, 0.34, dark); both(x + e * 0.75, 6.46, z, 0.42, 0.06, 0.28, warm); }
       for (const y of mirrored ? [6.4, 2 * GROUND - 6.4] : [6.4]) sheet(x, y, z - 0.2, 3.6, 2.4, halo, Math.atan2(-x, 4 - z)).renderOrder = 2;
     }
     // The lamps show in the wet air under them.
     const airlight = own(new THREE.ShaderMaterial({
+      uniforms: { sun },
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       vertexShader: 'varying vec3 vAt, vOut, vWorld; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vAt = position; vOut = mat3(modelMatrix) * normal; vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
-      fragmentShader: `varying vec3 vAt, vOut, vWorld;
+      fragmentShader: `uniform float sun; varying vec3 vAt, vOut, vWorld;
         void main() {
           float rim = abs(dot(normalize(vOut), normalize(cameraPosition - vWorld)));
           float down = clamp(0.5 - vAt.y / 6.2, 0.0, 1.0);
-          gl_FragColor = vec4(vec3(1.0, 0.76, 0.46) * pow(rim, 2.4) * pow(1.0 - down, 1.7) * 0.17, 1.0);
+          gl_FragColor = vec4(vec3(1.0, 0.76, 0.46) * pow(rim, 2.4) * pow(1.0 - down, 1.7) * 0.17 * (1.0 - sun), 1.0);
         }`,
     }));
     const cone = own(new THREE.CylinderGeometry(0.16, 2.5, 6.2, 40, 1, true));
-    for (const [x, z] of [[-5.2, 16.9], [6.6, 16.9], [12.4, 8.2], [-14.5, 12.5]]) for (const e of [-0.75, 0.75]) {
+    for (const [x, z] of [[-6.85, 16.28], [6.6, 16.28], [12.4, 8.2], [-14.5, 12.5]]) for (const e of [-0.75, 0.75]) {
       const mesh = new THREE.Mesh(cone, airlight);
       mesh.position.set(x + e, 3.32, z); mesh.renderOrder = 3;
       scene.add(mesh);
@@ -973,20 +1135,20 @@
     shower.setAttribute('tip', new THREE.BufferAttribute(tip, 1));
     shower.boundingSphere = new THREE.Sphere(new THREE.Vector3(5, 4, 14), 24);
     const wetAir = new THREE.LineSegments(shower, own(new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { clock },
-      vertexShader: `uniform float clock; attribute float tip; varying vec4 vTint;
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { clock, showers },
+      vertexShader: `uniform float clock, showers; attribute float tip; varying vec4 vTint;
         void main() {
           float pace = 8.4 + fract(position.x * 7.31 + position.z * 3.7) * 2.6;
           float y = fract(position.y - clock * pace / 9.0) * 9.0 - 0.108;
           vec3 p = vec3(position.x + y * 0.045, y, position.z) + tip * vec3(0.016, 0.36, 0.0);
           float lamp = 0.0;
           for (int i = 0; i < 4; i++) {
-            vec2 post = i == 0 ? vec2(-5.2, 16.9) : i == 1 ? vec2(6.6, 16.9) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+            vec2 post = i == 0 ? vec2(-6.85, 16.28) : i == 1 ? vec2(6.6, 16.28) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
             lamp += exp(-dot(p.xz - post, p.xz - post) / 7.0) * step(p.y, 6.6);
           }
           vec4 seen = viewMatrix * vec4(p, 1.0);
           float far = -seen.z;
-          vTint = vec4(mix(vec3(0.46, 0.55, 0.66), vec3(1.0, 0.8, 0.54), min(1.0, lamp)), (0.15 + lamp * 0.5) * smoothstep(26.0, 6.0, far) * (1.0 - tip * 0.8));
+          vTint = vec4(mix(vec3(0.46, 0.55, 0.66), vec3(1.0, 0.8, 0.54), min(1.0, lamp)), showers * (0.15 + lamp * 0.5) * smoothstep(26.0, 6.0, far) * (1.0 - tip * 0.8));
           gl_Position = projectionMatrix * seen;
         }`,
       fragmentShader: 'varying vec4 vTint; void main() { gl_FragColor = vTint; }',
@@ -1134,7 +1296,7 @@
     const card = own(new THREE.PlaneGeometry(1, 1));
     card.translate(0, 0.5, 0);
     const grove = (map, color) => ({ wide: map.image.width / map.image.height, list: [], tints: [], mat: own(new THREE.ShaderMaterial({
-      uniforms: { map: { value: map }, color: { value: new THREE.Color(color) }, haze: { value: new THREE.Color(FOG) }, clock }, side: THREE.DoubleSide, alphaToCoverage: true,
+      uniforms: { map: { value: map }, color: { value: new THREE.Color(color) }, haze, clock, sun }, side: THREE.DoubleSide, alphaToCoverage: true,
       vertexShader: `attribute vec3 shade; uniform float clock; varying vec2 vSpot; varying vec3 vWorld, vShade;
         void main() {
           vec3 foot = instanceMatrix[3].xyz;
@@ -1145,7 +1307,7 @@
           vSpot = vec2(shade.z > 0.0 ? uv.x : 1.0 - uv.x, uv.y); vShade = shade;
           gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
         }`,
-      fragmentShader: `uniform sampler2D map; uniform vec3 color, haze; varying vec2 vSpot; varying vec3 vWorld, vShade;
+      fragmentShader: `uniform sampler2D map; uniform float sun; uniform vec3 color, haze; varying vec2 vSpot; varying vec3 vWorld, vShade;
         void main() {
           vec4 leaf = texture2D(map, vSpot);
           // Keep the cover of fine needles at every distance, with a soft edge.
@@ -1157,11 +1319,11 @@
           // The lot lamps reach the nearest branches.
           float warm = 0.0;
           for (int i = 0; i < 4; i++) {
-            vec2 post = i == 0 ? vec2(-5.2, 16.9) : i == 1 ? vec2(6.6, 16.9) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+            vec2 post = i == 0 ? vec2(-6.85, 16.28) : i == 1 ? vec2(6.6, 16.28) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
             vec3 to = vWorld - vec3(post.x, 6.5, post.y);
             warm += exp(-dot(to, to) / 70.0);
           }
-          tone *= 1.0 + vec3(1.0, 0.68, 0.36) * warm * 1.5;
+          tone *= vec3(.55 + 3.2 * sun) + vec3(1.0, 0.68, 0.36) * warm * (1.7 - sun);
           float far = length(vWorld - cameraPosition);
           gl_FragColor = vec4(mix(tone, haze, (1.0 - exp(-pow(far * 0.0125, 2.0))) * vShade.y), cover);
           #include <tonemapping_fragment>
@@ -1194,6 +1356,7 @@
     rows(-21, 37, 3.1, light ? [1.6, 8] : [1.6, 5, 8.6, 13, 18], 9, 16, (u, d, h) => tree(PAVED[0] - d, u, h));
     rows(-38, 48, 3.1, light ? [2.2, 9] : [2.2, 5.6, 9.4, 14], 9, 17, (u, d, h) => { if (Math.abs(u - ROAD[0]) > ROAD[1] + 1.6 + d * 0.1) tree(PAVED[2] + d, u, h); });
     // The road bends away behind the last trees.
+    for (let i=0;i<31;i++) tree(69+random()*9,1.5+i*1.19,12+random()*10);
     for (let i = 0; i < 9; i++) tree(64 + (i % 2) * 1.6, ROAD[0] - 9 + i * 2.2, 11 + random() * 6);
     rows(-38, 62, 3.2, light ? [2.4, 10] : [2.4, 6, 10, 15], 9, 17, (u, d, h) => tree(u, PAVED[1] - d, h));
     // Across the street side a gap is left for the mountain.
@@ -1315,9 +1478,9 @@
       ctx.clearRect(0, 0, w, h); ctx.font = '900 54px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#d5dadd'; ctx.fillText(text, w / 2, h * 0.54, w * 0.94);
     }), 0.6, { transparent: true, depthWrite: false })]));
     const cars = [
-      [4.13, 12.9, Math.PI / 2, 'wagon', '#2c5a48'], [-4.12, 12.95, Math.PI / 2, 'sedan', '#c9ccc9'], [-9.6, 12.8, -Math.PI / 2, 'pickup', '#7c2b26'],
-      [12.3, 1.38, 0, 'wheeler', '#27364a'], [12.4, -4.1, Math.PI, 'sedan', '#8a3436'], [1.95, 21.3, -Math.PI / 2, 'wheeler', '#a98e5c'],
-      [7.45, 21.4, Math.PI / 2, 'sedan', '#31506b'], [-6.3, 21.3, Math.PI / 2, 'wagon', '#8d9296'], [23.9, 3.5, Math.PI / 2, 'pickup', '#c8c6bc'],
+      [1.42, 12.9, Math.PI / 2, 'wagon', '#852523'], [-4.12, 12.95, Math.PI / 2, 'sedan', '#c9ccc9'], [-9.6, 12.8, -Math.PI / 2, 'pickup', '#7c2b26'],
+      [12.3, 1.38, 0, 'wheeler', '#27364a'], [12.4, -4.1, Math.PI, 'sedan', '#8a3436'], [4.62, 21.86, -Math.PI / 2, 'wheeler', '#a98e5c'],
+      [7.45, 21.82, Math.PI / 2, 'sedan', '#31506b'], [-6.3, 21.91, Math.PI / 2, 'wagon', '#8d9296'], [23.9, 3.5, Math.PI / 2, 'pickup', '#c8c6bc'],
     ];
     // Full models live on this PC. The drawn cars stand in for them elsewhere.
     const real = models?.has('car-volvo');
@@ -1371,10 +1534,13 @@
       scene.add(mesh);
     }
     flush();
+    const consequence = window.GosterCedarProps?.build({ THREE, scene, own, texture, light });
+    const river = window.GosterCedarRiver?.create({ THREE, scene, own, texture, light, air, warm, halo, spill,
+      sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars:reflectors, pool, consequence, ground: GROUND });
     const parked = [
       [1.42, 12.95, Math.PI / 2, 'porsche'], [-4.12, 13.15, Math.PI / 2, 'volvo240', '#6b1a1c'], [6.9, 13.05, Math.PI / 2, 'bmw', '#39506e'], [-9.6, 13.3, -Math.PI / 2, 'pickup', '#35524a'],
-      [12.3, 1.38, 0, 'cruiser'], [12.4, -4.1, Math.PI, 'volvo240', '#c9bda2'], [1.95, 21.3, -Math.PI / 2, 'taxi'], [7.45, 21.4, Math.PI / 2, 'lexus', '#2c4a40'],
-      [-6.3, 21.3, Math.PI / 2, 'bmw', '#b9bdc2'], [12.9, 21.3, -Math.PI / 2, 'civic', '#8f979f'], [23.9, 3.5, Math.PI / 2, 'subaru'],
+      [12.3, 1.38, 0, 'cruiser'], [12.4, -4.1, Math.PI, 'volvo240', '#c9bda2'], [4.62, 21.86, -Math.PI / 2, 'taxi'], [7.45, 21.82, Math.PI / 2, 'lexus', '#2c4a40'],
+      [-6.3, 21.91, Math.PI / 2, 'bmw', '#b9bdc2'], [10.19, 21.74, -Math.PI / 2, 'civic', '#8f979f'], [23.9, 3.5, Math.PI / 2, 'subaru'],
     ].filter(() => real);
     const under = own(new THREE.MeshBasicMaterial({ map: texture(512, 256, stuff.shade), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
     for (const [x, z, angle] of parked) {
@@ -1389,7 +1555,22 @@
       if (glass) own({ dispose: glass.userData.dispose });
       const lamp = glass && own(new THREE.MeshStandardMaterial({ map: glass.userData.looks[0].map, color: '#a9b3be', emissiveMap: glass.userData.looks[0].map, emissive: new THREE.Color('#ffffff').multiplyScalar(0.16), roughness: 0.07, envMapIntensity: 0.9 }));
       const burning = glass && own(new THREE.MeshStandardMaterial({ map: glass.userData.looks[1].map, emissiveMap: glass.userData.looks[1].map, emissive: new THREE.Color('#fff0da').multiplyScalar(4.2), color: '#3a3d42', roughness: 0.07, envMapIntensity: 0.6 }));
-      if (glass) shiny.push(lamp, burning);
+      if (glass) {
+        shiny.push(lamp, burning);
+        // These two rectangular meshes sit over the Swedish plate blanks,
+        // at different heights on the front valance and boot.
+        for (const id of ['volvo240','volvo240-far']) glass.getObjectByName(id)?.traverse(part=>{
+          if (!part.isMesh) return;
+          part.geometry=own(part.geometry.clone());
+          const p=part.geometry.attributes.position;
+          for (let i=0;i<p.count;i++) {
+            const nose=p.getX(i)>0;
+            p.setY(i,p.getY(i)+(nose?-.095:.09));
+            if(!nose)p.setX(i,-2.327);
+          }
+          p.needsUpdate=true;
+        });
+      }
       const wells = own(new THREE.BoxGeometry(1, 1, 1)), hollow = own(new THREE.MeshBasicMaterial({ color: '#040506' }));
       const street = await models.arrange?.(THREE, 'props-out', SPOTS, own, { mirror: mirrored ? GROUND : null, tint: new THREE.Color('#8d99a8') });
       if (street && !gone()) { await ready(street); if (!gone()) scene.add(street); }
@@ -1421,18 +1602,38 @@
         const painted = (color) => {
           if (!paints.has(color)) paints.set(color, new Map(model.userData.looks.map((look) => {
             // Only the panels take the color of this car.
-            const coat = look.name === 'paint', paint = own(stuff.body(THREE, look, { color: coat && name !== 'porsche' ? color : null, tone: name === 'porsche' ? 0.66 : 0.72, gloss: !light && (coat || look.name.startsWith('main_frame')), wet: !light && name !== 'subaru' }));
+            const coat = look.name === 'paint', paint = own(stuff.body(THREE, look, { color: coat && name !== 'porsche' ? color : null, tone: name === 'porsche' ? 0.66 : 0.72, gloss: !light && (coat || look.name.startsWith('main_frame')), wet: !light, reflections }));
             paint.envMapIntensity = 1.1;
             shiny.push(paint);
             return [look, paint];
           })));
           return paints.get(color);
         };
+        if (name === 'volvo240' && river) {
+          const car = (light ? far : near).clone();
+          car.traverse(part => {
+            if (!part.isMesh) return;
+            if (part.material.name==='plate_letters.001' && glass) part.visible=false;
+            part.material=painted('#3e5856').get(part.material);
+          });
+          const lamps=glass?.getObjectByName(light?'volvo240-far':'volvo240')?.clone();
+          if (lamps) {
+            lamps.traverse(part=>{ if(part.isMesh) part.material=lamp; });
+            car.add(lamps);
+          }
+          river.vehicle(car, size.x);
+        }
         for (const [x, z, angle, , color = '#ffffff'] of parked.filter((car) => car[3] === name)) for (const flip of mirrored ? [1, -1] : [1]) {
           const copy = (flip > 0 && !light ? near : far).clone();
-          copy.traverse((part) => { if (part.isMesh) part.material = painted(color).get(part.material); });
+          const frontPlate = glass?.getObjectByName(flip > 0 && !light ? name : name + '-far');
+          copy.traverse((part) => {
+            if (!part.isMesh) return;
+            if (frontPlate && ['license','plate_letters.001'].includes(part.material.name)) part.visible = false;
+            part.material = painted(color).get(part.material);
+          });
           copy.position.set(x, GROUND, z); copy.rotation.y = angle; copy.scale.y = flip;
           group.add(copy);
+          if (name === 'porsche' && flip > 0) river?.ticket(window.GosterWindshield?.build({ THREE, scene, own, texture, light, car: copy }));
           const front = glass?.getObjectByName(flip > 0 && !light ? name : name + '-far');
           if (front) {
             const fitted = front.clone();
@@ -1447,10 +1648,11 @@
         }
         await ready(group);
         if (gone()) return;
+        reflectors.push(group);
         scene.add(group);
       }
     }
-    return { clock, shiny, sky: shower.boundingSphere, park };
+    return { clock, shiny, sky: shower.boundingSphere, park, river, reflect, resetProbe, riverHour };
   }
 
   // Along the strip, height, out from the glass (inside is negative), turn, size.

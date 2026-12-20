@@ -329,7 +329,7 @@ body.store-view .main-content:is(*, .main-content) { padding: 0; }
 .video-store.no-room { padding-top: calc(var(--header-height) + 8.5rem); }
 .video-store[aria-busy=true] .store-status::after { content: ' …'; }
 
-.store-walk-hud, .is-walking .store-scene-controls { display: none; }
+.store-walk-hud, .is-walking .store-scene-controls, .is-walking .store-shelf-button { display: none; }
 .is-walking .store-walk-hud { display: block; }
 .store-walking { overflow: hidden; }
 .store-walking :is(.topbar, .store-front, .tv-control-help) { visibility: hidden; opacity: 0; pointer-events: none; }
@@ -350,21 +350,87 @@ body.store-view .main-content:is(*, .main-content) { padding: 0; }
 .store-walk-hint span { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
 .store-walk-hint kbd { padding: .12rem .4rem; border: 1px solid #f5c32299; border-radius: 3px; background: #123f86; color: #ffe17a; font: 700 .7rem/1.4 var(--sans); }
 @keyframes store-hint { to { opacity: .38; } }
-.store-walk-stop {
-  position: absolute; z-index: 4; top: 1.4rem; right: var(--gutter); min-height: var(--control,36px); padding: .45rem .8rem;
-  border: 1px solid #8c9bab; border-radius: 3px; background: #f0eee1ed; color: #173c69; font-size: .74rem; font-weight: 700;
+.store-walk-tools {
+  position: absolute; z-index: 4; top: max(1.1rem, env(safe-area-inset-top)); right: max(var(--gutter), env(safe-area-inset-right));
+  display: flex; gap: .35rem;
 }
-.store-stick { display: none; }
-@media (pointer: coarse) {
-  .is-walking .store-stick {
-    position: absolute; z-index: 4; left: 1.4rem; bottom: max(1.6rem, env(safe-area-inset-bottom)); display: grid; place-items: center;
-    width: 8rem; height: 8rem; border: 2px solid #fff6d05c; border-radius: 50%; background: #07204b66; touch-action: none;
-  }
-  .store-stick-knob { width: 3.4rem; height: 3.4rem; border-radius: 50%; background: #f5c322e6; box-shadow: 0 3px 10px #00102f80; }
-  .store-sight { display: none; }
-  .is-walking .store-scene-hover { top: auto; bottom: 11rem; }
-  .store-walk-hint { bottom: auto; top: 5.2rem; }
+.store-walk-tools button, .store-control-sheet button, .store-zoom-tools button {
+  min-height: 44px; padding: .5rem .8rem; border: 1px solid #96b1d9; border-radius: 5px;
+  background: #082c61ea; color: #fff9e0; font-size: .8rem; font-weight: 700; touch-action: manipulation;
 }
+.store-walk-tools .store-walk-stop, .store-control-sheet header button { background: #fff8df; border-color: #fff8df; color: #12305f; }
+.store-walk-tools button:hover, .store-control-sheet button:hover, .store-zoom-tools button:hover { background: #f8d32a; color: #12305f; border-color: #f8d32a; }
+.store-zoom-tools, .store-scene.is-talking .store-inspect { display: none; }
+.is-inspecting .store-walk-hud > :not(.store-zoom-tools),
+.is-inspecting :is(.store-scene-hud,.store-scene-hover,.store-talk.is-aside) { visibility: hidden; pointer-events: none; }
+.is-inspecting .store-zoom-tools {
+  display: flex; align-items: center; gap: .3rem; position: absolute; z-index: 7;
+  right: max(.65rem, env(safe-area-inset-right)); top: max(.65rem, env(safe-area-inset-top));
+  color: #fff9e0; border-radius: 5px; background: #031c4696; font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.store-zoom-value { width: 3.2rem; text-align: center; }
+.store-zoom-tools button:not(.store-zoom-done) { min-width: 44px; padding-inline: .3rem; font-size: 1.25rem; line-height: 1; }
+.store-zoom-tools .store-zoom-done { color: #07204b; background: #ffda49; border-color: #ffda49; }
+.store-zoom-tools button:disabled { opacity: .55; }
+@media (max-width: 540px) {
+  .store-walk-tools .store-inspect { position: absolute; right: 0; top: calc(100% + .35rem); }
+  .touch-walk .store-walk-hud .store-walk-hint { top: calc(7rem + env(safe-area-inset-top)); }
+  .touch-walk .river-caption { top: calc(7rem + env(safe-area-inset-top)); }
+}
+.store-sight.has-target { background: #ffd649; box-shadow: 0 0 0 2px #0a2752, 0 0 0 5px #ffdf5266; }
+.store-stick, .store-look { display: none; }
+.touch-walk {
+  --stick-size: clamp(110px, 32vmin, 144px);
+  --stick-gap: clamp(18px, 5.5vw, 88px);
+  --stick-bottom: calc(clamp(12px, 4.5dvh, 46px) + env(safe-area-inset-bottom));
+}
+.touch-walk .store-walk-hud { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.touch-walk .store-walk-tools { top: max(.65rem, env(safe-area-inset-top)); right: max(.6rem, env(safe-area-inset-right)); }
+.touch-walk .store-walk-tools button { padding: .45rem .65rem; }
+.store-scene.touch-walk.is-walking .store-scene-hud {
+  top: max(.8rem, env(safe-area-inset-top)); left: max(.6rem, env(safe-area-inset-left)); right: calc(10.4rem + env(safe-area-inset-right));
+}
+.touch-walk .store-walk-hint { bottom: auto; top: calc(4.7rem + env(safe-area-inset-top)); padding: .4rem .6rem; gap: .3rem .55rem; font-size: .7rem; }
+.touch-walk .store-walk-hint span { gap: .25rem; }
+.touch-walk .store-walk-hint kbd { padding: .12rem .26rem; }
+.touch-walk:has(.river-caption:not([hidden])) .store-walk-hint { visibility: hidden; }
+.touch-walk .store-stick, .touch-walk .store-look {
+  position: absolute; z-index: 4; bottom: var(--stick-bottom); display: grid; place-items: center;
+  width: var(--stick-size); height: var(--stick-size); padding: 0; touch-action: none;
+  border-radius: 50%; border: 1.5px solid #fff6d08a; background: #031c4694;
+  box-shadow: inset 0 0 0 5px #06235288, 0 2px 14px #00102f40; -webkit-tap-highlight-color: transparent;
+}
+.touch-walk :is(.store-stick,.store-look)::before {
+  content: ''; position: absolute; inset: 10%; border-radius: 50%; border: 2px dashed #e0eeff59; pointer-events: none;
+}
+.touch-walk:not(.swap-sticks) .store-stick, .touch-walk.swap-sticks .store-look { left: calc(var(--stick-gap) + env(safe-area-inset-left)); }
+.touch-walk:not(.swap-sticks) .store-look, .touch-walk.swap-sticks .store-stick { right: calc(var(--stick-gap) + env(safe-area-inset-right)); }
+.store-stick-knob {
+  display: grid; place-items: center; width: 51%; aspect-ratio: 1; border-radius: 50%;
+  background: #ffda49; color: #07204b; font: 800 .78rem/1 var(--sans); box-shadow: 0 3px 10px #00102f80; pointer-events: none;
+}
+.store-look:not(.has-target) .store-stick-knob { background: #f9f5e7ed; }
+.touch-walk :is(.store-look.has-target,.store-stick.is-hurrying) { border-color: #ffda49; background: #163e7cde; }
+.touch-walk .is-held::before { border-color: #ffda49c7; border-style: solid; }
+.touch-walk.is-talking :is(.store-stick,.store-look,.store-walk-tools) { display: none; }
+.touch-walk .store-talk.is-aside { bottom: calc(var(--stick-bottom) + var(--stick-size) + 1.25rem); }
+
+/* Native modal so touch, keyboard and controller share focus and dismissal. */
+.store-control-sheet {
+  width: min(34rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0 1rem 1rem; margin: auto; overflow: auto; overscroll-behavior: contain; scroll-padding-top: 4rem;
+  border: 2px solid #f5c322; border-radius: 6px; background: #07204b; color: #fff9e0; box-shadow: 0 14px 40px #00102f8c;
+}
+.store-control-sheet::backdrop { background: #03132da6; }
+.store-control-sheet header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .65rem 0; background: #07204b; }
+.store-control-sheet h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.015em; }
+.store-control-sheet p { margin: 0 0 .85rem; font-size: .9rem; line-height: 1.45; }
+.store-control-places { display: flex; flex-wrap: wrap; gap: .4rem; padding-bottom: .85rem; margin-bottom: .85rem; border-bottom: 1px solid #6681a9; }
+.store-control-places button { flex: 1 0 auto; padding-inline: .55rem; background: #164681; }
+.store-control-options { display: grid; gap: .4rem; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
+.store-control-options button { display: flex; justify-content: space-between; align-items: center; gap: .35rem; }
+.store-control-options button:not(:hover) strong { color: #ffda49; }
+.store-control-sheet button:focus-visible, .store-walk-hud button:focus-visible { outline: 3px solid #ffda49; outline-offset: 2px; }
 
 /* Talking at the counter. */
 .store-talk {
@@ -440,6 +506,7 @@ body.tv-mode .is-walking .store-scene-hover.is-person { top: 70%; }
    below. Search opens in place of the aisles. */
 .store-search-toggle { display: none; }
 @media (max-width: 760px), (max-height: 500px) {
+  html[data-look] body.store-view:not(.tv-mode) .topbar { top: 2px; }
   body.store-view { background: #0a1a36; }
   body:not(.tv-mode) .store-front { --sign-top: calc(var(--header-height) + 2px); left: 8px; right: 8px; }
   body:not(.tv-mode) .store-header { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -470,10 +537,55 @@ body.tv-mode .is-walking .store-scene-hover.is-person { top: 70%; }
 @media (max-height: 500px) {
   body:not(.tv-mode) .store-scene-stage { height: 100vh; height: 100dvh; min-height: 16rem; }
   body:not(.tv-mode) .store-scene-heading { display: none; }
-  body:not(.tv-mode) .is-walking .store-walk-stop { top: .6rem; }
-  body:not(.tv-mode) .is-walking .store-walk-hint { top: .7rem; }
-  body:not(.tv-mode) .is-walking .store-stick { width: 6.6rem; height: 6.6rem; bottom: max(.9rem, env(safe-area-inset-bottom)); }
+  .touch-walk .store-walk-hint { display: none; }
+  .touch-walk .store-talk.is-aside { bottom: auto; top: max(1.25rem, env(safe-area-inset-top)); max-width: min(22rem, calc(100vw - 22rem)); }
   body:not(.tv-mode) .store-talk { bottom: .6rem; padding: .8rem .9rem .7rem; }
   body:not(.tv-mode) .store-talk-choices { grid-template-columns: 1fr 1fr; gap: .3rem; margin-top: .45rem; min-height: 0; }
   body:not(.tv-mode) .store-talk-text { min-height: 0; font-size: .95rem; }
+}
+@media (pointer: coarse) {
+  body:not(.tv-mode) .video-store .store-camera-button { min-height: 44px; }
+  body:not(.tv-mode) .store-camera-button.store-walk { order: -1; }
+  .store-talk-leave { min-height: 44px; }
+}
+/* Put the target's name in the hint area to keep the sight and fine print
+   clear. In landscape it fits between the two thumb controls. */
+.touch-walk:has(.store-scene-hover:not([hidden])) .store-walk-hint,
+.is-riverside .store-talk.is-aside { visibility: hidden; }
+body:not(.tv-mode) .touch-walk.is-walking .store-scene-hover {
+  top: calc(7rem + env(safe-area-inset-top)); bottom: auto; max-width: 85%;
+}
+.store-talk-link:not([hidden]) { display: block; width: fit-content; margin: .6rem auto 0; }
+.store-talk-qr { display: block; width: 144px; height: auto; image-rendering: pixelated; }
+@media (max-width: 760px), (max-height: 620px) {
+  .store-talk:not(.is-aside) {
+    max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain;
+    bottom: max(.65rem, env(safe-area-inset-bottom)); padding-top: .75rem; scroll-padding-top: 3.8rem;
+  }
+  .store-talk:not(.is-aside) .store-talk-name { position: static; width: fit-content; margin: .2rem 0 .95rem; }
+  .store-talk:not(.is-aside) .store-talk-leave { position: sticky; top: 0; right: auto; float: right; min-height: 44px; margin: -.35rem 0 .3rem .5rem; }
+  .store-talk:not(.is-aside) .store-talk-text { clear: both; }
+  .store-talk-qr { width: clamp(108px, 32vmin, 144px); }
+  .store-talk-choice { touch-action: manipulation; }
+}
+@media (max-height: 500px) and (min-width: 560px) {
+  .store-control-sheet { width: min(43rem, calc(100vw - 2rem)); padding-bottom: .5rem; }
+  .store-control-sheet header { padding-block: .35rem; }
+  .store-control-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .store-control-sheet p { margin-bottom: .5rem; font-size: .83rem; line-height: 1.35; }
+  .store-control-places { margin-bottom: .5rem; padding-bottom: .5rem; }
+  .store-talk-link:not([hidden]) { float: left; margin: .5rem .8rem 0 0; }
+  body:not(.tv-mode) .touch-walk.is-walking .store-scene-hover {
+    top: auto; bottom: calc(var(--stick-bottom) + 1rem);
+    max-width: calc(100% - 2 * (var(--stick-size) + var(--stick-gap) + 8px) - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+}
+@media (max-height: 500px) and (max-width: 559px) {
+  .touch-walk .store-talk.is-aside { top: 5rem; max-width: calc(100% - 2rem); }
+}
+@media (max-height: 500px) and (min-width: 700px) {
+  body:not(.tv-mode) .touch-walk.is-walking.is-riverside .store-scene-hover.is-person {
+    top: max(.8rem, env(safe-area-inset-top)); bottom: auto;
+    max-width: calc(100% - 2 * (225px + max(env(safe-area-inset-left), env(safe-area-inset-right))));
+  }
 }

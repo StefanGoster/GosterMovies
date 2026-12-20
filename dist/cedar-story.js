@@ -1,0 +1,73 @@
+/* One visit, one tape. The decision and what preceded it are separate.
+   Nothing here reaches storage, analytics, the library or a user profile. */
+(() => {
+  'use strict';
+  const voices = {
+    watch: {
+      warn:['You looked for proof. In the end, you took the risk of being wrong.','Apollo 13','Listen to the room after the last transmission.'],
+      stay:['You kept asking what happened. What you offered him was company.','Good Will Hunting','Watch the two men on the bench.'],
+      send:['You chased a date on a piece of paper. Then you trusted a voice.','Contact','What would count as proof if you made the trip alone?'],
+      leave:['You got close enough to change the ending and left it his.','Gattaca','Look for the last thing the doctor decides to overlook.'],
+    },
+    stay: {
+      warn:['You took time for strangers. Then you tried to give a stranger more time.','Speed','Listen to the passengers once they learn each other’s names.'],
+      stay:['You made a habit of staying a little longer. He noticed.','Groundhog Day','Which day would you keep if you could go home?'],
+      send:['You listened to other people long enough to hear the words he couldn’t say.','Sleepless in Seattle','A boy gets his father on the radio. The rest can wait.'],
+      leave:['You got close to him. You still let him tell the story in his own time.','The Iron Giant','Someone has to trust the giant with his own ending.'],
+    },
+    reach: {
+      warn:['You ran toward the ringing. You spoke before you could be certain.','Back to the Future Part III','Would you put another date into that machine?'],
+      stay:['You came for the impossible. You stayed for a cup of tea.','Toy Story','Watch who comes back when leaving would be easier.'],
+      send:['You picked up a strange phone. In the end, you made the call.','You’ve Got Mail','Who are you when the other person can’t see you?'],
+      leave:['You crossed twenty-seven years for an answer. Then you let the silence stand.','The Matrix','Remember the steak. What would you trade to forget?'],
+    },
+  };
+  const changes={
+    warn:['6:03 AM  /  The detour','The morning paper has changed. The last car took the long way home.',6.05],
+    stay:['7:16 AM  /  Two cups','The coffee window opens early. Two cups have your name on them.',7.27],
+    send:['11:58 PM  /  The other end','Three rings. A click. A small voice says, “I know, Papa.”',23.967],
+    leave:['5:22 AM  /  Blank leader','The tape runs out. For the first time you can hear the river.',5.37],
+  };
+  const details = {
+    press:'the missing page', record:'the listening booth', laundry:'dryer three',
+    rider:'the driver', gum:'a quarter from the future', espresso:'a coffee', soda:'a bottle cap',
+    tower:'the directory', bridge:'the detour', photo:'an unclaimed photo', phone:'the ringing', car:'a ticket', bench:'the bench',
+  };
+  function visit() {
+    const order=[], visited=new Set();
+    let trace='', ending='',echo='',read=false;
+    function notice(id) {
+      if (ending || trace || !(id in details)) return;
+      if (visited.has(id)) {
+        if (!echo && order.at(-1)!==id) echo=id;
+        return;
+      }
+      visited.add(id);order.push(id);
+    }
+    function remember() {
+      if (trace) return trace;
+      const evidence=['press','photo','bridge','tower','laundry'].filter(id=>visited.has(id)).length;
+      const company=['espresso','bench','rider','soda','gum','record'].filter(id=>visited.has(id)).length;
+      trace=company>evidence && (company>1 || visited.has('rider') || visited.has('espresso'))?'stay':evidence?'watch':'reach';
+      return trace;
+    }
+    function decide(id) {
+      if (ending || !Object.hasOwn(changes,id)) return;
+      remember();
+      ending=id;
+      return changes[ending][2];
+    }
+    function receipt(take=true) {
+      if (!ending) return null;
+      if (take) read=true;
+      const [line,title,reason]=voices[trace][ending];
+      const key=title.replaceAll('’',"'");
+      const film=window.GosterStoreStock?.movies.find(m=>m.title.replaceAll('’',"'")===key);
+      const lead=echo?'You came back for '+details[echo]+'.':order.length?'It started with '+details[order[0]]+'.':'';
+      return {title,film,reason,line,lead,change:changes[ending][1],stamp:changes[ending][0]};
+    }
+    return {notice,remember,decide,receipt,get read(){return read;},get ending(){return ending;},
+      get first(){return details[order[0]]||'';},get repeat(){return echo;}};
+  }
+  window.GosterCedarStory={visit};
+})();

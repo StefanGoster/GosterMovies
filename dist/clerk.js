@@ -105,6 +105,113 @@
     return small;
   }
 
+  // Three colours of slightly worn ink on the 16.1 sweatshirt. A single
+  // mipmapped sheet holds the chest screen and the smaller sleeve numbers.
+  function staffScreen() {
+    const sheet = document.createElement('canvas');
+    sheet.width = 1024; sheet.height = 768;
+    const ctx = sheet.getContext('2d');
+    const cream = '#ffefca', gold = '#f9b443', rust = '#b44d22';
+    function letters(text, x, y, width, height, ink, lean = 0) {
+      ctx.save();
+      ctx.font = '900 120px "Arial Black", Arial, sans-serif';
+      const m = ctx.measureText(text);
+      ctx.translate(x, y);
+      ctx.transform(1, 0, -lean, 1, 0, 0);
+      ctx.scale(width / m.width, height / (m.actualBoundingBoxAscent || 87));
+      ctx.fillStyle = ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.75;
+      ctx.strokeText(text, 0, 0);
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    }
+    // A tape label in three passes. Keep the middle line tall enough to
+    // read from the customer's side of the till.
+    letters('GOSTLUM', 185, 120, 548, 94, gold, .12);
+    letters('×', 754, 120, 72, 80, gold);
+    for (const x of [49, 863]) {
+      ctx.fillStyle = gold;
+      ctx.fillRect(x, 56, 106, 16);
+      ctx.fillRect(x, 86, 106, 9);
+    }
+    letters('GOSTBUSTERS', 29, 364, 929, 196, rust, .17);
+    letters('GOSTBUSTERS', 29, 352, 929, 196, cream, .17);
+    ctx.fillStyle = gold;
+    ctx.fillRect(50, 405, 917, 9);
+    letters('STAFF', 49, 555, 348, 102, gold);
+    letters('1999', 708, 555, 256, 102, gold);
+    // The two reels of a spare cassette, punched out of a single block.
+    ctx.fillStyle = cream;
+    ctx.fillRect(452, 450, 200, 106);
+    ctx.globalCompositeOperation = 'destination-out';
+    for (const x of [503, 601]) {
+      ctx.beginPath(); ctx.arc(x, 494, 26, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillRect(481, 537, 142, 20);
+    ctx.fillRect(535, 482, 34, 24);
+    ctx.globalCompositeOperation = 'source-over';
+    letters('99', 400, 739, 213, 120, cream, .11);
+    // Fixed wear stays with the fibres across frames and on every device.
+    let seed = 1999;
+    const noise = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
+    ctx.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 9600; i++) {
+      ctx.globalAlpha = .16 + noise() * .65;
+      ctx.fillRect(noise() * 1024, noise() * 768, 1 + noise() ** 4 * 10, 1 + noise() * 2);
+    }
+    return sheet;
+  }
+
+  function uniform(material, screen) {
+    material.onBeforeCompile = shader => {
+      shader.uniforms.staffInk = { value: screen };
+      // Bind-space coordinates make the print follow each weighted vertex.
+      // The existing normal map continues through the ink and folds.
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vJersey;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvJersey = position;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D staffInk; varying vec3 vJersey;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec3 p = vJersey;
+          // The front and back share the same screen. The back sits lower,
+          // below the hood. No ink crosses the hand, skin or trouser charts.
+          bool front = p.z > 0.0;
+          vec2 stamp = vec2(.5 + (front ? p.x : -p.x) / .344, ((front ? 1.444 : 1.373) - p.y) / .258);
+          if (vMapUv.y < .5 && p.y > 1.07 && max(abs(p.x), abs(p.z)) < .55) {
+            // Borrow adjacent unprinted jersey over the original, smaller
+            // chest mark. The base atlas and its other looks stay intact.
+            vec2 old = abs(vMapUv - vec2(.1604, .1116));
+            if (p.z > .04 && old.x < .034 && old.y < .014) {
+              float keep = smoothstep(.0, .005, min(.034 - old.x, .014 - old.y));
+              diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, vMapUv + vec2(0., .024)).rgb, keep);
+            }
+            float fibre = clamp(.68 + dot(diffuseColor.rgb, vec3(4.0)), .69, 1.15);
+            diffuseColor.rgb *= vec3(.84, .98, 1.16);
+            if (abs(p.z) > .042 && stamp.x >= 0.0 && stamp.x <= 1.0 && stamp.y >= 0.0 && stamp.y < .77) {
+              vec4 ink = texture2D(staffInk, stamp);
+              diffuseColor.rgb = mix(diffuseColor.rgb, ink.rgb * fibre, ink.a);
+            }
+            if (vMapUv.x > .65 && abs(p.x) > .20) {
+              vec2 arm = vec2(abs(p.x) - .183, 1.445 - p.y);
+              float along = dot(arm, vec2(.49, .87));
+              float across = dot(arm, vec2(.87, -.49));
+              float edge = max(.0004, fwidth(along));
+              float wide = 1.0 - smoothstep(.008 - edge, .008 + edge, abs(along - .186));
+              float pin = 1.0 - smoothstep(.003 - edge, .003 + edge, abs(along - .204));
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.84, .39, .058) * fibre, max(wide, pin));
+              if (p.z > -.003 && abs(across) < .062 && along > .096 && along < .172) {
+                vec4 mark = texture2D(staffInk, vec2(.5 + sign(p.x) * across * 2.35, .885 + (along - .134) * 2.92));
+                diffuseColor.rgb = mix(diffuseColor.rgb, mark.rgb * fibre, mark.a);
+              }
+            }
+          }
+        }`);
+    };
+    material.customProgramCacheKey = () => 'GOSTBUSTERS staff 1999';
+  }
+
   // The film's eyes are drawn on the face: lids, whites and iris follow the
   // blink and gaze controls. This is the same drawing for the room.
   function drawEyes(material, iris) {
@@ -184,6 +291,7 @@
         new THREE.MeshStandardMaterial({ map: skin, color: new THREE.Color(1, 1.07, 1.2), normalMap: pores, normalScale: new THREE.Vector2(1, -1), roughness: 0.56 }),
         new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 }),
       ];
+      uniform(materials[0], map(staffScreen(), THREE.SRGBColorSpace));
       const eyes = drawEyes(materials[1], iris);
       const [body, head, mouth] = data.parts.map((part, i) => {
         const geometry = new THREE.BufferGeometry();

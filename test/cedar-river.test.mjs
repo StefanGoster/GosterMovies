@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import vm from 'node:vm';
+
+const window={GosterStoreStock:createRequire(import.meta.url)('../dist/store-stock.js')};
+for(const f of ['river','story']) vm.runInNewContext(readFileSync(new URL('../dist/cedar-'+f+'.js',import.meta.url),'utf8'),{window});
+const {weather,journey,bounds}=window.GosterCedarRiver;
+
+test('daylight, rain and the quiet hours wrap without a midnight flash',()=>{
+  const noon=weather(12), night=weather(23.5);
+  assert.ok(noon.open && !night.open && noon.day>night.day && night.wet>noon.wet);
+  for (let k=0;k<24*60;k++) {
+    const a=weather(k/60),b=weather(((k+1)%1440)/60);
+    for (const key of ['day','rim','wet']) {
+      assert.ok(a[key]>=0&&a[key]<=1);
+      assert.ok(Math.abs(a[key]-b[key])<.02);
+    }
+  }
+});
+test('Volvo travels continuously, rests, reverses, then pulls forward without pivoting',()=>{
+  let prev=journey(0),back=0;
+  for(let k=1;k<64*60;k++) {
+    const p=journey(k/60);
+    const dx=p.x-prev.x,dz=p.z-prev.z, ds=Math.hypot(dx,dz);
+    assert.ok(ds<.18,'one frame at 60 Hz');
+    assert.ok(Math.abs(p.yaw-prev.yaw)<.022,'steering follows the bend');
+    if (ds>.00001) {
+      const facing=(dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw))/ds;
+      assert.ok((p.reverse?-facing:facing)>.997,'velocity follows the car at '+k);
+    }
+    if (p.reverse) back+=ds;
+    if (p.parked && prev.parked) assert.equal(ds,0);
+    prev=p;
+  }
+  assert.ok(back>6 && back<7);
+  assert.equal(journey(64),null);
+});
+test('props are solid and each shop has a clear approach',()=>{
+  for (const p of [[-11.4,18.6],[6.6,16.28],[15.2,14.47],[-3.3,26.7],[5.32,26.4],[17.89,15.7]]) assert.equal(bounds(...p),false);
+  for (const p of [[0,8.65],[4.05,16.75],[-3.3,25.95],[5.32,25.7],[-6.34,25.95],[11.25,23.98+1.92],[17.95,26.1]]) assert.equal(bounds(...p),true);
+});
+test('the same last decision reads differently after different journeys, and every recommendation is stocked',()=>{
+  const paths={reach:['car','phone'],watch:['press','car','phone'],stay:['rider','car','phone']};
+  const films=new Set();
+  for(const [trace,stops] of Object.entries(paths)) for (const ending of ['warn','send','stay','leave']) {
+    const run=window.GosterCedarStory.visit();
+    stops.forEach(run.notice);
+    assert.equal(run.remember(),trace);
+    assert.ok(Number.isFinite(run.decide(ending)));
+    run.decide('other');
+    const draft=run.receipt(false);
+    assert.equal(run.read,false);
+    assert.ok(draft.film?.imdbId,draft.title);
+    assert.ok(draft.film.year<=1999);
+    assert.equal(run.receipt().line,draft.line);
+    assert.equal(run.read,true);
+    films.add(draft.film.title);
+  }
+  assert.equal(films.size,12);
+});

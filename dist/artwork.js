@@ -3181,6 +3181,26 @@
     }
     return item.width && item.width < 600 ? item.poster : item.texture;
   }
+  // A failed image can precede the PC's inventory response. Derive the
+  // same-origin fallback only for artwork with a verified title identity.
+  function cachePath(movie) {
+    if (typeof window === 'undefined' || typeof window.gmApi !== 'function') return '';
+    var item = record(movie);
+    var id = item ? item.imdbId : metahubIdentity(movie);
+    return id && /^tt\d{7,10}$/.test(id) ? '/covers/' + id : '';
+  }
+  function retryCached(image, movie) {
+    // Share the flag used by the page-wide offline error handler so a
+    // corrupt file won't be requested again when the source also fails.
+    if (image.dataset.kept) return false;
+    var cached = cachePath(movie);
+    if (!cached) return false;
+    image.dataset.kept = '1';
+    if (image.getAttribute('src') === cached) return false;
+    image.removeAttribute('srcset');
+    image.src = cached;
+    return true;
+  }
   function srcset(movie) {
     var item = record(movie);
     if (!item || !item.width) return '';
@@ -3193,6 +3213,6 @@
     var item = record(movie);
     return item ? item.source : movie && (movie.posterSource || movie.source) || '';
   }
-  return Object.freeze({poster: poster, srcset: srcset, texture: texture, source: source,
+  return Object.freeze({poster: poster, srcset: srcset, texture: texture, source: source, cachePath: cachePath, retryCached: retryCached,
     entries: entries, coverage: Object.freeze({verified: Object.keys(entries).length, total: 340, provider: 'TMDB'})});
 });

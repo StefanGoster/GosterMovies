@@ -1,0 +1,643 @@
+/* Cedar River, Washington. Game time advances only while the store is open. */
+(() => {
+  'use strict';
+  const clamp = v => Math.max(0, Math.min(1, v));
+  function ease(a, b, v) { const t = clamp((v - a) / (b - a)); return t*t*(3-2*t); }
+  const hours = v => ((v % 24) + 24) % 24;
+  function weather(h) {
+    const day = ease(5, 8.5, h) * (1 - ease(16.6, 20.4, h));
+    const rim = Math.max(0, 1 - Math.min(Math.abs(h-6.5), Math.abs(h-18.6))/2.2);
+    const wet = .1 + .9 * Math.max(ease(14,18,h),1-ease(6.5,11,h));
+    return { day, rim: rim*rim, wet, open: h >= 7 && h < 21.5 };
+  }
+  // Times are seconds of travel. Steering is tangent to the path. A departing
+  // wagon backs into the lane before pulling forward towards the highway.
+  function journey(t) {
+    const stop = 14, reverse = 45;
+    if (t < 0 || t >= 64) return null;
+    const backing = t >= reverse;
+    const out = t > 50;
+    const bend = t > 7;
+    let x, z, yaw;
+    if (t < 9.52) {
+      const v = t/9.52;
+      x = 58 - 57.0*(1.54*v - .54*v*v);
+      z = 18.21 + .46*Math.exp(-Math.pow((x-15)/3.6,2));
+      yaw = Math.PI + Math.atan((x-15)*(z-18.21)/6.48);
+    } else if (out) {
+      const a = Math.max(0,t-51);
+      x = -3.84 + .4*a*a;
+      z = 18.21 + .46*Math.exp(-Math.pow((x-15)/3.6,2));
+      yaw = Math.atan((x-15)*(z-18.21)/6.48);
+    } else {
+      const b = backing ? 1-ease(45,50,t) : clamp((t-9.52)/4.48);
+      const v = (backing ? b : 1-(1-b)*(1-b)) * (Math.PI*.5*2.42 + 2.74);
+      const angle = Math.min(Math.PI/2,v/2.42);
+      x = backing ? -3.84 + 2.42*Math.sin(angle) : 1 - 2.42*Math.sin(angle);
+      z = 15.79 + 2.42*Math.cos(angle) - Math.max(0,v-Math.PI*.5*2.42);
+      yaw = backing ? angle : Math.PI-angle;
+    }
+    return {x,z,yaw,braking:t>8 && t<15 || t>49 && t<=51, reverse:backing && !out, parked:t>=stop && !backing, turn:bend && t<14};
+  }
+
+  const stops = [
+    ['bench','Wait for a different hour',-4.1,.67,8.7,.98],
+    ['press','Read the late edition',-6.17,.86,9.22,.86],
+    ['phone','Pick up the payphone',-3.3,1.5,27.07,.6],
+    ['soda','Put a dollar in',5.32,1.22,26.68,.78],
+    ['gum','Turn the handle',2.18,1,26.95,.55],
+    ['espresso','Ring the service bell',14.36,1.47,13.7,1.43],
+    ['car','Check the radio',1.42,1.0,12.95,1.42],
+    ['record','Listen at Tower Records',6.15,1.7,27.35,1.65],
+    ['laundry','Look for the missing sock',-.15,1.42,27.3,1.55],
+    ['photo','Check the photo envelopes',-6.45,1.5,27.29,1.52],
+    ['register','Look up the rental',5.39,1.57,4.18,.38],
+    ['slot','Check the return slot',2.94,.74,4.39,.34],
+    ['dial','Check the wall clock',7.6,2.77,3.63,.37],
+    ['tapes','Read the returned cases',6.22,1.35,4.36,.32],
+    ['taxi','Check the meter',4.62,1,21.86,1.35],
+    ['wagon','Look through the back window',-4.12,1,13.15,1.43],
+    ['pickup','Check the truck bed',-9.6,.96,13.14,1.28],
+    ['coupe','Read the service tag',6.9,1,13.05,1.28],
+    ['hardware','Read the key board',-11.96,1.52,27.28,1.65],
+    ['pizza','Check tonight’s orders',17.98,1.48,27.27,1.7],
+    ['taco','Look in the window',12.92,1.51,27.27,1.63],
+    ['tower','Check the plaza directory',-11.4,2.52,18.6,1.87],
+    ['bridge','Read the detour',17.84,1.6,15.7,.88],
+    ['rider','Say hello',0,0,0,.42],
+  ];
+  const prompts = Object.fromEntries(stops.map(([id,label])=>[id,label]));
+  // Physical boundaries in metres. Keep the open path through both rows.
+  const barriers = [
+    [5.5,8.25,10.2,15.6],[-11,-8.24,10.4,16.1],[9.9,11.9,10.02,15.55],
+    [-7.62,-4.92,19.24,24.38],[3.27,5.92,19.14,24.52],[6.04,8.84,19.12,24.38],
+    [8.94,11.49,19.25,24.28],[-7.4,-6.29,15.71,16.84],[6.05,7.14,15.71,16.84],
+    [-12.65,-10.14,17.64,19.63],[4.77,5.62,9.22,10.12],[9.66,10.83,8.2,9.46],
+    [11.87,12.98,7.75,8.77],[13.53,16.87,12.97,16.09],[17,19.28,7.6,9.75],[17.52,18.35,15.04,16.39],
+    [-8.67,-6.98,26.02,27.5],[7.5,9.24,26.02,27.5],[4.6,6.05,26.03,27.5],[1.36,2.85,26.35,27.5],
+    [-3.85,-2.8,26.5,27.5],[12.2,14.9,25.2,27.5],
+  ];
+  function bounds(x,z) {
+    if (z <= 8.38 || z >= 26.77 || x <= -12.11 || x >= 18.6) return false;
+    if (Math.abs(x-15.2)+Math.abs(z-14.47)<3.37) return false;
+    // Timber posts on the north arcade stand on projecting stone feet.
+    const bay=Math.round((x+15.9)/6.3);
+    if (z>24.62 && z<25.76 && Math.abs(x-(-15.9+bay*6.3))<.57) return false;
+    return !barriers.some(([a,b,c,d])=> x>a && x<b && z>c && z<d);
+  }
+
+  function create({ THREE:T, scene, own, texture, light, air, warm, halo, spill, sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars, pool, consequence, ground }) {
+    const amber = warm.color.clone(), cold = new T.Color('#24344b'), blue = new T.Color('#abbcc9'), peach = new T.Color('#e1a682');
+    const skyBlue = new T.Color(.079,.114,.196), skylight = new T.Color(1.54,1.66,1.68);
+    // Keep the local cloud panorama. Scatter evening light through the low
+    // clouds and move the disc along the horizon without rotating the forest.
+    air.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms,{sun,duskLight,skyTime:time});
+      shader.vertexShader = 'varying vec3 riverSky;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nriverSky = (modelMatrix * vec4(position,1.)).xyz;');
+      shader.fragmentShader = 'varying vec3 riverSky; uniform float sun,duskLight,skyTime;\n' + shader.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        vec3 d = normalize(riverSky - cameraPosition);
+        float a = (skyTime - 6.) * .261799;
+        vec3 disk = normalize(vec3(cos(a),.12 + sin(a)*.61,.42));
+        float arc = max(0., dot(disk,d));
+        float mist = exp(-abs(d.y - .07) * 10.);
+        float cirrus = smoothstep(.027,.33,d.y);
+        vec3 cloud = diffuseColor.rgb;
+        diffuseColor.rgb = cloud + vec3(.5,.182,.045) * duskLight * (mist*.52+pow(arc,9.)*2.1)
+          + vec3(.97,.78,.54) * (sun + duskLight) * pow(arc,380.) * smoothstep(.04,.15,d.y)
+          + vec3(.13,.28,.41) * sun * cirrus * max(.05,cloud.b);
+      `);
+    };
+    const time = {value:18.35};
+    air.customProgramCacheKey = ()=>'river-clouds-v1';
+    let seconds = 0, last = null, hold = null, hour = 18.35, prevLight = -10, offset = 0, nextBird = 10, passing = -1;
+    const label = () => {
+      const h = Math.floor(hour), mins = Math.floor(hour*60)%60;
+      return (h%12||12)+':'+String(mins).padStart(2,'0')+(h<12?' AM':' PM')+' · '+(showers.value>.68?'Rain':showers.value>.3?'Drizzle':'Overcast');
+    };
+    const wheel = [6.5,12,18.35,23.5];
+    function wait(still) {
+      const to = wheel.find(h=>h > hour+.6) ?? wheel[0];
+      offset += hours(to-hour);
+      hour = to;
+      hold = still ? to : null;
+      prevLight = -10;
+    }
+    const road = new T.Group();
+    scene.add(road);
+    cars.push(road);
+    const carBody = new T.Group();
+    road.add(carBody);
+    const mesh = (shape,material,parent,x,y,z)=>{
+      const part = new T.Mesh(shape,material);
+      part.position.set(x,y,z);
+      parent.add(part);
+      return part;
+    };
+    const cube = own(new T.BoxGeometry(1,1,1));
+    const black = own(new T.MeshStandardMaterial({color:'#15191a',roughness:.77}));
+    const rear = own(new T.MeshBasicMaterial({color:'#bd241b'}));
+    const front = own(new T.MeshBasicMaterial({color:'#ffefd2'}));
+    const blink = own(new T.MeshBasicMaterial({color:'#ff9f38'}));
+
+    const fixture = (x,y,z,w,h,l,material,parent=road)=>{
+      const p=mesh(cube,material,parent,x,y,z);
+      p.scale.set(w,h,l);
+      return p;
+    };
+    const shade = own(new T.MeshBasicMaterial({map:texture(128,64,(ctx,w,h)=>{
+      const g=ctx.createRadialGradient(64,32,2,64,32,62);
+      g.addColorStop(0,'#000e');g.addColorStop(.55,'#02050b88');g.addColorStop(1,'#0000');
+      ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    }),transparent:true,depthWrite:false}));
+    const plane=own(new T.PlaneGeometry(1,1));
+    const under=mesh(plane,shade,road,0,.007,0);
+    under.rotation.x=-Math.PI/2;under.scale.set(6.5,2.85,1);under.renderOrder=2;
+    const wheelRubber=own(new T.CylinderGeometry(.31,.31,.19,16));
+    if (!real) {
+      const paint = own(new T.MeshStandardMaterial({color:'#274a4d',roughness:.3,metalness:.4}));
+      for (const geometry of shapes.wagon) mesh(geometry,paint,carBody,0,0,0);
+      fixture(0,1.07,0,2.65,.48,1.63,black,carBody);
+      for(const x of [-1.42,1.42]) for(const z of [-.84,.84]) mesh(wheelRubber,black,carBody,x,.31,z).rotation.x=Math.PI/2;
+    }
+    let loaded = !real, reflection, axles, travel=0;
+    function vehicle(model,length) {
+      if (model) {
+        axles=window.GosterAxles?.fit({THREE:T,model,own});
+        carBody.add(model);
+      }
+      // The PC model already has shaped lamp lenses and fluted reflectors.
+      // Use the original maps, including the light transmitted through them.
+      if (model) model.traverse(part=>{
+        if (!part.isMesh) return;
+        const m=part.material;
+        if (/^headlights_texture/.test(m.name)) {m.emissiveMap=m.map;m.emissive=front.color;}
+        if (/^tail_lights/.test(m.name)) {m.emissiveMap=m.map;m.emissive=rear.color;}
+      });
+      else for(const side of [-1,1]) {
+        fixture(length/2-.07,.62,.59*side,.094,.12,.31,front);
+        fixture(-length/2+.05,.72,.65*side,.083,.2,.22,rear);
+        fixture(length/2-.08,.6,.78*side,.092,.1,.075,blink);
+      }
+      if (!light) {
+        reflection=road.clone();
+        axles?.mirror?.(reflection);
+        reflection.scale.y=-1;
+        cars.push(reflection);
+        scene.add(reflection);
+      }
+      loaded=true;
+    }
+    if (!real) vehicle(null,4.6);
+
+
+    const intensity = new Map(), paintSky = new T.Color(), back = new T.Color(), skyRim = new T.Color('#d59976');
+    function expose(pos,daylight) {
+      const {day,rim,wet} = weather(hour);
+      sun.value = day;
+      duskLight.value = rim;
+      showers.value = wet;
+      time.value = hour;
+      const blend = ease(7.6,11.8,pos.z);
+      if (daylight) {
+        daylight.intensity = .5 + blend*(day*1.23-.39);
+        daylight.color.set('#ffc9a0').lerp(paintSky.set('#d5ebff'),blend * (1-rim*.8));
+      }
+      // Blur distant hills into the air, keeping the store clear through the glass.
+      scene.fog.color.copy(cold).lerp(blue,day).lerp(peach,rim*.34);
+      scene.fog.density = .009 + .008*wet + .0045*rim;
+      air.color.copy(skyBlue).lerp(skylight,day).lerp(skyRim,rim*.32);
+      warm.color.copy(amber).multiplyScalar(1.18-day*.84);
+      halo.opacity = .8*(1-day);
+      pool.opacity = .89*(1-day*.93);
+      spill.opacity = .84*(1-day*.86);
+      back.setRGB(.56+day*2.1+rim*.32,.69+day*2.34+rim*.09,.91+day*2.27);
+      for (const [mat,original] of finishes) mat.color.copy(original).multiply(back);
+      for (const mat of shiny) {
+        if (!intensity.has(mat)) intensity.set(mat,mat.envMapIntensity);
+        mat.envMapIntensity = intensity.get(mat)*(.49+day*.98+rim*.27);
+      }
+    }
+
+    // A moving car yields to the customer. Use the same oriented rectangle
+    // in both directions so they can always step away from a stopped car.
+    const overlaps = (p,x,z,margin=0) => {
+      if (!p) return false;
+      const a = x-p.x, b = z-p.z, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+      return Math.abs(c*a-s*b)<2.61+margin && Math.abs(s*a+c*b)<1.17+margin;
+    };
+    let route = 0, car = null, delay = 0, nextNoise = 0;
+    const blocked = (x,z)=>overlaps(car,x,z) || (rider && Math.hypot(rider[0]-x,rider[2]-z)<.39);
+    road.visible=false;
+    let filmTime=null, interior=false;
+    function filming(t,inside) {
+      if (t===null && filmTime!==null) {route=filmTime>=14?14:65;delay=route===14?0:weather(hour).open?13:95;}
+      filmTime=t;interior=inside;
+    }
+    function drive(dt,pos,sound) {
+      const next = route+(loaded?dt:0);
+      const future = journey(next);
+      if (filmTime!==null) route=filmTime;
+      else if (!overlaps(future,pos.x,pos.z,.09)) {
+        route = next;
+        if (route>=64 && !delay) delay=weather(hour).open ? 17+seconds%27 : 175+seconds%86;
+        if (delay && route>=64+delay) { route=0;delay=0; }
+      }
+      const before = car;
+      car = loaded ? journey(route) : null;
+      road.visible = Boolean(car) && !interior;
+      if (reflection) reflection.visible = road.visible;
+      traffic.value.set(100,100,0);
+      if (!car) return;
+      const {x,z,yaw,braking,reverse,parked,turn}=car;
+      if (before) {
+        const delta = Math.hypot(x-before.x,z-before.z);
+        if (delta<2) travel += delta * (reverse?-1:1);
+      }
+      const steer = -.57*ease(9,9.58,route)*(1-ease(10.95,11.9,route))+
+        .57*ease(46.4,47.4,route)*(1-ease(49.44,50.78,route));
+      axles?.(travel,steer);
+      road.position.set(x,ground,z);
+      road.rotation.y=yaw;
+      if (reflection) {
+        reflection.position.copy(road.position);
+        reflection.rotation.y=yaw;
+      }
+      rear.color.set(reverse?'#ffecd5':braking?'#ff3724':parked?'#541211':'#af1e13').multiplyScalar(braking?3:1);
+      front.color.set(parked?'#7c7873':'#ffefd2').multiplyScalar(parked?.15:3.76);
+      blink.color.set(turn && seconds%1<.52?'#ffc35b':'#824519');
+      if (!parked) traffic.value.set(x,z,Math.cos(yaw));
+      if (dt && seconds>=nextNoise && pos.z>7) {
+        const d = Math.hypot(x-pos.x,z-pos.z);
+        if (d<15) {
+          const gain = Math.max(0,1-d/15);
+          if (!parked) sound?.street?.(braking?'brake':'engine',gain,route<11?1.3-route*.05:reverse?.93:.76+Math.max(0,route-51)*.09);
+          if (route>15 && route<15.85 || route>43 && route<43.85) sound?.street?.('door',gain);
+          nextNoise=seconds+.84;
+        }
+      }
+    }
+    function update(now,pos,still,sound,daylight) {
+      const dt=last===null || still ? 0 : Math.min(.125, Math.max(0,(now-last)/1000));
+      last=now;
+      seconds+=dt;
+      if (!still) hold=null;
+      hour=hold??hours(18.35+seconds/75+offset);
+      if (Math.abs(prevLight-hour)>.006 || !dt || intensity.size<shiny.length || pos.z<12) {
+        expose(pos,daylight);
+        prevLight=hour;
+      }
+      drive(dt,pos,sound);
+      people(dt,still);
+      // Two matching chimes, then one unbroken dip in the power on this row.
+      const elapsed=seconds-lastCall;
+      const dip=still ? 0 : ease(1.15,1.75,elapsed)*(1-ease(4,5.85,elapsed));
+      if (dip) {halo.opacity*=1-dip;spill.opacity*=1-dip;warm.color.copy(amber).multiplyScalar(1.18-dip*1.14);}
+      const mystery = !weather(hour).open && !call;
+      if (mystery && !still && pos.z>9 && seconds>=nextRing) {
+        nextRing=seconds+37;
+        sound?.street?.('ring',Math.max(.14,1-Math.hypot(pos.x+3.3,pos.z-27)/27));
+      }
+      const ringing=mystery && !still && nextRing-seconds>32;
+      answer.color.set(ringing && seconds%1>.5?'#fff288':'#185739');
+      radio.visible=real && (found || seconds<glowUntil);
+      if (radio.visible) clue.opacity=still?.84:.76+.18*Math.sin(seconds*4);
+      if (dt && seconds>nextBird && pos.z>8.3) {
+        nextBird=seconds+34+(seconds%12);
+        sound?.street?.(mystery?'horn':'gull',.49);
+      }
+      if (Math.abs(passing-showers.value)>.025) {
+        passing=showers.value;
+        sound?.rainfall?.(pos.x,pos.z,passing);
+      }
+      return label();
+    }
+
+    // Pooled parts share one skin per mesh type across the whole street.
+    // Shoulders swing against the hips. Each boot stays on its mark until toe-off.
+    const sphere = own(new T.SphereGeometry(1,14,10));
+    const coat = own(new T.CylinderGeometry(.88,1,1,18,6));
+    const dome = own(new T.SphereGeometry(1,10,6,0,Math.PI*2,0,1.51));
+    const fabric = own(new T.MeshStandardMaterial({roughness:.78,side:T.DoubleSide}));
+    const populations = new Map(), joint = new T.Object3D(), dye = new T.Color();
+    for (const geo of [sphere,dome,coat,cube,plane]) {
+      const parts = own(new T.InstancedMesh(geo,geo===plane?shade:fabric,geo===sphere?132:64));
+      parts.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      parts.frustumCulled=false;
+      parts.count=0;
+      populations.set(geo,parts);
+      scene.add(parts);
+    }
+    let rider = null, cast = null;
+    function dress(group,camera) {
+      cast=window.GosterPeople?.create({THREE:T,scene,own,group,light,camera});
+    }
+    const locals = [
+      ['#bc7327','#252c38','#33251e','#b68364','#172732'],
+      ['#334742','#343335','#291e19','#956449','#813329'],
+      ['#7a3b33','#263342','#463433','#dfad93','#242f37'],
+      ['#2c3543','#272632','#241f1d','#a9795a','#c19e6b'],
+    ];
+    // Local forward is +Z. Sizes on round parts are radii.
+    function person(id,x,y,z,heading,dist,speed,rain,scale=1) {
+      const [jacket,denim,hair,skin,cap] = locals[id], s=Math.sin(heading),c=Math.cos(heading);
+      const stride = dist / (1.34*scale), phase = stride*Math.PI*2;
+      const breath = .006*Math.sin(seconds*2.73+id), rise = (.016-.016*Math.cos(phase*2))*speed;
+      function add(g,col,l,h,f,w,t,d,pitch=0,roll=0) {
+        const list=populations.get(g), index=list.count++;
+        joint.position.set(x+(l*c+f*s)*scale,y+h*scale,z+(f*c-l*s)*scale);
+        joint.scale.set(w*scale,t*scale,d*scale);
+        joint.rotation.set(pitch,heading,roll,'YXZ');joint.updateMatrix();
+        list.setMatrixAt(index,joint.matrix);
+        list.setColorAt(index,dye.set(col));
+      }
+      function limb(col,l,h1,f1,h2,f2,width) {
+        const len=Math.hypot(h2-h1,f2-f1);
+        add(sphere,col,l,(h1+h2)/2,(f1+f2)/2,width,len/2+.052,width,Math.atan2(f2-f1,h2-h1));
+      }
+      add(plane,'#fff',0,.008,0,1.3,.79,1,-Math.PI/2);
+      if (cast?.person(id,x,y,z,heading,dist,speed,rain,scale,seconds)) {
+        if (rain) {
+          add(coat,'#322e28',.225,1.721+rise,.25,.009,1.08,.009,-.112);
+          add(dome,cap,.158,1.995+rise,.164,.65,.236,.66,.086,.054);
+          add(sphere,cap,.158,2.226+rise,.19,.021,.028,.021);
+        }
+        return;
+      }
+      for (const side of [-1,1]) {
+        const a = (stride+(side===1?.5:0))%1;
+        const swing = Math.max(0,Math.sin((a-.5)*2*Math.PI))*speed;
+        const reach = (a<.5?.335-1.34*a:-.335+.67*ease(.5,1,a))*speed;
+        const knee = reach*.48+.175*swing+.065;
+        const l = side*.093;
+        limb(denim,l,.88+rise,0,.493+swing*.067,knee,.095);
+        limb(denim,l,.5+swing*.067,knee,.13+.123*swing,reach,.079);
+        add(coat,denim,l,.187+.115*swing,reach,.085,.093,.09,-swing*.2);
+        add(sphere,'#221f1d',l,.078+.115*swing,reach+.058,.088,.076,.161,swing*.36);
+        add(sphere,'#100f0e',l,.031+.115*swing,reach+.058,.087,.031,.163,swing*.36);
+        const carry=rain && side===1, arm=carry?.15:-.14*Math.cos(phase)*speed*side;
+        limb(jacket,side*.209,1.364+rise,.046,1.134+rise,arm-.047,.091);
+        limb(jacket,side*.225,1.134+rise,arm-.047,carry?1.265:.923+rise,carry?.29:arm*1.55+.076,.075);
+        add(sphere,'#272222',side*.225,carry?1.27:.882+rise,carry?.29:arm*1.6+.1,.057,.079,.057);
+      }
+      const b=rise+breath;
+      add(coat,jacket,0,1.09+b,.03,.231,.595,.17,.091);
+      add(sphere,jacket,0,1.324+b,.046,.274,.149,.164,.043);
+      for (const side of [-1,1]) add(cube,jacket,side*.122,.951+b,.152,.108,.119,.039,.07,side*.08);
+      add(cube,'#262a26',0,1.121+b,.193,.012,.553,.014,.079);
+      add(sphere,cap,0,1.433+b,.031,.181,.086,.166);
+      add(sphere,jacket,0,1.55+b,-.012,.156,.185,.152,.27);
+      add(sphere,hair,0,1.59+b,.062,.116,.148,.132);
+      add(sphere,skin,0,1.557+b,.112,.101,.126,.1,.1);
+      add(sphere,skin,0,1.557+b,.209,.018,.024,.02);
+      for (const side of [-1,1]) add(sphere,hair,side*.044,1.585+b,.203,.023,.007,.006);
+      add(sphere,hair,0,1.509+b,.202,.023,.004,.007);
+      add(sphere,cap,0,1.684+b,.072,.136,.106,.15);
+      add(coat,cap,0,1.65+b,.078,.136,.066,.154);
+      add(sphere,cap,0,1.637+b,.18,.119,.017,.116,.107);
+      if (rain) {
+        add(coat,'#322e28',.225,1.628+b,.25,.009,.88,.009,-.112);
+        add(dome,cap,.158,1.817+b,.164,.65,.236,.66,.086,.054);
+        add(sphere,cap,.158,2.05+b,.19,.021,.028,.021);
+      } else {
+        add(sphere,'#322820',0,1.205+b,-.14,.154,.225,.113);
+        for (const side of [-1,1]) add(cube,'#3b3936',side*.146,1.262+b,.171,.046,.32,.029,.1,side*-.12);
+      }
+    }
+
+    const towns = [{x:-13,dir:1,id:1,v:1.02,next:0},{x:20,dir:-1,id:2,v:1.22,next:4},{x:-13,dir:1,id:3,v:.91,next:24}];
+    function people(dt,still) {
+      for (const batch of populations.values()) batch.count=0;
+      cast?.begin();
+      rider=null;
+      if (car && route>=15 && route<=43.6) {
+        const outward=route<30;
+        const t=Math.min(route-15,43.6-route);
+        const foot=clamp((t-1.01)/2.91), path=clamp((t-3.81)/2.35);
+        const edge=ease(0,1,t), level=ease(.835,.96,foot);
+        const x=-2.05-.697*edge-2.287*path, z=12.69-3.056*foot-.07*path;
+        const groundY=ground+level*(-ground);
+        const heading= Math.PI+.5*Math.PI*ease(3.47,4.26,t)+.5*Math.PI*ease(6,6.58,t);
+        const facing=outward?heading:heading+Math.PI*(1-ease(6.1,6.69,t));
+        const height=groundY-.59*(1-edge);
+        const d=edge*.71+foot*3.056+path*2.287;
+        const moving=ease(0,.68,t)*(1-ease(5.88,6.41,t));
+        rider=[x,height+1.24,z];
+        person(0,x,height,z,facing,outward?d:12.065-d,moving,false,.986);
+      }
+      for (const npc of towns) {
+        if (npc.next>seconds) continue;
+        if (npc.next>=0) {
+          if (!weather(hour).open || light&&npc.id===3) continue;
+          npc.next=-1;
+        }
+        npc.x+=dt*npc.v*npc.dir;
+        const d=npc.dir>0?npc.x+13:20-npc.x;
+        if (d>33) {npc.dir*=-1; npc.next=seconds+15+npc.id*13; continue;}
+        const z=npc.id===2?26.055:25.865;
+        person(npc.id,npc.x,.105,z,npc.dir*Math.PI/2,d,still?0:1,showers.value>.62&&npc.id!==2,.91+npc.id*.041);
+      }
+      cast?.end();
+      for (const list of populations.values()) {
+        list.instanceMatrix.needsUpdate=true;
+        if (list.instanceColor) list.instanceColor.needsUpdate=true;
+      }
+    }
+
+    const look = new T.Vector3(), point = new T.Vector3();
+    function hit(ray,reach) {
+      let best=Infinity, found='';
+      for (const [id,,x,y,z,r] of stops) {
+        if ((ray.origin.z<8.3)!==['register','slot','dial','tapes'].includes(id)) continue;
+        if (id==='rider'&&!rider) continue;
+        if (id==='rider') point.fromArray(rider); else point.set(x,y,z);
+        const d=point.distanceTo(ray.origin);
+        if (d>reach+r*.56) continue;
+        ray.closestPointToPoint(point,look);
+        const error=look.distanceTo(point)/r;
+        if (error>1 || look.distanceTo(ray.origin)<.09) continue;
+        const score=d*.12+error+(r>1?.14:0);
+        if (score<best) { best=score;found=id; }
+      }
+      return found;
+    }
+    const detour=own(new T.MeshStandardMaterial({metalness:.14,roughness:.57,color:'#86775d'}));
+    const notice=own(new T.MeshStandardMaterial({map:texture(512,384,(ctx,w,h)=>{
+      ctx.fillStyle='#de771b';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#211e19';ctx.lineWidth=8;
+      ctx.strokeRect(11,11,w-22,h-22);ctx.textAlign='center';ctx.fillStyle='#191b19';ctx.font='900 84px Arial';
+      ctx.fillText('BRIDGE',256,100);ctx.fillText('CLOSED',256,187);ctx.font='bold 34px monospace';ctx.fillText('DETOUR  27 MI',256,254);
+      ctx.fillRect(115,295,282,18);ctx.beginPath();ctx.moveTo(72,303);ctx.lineTo(138,268);ctx.lineTo(138,342);ctx.fill();
+      for(let i=0;i<1750;i++){ctx.fillStyle=i%3?'#432a0926':'#ffeaad66';ctx.fillRect((i*7879)%512,(i*i*41+i)%384,i%7+1,1);}
+    }),side:T.DoubleSide,roughness:.55}));
+    fixture(17.95,.82,15.7,.075,1.84,.075,detour,scene);
+    const warning=mesh(plane,notice,scene,17.89,1.58,15.7);
+    warning.rotation.y=-1.43;warning.scale.set(.9,.675,1);
+    let knows=false, call=false, found=false, flavour=0, playlist=0, nextRing=0, glowUntil=-1;
+    const clue = own(new T.MeshBasicMaterial({color:'#b1e5ff',transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+      map:texture(128,64,(ctx,w,h)=>{
+        ctx.fillStyle='#111f27';ctx.fillRect(0,0,w,h);
+        ctx.font='bold 32px monospace';ctx.fillStyle='#98f1ff';ctx.fillText('10.31',13,28);ctx.fillText('2026',29,58);
+      })}));
+    const radio=mesh(plane,clue,scene,1.42,.795,12.048);
+    radio.scale.set(.28,.14,1);
+    radio.rotation.set(.48,Math.PI,0,'YXZ');
+    radio.visible=false;
+    const answer = own(new T.MeshBasicMaterial({color:'#44bb69'}));
+    fixture(-3.338,1.636,27.092,.032,.018,.026,answer,scene);
+    const returns=window.GosterReturns.create();
+    let journeyLog=window.GosterCedarStory.visit(), stamp, evidence=null, lastCall=-100;
+    function setHour(to,still) {
+      offset+=hours(to-hour);hour=to;hold=still?to:null;prevLight=-10;
+    }
+    // A frame from the world itself, looking over the customer's shoulder.
+    // The print exists only in memory in this visit and never reads the screen.
+    function develop(renderer) {
+      if (evidence || !cast || !call) return evidence;
+      const n=light?368:576;
+      const target=new T.WebGLRenderTarget(n,n,{colorSpace:T.SRGBColorSpace});
+      const old=renderer.getRenderTarget(), lens=new T.PerspectiveCamera(47,1,.065,42);
+      lens.position.set(-5.13,1.58,25.59);
+      lens.lookAt(-3.27,1.32,26.68);lens.rotateZ(-.048);
+      try {
+        cast.begin();
+        cast.person(3,-3.12,.104,26.61,-.31,0,0,false,.956,seconds);
+        cast.end();
+        renderer.setRenderTarget(target);renderer.render(scene,lens);
+        const frame=new Uint8Array(n*n*4);
+        renderer.readRenderTargetPixels(target,0,0,n,n,frame);
+        const paper=document.createElement('canvas');paper.width=paper.height=n;
+        const ctx=paper.getContext('2d');
+        const image=ctx.createImageData(n,n);
+        for(let i=0;i<n;i++) image.data.set(frame.subarray(i*n*4,(i+1)*n*4),(n-1-i)*4*n);
+        ctx.putImageData(image,0,0);
+        const thumb=ctx.createRadialGradient(.032*n,.061*n,.03*n,0,.04*n,.243*n);
+        thumb.addColorStop(0,'#672017');thumb.addColorStop(.6,'#a64126ef');thumb.addColorStop(1,'#ffc99b00');
+        ctx.fillStyle=thumb;ctx.fillRect(0,0,n,n);
+        ctx.font='bold '+Math.floor(.044*n)+'px monospace';ctx.fillStyle='#ffab5b';ctx.textAlign='right';
+        ctx.fillText("10 31 ’99   23:58",.94*n,.927*n);
+        evidence=paper;
+      } finally {
+        renderer.setRenderTarget(old);target.dispose();cast.begin();
+      }
+      return evidence;
+    }
+    function resolve(id,still,sound) {
+      if (!found) return;
+      const to=journeyLog.decide(id);
+      if (to===undefined) return;
+      setHour(to,still);
+      sound?.street?.(id==='send'?'ring':id==='stay'?'service':id==='warn'?'horn':'receiver',.51);
+      stamp?.(journeyLog.receipt(false));
+      consequence?.(id);
+    }
+    function act(id,still,sound,shelved) {
+      if (id==='car' && journeyLog.read) {
+        journeyLog=window.GosterCedarStory.visit();
+        knows=call=found=false;glowUntil=-1;evidence=null;lastCall=-100;
+        setHour(18.35,still);consequence?.('');stamp?.(null);sound?.slide();
+        return ['Rewind  /  Sunday, Oct 31','The car is cold again. What if you start somewhere else?'];
+      }
+      const message=returns.visit(id,hour);
+      if (message) {sound?.slide();return message;}
+      if (id!=='photo'||!call) journeyLog.notice(id);
+      const night=!weather(hour).open;
+      if (id==='bench') {
+        nextRing=seconds;
+        wait(still);
+        showers.value=weather(hour).wet;
+        sound?.shelve();
+        return [label(),hour>21?'Even the highway has gone quiet. Across the lot, the phone is ringing.':hour<8?'First pot is on at the drive-through.':hour<15?'Rain lets up. The paper boy has already been.':'The last bus pulls away. Someone left the porch lights on.'];
+      }
+      if (id==='car') {
+        knows=true;glowUntil=seconds+9;sound?.street?.('tune');
+        if (journeyLog.ending) {
+          const slip=journeyLog.receipt();
+          slip.next=returns.start(journeyLog.ending);
+          return [slip.stamp,slip.change,slip];
+        }
+        if (found) return ['Cedar River  /  Side B','A little boy laughs in the hiss. “Again, Papa.” Show Gost the photograph before you turn the key.'];
+        return call ? ['TRE 911  /  preset 03','Your own voice comes through the speakers. “I left the print at the one-hour photo. Don’t turn it over.”'] :
+          ['Gost’s Porsche  /  TRE 911','A wet ticket under the wiper. Paid in 1999. Due back in 2026. The radio plays a phone ringing across the lot.'];
+      }
+      if (id==='phone') {
+        sound?.street?.('receiver');
+        if (knows && night) {
+          call=true; glowUntil=seconds+19;lastCall=seconds;
+          sound?.street?.('echo');
+          return ['Collect call  /  31 Oct 2026','“Tell Gost I got home safe.” Two identical chimes. “There’s a picture of you next door. They took it before you arrived.”'];
+        }
+        return ['Cedar River  /  555-0911',knows?'The line opens after ten. Try waiting on the bench by the video store.':'A voice whispers, “Read the ticket. The red car.” Then the quarters fall back out.'];
+      }
+      if (id==='record' && journeyLog.read) return ['Side B','Gost left the case under the counter for you.'];
+      if (id==='register') {
+        sound?.sale();
+        return ['Customer 0911  /  No balance',returns.progress.active?returns.hint():found?'Kit developed the print. The register says you paid tomorrow. Show Gost.':call?'Envelope 911 ready at the photo shop. The pickup signature matches yours.':'There are two rentals on this account. They were checked out twenty-seven years apart, on the same night.'];
+      }
+      if (id==='slot') {
+        sound?.shelve();
+        return ['Returns  /  Found inside',journeyLog.ending?returns.hint()||'One more errand. Read the ticket on the red car.':knows?'A note in a seven-year-old’s writing. “Dad, when it rings this time, please answer.”':'A film can runs against your fingers. On the lid someone has written TRE 911. It’s the plate outside.'];
+      }
+      if (id==='dial') {
+        sound?.knockOn();
+        return ['Stockroom clock  /  '+label().split(' · ')[0],call?'The minute hand shivers. Two knocks come from the photo shop.':'A pinhole in the glass. Stand here and the hands frame the bridge through the window.'];
+      }
+      if (id==='tapes') return ['Returns  /  9 cases',knows
+        ? 'A Super 8 reel inside the last case. Hold it to a lamp. Frame by frame, you reach under the wiper. The camera’s inside the car.'
+        : 'The last tape is labelled “Top rentals of the 2000s.” Just like the wall. The return slip says October 1999. In the rewind window, a strip of red paint.'];
+      if (id==='taxi') {sound?.street?.('tune');return ['Cab 420  /  $19.99','The fare is frozen. Dispatch calls for a pickup from the bridge. “Just a kid. He has a camera.”'];}
+      if (id==='wagon') return ['Volvo  /  back seat','A mitten and an empty film cartridge. There’s a circle in the fog on the glass, just high enough for a child to see out.'];
+      if (id==='pickup') return ['County roads  /  lost property','Old bolts in a paint tin. Two of them have polished grooves where they used to knock together.'];
+      if (id==='coupe') return ['Service due  /  10 31 99','The mileage reads 27. Every invoice in the glove box is for water damage.'];
+      if (id==='hardware') return ['Key cutting  /  While you wait','One key still hanging. A little red plastic tag says SIDE B. It looks just like the one in your pocket.'];
+      if (id==='pizza') return ['A booth for two','One slice is missing. The napkin says “Kit, look into the camera just once so I can remember you.”'];
+      if (id==='taco') return ['Order 27  /  To go','Two paper cups tied with red thread. A child’s telephone. Someone on the other side has drawn a bridge in ketchup.'];
+      if (id==='tower') return ['Cedar River Plaza  /  est. 1986','Someone scratched a message by the photo shop. “Pick up 911 before midnight.”'];
+      if (id==='bridge') return ['DOT  /  River crossing','No through traffic. The detour adds twenty-seven miles. An old coupe cuts two tracks in the moss.'];
+      if (id==='press' && journeyLog.ending==='warn') return ['Monday  /  Nov 1','Last car takes detour. All safe. Page B6 is here now. You are in the picture.'];
+      if (id==='press') {
+        sound?.slide();
+        return ['Sunday  /  October 31, 1999','Cedar River bridge still out. Trooper swears he saw a red coupe cross it last night. Page B6 is missing.'];
+      }
+      if (id==='photo') {
+        sound?.lift();
+        if (call) {
+          found=true;journeyLog.remember();
+          return ['Envelope 911  /  Show Gost','It’s you, at the payphone. On the back, in Gost’s hand, “First friend I made here.” A key to his radio falls out.'];
+        }
+        return ['Kodak  /  Pickups','A single envelope for TRE 911. The clerk needs a call from the owner first.'];
+      }
+      if (id==='rider') {
+        sound?.knockOn();
+        return ['The driver',knows?'“When I was little, I watched that car roll in. Gost hasn’t aged a day.”':'“You’re new here. If it rings after ten, let it ring.”'];
+      }
+      if (id==='espresso') {
+        sound?.street?.('service');
+        return hour>=6 && hour<19 ? ['Drive-through  /  $1.25','Double drip, sleeve on the house. “Gost still owes me two tapes and a ride to Seattle.”']:['Back at six','Someone’s still grinding beans in there.'];
+      }
+      if (id==='laundry') {
+        sound?.knockOn();return ['Maytag  /  75¢','Dryer three is empty. In the reflection there’s a red sock going round.'];
+      }
+      if (id==='gum') {
+        sound?.slide();return ['25¢  /  '+['Sour apple','Blue raspberry','Cinnamon'][flavour++%3],'Your quarter comes back warm. It’s dated 2026.'];
+      }
+      sound?.street?.(id==='soda'?'can':'tune');
+      const titles=Object.values(shelved||{}).flat().filter(m=>m?.title && (!m.year || Number(m.year)<=1999));
+      const pick=titles[playlist++%titles.length];
+      return [id==='record'?'Tower Records  /  Staff soundtrack':'Ice cold  /  Under the cap',pick?'Tonight’s double feature starts with '+pick.title+'.':'Side B is just the sound of rain on a metal roof.'];
+    }
+    return {vehicle, dress, wait,update,blocked,hit,act, resolve, filming,
+      develop, memory:()=>journeyLog.remember(),
+      ticket(draw) { stamp=draw; if (journeyLog.ending) stamp?.(journeyLog.receipt(false)); },
+      get ending() {return journeyLog.ending;},
+      get read() {return journeyLog.read;},
+      get trail() {return returns.progress;},
+      hint() {return returns.hint();},
+      get chapter() {return found?'print':call?'call':knows?'ticket':'';},
+      get hour() {return hour;},
+      get wet() {return showers.value;},
+      get ready() {return loaded;},
+      get recommended() {return journeyLog.read?journeyLog.receipt(false)?.film:null;},
+      get state() { return {hour, label:label(), trail:returns.progress, seconds, route, loaded, open:weather(hour).open, car:car&&{...car}, pedestrians:towns.filter(p=>p.next<0).length+(rider?1:0)}; }};
+  }
+  window.GosterCedarRiver = {create, weather, journey, bounds, prompts};
+})();

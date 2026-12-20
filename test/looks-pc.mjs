@@ -1,4 +1,4 @@
-// The six looks: one size for every control in the header, nothing outside the
+// All looks: one size for every control in the header, nothing outside the
 // window, a choice that stays, and all of it within reach of a controller.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -8,16 +8,26 @@ import { chromium } from './browser.mjs';
 import { startHost } from '../server/main.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'gm-looks-'));
-const host = await startHost({ port: 0, directory, testing: { catalogSearch: async () => ({}) }, config: { sources: [] } });
+const host = await startHost({ port: 0, directory, testing: {
+  catalogSearch: async () => ({}),
+  offline: { probe: async () => true, fetchImpl: async () => { throw Error('No remote covers in layout tests'); } },
+}, config: { sources: [] } });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
-const LOOKS = ['cinema', 'glass', 'side', 'magazine', 'rental', 'blackout'];
+const LOOKS = ['cinema', 'glass', 'side', 'magazine', 'rental', 'blackout', 'premiere', 'panorama', 'lineup'];
 
-async function open(options, { tv = false, look } = {}) {
+async function open(options, { tv = false, look, art = false } = {}) {
   const page = await browser.newPage(options);
   page.setDefaultTimeout(15000);
   page.errors = [];
   page.on('pageerror', (error) => page.errors.push(error.message));
-  await page.route('**/*', (route) => new URL(route.request().url()).origin === host.origin ? route.continue() : route.abort());
+  await page.route('**/*', (route) => {
+    if (new URL(route.request().url()).origin === host.origin) return route.continue();
+    if (art && route.request().resourceType() === 'image') return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#3674a4"/></svg>',
+    });
+    return route.abort();
+  });
   await page.addInitScript(([big, name]) => {
     // Only the controller made here reaches the page.
     const pad = (window.pad = { mapping: 'standard', connected: true, index: 0, timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) });
@@ -63,8 +73,52 @@ async function sizes() {
     await phone.waitForTimeout(120);
     assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), look + ' scrolls sideways on a phone');
   }
+  for (const [width, height] of [[320, 568], [844, 390]]) {
+    await phone.setViewportSize({ width, height });
+    await phone.locator('[data-shelf=all]').tap();
+    await phone.locator('[data-shelf=watched]').tap();
+    await phone.locator('[data-shelf=new]').tap();
+    assert.equal(await phone.locator('[data-shelf=new]').getAttribute('aria-current'), 'page');
+    await phone.locator('#filmSearch').tap();
+    await phone.keyboard.type('story');
+    const search = await phone.locator('#filmSearch').boundingBox();
+    const nav = await phone.locator('.primary-shelves').boundingBox();
+    assert.ok(search.width >= 100, 'Search expands beyond the icon track');
+    if (height > width) assert.ok(search.y + search.height <= nav.y + 1, 'The expanded search stays above navigation');
+    await phone.locator('#clearSearch').tap();
+    await phone.locator('#filmSearch').blur();
+    await phone.locator('[data-shelf=home]').tap();
+  }
+  assert.deepEqual(phone.errors, []);
   await phone.close();
-  console.log('Six looks: equal, centred controls on TV and PC, no sideways scrolling');
+  console.log(LOOKS.length + ' looks: equal, centred controls on TV and PC, no sideways scrolling');
+}
+
+async function layouts() {
+  const page = await open({ viewport: { width: 1366, height: 768 } }, { look: 'premiere', art: true });
+  assert.deepEqual(await page.evaluate(() => window.GosterLooks.names), LOOKS);
+  const rank = page.locator('[data-row-id=tonight] .home-card').first();
+  assert.ok(await rank.evaluate(n => parseFloat(getComputedStyle(n).paddingLeft) > 30), 'Premiere leaves space for rank numbers');
+  assert.equal(await page.locator('.look-still').count(), 0);
+  await page.evaluate(() => window.GosterLooks.use('panorama'));
+  const still = page.locator('.look-still').first();
+  await still.scrollIntoViewIfNeeded();
+  await page.waitForSelector('.look-still.ready');
+  const frame = await rank.locator('.poster-wrap').boundingBox();
+  assert.ok(Math.abs(frame.width / frame.height - 16 / 9) < .01, 'Panorama uses wide cards');
+  await page.evaluate(() => { window.scrollTo({top: 0, behavior: 'instant'}); window.GosterLooks.use('lineup'); });
+  assert.equal(await page.locator('.look-still').count(), 0, 'Panorama art leaves with the look');
+  const feature = page.locator('.home-feature-switcher');
+  assert.ok((await feature.boundingBox()).x > (await page.locator('.home-hero-copy').boundingBox()).x + 400);
+  const pick = feature.locator('.feature-switch').nth(1);
+  const movie = await pick.getAttribute('data-movie-id');
+  await pick.click();
+  assert.equal(await page.locator('.home-hero').getAttribute('data-movie-id'), movie);
+  await page.evaluate(() => window.GosterLooks.use('unknown'));
+  assert.equal(await page.evaluate(() => window.GosterLooks.current()), 'cinema');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  console.log('Ranked picks, wide stills, quick picks and fallback verified with synthetic images');
 }
 
 async function choosing() {
@@ -88,7 +142,7 @@ async function choosing() {
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'lookOpen', 'The D-pad reaches Choose a look: ' + way.slice(0, 14).join(' > '));
   await press(0);
   await page.waitForSelector('#lookDialog[open]');
-  assert.equal(await page.locator('.look-card').count(), 6);
+  assert.equal(await page.locator('.look-card').count(), LOOKS.length);
   await press(15);
   await press(0);
   await page.waitForFunction(() => document.documentElement.dataset.look === 'glass');
@@ -96,11 +150,14 @@ async function choosing() {
   await press(0);
   const chosen = await page.evaluate(() => document.documentElement.dataset.look);
   assert.ok(!['cinema', 'glass'].includes(chosen), 'Down moves to the second row');
+  await press(13);
+  await press(0);
+  await page.waitForFunction(() => document.documentElement.dataset.look === 'panorama');
   await press(1);
   await page.waitForSelector('#lookDialog', { state: 'hidden' });
   await page.reload();
   await page.waitForFunction(() => window.gmSynced);
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.look), chosen, 'The look stays after a reload');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.look), 'panorama', 'The look stays after a reload');
   // The side menu can be walked from top to bottom.
   await page.evaluate(() => { window.GosterLooks.use('side'); window.padOn = true; window.dispatchEvent(new Event('gamepadconnected')); });
   await page.waitForTimeout(300);
@@ -115,6 +172,7 @@ async function choosing() {
 
 try {
   await Promise.all([sizes(), choosing()]);
+  await layouts();
 } finally {
   await browser.close();
   await host.close();

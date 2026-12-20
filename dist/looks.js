@@ -11,6 +11,9 @@
     magazine: ['Magazine', 'Warm, with book type and a centred front page.', '#14110e', '#14110e', '#f4ebdc', '#d9a441', '#4b3f30', 'middle'],
     rental: ['Rental', 'Blue and yellow, straight from a 1996 video store.', '#0d2262', '#1436a4', '#ffcf2e', '#ffcf2e', '#fffbea', 'case'],
     blackout: ['Blackout', 'Pure black and big covers, nothing else.', '#000', '#000', '#fff', '#fff', '#3a3a3e', 'big'],
+    premiere: ['Premiere', 'A full-width feature and numbered picks for tonight.', '#0c0b0c', '#1b1416', '#fff', '#ff4858', '#62303a', 'rank'],
+    panorama: ['Panorama', 'A floating feature and wide film stills.', '#080d16', '#243349', '#f4f8ff', '#aedaff', '#355681', 'wide'],
+    lineup: ['Lineup', 'The feature beside a list of quick picks.', '#081715', '#132d29', '#f6fffa', '#70e8b7', '#2a5750', 'list'],
   };
   const root = document.documentElement;
   const known = (name) => (Object.hasOwn(LOOKS, name) ? name : 'cinema');
@@ -18,11 +21,38 @@
   try { chosen = known(localStorage.getItem(KEY)); } catch { /* The standard look is used. */ }
   root.dataset.look = chosen;
 
+  // Only Panorama needs landscape stills. Use the same sources as the hero.
+  // Keep the full poster available if a title has no still or it fails to load.
+  function prepareRows(screen) {
+    if (chosen !== 'panorama' || window.GosterOffline?.active()) return;
+    for (const card of screen.querySelectorAll('.home-card')) {
+      const url = window.GOSTER_DISCOVERY_DATA?.[card.dataset.movieId]?.backdrop;
+      if (!/^https:\/\//.test(url) || card.querySelector('.look-still')) continue;
+      const still = document.createElement('img');
+      still.className = 'look-still';
+      still.alt = '';
+      still.decoding = 'async';
+      still.loading = 'lazy';
+      still.referrerPolicy = 'no-referrer';
+      still.onload = () => still.classList.add('ready');
+      still.onerror = () => still.remove();
+      card.querySelector('.poster-gradient').before(still);
+      still.src = url;
+    }
+  }
+
   function use(name) {
+    const previous = chosen;
     chosen = known(name);
     root.dataset.look = chosen;
+    if (previous !== chosen) {
+      if (previous === 'panorama') document.querySelectorAll('.look-still').forEach(image => image.remove());
+      prepareRows(document);
+    }
     try { localStorage.setItem(KEY, chosen); } catch { /* It lasts until this tab closes. */ }
     for (const card of document.querySelectorAll('.look-card')) card.setAttribute('aria-pressed', String(card.dataset.look === chosen));
+    const label = document.querySelector('#lookOpen small');
+    if (label) label.textContent = LOOKS[chosen][0];
     // Rooms and rows measure themselves again.
     window.dispatchEvent(new Event('resize'));
   }
@@ -32,13 +62,31 @@
     const at = (x, y, w, h, fill, r = 2) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>`;
     const side = layout === 'side', left = side ? 52 : 12, middle = layout === 'middle', big = layout === 'big', round = layout === 'round' ? 5 : middle ? 0 : 2;
     let out = at(0, 0, 200, 112, page, 0);
+    const svg = () => `<svg viewBox="0 0 200 112" aria-hidden="true">${out}</svg>`;
+    if (['rank', 'wide', 'list'].includes(layout)) {
+      const wide = layout === 'wide', list = layout === 'list', rank = layout === 'rank';
+      out += at(wide ? 28 : 0, 3, wide ? 144 : 200, 10, bar, wide ? 5 : 0);
+      for (let i = 0; i < 4; i++) out += at((wide ? 39 : 11) + 20 * i, 6.5, 14, 3, i ? '#ffffff80' : accent);
+      out += at(wide ? 8 : 0, 16, wide ? 184 : list ? 125 : 200, 53, bar, wide ? 7 : 0);
+      out += at(list ? 87 : 127, 16, list ? 38 : 59, 53, poster, wide ? 7 : 0);
+      out += at(16, 31, 58, 9, text) + at(16, 44, 42, 3, '#ffffff80') + at(16, 52, 24, 8, rank ? text : accent, wide ? 4 : 1);
+      if (list) for (let i = 0; i < 4; i++) out += at(131, 16 + 14 * i, 61, 11, bar) + at(133, 17 + 14 * i, 7, 9, poster) + at(144, 20 + 14 * i, 35, 3, i ? '#ffffff80' : accent);
+      if (wide) for (let i = 0; i < 4; i++) out += at(80 + i * 10, 62, 8, 2, i ? '#ffffff55' : text);
+      out += at(10, 74, 35, 3, rank ? accent : text);
+      for (let i = 0; i < (wide ? 4 : rank ? 5 : 8); i++) {
+        const x = 10 + i * (wide ? 47 : rank ? 37 : 23);
+        if (rank) out += `<text x="${x}" y="106" font-size="21" font-weight="bold" fill="${text}">${i + 1}</text>`;
+        out += at(x + (rank ? 12 : 0), 82, wide ? 43 : 19, wide ? 24 : 28, poster, wide ? 4 : 1);
+      }
+      return svg();
+    }
     out += side ? at(0, 0, 42, 112, bar, 0) + [0, 1, 2, 3, 4].map((i) => at(8, 14 + i * 11, i ? 22 : 26, 4, i ? '#ffffff55' : accent)).join('')
       : at(big || middle ? 0 : 8, big || middle ? 0 : 5, big || middle ? 200 : 184, 13, bar, layout === 'round' ? 7 : middle || big ? 0 : 3) + [0, 1, 2, 3].map((i) => at(16 + i * 20, big || middle ? 4.5 : 9.5, 13, 4, i ? '#ffffff66' : accent)).join('');
     const width = middle ? 84 : 74, x = middle ? 100 - width / 2 : left;
     out += at(x, 32, width, 10, text, middle ? 0 : 2) + at(x + (middle ? 14 : 0), 46, middle ? width - 28 : 52, 3, '#ffffff66') + at(x + (middle ? 26 : 0), 53, 32, 8, accent, round + 1);
     const wide = big ? 32 : 23, tall = big ? 40 : 32;
     for (let i = 0, p = left; p + wide < 204; i++, p += wide + 6) out += (layout === 'case' ? at(p - 1.5, 110 - tall - 4, wide + 3, tall + 8, poster, 1) + at(p, 110 - tall - 2.5, wide, tall - 5, '#3c59c0', 1) : at(p, 110 - tall, wide, tall + 4, poster, round));
-    return `<svg viewBox="0 0 200 112" aria-hidden="true">${out}</svg>`;
+    return svg();
   }
 
   function build() {
@@ -69,7 +117,8 @@
     open.type = 'button';
     open.id = 'lookOpen';
     open.className = 'menu-action';
-    open.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Choose a look</span>';
+    open.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Choose a look</span><small></small>';
+    open.querySelector('small').textContent = LOOKS[chosen][0];
     open.onclick = () => {
       menu.open = false;
       dialog.showModal();
@@ -79,5 +128,5 @@
     after.after(open);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
-  window.GosterLooks = Object.freeze({ names: Object.keys(LOOKS), use, current: () => chosen });
+  window.GosterLooks = Object.freeze({ names: Object.keys(LOOKS), use, current: () => chosen, prepareRows });
 })();

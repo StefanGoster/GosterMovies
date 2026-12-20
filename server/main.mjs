@@ -3,6 +3,7 @@ import { homeHTTPS } from './home-https.mjs';
 import { homedir } from 'node:os';
 import { createUpdater } from './updates.mjs';
 import http from 'node:http';
+import qrcode from 'qrcode-generator';
 import https from 'node:https';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { readFileSync, readdirSync, existsSync, lstatSync } from 'node:fs';
@@ -62,6 +63,18 @@ const allowed = new Set([
   'video-store.js',
   'store-surfaces.js', 'store-materials.js',
   'store-plaza.js',
+  'cedar-shops.js',
+  'cedar-cabin.js',
+  'cedar-opening.js',
+  'cedar-wheels.js',
+  'cedar-people.js',
+  'cedar-props.js',
+  'cedar-windshield.js',
+  'cedar-returns.js',
+  'cedar-picks.css',
+  'cedar-story.js',
+  'cedar-river.js',
+  'cedar-river.css',
   'store-stock.js',
   'store-props.js',
   'store-goods.js', 'store-cases.js',
@@ -244,6 +257,14 @@ export async function startHost({ directory = join(root, '.private'), port = 808
             session + '; HttpOnly; SameSite=Strict; Path=/' + (remote ? '; Secure' : ''),
           );
         } else if (!authenticated) return fail(401);
+        // A fixed public destination. This never contains a pairing ticket, host address or session.
+        if (req.url === '/api/store-shop-qr' && req.method === 'GET') {
+          const shop = qrcode(0, 'M');
+          shop.addData('https://gostlum.com/', 'Byte');
+          shop.make();
+          res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+          return res.end(shop.createSvgTag({ cellSize: 8, margin: 32 }));
+        }
         // One private store figure, behind the same device, origin and session gates as the room.
         if (req.url === '/clerk.glb' && req.method === 'GET' && (!remote || proxy || tls.allow)) {
           const file = join(testing ? directory : join(root, '.runtime'), 'clerk.glb');

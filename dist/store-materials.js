@@ -79,7 +79,7 @@
   /* One part of a car body. The model's own maps say what is metal and what is
      rough, so a chrome bumper keeps its chrome while the panels take the color.
      Rain stands in beads on everything smooth. */
-  function body(THREE, look, { color = null, tone = 1, gloss = false, wet = true } = {}) {
+  function body(THREE, look, { color = null, tone = 1, gloss = false, wet = true, reflections = null } = {}) {
     const made = new (gloss ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({
       name: look.name, color: look.color, map: look.map, normalMap: look.normalMap, roughnessMap: look.roughnessMap, metalnessMap: look.metalnessMap,
       roughness: look.roughness, metalness: look.metalness, side: look.side,
@@ -89,6 +89,11 @@
     const paint = new THREE.Vector4(...(color ? new THREE.Color(color).toArray() : [1, 1, 1]), color ? 1 : 0);
     made.onBeforeCompile = (shader) => {
       shader.uniforms.gmPaint = { value: paint };
+      Object.assign(shader.uniforms,{
+        gmTown:reflections?.map ?? {value:null}, gmLocal:reflections?.strength ?? {value:0},
+        gmRain:reflections?.showers ?? {value:1}, gmDay:reflections?.sun ?? {value:.2},
+        gmPane:{value:look.name==='window'?1:0}
+      });
       shader.uniforms.gmTone = { value: new THREE.Vector2(tone, wet ? 1 : 0) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGm, vGmNormal;')
@@ -96,6 +101,8 @@
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform vec4 gmPaint;
+          uniform samplerCube gmTown;
+          uniform float gmPane, gmLocal, gmRain, gmDay;
           uniform vec2 gmTone;
           uniform mat3 normalMatrix;
           varying vec3 vGm, vGmNormal;
@@ -125,7 +132,7 @@
             // Beads fade where they would only shimmer.
             float gmFar = max(fwidth(gmSpot.x), fwidth(gmSpot.y));
             vec2 gmTilt = gmBead(gmSpot * 52.0) * smoothstep(0.5, 0.12, gmFar * 52.0) + gmBead(gmSpot * 117.0 + 3.7) * smoothstep(0.5, 0.12, gmFar * 117.0) * 0.8;
-            gmTilt *= gmTone.y * smoothstep(0.55, 0.25, roughnessFactor) * step(-0.2, vGmNormal.y);
+            gmTilt *= gmRain * gmTone.y * smoothstep(0.55, 0.25, roughnessFactor) * step(-0.2, vGmNormal.y);
             vec3 gmLean = normalize(normalMatrix * gmAlong) * gmTilt.x + normalize(normalMatrix * gmAcross) * gmTilt.y;
             #ifdef USE_CLEARCOAT
               clearcoatNormal = normalize(clearcoatNormal + gmLean * 0.55);
@@ -142,9 +149,44 @@
           float gmUnder = mix(0.3, 1.0, smoothstep(-0.75, -0.1, vGmNormal.y)) * mix(0.55, 1.0, smoothstep(0.05, 0.55, vGm.y));
           reflectedLight.indirectDiffuse *= gmUnder;
           reflectedLight.indirectSpecular *= gmUnder;
-          reflectedLight.directDiffuse *= gmUnder;`);
+          reflectedLight.directDiffuse *= gmUnder;
+          // Box project the plaza onto the glazing and enamel. The reflection
+          // of the door stays at the door when you walk alongside the car.
+          float glazing=max(gmPane,(1.-smoothstep(.13,.23,roughnessFactor))*
+            (1.-smoothstep(.038,.115,gmBright))*smoothstep(.59,.78,vGm.y));
+          float polished=1.-smoothstep(.23,.54,roughnessFactor);
+          if(gmLocal>.0 && polished>.0) {
+            vec3 gmRay=normalize(vViewPosition);
+            vec3 gmN=normal;
+            #ifdef USE_CLEARCOAT
+              gmN=clearcoatNormal;
+            #endif
+            vec3 gmBounce=normalize(inverseTransformDirection(reflect(-gmRay,gmN),viewMatrix));
+            vec3 gmWorld=cameraPosition-inverseTransformDirection(gmRay,viewMatrix)*length(vViewPosition);
+            vec3 gmRoom=vec3(1.4,1.06,16.8);
+            vec3 gmEdge=mix(vec3(-18.,-.105,8.2),vec3(24.,12.,27.4),step(vec3(0.),gmBounce));
+            vec3 gmDist=(gmEdge-gmWorld)/(sign(gmBounce)*max(vec3(.0001),abs(gmBounce))+vec3(.00001));
+            float gmRange=clamp(min(min(gmDist.x,gmDist.y),gmDist.z),.1,42.);
+            vec3 gmProj=gmWorld+gmRange*gmBounce-gmRoom;
+            vec3 gmSky=textureCube(gmTown,mix(gmProj,gmBounce*12.,smoothstep(.26,.82,gmBounce.y)),roughnessFactor*3.).rgb;
+            float gmFresnel=pow(1.-clamp(dot(gmRay,gmN),0.,1.),4.);
+            vec3 gmCast=gmSky*(.14+.48*gmFresnel+.24*glazing)*polished;
+            reflectedLight.indirectSpecular*=1.-.78*polished;
+            reflectedLight.directSpecular*=1.-.39*polished;
+            reflectedLight.indirectSpecular+=gmCast;
+            reflectedLight.indirectDiffuse*=1.-.68*glazing;
+            reflectedLight.directDiffuse*=1.-.64*glazing;
+            #ifdef USE_CLEARCOAT
+              clearcoatSpecularIndirect*=.28;
+              clearcoatSpecularDirect*=.61;
+            #endif
+          }
+          // A thin cool sky fill and road spray collecting under the rocker panel.
+          float gmDust=fract(sin(dot(floor(vGm.xz*410.)+floor(vGm.y*350.),vec2(71.7,157.3)))*4175.33);
+          reflectedLight.directDiffuse*=vec3(.81,.89,1.)*(.68+gmDay*.3);
+          reflectedLight.indirectDiffuse+=gmSill*gmDust*vec3(.006,.005,.004)*gmUnder;`);
     };
-    made.customProgramCacheKey = () => 'lot-body';
+    made.customProgramCacheKey = () => 'lot-body-river';
     return made;
   }
 
