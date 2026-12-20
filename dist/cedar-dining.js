@@ -98,7 +98,8 @@
       c.fillStyle=g;c.fillRect(0,0,w,h);
     },[0,0,0,0]);
     const shade=(x,z,w,d=w,y=.884)=>f(x,y,z,w,d,contact,'top');
-    let lidAge=20;
+    let lidAge=20,slipAge=7,arcadeRead=false,flipTime=Infinity;
+    const ease01=v=>(v=Math.min(1,Math.max(0,v)),v*v*(3-2*v));
     // Upholstered seats have a large rolled sitting edge and a narrow
     // welt on the outside. Reuse the vinyl finish for the cushion field.
     function cushion(x,y,z,w,h,d,back){
@@ -317,14 +318,14 @@
       }
       if(taco) {
         bay(2);
-        clue('order27','Unfold the order slip',-.92,1.31,3.67,.39,'No. 27  /  Keep warm','“Hold for the little boy in the yellow coat.” Inside is a pencil rubbing of a key marked SIDE B.');
+        clue('order27','Unfold the order slip',-.92,1.31,3.67,.39,'No. 27  /  Keep warm','“Hold for the little boy in the yellow coat.” Inside is a pencil rubbing of a key marked SIDE B.',()=>{slipAge=0;});
         bay(0);
         clue('crayon','Check the paper placemat',-2.10,.9,1.39,.41,'The long way home','A child has drawn a route through the trees. A red crayon line stops at the road sign, then goes the long way round.');
       } else {
         const line='KIT and DAD keep trading first place. The newest score reads YOU. Two quarters sit on a folded ticket.';
         bay(1);
         clue('arcade','Check the high scores',2.37,1.49,3.17,.5,'One more game',line,sound=>{
-          sound?.street?.('tune');return line;
+          arcadeRead=true;sound?.street?.('tune');return line;
         });
         bay(2);
         clue('piebox','Lift the top box',.66,1.33,3.87,.45,'A delivery upstairs','A note has left an imprint on the lid. “Upstairs at the theater. Knock twice after the picture starts.”',()=>{
@@ -335,7 +336,7 @@
       restaurant();
     } else {
       bay(1);
-      clue('acetate','Read the test pressing',.683,1.37,1.64,.42,'One copy  /  Do not sell','The needle keeps falling into the same groove. Side B has a fingerprint in the soft black lacquer. It fits your thumb.');
+      clue('acetate','Read the test pressing',.683,1.37,1.64,.42,'One copy  /  Do not sell','The needle keeps falling into the same groove. Side B has a fingerprint in the soft black lacquer. It fits your thumb.',()=>{flipTime=0;});
       bay(0);
       clue('wallshow','Read the show bill',2.91,2.18,4.26,.52,'All ages  /  October 31','Under the band names someone has written “Dad, you can bring your work. There’s a projector here.”');
       records();
@@ -733,8 +734,20 @@
           b(-1.473,1.658,5.183,1.913,.036,.032,chromed);
           for(let j=0;j<7;j++){
             const x=-2.274+j*.18+(j>3?.136:0),y=1.579+rand()*.033;
-            b(x,y,5.166,.124,.154,.006,j%2?cloth:'#ffe3a6');
-            ticket(x,y,5.162,.122,.152,'front',j);
+            // Pin the top margin under the stainless spring. A vertical
+            // crease curls the right corner out of contact with the glass.
+            const strips=[0,.13,.45,.72,.91,.973,1],width=.122,height=1.667-y+.073;
+            const p=(u,v)=>{
+              const fold=j===2&&v>.91?Math.sin((v-.91)/.09*Math.PI/2)*.042:0;
+              const curl=((1-v)**3)*(u**2)*(.009+.024*((j+2)%4)/3);
+              return [x+(u-.5)*width+(1-v)*.008*Math.sin(j*4),
+                1.667+height*(v-1)-.008*fold/.042+.13*curl,
+                5.161+fold-curl-.008*(1-v)**2];
+            };
+            for(let a=1;a<strips.length;a++)for(let b=1;b<strips.length;b++){
+              const st=uv.map(([u,v])=>[strips[a-1+u],strips[b-1+v]]);
+              quad(st.map(q=>p(...q)),st.map(([u,v])=>[(j%4+.009+.982*u)/4,1-(Math.floor(j/4)+.993-.986*v)/2]),chits,.88+.12*strips[b]);
+            }
             b(x,1.655,5.159,.033,.033,.015,metal);
           }
         }
@@ -839,14 +852,33 @@
           dot(240,239,102,'#fe864a');
           for(let j=0;j<9;j++)rect(134,168+j*17,224,j+1,black);
           poly('#372043',0,201,54,138,175,209,222,199,310,143,412,189,480,133,480,323,0,323);
-          rect(0,224,480,101,'#212032');
+          rect(0,224,480,134,'#212032');
           type('D E T O U R',241,72,72,409,'#ff336f','italic 900');
           type('D E T O U R',236,66,72,409,'#ffe46f','italic 900');
-          ['01   YOU    262700','02   KIT    261000','03   DAD    250400'].forEach((row,k)=>type(row,240,371+46*k,36,403,k===0?yellow:'#67edf0','bold','Courier New'));
           for(let k=0;k<512;k+=4)rect(0,k,480,1,'#09092264');
           rect(0,515,480,125,'#100f28');
           type('D E T O U R',244,584,84,431,'#c8326b','italic 900');
           type('D E T O U R',238,576,84,431,yellow,'italic 900');
+        });
+        const scores=print(480,160*4,c=>{
+          for(let state=0;state<4;state++) {
+            c.save();c.translate(0,state*160);c.fillStyle=black;c.fillRect(0,0,480,160);
+            c.textAlign='center';c.font='bold 36px Courier New';
+            const initials=state%2?['DAD','KIT']:['KIT','DAD'];
+            const players=state<2?[...initials,'JOE']:['YOU',...initials];
+            players.forEach((name,k)=>{
+              c.fillStyle=k===0?yellow:'#67edf0';
+              c.fillText('0'+(k+1)+'   '+name+'    '+[262700,261000,250400][k],240,43+46*k,412);
+            });
+            c.fillStyle='#09092264';for(let y=0;y<160;y+=4)c.fillRect(0,y,480,1);c.restore();
+          }
+        },[0,0,143,191]);
+        scores.map.repeat.y=.25;
+        let visits=0,present=false;
+        animate((ms,dt,still,lit,customers,inside)=>{
+          if(inside&&!present)visits++;
+          present=inside;
+          scores.map.offset.y=(3-((Math.max(1,visits)-1)%2+(arcadeRead?2:0)))/4;
         });
         const road=loop(256,56,16,77,(c,t)=>{
           const base=(x,y,w,h,s)=>{c.fillStyle=s;c.fillRect(x,y,w,h)};
@@ -878,6 +910,7 @@
         }
         b(2.68,1.512,z,.442,.692,.741,dark);
         f(2.453,1.523,z,.564,.542,game,'left',uv.map(([u,v])=>[u,.2+.8*v]));
+        f(2.45,1.339,z,.562,.166,scores,'left',uv.map(([u,v])=>[u,.009+.982*v]));
         f(2.451,1.503,z,.563,.108,road,'left',uv.map(([u,v])=>[u,.027+.946*v]));
         b(2.539,1.995,z,.746,.225,.805,ink);
         f(2.162,1.995,z,.704,.175,game,'left',uv.map(([u,v])=>[u,.192*v]));
@@ -888,23 +921,37 @@
           b(2.19,.84,z+.054*s,.009,.042,.009,ink);
           r(2.14,1.188,z+s*.022,.015,.015,.004,chromed);
         }
-        r(2.244,1.182,z+.203,.022,.015,.086,metal);r(2.244,1.265,z+.203,.037,.037,.052,red);
-        for(let j=0;j<3;j++)r(2.221,1.182,z-.213+j*.071,.024,.024,.022,j?gold:cloth);
+        r(2.244,1.182,z+.203,.047,.034,.009,ink);
+        r(2.244,1.191,z+.203,.018,.014,.081,metal);
+        for(let h=0;h<8;h++){
+          const radius=k=>.036*Math.sin(k*Math.PI/8);
+          r(2.244,1.254+h*.009,z+.203,radius(h),radius(h+1),.009,red,14);
+        }
+        for(let j=0;j<3;j++){
+          const q=z-.213+j*.071;
+          r(2.221,1.182,q,.029,.029,.007,ink,16);
+          r(2.221,1.189,q,.024,.023,.012,j?gold:cloth,16);
+          r(2.221,1.201,q,.023,.019,.003,j?gold:cloth,16);
+        }
       }
       function cups() {
         // Thread between two waxed paper cups, ketchup bridge, matching number.
         for(const x of [.974,1.501]){
           shade(x,1.14,.207);
           const p=(j,y,w)=>[x+w*Math.cos(j*tau/16),y,1.14+w*Math.sin(j*tau/16)];
-          r(x,.884,1.14,.042,.042,.003,'#997353',16);
+          r(x,.889,1.14,.043,.043,.003,'#997353',16);
+          r(x,.892,1.14,.005,.005,.001,ink,8);
+          r(x,.893,1.14,.002,.002,.009,red,8);
+          for(const a of [-1,1])b(x+.004*a,.901,1.14,.008,.005,.006,red);
           for(let k=0;k<16;k++){
             const panel=(y,h,a,d,m)=>quad([p(k,y,a),p(k+1,y,a),p(k+1,h,d),p(k,h,d)],uv,m,.82+.17*Math.sin((k+.5)*tau/16));
-            panel(.884,.944,.042,.05,cloth);panel(.944,.99,.05,.056,teal);
+            if(k!==(x<1?0:8))panel(.884,.889,.042,.043,'#b4936b');
+            panel(.889,.944,.043,.05,cloth);panel(.944,.99,.05,.056,teal);
             panel(.99,1.049,.056,.064,cloth);panel(1.049,1.056,.064,.067,plaster);
             panel(1.056,1.059,.067,.062,cloth);panel(1.059,.887,.062,.04,'#ba9676');
           }
         }
-        const thread=(k,h)=>[.974+.527*k/24,.899+h-.012*Math.sin(k*Math.PI/24),1.14+.01*Math.sin(k*tau/24)];
+        const thread=(k,h)=>[.974+.527*k/24,.884+h+(k===0||k===24?.007:0),1.14+.022*Math.sin(k*tau/24)];
         for(let k=0;k<24;k++) {
           const a=thread(k,0),d=thread(k+1,0);
           quad([a,d,thread(k+1,.005),thread(k,.005)],uv,red);
@@ -922,6 +969,34 @@
         bay(2);
         b(-.92,1.269,3.682,.199,.266,.015,plaster);f(-.92,1.27,3.671,.199,.263,order);
         b(-.92,1.146,3.676,.225,.029,.059,ink);
+        const copy=texture(448,320,c=>{
+          c.fillStyle='#f7e3b9';c.fillRect(0,0,448,320);
+          c.fillStyle='#473b32';c.textAlign='center';c.font='bold 32px Courier New';
+          c.fillText('27     •    KITCHEN',224,48);
+          c.font='bold 28px Segoe Print, cursive';c.fillText('For the little boy',224,96);c.fillText('in the yellow coat',224,133);
+          const pencil=(x,y,w,h)=>{c.fillStyle='#3f4248a1';c.fillRect(x,y,w,h)};
+          c.save();c.translate(69,201);c.rotate(-.049);
+          for(let k=0;k<7800;k++){
+            const x=rand()*307,y=rand()*91-45;
+            const bowl=Math.hypot(x-46,y);
+            if(bowl<44&&bowl>16||x>84&&x<277&&Math.abs(y)<11||x>205&&x<276&&x%29>6&&y>0&&y<23)pencil(x,y,1+rand()*5,.8);
+          }
+          c.restore();c.fillStyle='#5a5145';c.fillText('SIDE B',220,290);
+        });
+        const flap=new T.Mesh(own(new T.PlaneGeometry(.188,.134).translate(0,.067,0)),
+          own(new T.MeshBasicMaterial({map:copy,side:T.DoubleSide,color:'#e3d9c4'})));
+        flap.name='Order 27 carbon';flap.position.set(mid+.92,1.147,worldZ(3.644));
+        flap.rotation.order='YXZ';flap.rotation.y=Math.PI;
+        scene.add(flap);
+        animate((ms,dt,still,lit)=>{
+          slipAge=Math.min(7,slipAge+dt);
+          const open=still?Number(slipAge<6):ease01(slipAge/.56)*(1-ease01((slipAge-5.77)/.78));
+          flap.rotation.x=Math.PI*(.49-.4*open);
+          flap.material.color.setRGB(.86,.8,.69).multiplyScalar(.38+.62*lit);
+        });
+        // The duplicate stays folded face-down until its free edge is lifted.
+        const back=new T.Mesh(flap.geometry,own(new T.MeshBasicMaterial({color:'#cdb78d',side:T.BackSide})));
+        back.position.z=-.0007;flap.material.side=T.FrontSide;flap.add(back);
         const map=art(512,300,'#fff4d8',({type,dot,poly,rect})=>{
           type('Help Paco find the trail!',244,31,30,425,pine,'italic bold','Georgia');
           for(let j=0;j<70;j++){
@@ -929,7 +1004,15 @@
             if(y<83)continue;
             rect(x,y+6,4,17,'#61402d');poly(pine,x-13,y+11,x,y-15,x+13,y+11);
           }
-          for(let j=0;j<461;j++)dot(21+j,166+62*Math.sin(j/62)+rand()*3,3,wine);
+          const trail=[[22,214],[63,211],[124,154],[148,165],[202,146],[213,143],[179,157],[186,211],
+            [239,257],[332,232],[354,188],[421,149],[478,156]];
+          for(let k=1;k<trail.length;k++) {
+            const [x,y]=trail[k-1],[u,v]=trail[k];
+            for(let j=0;j<65;j++)dot(x+(u-x)*j/65+rand()*3,y+(v-y)*j/65+rand()*4,1+rand()*2.1,'#a51c14c9');
+          }
+          for(let j=0;j<90;j++)dot(211-rand()*20,141+rand()*14,.5+rand()*2,'#a51c1433');
+          rect(243,108,6,56,black);rect(201,80,91,44,black);rect(204,83,85,38,yellow);
+          type('DETOUR',246,94,16,76,black);poly(black,217,106,252,106,252,102,266,109,252,116,252,112,217,112);
         });
         bay(0);
         f(-2.1,.89,1.394,.54,.329,map,'top');
@@ -1080,7 +1163,33 @@
             b(a,y,d+.093,.302,.281,.141,'#37312d');
             const rise=test?.127:rand()*.048;
             b(a,y+rise,d+.012,.302,.302,.012,cloth);
-            sleeve(a,y+rise,d-.014,.304,test?17:k,0,.084,test);
+            if(tagIndex===2&&j===0&&row===0){
+              // The first jacket hinges on its bottom hem. Follow the DJ's
+              // actual reach instead of firing an independent timer.
+              const g=own(new T.PlaneGeometry(.304,.304).translate(0,.152,0));
+              const st=g.attributes.uv;
+              for(let m=0;m<st.count;m++)st.setXY(m,(k%6+.006+.988*st.getX(m))/6,1-(Math.floor(k/6)+.994-.988*st.getY(m))/4);
+              const cover=new T.Mesh(g,own(new T.MeshBasicMaterial({map:records.map,side:T.DoubleSide})));
+              cover.name='First record sleeve';
+              cover.position.set(mid-a,1.006,worldZ(d-.027));
+              cover.rotation.order='YXZ';cover.rotation.y=Math.PI;cover.rotation.x=-.084;
+              scene.add(cover);
+              let tilt=0,velocity=0;
+              animate((ms,dt,still,lit,customers)=>{
+                const reach=customers.find(v=>v.id===2&&v.next<0)?.inspectReach||0;
+                const target=still?0:ease01((reach-.88)/.12);
+                // Fingertips drive the outward stroke. Card stock has a
+                // short, compliant return once those fingers let go.
+                if(target>=tilt||still){tilt=target;velocity=0;}
+                else for(let left=dt;left>0;left-=.012){
+                  const h=Math.min(left,.012);
+                  velocity+=h*((target-tilt)*780-velocity*43);
+                  tilt=Math.max(0,tilt+velocity*h);
+                }
+                cover.rotation.x=-.084+.219*tilt;
+                cover.material.color.setScalar(.22+.63*lit);
+              });
+            }else sleeve(a,y+rise,d-.014,.304,test?17:k,0,.084,test);
             for(let q=0;q<7;q++)
               b(a,y+.13+rand()*.026,d+.04+q*.019,.301,.035,.016,[plaster,'#62494b',metal,'#c9c8bf',ink][(q+j+row)%5]);
             if(row===2){
@@ -1134,27 +1243,79 @@
       f(-1.02,.674,3.845,3.264,.452,returns);
       b(.264,1.18,4.163,.549,.097,.394,metal);
       r(.205,1.226,4.160,.183,.183,.024,ink,32);
-      const platter=art(256,256,'#16171c',({c,dot,rect,type})=>{
-        for(let k=40;k<128;k+=2){
-          c.beginPath();c.strokeStyle='#36343e';c.arc(128,128,k,0,tau);c.stroke();
-        }
-        dot(128,128,39,wine);dot(128,128,29,'#e75530');dot(128,128,3,black);
-        type('TEST • A',128,112,11,47,paper);rect(114,139,28,2,paper);
-      });
-      if(platter?.map) {
-        platter.map.center.set(.5,.5);
-        animate?.((ms,dt,still,lit)=>{
-          if(!still&&lit>.1)platter.map.rotation=(platter.map.rotation+dt*tau/1.8)%tau;
-        });
+      // Keep the label and lacquer on one moving disc. Handling the test
+      // pressing stops the motor, parks the arm and exposes the B side.
+      clue('acetate','Read the test pressing',.205,1.253,4.16,.255);
+      const arm=new T.Group();
+      arm.name='Tower tonearm';arm.position.set(mid-.448,1.276,worldZ(4.263));scene.add(arm);
+      function piece(w,h,d,y,z,color){
+        const mesh=new T.Mesh(own(new T.BoxGeometry(w,h,d)),own(new T.MeshBasicMaterial({color})));
+        mesh.position.set(0,y,z);arm.add(mesh);
       }
-      disc(.205,1.252,4.160,.171,platter,32);
-      r(.205,1.25,4.160,.004,.004,.016,chromed,6);
+      const rail=new T.Mesh(own(new T.CylinderGeometry(.005,.005,.271,16)),own(new T.MeshStandardMaterial({color:'#d3d2cb',metalness:.6,roughness:.32,emissive:'#483e34'})));
+      rail.position.z=-.085;rail.rotation.x=Math.PI/2;arm.add(rail);
+      piece(.032,.031,.035,0,.044,'#454243');
+      piece(.023,.016,.031,-.011,-.212,'#251f29');
+      piece(.004,.006,.004,-.021,-.22,'#efe1bd');
       r(.448,1.222,4.263,.035,.034,.057,ink);
-      const arm=(s,h,end)=>end?[.318+s*.007,1.279+h,4.086-s*.005]:[.473+s*.007,1.279+h,4.297-s*.005];
-      quad([arm(-1,0,0),arm(1,0,0),arm(1,0,1),arm(-1,0,1)],uv,chromed);
-      for(const s of both)quad([arm(s,0,0),arm(s,0,1),arm(s,-.012,1),arm(s,-.012,0)],uv,metal);
-      b(.318,1.267,4.086,.036,.023,.033,ink);
-      b(.315,1.255,4.086,.007,.005,.005,plaster);
+      r(.448,1.231,4.053,.011,.011,.033,metal);
+      r(.205,1.25,4.160,.004,.004,.016,chromed,6);
+      const pressing=new T.Group();scene.add(pressing);
+      pressing.name='Tower test pressing';pressing.position.set(mid-.205,1.252,worldZ(4.16));
+      const rim=own(new T.CircleGeometry(.171,48));
+      for(const side of [0,1]){
+        const surface=art(512,512,'#15171a',({c,dot,rect,type})=>{
+          for(let k=78;k<256;k+=2){
+            c.beginPath();c.strokeStyle=k%5===0?'#434049':'#262933';c.arc(256,256,k,0,tau);c.stroke();
+          }
+          const cone=c.createConicGradient(.2,256,256);
+          for(const t of [0,.5]){
+            cone.addColorStop(t,'#ffffff00');cone.addColorStop(t+.1,'#888fb648');cone.addColorStop(t+.18,'#ffffff00');
+          }
+          rect(0,0,512,512,cone);
+          dot(256,256,78,side?pine:wine);dot(256,256,58,side?'#287e63':'#db522f');dot(256,256,5,black);
+          type(side?'TEST • B':'TEST • A',256,225,21,104,paper);rect(228,278,56,4,paper);
+          if(side){
+            c.save();c.translate(166,423);c.rotate(.38);c.lineWidth=1.3;
+            for(let j=1;j<12;j++){
+              c.beginPath();c.ellipse(0,j*.35,j*2,j*2.46,-.3,.3,6.02-j*.053);c.strokeStyle='#cec5a795';c.stroke();
+            }
+            c.restore();
+          }
+        });
+        const face=new T.Mesh(rim,own(new T.MeshBasicMaterial({map:surface.map})));
+        face.rotation.x=side?Math.PI/2:-Math.PI/2;
+        pressing.add(face);
+      }
+      let travel=2.8,sideB=false;
+      const clamp=t=>Math.max(0,Math.min(1,t));
+      function setArm(turn,lift){
+        arm.rotation.order='YXZ';
+        arm.rotation.y=-turn;arm.rotation.x=lift;
+      }
+      setArm(.55,0);
+      animate((ms,dt,still,lit)=>{
+        const changed=flipTime<1.96;
+        if(changed){
+          flipTime=still?1.96:Math.min(1.96,flipTime+dt);
+          const raised=ease01((flipTime-.66)/.33)*(1-ease01((flipTime-1.56)/.4));
+          pressing.position.y=1.252+.219*raised;
+          pressing.position.z=27.4+12+4.16-.151*raised;
+          if(!sideB)pressing.rotation.x=Math.PI*ease01((flipTime-.96)/.62);
+          if(flipTime===1.96){sideB=true;travel=0;}
+        }
+        if(!still&&lit>.1&&!changed)travel=Math.min(43,travel+dt);
+        const playing=travel<43&&!changed;
+        const engage=ease01((travel-.42)/.94)*(1-ease01((travel-40.2)/.94));
+        const load=changed?1-ease01((flipTime-.19)/.45):1;
+        const inward=clamp((travel-1.47)/38.12);
+        const lift=changed?ease01(flipTime/.18)*(1-ease01((flipTime-.66)/.26)):
+          ease01(travel/.29)*(1-ease01((travel-1.36)/.28))+ease01((travel-39.84)/.29)*(1-ease01((travel-41.2)/.27));
+        setArm(-.026+(.53+.408*inward)*engage*load,.091*lift);
+        const rate=playing?ease01(travel/.87)*(1-ease01((travel-41.44)/1.49)):0;
+        if(!still&&lit>.1)for(const [j,face] of pressing.children.entries())face.rotation.z=(face.rotation.z+(j?1:-1)*dt*tau/1.8*rate)%tau;
+        for(const face of pressing.children)face.material.color.setScalar(.31+.61*lit);
+      });
       b(.448,1.235,4.018,.093,.018,.038,metal);
       b(.448,1.243,4.018,.051,.006,.008,'#c5321e');
       for(let j=0;j<3;j++)b(.415+j*.031,1.236,4.074,.028,.019,.026,j?ink:alloy0);

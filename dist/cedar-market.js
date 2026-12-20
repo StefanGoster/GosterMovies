@@ -312,12 +312,18 @@
     }),.92,{transparent:true,depthWrite:false,opacity:.81});
     const black=own(new T.MeshBasicMaterial({color:'#11161b'}));
     const types=[[0,0,1,2,3,4],[2,4,5,7,14,6],[10,11,15,10,11,15],[8,9,8,9,8,8],[12,13,7,6,12,13]];
+    function star(c,x,y,size,color){
+      c.save();c.translate(x,y);c.scale(size,size);c.lineJoin='round';c.lineCap='round';c.strokeStyle=color;c.lineWidth=.118;
+      c.beginPath();c.moveTo(-.6,.84);c.lineTo(.12,-1);c.lineTo(.67,.68);c.lineTo(-1,-.33);c.lineTo(1,-.4);c.lineTo(-.76,.95);c.stroke();
+      c.restore();
+    }
     const titles=label(1024,480,(r,t,c)=>{
       ['SOFT DRINKS','TEA  &  SODA','FRESH DAIRY','SPRING WATER','FRUIT JUICE'].forEach((title,j)=>{
         const y=96*j;
         blend(c,0,y,1024,96,['#0b284f','#205e95','#133a5e'],true);
         r(0,y+3,1024,2,'#ccedff55');r(0,y+87,1024,6,'#df3b30');
         t(title,512,y+46,859,60,'#101d3b');t(title,512,y+43,859,60);
+        if(j===0)star(c,923,45,33,'#ffd964');
         for(const x of [14,1010])spot(c,x,y+45,4,'#819dbb');
       });
     });
@@ -606,9 +612,39 @@
             const x=k%4*384,t=Math.floor(k/4)*416;
             if(j%3===1)frontSide(u,y,b+side*.35,.129,.051,rails,crop(12+254*(k%4),139,231,100,1024,512));
             if(rnd()<.083)continue;
-            const h=(i===1?.262:i===2?.219:.186)+.008*(k%4),w=.161;
+            const h=k===9?.115:(i===1?.262:i===2?.219:.186)+.008*(k%4),w=k===9?.099:.161;
             const d=b+side*(.304-rnd()*.042-(rnd()<.12?.096:0)),base=y+.024;
-            top(u,base+.0006,d-side*.054,.225,.152,patch);
+            if(k!==8)top(u,base+.0006,d-side*.054,k===9?.146:.203,.155,patch);
+            if(k===8){
+              // Hook and slotted backing with two push-in 15A blade fuses.
+              const v=base+.165;
+              box(u,v+.077,(d+b)*.5,.006,.006,Math.abs(d-b)+.025,chromed);
+              box(u,v+.082,d+side*.013,.006,.015,.006,chromed);
+              box(u,v,d,.116,.182,.003,cloth);
+              frontSide(u,v,d+side*.002,.116,.182,grocery,crop(x+1,t+2,262,412,1536,1536));
+              box(u,v+.078,d+side*.003,.029,.006,.001,dark);
+              for(const delta of [-.022,.022]){
+                box(u+delta,v-.046,d+side*.007,.028,.023,.009,blue);
+                for(const q of [-1,1])box(u+delta+q*.009,v-.064,d+side*.008,.005,.013,.002,chromed);
+              }
+              box(u,v-.029,d+side*.013,.091,.002,.002,metal);
+              continue;
+            }
+            if(k===10){
+              const z=d-side*.068;
+              const p=(j,r,v)=>at(u-side*r*Math.sin(j*Math.PI/8),base+v,z+side*r*Math.cos(j*Math.PI/8));
+              for(let q=0;q<16;q++){
+                const n=(q+4)%8;
+                quad([p(q,.066,0),p(q+1,.066,0),p(q+1,.066,.056),p(q,.066,.056)],
+                  crop(x+1+32*n,t+29,32,124,1536,1536),grocery,false);
+                quad([p(q,.067,.055),p(q+1,.067,.055),p(q+1,.067,.061),p(q,.067,.061)],uv,chromed,false);
+                const cap=[q,q+1,null,null];
+                quad(cap.map(j=>j===null?at(u,base+.061,z):p(j,.067,.061)),cap.map(j=>[
+                  (x+132+(j===null?0:128*Math.sin(j*Math.PI/8)))/1536,
+                  1-(t+208+(j===null?0:199*Math.cos(j*Math.PI/8)))/1536]),grocery,false);
+              }
+              continue;
+            }
             frontSide(u,base+h*.5,d,w,h,grocery,crop(x+1,t+2,262,412,1536,1536));
             for(const e of [-1,1])endCap(u+e*w/2,base+h*.5,d-side*.054,.108,h,e,crop(x+269,t+1,113,414,1536,1536));
             quad([at(u-w/2,base+h,d),at(u+w/2,base+h,d),at(u+w/2,base+h,d-side*.108),at(u-w/2,base+h,d-side*.108)],
@@ -728,8 +764,8 @@
       back(cx,1.056,.663,.247,.082,promo,crop(22,134,404,285,448,640));
       for(const [j,k] of [3,1,2,0].entries())
         bag(cx+(j%2?1:-1)*.091,1.030,offset+(j<2?.37:.527),.249+.013*(j%3),.153,k,1);
-      const receipt=label(320,416,(r,t)=>{
-        r(0,0,320,416,paper);t('EXTRA MILE',160,47,273,43,navy);
+      const receipt=label(320,416,(r,t,c)=>{
+        r(0,0,320,416,paper);t('EXTRA MILE',139,47,235,41,navy);star(c,286,45,23,'#214486');
         for(const [k,l] of ['911 RIVER RD','10/31/99   11:58 PM','PUMP 03   8.992 GAL','FUEL         $12.40','CARD      .... 0911','CHANGE         0.00','ODOMETER    000027','KEEP THIS RECEIPT'].entries())
           t(l,160,96+k*40,281,25,navy,'Courier New');
       });
@@ -773,10 +809,9 @@
       pin(753,95,224,185,.034,'#eff1d6',()=>{
         t('NIGHT SHIFT',112,47,206,31,navy);t('Help wanted',112,96,197,33,navy,'Georgia');t('11 PM  –  7 AM',112,147,199,22,navy);
       });
-      pin(723,339,266,153,-.115,'#cadfdf',()=>{
-        t('BRIDGE TOLL',133,42,229,30,navy,'Courier New');t('TRE 911      $2.00',133,81,241,26,navy,'Courier New');
-        t('10/31/26    23:58',133,120,236,24,navy,'Courier New');
-      });
+      // Contact darkening under the curled toll slip.
+      c.save();c.translate(723,339);c.rotate(-.115);
+      c.shadowColor='#1a0910de';c.shadowBlur=9;r(6,9,266,153,'#391510c9');c.restore();
       r(0,568,1024,200,navy);r(6,574,1012,188,paper);r(13,581,998,174,navy);
       t('DELIVERIES   /   STAFF ONLY',512,669,929,84);
     });
@@ -786,6 +821,31 @@
     box(4.757,1.65,6.4,.074,1.213,2.159,dark);
     box(4.717,1.65,6.4,.023,1.193,2.14,chromed);
     sidePrint(4.7,1.65,6.4,2.08,1.14,notices,crop(1,1,1022,556,1024,768));
+    const toll=label(532,306,(r,t,c)=>{
+      c.scale(2,2);
+      r(0,0,266,153,'#cadfdf');
+      t('BRIDGE TOLL',133,42,229,30,navy,'Courier New');t('TRE 911      $2.00',133,81,241,26,navy,'Courier New');
+      t('10/31/26    23:58',133,120,236,24,navy,'Courier New');
+      blend(c,0,0,266,153,['#00000008','#00000000','#5637251c','#ffffff34'],true);
+    });
+    toll.side=T.DoubleSide;
+    const leaf=(s,v)=>{
+      const x=s*266,y=(1-v)*153;
+      return [4.696-.039*Math.max(0,s-v-.37)**2/.3969,
+        1.65-(339+y*.9934-x*.11475-279)*1.14/556,6.4-(723+x*.9934+y*.11475-512)*2.08/1022];
+    };
+    for(let j=0;j<6;j++)for(let k=0;k<5;k++){
+      const st=uv.map(([s,t])=>[(j+s)/6,(k+t)/5]);
+      quad(st.map(q=>at(...leaf(...q))),st,toll,false);
+    }
+    const [,py,pd]=leaf(.5,.93);
+    box(4.687,py,pd,.021,.007,.007,chromed);
+    for(let j=0;j<12;j++) {
+      const pin=(a,r,u)=>at(u,py+r*Math.cos(a*Math.PI/6),pd+r*Math.sin(a*Math.PI/6));
+      quad([pin(j,.013,4.683),pin(j+1,.013,4.683),pin(j+1,.011,4.671),pin(j,.011,4.671)],uv,red,false);
+      quad([pin(j,.011,4.671),pin(j+1,.011,4.671),pin(0,0,4.668),pin(0,0,4.668)],uv,red,false);
+    }
+    box(4.667,py+.004,pd+.004,.001,.003,.004,white);
     box(-4.746,1.174,7.7,.107,2.234,1.253,metal);
     box(-4.689,1.152,7.7,.018,2.173,1.141,ink);
     box(-4.673,1.154,7.7,.019,2.133,1.11,cloth);
@@ -851,7 +911,11 @@
           const x=9+g*168;
           rect(x,417,155,80,[navy,'#196851',red][g]);
           type(['Regular','Plus','Supreme'][g],x+78,440,29,143);
-          type(['1.199','1.299','1.379'][g],x+78,478,37,152,'#e1e7db','Courier New');
+          type(['1.199','1.299','1.379'][g],x+78,478,37,152,i===2&&g===2?'#fffaaf':'#e1e7db','Courier New');
+          if(i===2){
+            if(g!==2)rect(x,417,155,80,'#0a162492');
+            else {rect(x,498,155,5,'#ffef77');rect(x+4,414,147,4,'#ffef77');}
+          }
         }
         for(let k=0;k<4200;k++)rect(k*97.082%511,k*67.731%509,1.2,1.6,k%3?'#0d0e0e26':'#ffefcb30');
         c.restore();
@@ -942,8 +1006,11 @@
           panel(x,1.194,s*.3,.561,.663,atlas,s,[[a,v],[a+.5,v],[a+.5,v+.5],[a,v+.5]]);
           box(x,.768,s*.272,.6,.144,.079,dark);
           panel(x,.772,s*.315,.566,.115,ratings,s);
-          box(x-.125*s,.981,s*.316,.18,.018,.043,metal);
-          box(x+.213*s,1.064,s*.313,.022,.121,.046,dark);
+          // The reader occupies the recessed strip on the right of the keypad.
+          box(x+.215*s,1.108,s*.313,.05,.149,.041,dark);
+          box(x+.215*s,1.108,s*.335,.019,.128,.006,metal);
+          box(x+.215*s,1.108,s*.339,.009,.116,.005,dark);
+          box(x+.215*s,1.182,s*.335,.013,.005,.003,i===2?lamp:yellow);
           for(const p of [-1,1])box(x+p*.295,1.178,s*.284,.019,.69,.066,chromed);
         }
         for(const s of [-1,1]){
@@ -957,8 +1024,16 @@
         const cradle=x-e*.393;
         if(i===3)panel(x-.235,.558,.2706,.192,.170,ghost);
         box(cradle,1.021,.032,.104,.415,.259,dark);
-        box(cradle,1.063,.208,.069,.23,.08,metal);
-        box(cradle,.948,.247,.086,.215,.065,i===2?red:dark);
+        // Open throat between the rubber pistol grip and the trigger guard.
+        const jacket=i===2?red:dark;
+        box(cradle,1.099,.204,.055,.158,.062,metal);
+        box(cradle,1.028,.247,.089,.071,.082,jacket);
+        box(cradle,.892,.243,.066,.035,.057,jacket);
+        box(cradle-e*.023,.951,.247,.035,.104,.053,jacket);
+        box(cradle+e*.039,.95,.245,.011,.107,.023,metal);
+        box(cradle+e*.019,.971,.246,.009,.047,.018,chromed);
+        box(cradle+e*.011,.943,.247,.016,.014,.019,metal);
+        for(let j=0;j<6;j++)box(cradle-e*.025,.923+.012*j,.274,.03,.004,.003,dark);
         box(cradle,.872,.205,.084,.054,.126,blue);
         const points=[[cradle,.877,.225],[cradle-e*.036,.564,.26],[cradle-e*.138,.315,.26],
           [cradle-e*.283,.393,.23],[cradle-e*.345,1.058,.135],[cradle-e*.268,1.631,.054],
@@ -969,6 +1044,21 @@
           const v=hose.attributes.position;rubber.push(v.getX(index),v.getY(index),v.getZ(index));
         }
         hose.dispose();
+        for(const end of [0,1]){
+          const dir=end?-1:1;
+          const pivot=path.getPointAt(end);
+          const next=path.getPointAt(end+dir*.06);
+          const normal=next.clone().sub(pivot).normalize();
+          const tangent=new T.Vector3(0,0,1).cross(normal).normalize(),cross=normal.clone().cross(tangent);
+          const profiles=end?[[.018,.024],[.065,.028],[.068,.037],[.082,.037],[.088,.029],[.121,.026],[.124,.021]]:
+            [[.014,.028],[.04,.03],[.047,.039],[.06,.039],[.07,.026],[.102,.028],[.106,.031],[.115,.031],[.12,.026],[.141,.026],[.143,.019]];
+          const pt=(v,j)=>path.getPointAt(end+dir*v[0]/path.getLength())
+            .addScaledVector(tangent,v[1]*Math.cos(j*Math.PI/5)).addScaledVector(cross,v[1]*Math.sin(j*Math.PI/5)).toArray();
+          for(let j=0;j<10;j++)for(let k=1;k<profiles.length;k++){
+            const a=profiles[k-1],b=profiles[k];
+            quad([pt(a,j),pt(a,j+1),pt(b,j+1),pt(b,j)],[[0,0],[1,0],[1,1],[0,1]],k===4?dark:k%2?metal:chromed,false);
+          }
+        }
         for(const side of [-1,1]){
           box(u+1.55*e,.463,.48*side,.114,.637,.114,yellow);
           box(u+1.55*e,.721,.48*side,.117,.052,.117,white);

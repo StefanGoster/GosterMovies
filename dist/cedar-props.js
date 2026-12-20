@@ -287,18 +287,22 @@
     const coil=flush('Cedar River • cable',-3.3,27.4,Math.PI);
     const wire=coil.geometry.attributes.position,rest=wire.array.slice();
     let phoneAt=-100,spreadAt=-100,raised=-1;
-    function lift(k){
-      if(k===raised)return;
+    let previousSwing=0;
+    function lift(k,swing=0){
+      if(k===raised&&swing===previousSwing)return;
+      previousSwing=swing;
       raised=k;
       const dx=-.081*k,dy=.117*k,dz=.288*k;
       receiver.position.set(-3.22-dx,1.343+dy,27.04-dz);
       receiver.rotation.set(-.17*k,Math.PI-.47*k,-.29*k,'YXZ');
+      // The first ring follows the plug, the last stays at the cabinet.
+      const plug=v(0,.007,0).applyQuaternion(receiver.quaternion);
       for(let i=0;i<attr.position.count;i++){
         const t=Math.floor(i/((light?3:5)+1))/steps;
         const weight=1-t,belly=4*weight*t;
-        wire.setXYZ(i+base,rest[3*(i+base)]+dx*weight,
-          rest[3*(i+base)+1]+dy*weight+.047*k*belly,
-          rest[3*(i+base)+2]+dz*weight+.023*k*belly);
+        wire.setXYZ(i+base,rest[3*(i+base)]+(dx-plug.x)*weight+swing*belly,
+          rest[3*(i+base)+1]+(dy+plug.y-.007)*weight+.094*k*belly,
+          rest[3*(i+base)+2]+(dz-plug.z)*weight+(.023*k-.24*swing)*belly);
       }
       wire.needsUpdate=true;
     }
@@ -347,6 +351,8 @@
         quad([[b,.766,.191*s],[b,.766,-.191*s],[b,.859,-.191*s],[b,.859,.191*s]],[i*508,0,500,104],'#b3b2b0');
       }
     }
+    box(-.56,1.085,.224,.345,.023,.009,'#282426');
+    box(-.56,1.104,.231,.363,.012,.026,'#8f8779');
     flush('Cedar River • late editions',-6.14,9.2,0);
 
     const spread=new THREE.Group();scene.add(spread);
@@ -360,8 +366,28 @@
         c.fillRect(30,62,450,4);
         c.font='bold 45px Georgia';c.fillText(half?'A light on Route 9':'The missing mile',28,124,450);
         c.font='italic 23px Georgia';c.fillText(half?'From B6   /   just past the bridge':'Continued on B6',33,167,445);
-        for(let i=0;i<35;i++)for(let k=0;k<2;k++){
-          c.fillStyle='#473f35ba';c.fillRect(32+229*k,197+i*11,190+19*Math.sin(i*3+k),4.7);
+        const copy=half?[
+          'The patrolman saw the red car first. Its lights came up the grade, then stopped at the rail. He was close enough to read the plate.',
+          '“I went to wave him back,” said Deputy Hunt. “That is when I saw the lights on the other bank. Same car. Same plate.”',
+          'The county left the barricade in place. Both calls came in at 11:58.']:
+          ['CEDAR RIVER, Oct. 31 — For the second time in a week the county has sent a survey crew to the old bridge on Route 9.',
+          'Road crews say there are 27 miles from the fuel stop to the bridge. Three drivers made the trip on Saturday. All three came back a mile short.',
+          'A ticket clerk at the ferry kept the first receipt. “He asked for a return. Then he asked if it had to be today.”'];
+        c.font='19px Georgia';c.fillStyle='#332f29';
+        let y=198,col=0;
+        function write(line){
+          if(y>594){col++;y=198;}
+          if(col<2)c.fillText(line,31+col*232,y,215);
+          y+=21;
+        }
+        for(const paragraph of copy){
+          let line='';
+          for(const word of paragraph.split(' ')){
+            if(c.measureText(line+' '+word).width>210&&line){write(line);line='';}
+            line+=(line?' ':'')+word;
+          }
+          write(line);y+=8;
+          if(half&&!col)y=602;
         }
         const grad=c.createLinearGradient(0,0,w,0);
         grad.addColorStop(half?0:1,'#483e2a99');grad.addColorStop(half?.11:.89,'#49371800');c.fillStyle=grad;c.fillRect(0,0,w,h);
@@ -449,10 +475,14 @@
     const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
     changeEnding.tick=(now,still)=>{
       const t=now-phoneAt,u=now-spreadAt;
-      lift(still?0:smooth(t/.39)*(1-smooth((t-4.36)/.57)));
+      const swing=a=>a<0||a>2?0:Math.sin(10.2*a)*Math.exp(-a*2.74);
+      lift(still?0:smooth(t/.39)*(1-smooth((t-4.36)/.57)),still?0:.045*(swing(t-.27)-swing(t-4.69)));
       spread.visible=u>=0&&u<7;
       if(spread.visible){
-        const a=still?1:smooth(u/.5)*(1-smooth((u-6.58)/.42));
+        const feed=still?1:smooth(u/.48)*(1-smooth((u-6.59)/.41));
+        const a=still?1:smooth((u-.39)/.46)*(1-smooth((u-6.13)/.46));
+        spread.position.set(-6.56-.135*a,1.085+.03*feed,9.437+.071*feed);
+        spread.scale.y=.012+.988*feed;
         spread.rotation.x=-.22-(1-a)*1.22;pages[1].rotation.y=-.09-2.82*(1-a);
       }
     };
@@ -707,6 +737,7 @@
     const [keyX,,keyZ]=at(bank,0,.863);
     let selection=0;
     function select(ray) {
+      if(start[2]!==null||can.visible)return;
       selection=0;
       if(ray.direction.z<.001)return;
       const t=(keyZ-ray.origin.z)/ray.direction.z;
@@ -903,8 +934,10 @@
         return ray.distanceSqToPoint(can.position)<.026;
       },
       take(){if(!can.visible||start[2]!==null)return false;can.visible=false;return true;},
+      get busy(){return start[2]!==null||can.visible;},
       get drink(){return drinks[selection][0];},
       use(id,time,still,bay,flavour){
+        if(id==='soda'&&(start[2]!==null||can.visible))return drinks[selection][0];
         start[id==='gum'?bay:2]=time;
         if(id==='gum'){
           release(bay);

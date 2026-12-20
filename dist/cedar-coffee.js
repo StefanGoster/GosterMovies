@@ -23,10 +23,10 @@
       rect(8,8,306,534,'#d8ac64');rect(11,11,300,528,night);
       type('ESPRESSO',161,58,43,274,paper,'Georgia');
       type('TALL   •   12 FL OZ',161,104,17,260,chalk);
-      ['Latte','Mocha','Drip','Chai','Cocoa','Scones'].forEach((name,k)=>{
-        const y=157+k*54;
-        type(name,92,y,28,142,paper,'Georgia');
-        type(['1.95','2.25','.95','2.10','1.25','1.10'][k],241,y,28,95);
+      ['Latte','Mocha','Drip','Double drip','Chai','Cocoa','Scones'].forEach((name,k)=>{
+        const y=149+k*46;
+        type(name,100,y,26,149,paper,'Georgia');
+        type(['1.95','2.25','.95','1.25','2.10','1.25','1.10'][k],241,y,28,95);
         rect(33,y+24,255,1,'#ffffff47');
       });
       type('6 AM   —   7 PM',161,496,22,250,'#f1bf71');
@@ -35,7 +35,7 @@
       rect(370,91,1,423,'#c98367');
       type('DRIVE THRU',493,36,32,280,night);
       type('CEDAR RIVER     31 OCT 99',493,76,16,283,night);
-      ['11:58','TWO DRIPS','TRE 911','ONE BLACK','ONE WITH MILK','Paid in advance'].forEach((line,i)=>{
+      ['11:58    TRE 911','DOUBLE DRIP','1 BLACK  $1.25','1 MILK   $1.25','TOTAL    $2.50','Paid in advance'].forEach((line,i)=>{
         p.save();p.translate(494,133+i*61);p.rotate(-.027-.026*random());
         type(line,0,0,30,259,'#243863','Segoe Print, cursive');p.restore();
       });
@@ -269,16 +269,55 @@
     contact(1.016,.999,-.792,.314,.157);
     contact(.021,1.092,1.193,.155,.133);
     cup(machine-.165,1.45,-.672);cup(machine-.046,1.45,-.67);cup(machine+.118,1.45,-.736);
+    const pours=[],flow=own(new THREE.CylinderGeometry(.0015,.002,1,8));
+    const foam=own(new THREE.MeshStandardMaterial({map:texture(128,128,c=>{
+      c.fillStyle='#91451a';c.fillRect(0,0,128,128);
+      for(let k=0;k<1300;k++){
+        const a=k*2.4,d=Math.sqrt(k/1300)*65;
+        c.fillStyle=d>50?'#e8af6ebd':k%5?'#c4782a96':'#5a291577';
+        c.beginPath();c.arc(64+d*Math.cos(a),64+d*Math.sin(a),k%4*.65+.6,0,6.29);c.fill();
+      }
+    }),roughness:.42,emissive:0x271004}));
     for(const s of [-1,1]) {
       const u=machine+s*.168;
       drum(u,1.097,-.611,.06,.006,cloth);
-      drum(u,1.102,-.611,.035,.054,cream);drum(u,1.156,-.611,.03,.003,coffee);
+      lathe(u,1.102,-.611,[[.022,0],[.031,.013],[.036,.051],[.035,.054],[.032,.054],[.028,.015],[.019,.005],[.0001,.005]],cream);
+      const liquid=new THREE.Mesh(own(new THREE.CylinderGeometry(.032,.026,.002,24)),foam);
+      liquid.name=s<0?'Left crema':'Right crema';
+      liquid.position.set(...at(u,1.108,-.611));liquid.visible=false;
+      const stream=new THREE.Mesh(flow,coffee);stream.name='Extraction';stream.visible=false;
+      stream.position.set(...at(u,1.154,-.611));scene.add(liquid,stream);
+      pours.push({liquid,stream});
     }
     // Dosing grinder, syrup pumps, a radio and engraved brass service bell.
     box(.123,1.01,-.75,.194,.036,.197,ink);
     drum(.123,1.026,-.75,.074,.246,red);
     drum(.123,1.268,-.75,.09,.04,metal);
-    lathe(.123,1.307,-.75,[[.057,0],[.105,.09],[.106,.194]],coffee);
+    const hopper=own(new THREE.MeshStandardMaterial({color:'#e3ebee',transparent:true,opacity:.38,depthWrite:false,roughness:.13}));
+    lathe(.123,1.307,-.75,[[.057,0],[.105,.09],[.106,.194]],hopper);
+    lathe(.123,1.307,-.75,[[.048,0],[.092,.091],[.093,.135],[.001,.138]],coffee);
+    lathe(.123,1.307,-.75,[[.057,0],[.064,.013],[.064,.014]],metal);
+    lathe(.123,1.307,-.75,[[.106,.178],[.108,.19]],metal);
+    for(const k of [-1,1])box(.123+.103*k,1.446,-.75,.005,.104,.007,chromed);
+    const beans=new THREE.InstancedMesh(own(new THREE.SphereGeometry(1,8,6)),solid('#643622',.21,.44),394);
+    beans.name='Roasted beans';beans.frustumCulled=false;scene.add(beans);
+    const bean=new THREE.Object3D();
+    function dose(turn){
+      for(let j=0;j<beans.count;j++){
+        const f=(j*.51131+turn*(.8+.1*(j%4)))%1,a=j*2.41+.18*f;
+        const y=.135*(1-f),r=.054+.045*Math.min(1,y/.09);
+        bean.position.set(...at(.123+r*Math.sin(a),1.314+y,-.75+r*Math.cos(a)));
+        bean.rotation.set(j*11+turn,j,1.2*f+j*.4);
+        bean.scale.set(.0043,.007,.0038);bean.updateMatrix();beans.setMatrixAt(j,bean.matrix);
+      }
+      beans.instanceMatrix.needsUpdate=true;
+    }
+    dose(0);
+    const grounds=new THREE.Mesh(own(new THREE.BoxGeometry(.066,1,.002)),coffee);
+    grounds.position.set(...at(.123,1.185,-.611));grounds.rotation.y=angle;
+    grounds.name='Doser level';grounds.visible=false;scene.add(grounds);
+    box(.123,1.211,-.616,.073,.047,.006,metal);
+    box(.123,1.211,-.612,.068,.042,.002,oak);
     drum(.123,1.498,-.75,.113,.022,dark);
     drum(.123,1.181,-.663,.051,.068,ink);
     for(let i=0;i<3;i++) {
@@ -380,11 +419,17 @@
       mesh.name=inside?'Map to pump 03':'Outer condensation';
       return mesh;
     });
-    let age=30,bellAge=1,last;
+    let age=30,bellAge=1,grindAge=3,last,extracted=false;
     const ramp=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
     function update(now,still){
       const dt=Math.max(0,Math.min(.12,(now-(last??now))/1000));last=now;
       age=Math.min(30,age+dt);bellAge=Math.min(.42,bellAge+dt);
+      if(grindAge<2.5){
+        grindAge=still?2.5:Math.min(2.5,grindAge+dt);
+        const progress=ramp(grindAge/2.5);
+        dose(progress);
+        grounds.visible=progress>0;grounds.scale.y=.04*progress;grounds.position.y=1.191+.02*progress;
+      }
       const opacity=still?.93:Math.min(.96,age*1.7,(22-age)*.25);
       for(const [i,mesh] of mist.entries()){
         mesh.visible=age<22;
@@ -394,12 +439,20 @@
         const t=Math.max(0,age-.1*j);
         const pressure=still?Number(t<3.25):ramp(t/.58)*(1-ramp((t-2.85)/.76))*(1+.024*Math.sin(t*27+4*j));
         needles[j].rotation.z=2.328*(1-pressure*(j?.91:1.02));
+        const {liquid,stream}=pours[j];
+        const level=still?1:ramp((t-.26)/3.25);
+        liquid.visible=extracted&&level>0;
+        liquid.position.y=1.108+level*.04;
+        liquid.scale.x=liquid.scale.z=.72+.28*level;
+        stream.visible=extracted&&!still&&pressure>.27;
+        stream.position.y=(liquid.position.y+1.179)*.5;
+        stream.scale.set(Math.sqrt(pressure),1.179-liquid.position.y,Math.sqrt(pressure));
       }
       const strike=still?0:ramp(bellAge/.062)*(1-ramp((bellAge-.062)/.109));
       const ring=bellAge>.171&&!still?Math.sin((bellAge-.171)*51)*Math.exp(-18*(bellAge-.171)):0;
       plunger.position.y=1.216-.019*strike+.002*ring;
     }
-    return {allows,inside,update,steam(){age=0;},ring(){bellAge=0;}};
+    return {allows,inside,update,steam(){age=0;extracted=true;},ring(hour){bellAge=0;if(hour<6||hour>=19)grindAge=0;}};
   }
   window.GosterCoffee={build};
 })();

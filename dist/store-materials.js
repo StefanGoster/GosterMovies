@@ -87,6 +87,7 @@
     if (look.normalScale) made.normalScale.copy(look.normalScale);
     // Preserve cut-outs on the Porsche lettering, crest and badges.
     if (look.transparent && look.map) made.alphaTest = .34;
+    const windowShader=look.name==='window'||look.name==='glass';
     const pane = look.name === 'window';
     const finish = look.name==='paint' || look.name.startsWith('main_frame') ? 1 :
       look.name.startsWith('headlights_texture') ? 2 : look.name==='glass' ? 3 : 0;
@@ -103,10 +104,11 @@
       });
       shader.uniforms.gmTone = { value: new THREE.Vector2(tone, wet ? 1 : 0) };
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vGm, vGmNormal;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvGm = position;\nvGmNormal = objectNormal;');
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGm, vGmNormal;'+(windowShader?'\nattribute float gmPaneU;varying float paneU;':''))
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvGm = position;\nvGmNormal = objectNormal;'+(windowShader?'\npaneU=gmPaneU;':''));
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
+          ${windowShader?'varying float paneU;':''}
           uniform vec4 gmPaint;
           uniform vec4 gmMirrorBox;
           uniform samplerCube gmTown;
@@ -158,7 +160,7 @@
             // Project vertically even on sloped windscreens. Horizontal
             // bodywork still carries the stationary clear-coat beads.
             if((gmPane>.5 || gmFinish==3.) && gmRain>.28 && gmAxis.y<.94){
-              vec2 pane=vec2(gmAxis.x>gmAxis.z?vGm.z:vGm.x,vGm.y);
+              vec2 pane=vec2(${windowShader?'paneU':'vGm.x'},vGm.y);
               float col=floor(pane.x*9.);
               float seed=fract(sin(col*57.213+4.2)*4121.32);
               float t=gmFlow*(.078+seed*.079);
@@ -295,7 +297,7 @@
           }
           #include <opaque_fragment>`);
     };
-    made.customProgramCacheKey = () => 'lot-body-glass';
+    made.customProgramCacheKey = () => windowShader?'lot-pane-rain':'lot-body-glass';
     return made;
   }
 

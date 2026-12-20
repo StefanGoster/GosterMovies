@@ -1115,7 +1115,7 @@
           curbScatter*=1.-.88*smoothstep(.05,.91,beyond);
           float sideRay = dot(path,vec2(-traffic.w,traffic.z));
           vec2 beam = vec2((ahead - 4.2) * .24, (abs(sideRay) - .66) * .88);
-          lamp += vec3(1.,.86,.64) * exp(-dot(beam,beam)) * curbScatter * (1.95 - sun) * smoothstep(1.8,2.6,ahead)*step(.9,dot(traffic.zw,traffic.zw));
+          lamp += vec3(1.,.86,.64) * exp(-dot(beam,beam)) * curbScatter * (1.95 - sun) * smoothstep(1.8,2.6,ahead)*smoothstep(.85,1.,dot(traffic.zw,traffic.zw));
           color+=(color*1.87+.009)*lamp+max(0.,drop)*(.015+lamp*.06);
           float scatter=clamp(.37+.95*pebbles+2.6*(grain.r-.09)+drop*.27,.06,1.);
           color+=highlights*(1.-sun*.95)*scatter*(.17+.83*slick)*(1.-earth);
@@ -3156,7 +3156,7 @@
             container.add(copy);
             if (flip > 0) {
               const info=motors?.fit(copy,name);
-              if(detail && info)cabins.push({...info,x,z,angle,ground:GROUND});
+              if(detail && info)cabins.push({...info,x,z,angle,ground:GROUND,door:window.GosterAxles?.doors?.(THREE,own,copy,info)});
             }
             if (name === 'porsche' && flip > 0) river?.ticket(window.GosterWindshield?.build({ THREE, scene, own, texture, light, car: copy }));
             const front = frontPlate;

@@ -131,11 +131,18 @@
 
     const samples = new Map(), beds = new Map(), weather = ['rain', 'drizzle', 'roof', 'wind'];
     const shoes = ['carpet', 'concrete', 'grass', 'wood'];
-    const clips = [...weather, ...shoes.flatMap(name => [0,1,2].map(i => name+'-'+i))];
+    const clips = ['count',...weather, ...shoes.flatMap(name => [0,1,2].map(i => name+'-'+i))];
     const ear = { x:0, z:0, yaw:0, cabin:false };
     let audio, loading, lastMix = -1, shoe = 'carpet', splash = 0, heel = 1, lastTake = -1;
     let compressorUntil = -1;
     let carX, carZ, cached = null;
+    function roadNoise(){
+      if(audio.rolling)return;
+      const src=context.createBufferSource(),tire=filter(context,'bandpass',1190,.49);
+      src.buffer=hiss;src.loop=true;
+      audio.rolling=context.createGain();audio.rolling.gain.value=0;
+      src.connect(tire);tire.connect(audio.rolling);audio.rolling.connect(audio.car);src.start();
+    }
     function carPosition(x,z){
       carX=x; carZ=z;
       move(audio.car.pan,bearing(x,z),.14);
@@ -444,10 +451,17 @@
         }
       },
       rainfall(x,z,wet) { humidity=wet; ear.x=x;ear.z=z;mix(true); },
+      traffic(x,z,speed){
+        if(!wanted()||context?.state!=='running')return;
+        if(!Number.isFinite(x)){if(audio.rolling)trim(audio.rolling,0,.08);return;}
+        carPosition(x,z);
+        roadNoise();
+        trim(audio.rolling,.024*Math.sqrt(clamp(speed/9))*clamp(1-near(x,z)/16),.052);
+      },
       street(kind,level=1,rate=1,x,z) {
         if (!wanted() || context?.state!=='running') return;
         if (kind==='engine' || kind==='brake') {
-          // A low four-cylinder note and the hiss of the tyres. Crossfade the
+          // Filtered exhaust and the four-cylinder firing note. Crossfade the
           // pitch between throttle samples so distant cars do not pulse.
           const start=context.currentTime, source=context.createBufferSource(), exhaust=filter(context,'lowpass',280,1);
           source.buffer=hiss;
@@ -456,7 +470,7 @@
           gain.gain.linearRampToValueAtTime(.11*level,start+.29);
           gain.gain.setValueAtTime(.11*level,start+.83);
           gain.gain.linearRampToValueAtTime(0,start+1.16);
-          carPosition(x,z);
+          if(Number.isFinite(x))carPosition(x,z);
           source.connect(exhaust);exhaust.connect(gain);gain.connect(audio.car);
           source.start(start);source.stop(start+1.17);
           const osc=context.createOscillator(), motor=context.createGain();
@@ -465,6 +479,18 @@
           osc.frequency.linearRampToValueAtTime((kind==='brake'?57:78)*rate,start+1);
           motor.gain.value=.22;osc.connect(motor);motor.connect(gain);
           osc.start(start);osc.stop(start+1.17);
+        } else if(kind==='downshift'){
+          const start=context.currentTime,osc=context.createOscillator(),amp=context.createGain();
+          osc.type='triangle';osc.frequency.setValueAtTime(68,start);
+          osc.frequency.exponentialRampToValueAtTime(102,start+.24);
+          osc.frequency.exponentialRampToValueAtTime(74,start+.76);
+          amp.gain.setValueAtTime(0,start);amp.gain.linearRampToValueAtTime(.042,start+.19);
+          amp.gain.linearRampToValueAtTime(0,start+.77);
+          osc.connect(amp);amp.connect(audio.car);osc.start();osc.stop(start+.79);
+        } else if(kind==='shutter'||kind==='relay'){
+          const to=panTo(out,bearing(x,z));
+          knock(1820,.033,.098*level,{to,q:.92});knock(411,.044,.136*level,{after:.016,to});
+          if(kind==='shutter'){knock(3530,.084,.126*level,{after:.032,to});knock(708,.06,.084*level,{after:.104,to});}
         } else if (kind==='spin') {
           for(let j=0;j<10;j++) {
             const after=.08+j*.383;
@@ -499,8 +525,14 @@
             compressorUntil=context.currentTime+3;
             mix(true);
           }
-          for (const t of [.18,1.51]) { bell(1318.5,.62,.028,t);bell(1046.5,1,.027,t+.24); }
-          knock(160,3.5,.09,{type:'lowpass',after:1.61});
+          const count=samples.get('count');
+          if(count){
+            const src=context.createBufferSource(),through=filter(context,'lowpass',1310,.83);
+            src.buffer=count;src.connect(through);
+            const gain=context.createGain();gain.gain.value=.53;through.connect(gain);
+            gain.connect(panTo(out,bearing(41.8,3.5)));src.start();
+          }else for(const after of [0,.82,1.63,2.44])knock(163,.19,.07,{after});
+          bell(1318.5,.47,.021,2.98);bell(1046.5,.63,.023,3.15);
         } else if (kind==='receiver') {
           knock(910,.1,.086);bell(425,1.6,.018,.23);bell(350,1.6,.015,.23);
         } else if (kind==='service') {

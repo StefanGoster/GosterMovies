@@ -357,7 +357,7 @@
     almanac.append(element('small','','Cedar River  /  Oct 1999'),timeLabel);
     streetNote.setAttribute('role','status');
     almanac.hidden = streetNote.hidden = true;
-    let noteTimer, outsideDay, syncTime, terminal, returnSlot, refreshDome;
+    let noteTimer, outsideDay, syncTime, terminal, returnSlot, refreshDome, rewindDeck;
     function caption([title,body,receipt],image) {
       streetNote.replaceChildren(element('strong','',title),document.createTextNode(body));
       streetNote.classList.toggle('has-print',Boolean(image));
@@ -1264,7 +1264,17 @@
       refreshDome=now=>{
         if(!walk.on||camera.position.z> -2)return;
         for(const d of domes){
-          if(d.mesh.position.distanceToSquared(camera.position)>24 || now-d.stamp<18000)continue;
+          if(d.mesh.position.distanceToSquared(camera.position)>24){d.lastSeen=null;continue;}
+          // The entrance and counter face both domes. Recapture on a
+          // crossing or gesture change, with a budget for the six faces.
+          const visitors=outside?.river?.customers||[];
+          let visible=hero?.pose||'idle';
+          for(const n of visitors)if(n.next<0&&n.z<27.4&&Math.abs(n.x)<8)
+            visible+='|'+n.id+'-'+Math.round(n.x*.66);
+          const wagon=outside?.river?.state?.car;
+          if(wagon&&Math.abs(wagon.x)<6)visible+='|'+Math.floor(wagon.x*.5);
+          if(now-d.stamp<(d.lastSeen===visible?18000:coarsePointer.matches?1450:730))continue;
+          d.lastSeen=visible;
           if(!d.target){
             d.target=own(new THREE.WebGLCubeRenderTarget(coarsePointer.matches?64:128));
             d.probe=new THREE.CubeCamera(.105,29,d.target);
@@ -1304,14 +1314,46 @@
       box(xw,1.222,zw,.319,.074,.209,black);
       box(xw,1.259,zw-.014,.287,.011,.156,rack);
       box(xw,1.265,zw-.015,.243,.008,.115,navy);
-      const reel=own(new THREE.CylinderGeometry(.037,.037,.007,30));
+      const reel=own(new THREE.CylinderGeometry(.017,.017,.007,30));
+      const ribbon=own(new THREE.CylinderGeometry(1,1,.005,48));
+      const spoke=own(new THREE.BoxGeometry(.004,.002,.008));
+      const spools=[];
       for(const sign of [-1,1]){
         const x=xw+.067*sign;
-        const spool=new THREE.Mesh(reel,cream);spool.position.set(x,1.271,zw-.017);scene.add(spool);
-        for(let i=0;i<6;i++)box(x+.023*Math.cos(i*1.047),1.275,zw-.017+.023*Math.sin(i*1.047),.009,.002,.012,black,-i*1.047);
-        box(x,1.275,zw-.017,.014,.003,.014,rack);
+        const drum=new THREE.Mesh(ribbon,material('#422e24',.38));
+        drum.position.set(x,1.271,zw-.017);scene.add(drum);
+        const spool=new THREE.Mesh(reel,cream);spool.position.copy(drum.position);scene.add(spool);
+        for(let i=0;i<6;i++){
+          const arm=new THREE.Mesh(spoke,black),theta=i*Math.PI/3;
+          arm.position.set(.011*Math.sin(theta),.004, .011*Math.cos(theta));arm.rotation.y=theta;spool.add(arm);
+        }
+        const band=new THREE.Mesh(own(new THREE.BoxGeometry(.003,.005,1)),black);scene.add(band);
+        spools.push({drum,spool,band,sign});
+        box(x,1.275,zw-.017,.009,.003,.009,rack);
         box(xw+.113*sign,1.267,zw-.089,.034,.013,.015,steel);
       }
+      box(xw,1.271,zw-.066,.209,.005,.002,black);
+      box(xw-.023,1.271,zw-.066,.028,.006,.003,red);
+      let roll=-3890,direction=1;
+      rewindDeck=(now,start=false)=>{
+        if(start&&now-roll>3890){
+          roll=now;direction=-direction;
+          if(!reducedMotion.matches)sound?.street?.('spin',.4,1,xw,zw);
+        }
+        if(!start&&now-roll>4500)return;
+        const linear=reducedMotion.matches?1:Math.min(1,(now-roll)/3890);
+        const t=linear*linear*(3-2*linear);
+        for(const {drum,spool,band,sign} of spools){
+          const fraction=direction===sign?t:1-t;
+          const r=Math.sqrt(.022**2+fraction*(.039**2-.022**2));
+          drum.scale.set(r,1,r);
+          spool.rotation.y=sign*(r-.022)*2400;
+          const dx=.0375-r;
+          band.position.set(drum.position.x+sign*(.0375+r)*.5,1.271,zw-.0415);
+          band.rotation.y=-sign*Math.atan2(dx,.049);band.scale.z=Math.hypot(dx,.049);
+        }
+      };
+      rewindDeck(0);
       box(xw,1.28,zw-.015,.255,.007,.122,material('#536373',.19,{transparent:true,opacity:.46,depthWrite:false}));
       box(xw+.053,1.245,zw+.109,.105,.019,.014,pale);
       box(xw-.119,1.244,zw+.106,.012,.007,.006,red);
@@ -1914,7 +1956,7 @@
       }
       if (atlasDirty && atlas) uploadCells(now);
       if (countdown) countdown.offset.x = (Math.floor(now / 1000) % 4) / 4;
-      refreshDome?.(now);returnSlot?.(now);
+      refreshDome?.(now);returnSlot?.(now);rewindDeck?.(now);
       const reflecting = outside?.reflect?.(renderer,camera.position);
       if (finish) finish.render(scene, camera, speech.open ? camera.position.distanceTo(heroSpot.set(HERO.x, 1.5, HERO.z)) : 0);
       else renderer.render(scene, camera);
@@ -1953,78 +1995,121 @@
       return far <= reach && !occluders.some((bounds) => raycaster.ray.intersectBox(bounds, hitPoint) && hitPoint.distanceTo(raycaster.ray.origin) < far - 0.02);
     }
     let noticed = '', cabinView = null;
-    // Let the near jamb cross the eye before handing control to the other
-    // camera. Sampling here keeps the cut under cover even on a slow frame.
-    const jamb=element('div','store-jamb');
-    jamb.style.cssText='position:absolute;inset:-18% -49%;z-index:8;pointer-events:none;background:linear-gradient(90deg,transparent 0%,#191b1fb3 5%,#353837 7%,#161819 9%,#090a0c 23%,#090a0c 77%,#181a1b 91%,#404242 93%,#191b1fb3 95%,transparent 100%)';
-    jamb.hidden=true;shell.append(jamb);
     let transfer=null;
+    const smooth=(a,b,t)=>{
+      const u=THREE.MathUtils.clamp((t-a)/(b-a),0,1);
+      return u*u*(3-2*u);
+    };
+    function seatFor(info){
+      const {x,z,angle,seat,track,belt,top,ground}=info;
+      const c=Math.cos(angle),s=Math.sin(angle);
+      const side=Math.sign((camera.position.x-x)*s+(camera.position.z-z)*c)||-1;
+      const yaw=angle-Math.PI/2;
+      const local=(u,y,w)=>new THREE.Vector3(x+c*u+s*w*side,ground+y,z-s*u+c*w*side);
+      const eye=local(seat+.153,Math.min(top-.115,belt+.18+(info.eyeLift||0)),track);
+      const rotation=new THREE.Quaternion().setFromEuler(new THREE.Euler(-.378,yaw+side*.116,0,'YXZ'));
+      return {info,side,local,eye,yaw,seated:rotation,position:camera.position.clone(),
+        rotation:camera.quaternion.clone(),near:camera.near};
+    }
+    function landing(view){
+      const {position:at,info,side}=view;
+      const {angle,x,z}=info,s=Math.sin(angle),c=Math.cos(angle);
+      const clear=(a,b)=>!outside.river?.blocked(a,b)&&!outside.river?.occupied(a,b)&&free(a,b);
+      if(clear(at.x,at.z))return at;
+      for(let radius=.075;radius<=3.31;radius+=.075){
+        const steps=Math.ceil(radius*55)+8;
+        for(let j=0;j<steps;j++){
+          const a=at.x+radius*Math.cos(j*2*Math.PI/steps),b=at.z+radius*Math.sin(j*2*Math.PI/steps);
+          if(((a-x)*s+(b-z)*c)*side<1.05||!clear(a,b))continue;
+          return new THREE.Vector3(a,at.y,b);
+        }
+      }
+    }
+    function swingSpace(view,door){
+      const {local,info}=view;
+      let safe=0;
+      // Test the whole arc against adjacent cars, foot traffic and the
+      // forecourt. Own parking bounds include an extra shoulder allowance.
+      for(let i=1;i<=14;i++){
+        const arc=i*.085;
+        for(let d=.08;d<=door.nose-door.tail+.14;d+=.12){
+          const q=local(door.nose-d*Math.cos(arc),.8,door.depth+d*Math.sin(arc));
+          if(outside.river?.occupied(q.x,q.z)||outside.river?.blocked(q.x,q.z)||
+            outside.cabins.some(v=>v!==info&&Math.abs((q.x-v.x)*Math.sin(v.angle)+(q.z-v.z)*Math.cos(v.angle))<1.09&&
+              Math.abs((q.x-v.x)*Math.cos(v.angle)-(q.z-v.z)*Math.sin(v.angle))<2.54))return safe;
+          if(door.depth+d*Math.sin(arc)>1.45&&!free(q.x,q.z))return safe;
+        }
+        safe=arc;
+      }
+      return safe;
+    }
     function passDoor(info){
-      if(transfer||!info)return;
-      const leaving=!!cabinView;
-      const act=()=>leaving?stepOut():inspectCabin(info);
-      const {x,z,angle}=info;
+      if(transfer||!walk.on||!info)return;
+      const leaving=!!cabinView,view=cabinView||seatFor(info);
+      const at=leaving?landing(view):view.position;
+      if(!at){caption(['Door blocked','Give them a second to pass.']);return;}
+      const door=info.door?.(view.side),angle=door?swingSpace(view,door):0;
+      if(door&&angle<.51){caption(['Door blocked','Wait for a gap or try the other side.']);return;}
+      stopInput();loosen();zoomTo(1,true);
       sound?.street?.('latch',.83,1,camera.position.x,camera.position.z);
-      if(reducedMotion.matches){act();return;}
-      stopInput();zoomTo(1,true);
-      const side=Math.sign((camera.position.x-x)*Math.sin(angle)+(camera.position.z-z)*Math.cos(angle))||1;
-      transfer={act,start:performance.now(),dir:leaving?1:side};
-      invalidate();
+      if(reducedMotion.matches||!door){if(leaving)stepOut();else inspectCabin(view);return;}
+      const {local,side,eye,yaw}=view;
+      // Step clear of the trailing edge, duck below the rail while outside,
+      // then cross the sill at seat height. Reverse through the same opening.
+      const outsideEye=local(door.tail-.13,1.46,door.depth+Math.min(1.01,.31+angle*.63));
+      const duck=local(info.seat+.09,eye.y-info.ground-.087,door.depth+.133);
+      const path=new THREE.CatmullRomCurve3([at,outsideEye,duck,leaving?camera.position.clone():eye]);
+      const glance=new THREE.Quaternion().setFromEuler(new THREE.Euler(-.49,yaw+side*1.03,-.046*side,'YXZ'));
+      const inside=leaving?camera.quaternion.clone():view.seated;
+      transfer={start:performance.now(),angle,view,leaving,door,path,glance,inside};
+      camera.near=.032;camera.updateProjectionMatrix();notice('');invalidate();
+    }
+    function cancelDoor(){
+      if(!transfer)return;
+      const {door,view,leaving}=transfer;
+      door.set(0);transfer=null;
+      if(!leaving){
+        camera.position.copy(view.position);camera.quaternion.copy(view.rotation);
+        camera.near=view.near;camera.updateProjectionMatrix();readAngles();
+      }
     }
     function moveThroughDoor(now){
       if(!transfer)return false;
-      if(!walk.on||transition||opening?.running){jamb.hidden=true;transfer=null;return false;}
-      let t=Math.max(0,(now-transfer.start)/365);
-      if(transfer.act&&t>=.42){
-        t=.5;transfer.start=now-182.5;
-        const act=transfer.act;transfer.act=null;act();
-      }
-      if(t>=1){
-        jamb.hidden=true;transfer=null;
-        sound?.street?.('door',.43,1,camera.position.x,camera.position.z);
-        return false;
-      }
-      jamb.hidden=false;
-      jamb.style.transform='translateX('+((t-.5)*178*transfer.dir)+'%) skewX(-7deg)';
+      if(!walk.on||transition||opening?.running){cancelDoor();return false;}
+      const {door,start,angle,view,leaving,path,glance,inside}=transfer;
+      const time=Math.max(0,(now-start)/(leaving?1550:1690));
+      const u=leaving?1-time:time;
+      const openness=smooth(.085,.423,u)*(1-smooth(.773,.985,u));
+      door.set(openness*angle);
+      const travel=(smooth(.006,.343,u)+smooth(.28,.593,u)+smooth(.525,.862,u))/3;
+      path.getPoint(travel,camera.position);
+      camera.quaternion.copy(view.rotation).slerp(glance,smooth(.02,.356,u)).slerp(inside,smooth(.417,.87,u));
+      if(time<1)return true;
+      transfer=null;door.set(0);
+      if(leaving)stepOut();else inspectCabin(view);
+      sound?.street?.('door',.43,1,camera.position.x,camera.position.z);
       return true;
     }
-    function inspectCabin(info){
-      if(!walk.on || !info || cabinView)return;
-      stopInput();loosen();zoomTo(1,true);
-      const {x,z,angle,seat,track,belt,top,ground}=info,eye=seat+.153;
-      const yaw=angle-Math.PI/2;
-      cabinView={info,position:camera.position.clone(),rotation:camera.quaternion.clone(),yaw,near:camera.near};
+    function inspectCabin(view){
+      cabinView=view;
+      const {info,side}=view;
+      info.accessory?.(true);
       camera.near=.036;camera.updateProjectionMatrix();
-      camera.position.set(x+Math.cos(angle)*eye-Math.sin(angle)*track,
-        ground+Math.min(top-.115,belt+.18+(info.eyeLift||0)),z-Math.sin(angle)*eye-Math.cos(angle)*track);
-      walk.yaw=yaw;walk.pitch=0;
-      turn(-.116,-.378);
+      camera.position.copy(view.eye);
+      walk.yaw=view.yaw;walk.pitch=0;turn(side*.116,-.378);
       heading.firstElementChild.textContent=info.title;
-      heading.lastElementChild.textContent='Driver’s seat';
+      heading.lastElementChild.textContent=side<0?'Driver’s seat':'Passenger seat';
       notice('step-out');syncAction();invalidate();
     }
     function stepOut(){
       if(!cabinView)return;
       stopInput();zoomTo(1,true);
-
-      const {position:at,info}=cabinView;
-      const {angle,x,z}=info,s=Math.sin(angle),c=Math.cos(angle);
-      const side=(at.x-x)*s+(at.z-z)*c;
-      const clear=(a,b)=>!outside.river?.blocked(a,b)&&!outside.river?.occupied(a,b)&&free(a,b);
-      // A parked view stays put for as long as the player likes. Recheck
-      // moving obstacles and the open driver door at the instant of exit.
-      if(!clear(at.x,at.z)){
-        let safe=false;
-        for(let radius=.075;radius<=3.31&&!safe;radius+=.075){
-          const steps=Math.ceil(radius*55)+8;
-          for(let j=0;j<steps;j++){
-            const a=at.x+radius*Math.cos(j*2*Math.PI/steps),b=at.z+radius*Math.sin(j*2*Math.PI/steps);
-            if(((a-x)*s+(b-z)*c)*Math.sign(side)<1.05||!clear(a,b))continue;
-            at.x=a;at.z=b;safe=true;break;
-          }
-        }
-        if(!safe){caption(['Door blocked','Give them a second to pass.']);return;}
+      const at=landing(cabinView);
+      if(!at){
+        inspectCabin(cabinView);
+        caption(['Door blocked','Give them a second to pass.']);return;
       }
+      cabinView.info.accessory?.(false);
       camera.near=cabinView.near;camera.updateProjectionMatrix();
       camera.position.copy(at);camera.quaternion.copy(cabinView.rotation);
       cabinView=null;walk.place='';walk.near=null;
@@ -2238,6 +2323,7 @@
     const inMarket=(x,z)=>x>31.64 && x<42.48 && z> -1.46 && z<8.47;
     const inWash=(x,z)=>x>10.96&&x<24.24&&z< -15.63&&z> -22.72;
     function thingAt(x, y, reach) {
+      if(transfer)return '';
       if(cabinView)return 'step-out';
       pointer.set(x, y);
       camera.updateMatrixWorld();
@@ -2253,6 +2339,7 @@
       return SETS.some((set) => raycaster.ray.intersectBox(set, heroSpot) && heroSpot.distanceTo(raycaster.ray.origin) < reach) ? 'set' : '';
     }
     function use(thing = noticed) {
+      if(transfer)return;
       if(thing==='step-out')return passDoor(cabinView?.info);
       if(thing?.startsWith('cabin-'))return passDoor(outside.cabins[Number(thing.slice(6))]);
       if (thing === 'hero') startTalk();
@@ -2262,8 +2349,9 @@
         if (thing==='record' && outside.river.recommended && !outside.river.trail.active) {
           pickUp({movie:outside.river.recommended});return;
         }
+        if (thing==='tapes')rewindDeck?.(performance.now(),true);
         if (thing==='slot')returnSlot?.(performance.now(),true);
-        if (thing==='espresso')outside.cafe?.ring?.();
+        if (thing==='espresso')outside.cafe?.ring?.(outside.river.hour);
         if (thing==='steam') outside.cafe?.steam();
         if (thing==='car' && outside.river.read) outside.tenants?.rewind();
         if(thing==='register')terminal?.(performance.now(),thing);
@@ -2305,7 +2393,7 @@
       const far = Math.hypot(camera.position.x - HERO.x, camera.position.z - HERO.z);
       if (speech.open && walk.on && far > 4.9) endTalk();
       const talking = !speech.done;
-      hero.update(now / 1000, dt, { viewer: camera.position, engaged: speech.open, letter: talking ? speech.letter || ' ' : '', still: reducedMotion.matches });
+      hero.update(now / 1000, dt, { viewer: camera.position, engaged: speech.open, text:speech.text, cursor:speech.shown, letter: talking ? speech.letter || ' ' : '', still: reducedMotion.matches });
       if (talking) return true;
       if (reducedMotion.matches || far > 9) return false;
       heroSpot.set(HERO.x, 1.3, HERO.z).project(camera);
@@ -2405,10 +2493,12 @@
     }
 
     function turn(yaw, pitch) {
+      if(transfer)return;
       walk.yaw += yaw;
       walk.pitch = THREE.MathUtils.clamp(walk.pitch + pitch, -1.15, 1.05);
       if(cabinView){
-        walk.yaw=THREE.MathUtils.clamp(walk.yaw,cabinView.yaw-1.87,cabinView.yaw+.94);
+        const limit=cabinView.side<0?1.87:1.12;
+        walk.yaw=THREE.MathUtils.clamp(walk.yaw,cabinView.yaw-limit,cabinView.yaw+2.99-limit);
         walk.pitch=THREE.MathUtils.clamp(walk.pitch,-.94,.21);
       }
       camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
@@ -2498,7 +2588,7 @@
     }
 
     function visitPlaza() {
-      if(transfer){transfer=null;jamb.hidden=true;}
+      cancelDoor();
       if(cabinView)stepOut();
       loosen();
       camera.position.set(4.05, EYE-.108, 16.75);
@@ -2513,7 +2603,7 @@
     }
 
     function visit(number) {
-      if(transfer){transfer=null;jamb.hidden=true;}
+      cancelDoor();
       if(cabinView)stepOut();
       zoomTo(1, true);
       stopInput();
@@ -2582,7 +2672,7 @@
     }
 
     function leaveWalk() {
-      if(transfer){transfer=null;jamb.hidden=true;}
+      cancelDoor();
       if(cabinView)stepOut();
       if (!walk.on) return;
       opening?.stop();
@@ -2622,7 +2712,7 @@
         : x > 2 ? ['CHECKOUT', 'Be kind. Rewind.'] : x < -2.6 ? ['BARGAINS', 'Ex-rental, 3 for $10'] : ['THE FRONT', 'Inside GOSTBUSTERS.'];
 
     function step(now) {
-      if (!walk.on || transition || transfer?.act) { walk.last = now; return false; }
+      if (!walk.on || transition || transfer) { walk.last = now; return false; }
       const dt = Math.min(0.05, Math.max(0, (now - (walk.last || now)) / 1000));
       walk.last = now;
       const held = (...names) => names.some((name) => keys.has(name));
@@ -2984,7 +3074,7 @@
     }
 
     function move(direction) {
-      if(transfer){transfer=null;jamb.hidden=true;}
+      cancelDoor();
       if(cabinView)stepOut();
       if (destroyed || !contextAvailable) return;
       let next = typeof direction === 'number' ? direction : direction === 'overview' ? 0 :

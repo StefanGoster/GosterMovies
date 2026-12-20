@@ -424,7 +424,7 @@
         const brightness=energized.has(i)?1:Math.max(open,(approach||inside===i)?.7:0);
         room.lit.value=still||!dt?brightness:room.lit.value+(brightness-room.lit.value)*(1-Math.exp(-dt*7));
       }
-      for(const {fn,room} of activities)if(Math.abs(p.x-centre(room.i))<11&&p.z>15)fn(now,dt,still,room.lit.value);
+      for(const {fn,room} of activities)if(Math.abs(p.x-centre(room.i))<11&&p.z>15)fn(now,dt,still,room.lit.value,customers,inside===room.i,sound);
     }
     function allows(x,z){
       if(z<FRONT-.302)return true;

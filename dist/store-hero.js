@@ -425,7 +425,32 @@
     const eye = new THREE.Vector3();
     const set = (name, value) => { for (const mesh of faces) { const i = mesh.morphTargetDictionary[name]; if (i !== undefined) mesh.morphTargetInfluences[i] = value; } };
 
-    function update(time, dt, { viewer, engaged, letter = '', still = false }) {
+    // Build an emphasis track once per line. Anchor a gesture at the vowel
+    // of the last content word before a pause, or a longer stressed word.
+    let line='', accents=[];
+    function stress(text,cursor) {
+      if(line!==text) {
+        accents=[];line=text;
+        for(const m of text.matchAll(/[\p{L}\p{N}’']+/gu)){
+          const word=m[0], last=/^\s*[,.:?!…—]/.test(text.slice(m.index+word.length));
+          const strong=last||word.length>=6||(/^\p{Lu}{2,}$/u.test(word));
+          if(!strong)continue;
+          const peak=m.index+Math.max(1,word.search(/[aeiouy]/i));
+          const accent={peak,value:last?1:.68};
+          if(accents.length&&peak-accents.at(-1).peak<11){
+            if(last)accents[accents.length-1]=accent;
+          }else accents.push(accent);
+        }
+      }
+      for(const {peak,value} of accents){
+        const d=cursor-peak;
+        if(d < -4)break;
+        if(d < 7)return value*smooth((d+4)/4)*(1-smooth(d/7));
+      }
+      return 0;
+    }
+
+    function update(time, dt, { viewer, engaged, letter = '', still = false, text='',cursor=0 }) {
       const k = (speed) => 1 - Math.exp(-dt * speed);
       if (pose !== 'rest' && time > poseEnds && !letter) pose = 'rest';
       const dx = viewer.x - home.x, dz = viewer.z - home.z, far = Math.hypot(dx, dz);
@@ -481,7 +506,7 @@
         const goal = want[name], from = POSES[action][name] || neutral[name];
         goal[0] = from[0]; goal[1] = from[1]; goal[2] = from[2];
       }
-      const beat = !still && /[\p{L}\p{N}]/u.test(letter) ? Math.sin(age * 5.1) * 0.5 + Math.sin(age * 3.3 + 1) * 0.5 : 0;
+      const beat = !still && letter ? stress(text,cursor) : 0;
       want.spine[2] += sway * 0.012; want.spine2[0] = breath * 0.006; want.spine3[0] = breath * 0.008; want.chest[2] -= sway * 0.014; want.chest[0] -= breath * 0.008;
       want.spine[2] += shift * .072;
       want.spine2[1] += twist * .24;
@@ -548,7 +573,8 @@
       mood.knit += (knit - mood.knit) * k(still ? 60 : knit > mood.knit ? 13 : 9);
       set('brows', mood.brows); set('knit', mood.knit);
       // The eyes arrive before the head does.
-      eyes.gaze.value[0] = Math.max(-0.8, Math.min(0.8, (aimX - lookX) * 1.2 + glance * 0.5));
+      eyes.gaze.value[0] = Math.max(-0.8, Math.min(0.8, (aimX - lookX) * 1.2 + glance * 0.5
+        + (interested ? wrap(facing - turned - twist - aimX * .87) : 0)));
       eyes.gaze.value[1] = Math.max(-0.7, Math.min(0.5, (lookY - aimY) * 1.2 - lookY * 0.25));
       lively = interested ? 1 : 0.5;
     }

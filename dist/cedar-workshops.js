@@ -287,6 +287,12 @@
         c.restore();
       });
       sock.name='03 red sock';
+      // The impossible second image lives on the empty neighbour's glass.
+      const reflection=new T.Mesh(sock.geometry,own(sock.material.clone()));
+      reflection.name='Reflected sock';reflection.position.copy(sock.position);reflection.position.x+=.844;
+      reflection.position.z-=.063;reflection.rotation.y=Math.PI;reflection.scale.x=-1;
+      reflection.material.depthWrite=false;reflection.material.opacity=.34;
+      reflection.material.alphaTest=.025;reflection.renderOrder=3;scene.add(reflection);
       // The overhead tubes and beads stay fixed to the window while the
       // contents rotate behind them.
       const sheen=own(new T.MeshBasicMaterial({map:texture(256,256,c=>{
@@ -348,11 +354,11 @@
       animate((now,dt,still)=>{
         if(spin<=0)return;
         spin=still?0:Math.max(0,spin-dt);
-        tumble(1-spin/3.95);
+        tumble(1-spin/3.95);reflection.rotation.z=-sock.rotation.z;
       });
       clue('cycle','Run the spin cycle',0,1.368,4.96,.217,'Machine 03  /  75¢','',(sound,still)=>{
         if(!spin||still){
-          spin=still?0:3.95;tumble(still?1:0);sound?.street?.('spin');
+          spin=still?0:3.95;tumble(still?1:0);reflection.rotation.z=-sock.rotation.z;sound?.street?.('spin');
         }
         return 'Three turns. A child’s sock catches on the glass. The number sewn into its cuff is the same one scratched on the phone.';
       });
@@ -399,6 +405,16 @@
         b(-2.167,1.27,z+.032,.075,.027,.087,metal);
         b(-2.146,1.289,z+.032,.071,.013,.045,chromed);
         b(-2.106,1.276,z+.032,.017,.045,.083,dark);
+        if(z===3.97){
+          const key=new T.Mesh(own(new T.BoxGeometry(.0115,.026,.053)),own(new T.MeshBasicMaterial({color:'#a03925'})));
+          key.name='Third dryer start';key.position.set(mid+2.09175,1.276,worldZ(z+.032));scene.add(key);
+          animate((ms,dt,still,lit,customers)=>{
+            const reach=customers.find(n=>n.id===1&&n.next<0)?.inspectReach||0;
+            const down=still?0:smooth((reach-.93)/.07);
+            key.position.x=mid+2.09175+.004*down;
+            key.material.color.setRGB(.39+.32*down,.054+.081*down,.021).multiplyScalar(.32+.68*lit);
+          });
+        }else b(-2.092,1.276,z+.032,.0115,.026,.053,red);
         b(-2.147,.76,z-.34,.06,.161,.053,metal);
         for(const dy of [-.096,.096])b(-2.122,.76+dy,z+.336,.089,.036,.04,ink);
         b(-2.079,.76,z+.336,.032,.222,.042,metal);
@@ -475,7 +491,37 @@
         }
       }
       f(.677,1.019,2.68,.472,.34,notice('FOUND','ASK AT THE COUNTER','ONE PAIR   /   NO MATCH',navy),'top');
-      clue('fold','Unfold the note',.673,1.024,2.68,.31,'Pockets  /  Please empty','Two halves of a movie ticket turn up in the same wash. Each half has a different year.');
+      const scraps=[];
+      for(const side of [-1,1]){
+        const ticket=poster(288,224,(r,t)=>{
+          r(0,0,288,224,side<0?'#dd9967':'#f4d599');r(9,11,270,7,slate);r(9,205,270,7,slate);
+          t('CEDAR RIVER',144,41,25,247,slate);
+          t(side<0?'OCT 31 1999':'OCT 31 2026',144,100,42,252,navy,'Courier New');
+          t(side<0?'ADMIT ONE':'RE-ENTRY',144,147,31,252,slate,'Courier New');
+          t('9:11 PM  /  027',144,183,22,248,'#7b2320');
+          for(let j=0;j<460;j++)r(j*36.13%288,j*j*.374%224,j%4,1,j%2?'#230e20a8':'#f7f3dec1');
+        });
+        const g=own(new T.PlaneGeometry(.119,.093,1,20)),pos=g.attributes.position;
+        for(let j=0;j<pos.count;j++){
+          if(Math.sign(pos.getX(j))!==side)pos.setX(j,pos.getX(j)+.003*Math.cos(Math.floor(j/2)*7.92));
+        }
+        const piece=new T.Mesh(g,own(new T.MeshBasicMaterial({map:ticket.map,side:T.DoubleSide})));
+        piece.name=side<0?'1999 stub':'2026 stub';piece.rotation.order='YXZ';
+        piece.rotation.x=-Math.PI*.5;scene.add(piece);scraps.push(piece);
+      }
+      let unfolded=8;
+      animate((ms,dt,still,lit)=>{
+        unfolded=Math.min(8,unfolded+dt);
+        const show=still?Number(unfolded<7):smooth(unfolded/.81)*(1-smooth((unfolded-6.75)/.91));
+        for(const [j,piece] of scraps.entries()){
+          const sign=j?1:-1;
+          piece.rotation.y=Math.PI+sign*.245*(1-show);
+          piece.position.set(mid-.677-sign*(.168-.107*show),1.016+(.014+.002*j)*Math.sin(show*Math.PI),
+            27.4+2.56-.131*show+sign*.014*(1-show));
+          piece.material.color.setScalar(.32+.55*lit);
+        }
+      });
+      clue('fold','Unfold the note',.673,1.024,2.68,.31,'Pockets  /  Please empty','Two halves of a movie ticket turn up in the same wash. Each half has a different year.',()=>{unfolded=0;});
       b(2.785,1.103,3.07,.486,1.98,1.41,red);block(2.78,3.07,.49,1.42);
       f(2.531,1.642,3.07,1.33,.56,notice('SOAP  50¢','BLEACH   •   SOFTENER','NO CHANGE GIVEN','#991916'),'left');
       const vend=poster(768,288,(r,t,o,c)=>{
@@ -721,7 +767,26 @@
       const proof=notice('PORTRAIT','CR   •   27','35mm   /   AUTO',slate);
       f(X-.059,1.469,z,.121,.056,proof,'left');
       f(X,1.465,z-.102,.081,.037,proof);
-      clue('portrait','Check the portrait camera',X,1.49,z,.323,'Passport photographs','Two poses. One stamp. In the second photograph you are looking over your shoulder, straight at the door you came through.');
+      let shutterAge=4,shots=0;
+      const flash=new T.Mesh(own(new T.BoxGeometry(.003,.045,.101)),own(new T.MeshBasicMaterial({color:0xfff8ea})));
+      flash.name='Passport strobe';flash.position.set(mid-X-.052,1.651,worldZ(z));flash.visible=false;scene.add(flash);
+      const iris=new T.Mesh(own(new T.CircleGeometry(.021,10)),own(new T.MeshBasicMaterial({color:0x0d151d})));
+      iris.name='Portrait iris';iris.rotation.y=-Math.PI/2;iris.position.set(mid-X-.163,1.473,worldZ(z));scene.add(iris);
+      const release=new T.Mesh(own(new T.CylinderGeometry(.011,.011,.006,12)),own(new T.MeshBasicMaterial({color:0x949693})));
+      release.position.set(mid-X-.005,1.564,worldZ(z-.068));scene.add(release);
+      animate((now,dt,still,lit,customers,inside,sound)=>{
+        if(shutterAge>=4)return;
+        shutterAge=still?4:Math.min(4,shutterAge+dt);
+        const phase=shutterAge-(shutterAge>=.83?.83:0);
+        const press=phase>.13&&phase<.31;
+        release.position.y=press?1.559:1.564;
+        flash.visible=phase>.17&&phase<.285;
+        iris.scale.setScalar(flash.visible?.33:press?.68:1);
+        const n=shutterAge>1?2:shutterAge>.17?1:0;
+        if(shots<n&&inside&&!still)sound?.street?.('shutter',.46,1,flash.position.x,flash.position.z);
+        shots=n;
+      });
+      clue('portrait','Check the portrait camera',X,1.49,z,.323,'Passport photographs','Two poses. One stamp. In the second photograph you are looking over your shoulder, straight at the door you came through. Pick them up at Q – Z.',()=>{shutterAge=0;shots=0;});
       // Preserve the printer tray and leave 91 cm for the operator.
       bay(2,-.22);
       // Drawer pulls stay on the staff side. The front is a wood panel
@@ -768,6 +833,43 @@
           b(x-.136+.092*(n%4),1.017+h,d,.082,.023,.015,n%3?'#934126':'#7a9688');
           if(n===0)f(x,1.009+h/2,d-.011,.401,h-.004,envelope);
         }
+      }
+      // Two backlit prints. The second turns into the cold light of the
+      // entrance. No camera access or player images are used.
+      b(2.431,1.199,3.591,.319,.014,.026,metal);
+      for(const j of [0,1]){
+        const paperStock=poster(270,342,(r,t,o,c)=>{
+          r(0,0,270,342,'#f8f4dd');
+          const glow=c.createRadialGradient(208,60,26,131,124,207);
+          glow.addColorStop(0,'#e2e7ed');glow.addColorStop(.63,'#647583');glow.addColorStop(1,'#273648');
+          r(12,12,246,282,glow);
+          if(j){r(206,12,43,280,'#91b3d6');r(216,14,27,280,'#e9e7d0');r(217,156,29,9,'#736a57');}
+          c.save();c.beginPath();c.rect(12,12,246,282);c.clip();c.fillStyle='#242129';
+          c.beginPath();
+          c.moveTo(11,301);c.quadraticCurveTo(14,234,89,220);
+          c.lineTo(90,193);
+          if(j){
+            c.bezierCurveTo(34,107,79,65,118,63);
+            c.bezierCurveTo(155,56,182,86,178,119);
+            c.lineTo(190,143);c.lineTo(179,148);c.lineTo(179,158);c.lineTo(174,159);
+            c.lineTo(178,163);c.quadraticCurveTo(181,194,147,189);c.lineTo(137,213);
+          }else{
+            c.bezierCurveTo(59,155,57,65,126,63);c.bezierCurveTo(193,59,199,151,163,193);
+            c.lineTo(161,218);
+          }
+          c.quadraticCurveTo(240,223,264,300);c.fill();
+          for(let n=0;n<1700;n++)r(n*26.7%270,n*n*.671%294,1,2,n%2?'#3c121e52':'#dfd4af49');
+          c.restore(); t('CR 27     ·    0'+(1+j),135,316,19,223,slate,'Courier New');
+        });
+        const printout=new T.Mesh(own(new T.PlaneGeometry(.113,.143)),own(new T.MeshBasicMaterial({map:paperStock.map})));
+        printout.name='Passport proof '+(j+1);printout.visible=false;
+        printout.rotation.y=Math.PI;printout.position.set(mid-2.431+(j?-.063:.063),1.12,worldZ(3.568));scene.add(printout);
+        const x=2.431+(j?.063:-.063);
+        b(x,1.19,3.568,.029,.022,.015,ink);b(x,1.195,3.558,.024,.005,.007,chromed);
+        animate((now,dt,still,lit)=>{
+          printout.visible=shots>j&&shutterAge>=1.92+.31*j;
+          printout.material.color.setScalar(.21+.76*lit);
+        });
       }
       const claim=notice('911','HOLD FOR PICKUP','SIGNATURE REQUIRED',ruby);
       b(1.801,1.232,3.598,.018,.31,.029,metal);
@@ -861,10 +963,27 @@
       b(2.36,1.468,4.885,.722,.038,.041,metal);
       b(2.36,1.453,4.855,.596,.012,.025,chromed);
       const indicator=disc(1.882,1.497,4.878,.03,c=>{c.beginPath();c.arc(192,192,185,0,6.29);c.fillStyle='#a5e278';c.fill()});
-      const tray=own(new T.MeshBasicMaterial({map:strip.map}));
-      const slip=new T.Mesh(own(new T.PlaneGeometry(.52,.19)),tray);
-      const output=worldZ(4.721);
-      slip.position.set(mid-2.35,1.334,output+.236);slip.rotation.x=-Math.PI/2;scene.add(slip);
+      const frameSix=poster(660,440,(r,t,o,c)=>{
+        r(0,0,660,440,'#eeebdf');c.save();c.beginPath();c.rect(16,16,628,392);c.clip();
+        const sky=c.createLinearGradient(0,0,0,402);sky.addColorStop(0,'#425372');sky.addColorStop(.44,'#f2ac76');sky.addColorStop(.64,'#505a62');sky.addColorStop(1,'#344957');
+        r(12,12,640,401,sky);o(504,169,51,'#fee4a5');
+        for(let j=0;j<155;j++){
+          const x=j*4.5,base=244+34*Math.sin(j*.056);
+          for(let k=0;k<8;k++)r(x-k,base-58+4*k+Math.cos(j*44)*19,2*k+1,30,k%2?'#21282e':'#262732');
+        }
+        for(let j=0;j<240;j++)r((j*71)%603,271+(j*27.2)%128,7+j%53,1,j%3?'#fcb7726b':'#0b1b2551');
+        r(13,237,642,39,'#22242c');r(13,205,644,8,'#241e1e');
+        for(let j=0;j<13;j++)r(20+51*j,203,6,41,'#292329');
+        for(const x of [118,472])r(x,259,32,110,'#161820');
+        r(310,230,101,6,'#101527');r(305,229,5,14,slate);r(315,229,5,14,slate);
+        o(313,174,13,'#221d22');r(299,185,26,45,'#c78c22');r(318,189,7,31,'#f9bc4d');r(300,203,15,4,'#864929');
+        for(let j=0;j<7700;j++)r(j*19.07%660,j*j*.671%410,1+j%3,1.5,j%2?'#1612293d':'#fed49931');
+        c.restore();t('06   •   31 OCT 99',528,422,16,229,slate,'Courier New');
+      });
+      const tray=own(new T.MeshBasicMaterial({map:frameSix.map}));
+      const slip=new T.Mesh(own(new T.PlaneGeometry(.1524,.1016)),tray);
+      slip.name='Frame 06 matte';const output=worldZ(4.711);
+      slip.position.set(mid-2.35,1.334,output+.218);slip.rotation.order='YXZ';slip.rotation.set(-Math.PI/2,Math.PI,0);scene.add(slip);
       let advance=0;
       animate((now,dt,still)=>{
         advance=still?0:Math.max(0,advance-dt);
@@ -1212,6 +1331,36 @@
         return 'Six lines in pencil, one for each shop. Someone wired the whole block to a single lamp marked CROSSING. Each line has a space for a mark.';
       });
       pinboard(-2.12,1.636,5.886,1.59,.932);
+      // The lost-property envelope has a frayed piece of yellow oilskin
+      // pinned over it. Shape the pocket into a pouch on the cork.
+      const clothPatch=poster(384,402,(r,t,o,c)=>{
+        const shade=c.createLinearGradient(0,0,350,0);
+        ['#93510f','#e09b25','#bd7917','#e6a727','#a4580a'].forEach((col,k)=>shade.addColorStop(k/4,col));
+        r(0,0,384,402,shade);
+        for(let j=0;j<1380;j++)r(j*37.47%384,j*j*.492%401,2,1+j%13,j%3?'#5f341215':'#ffe09025');
+        for(let j=0;j<54;j++)r(j*7,21,4,2,'#643609');
+        for(let j=0;j<44;j++)for(const x of [14,362])r(x,4+j*9,2,6,'#ffe8a2');
+        for(let j=0;j<48;j++)r(23+j*7,382,4,2,'#ffe8a2');
+        r(96,123,192,72,'#54291386');r(92,120,192,68,'#262d31');
+        t('RAIN • PROOF',188,155,24,172,'#e7d6a7','Courier New');
+      });
+      f(-2.102,1.62,5.848,.452,.582,clothPatch,'front',[[.004,0],[.18,0],[.18,1],[.004,1]]);
+      const scrap=poster(160,420,(r,t,o,c)=>{
+        r(0,0,160,420,'#2c1815');
+        for(let j=0;j<22;j++)for(const x of [6,144])r(x,4+j*19,10,11,'#e7ac5a');
+        for(let j=0;j<4;j++){r(25,7+j*100,98,91,'#704130');r(44,63+j*100,56,26,'#9f735a');o(72,42+j*100,18,'#241b19');}
+        c.save();c.translate(131,91);c.rotate(-Math.PI*.5);t('11/01/99',0,0,15,158,'#ffbb72','Courier New');c.restore();
+      });
+      f(-2.018,1.751,5.833,.071,.184,scrap);
+      const tag=notice('FOUND','YELLOW COAT','CLAIM 027   /   ASK AT ACE',navy);
+      f(-2.2,1.813,5.825,.202,.097,tag);
+      for(const x of [-2.3,-2.112,-1.914])b(x,1.899,5.839,.012,.014,.024,red);
+      for(let k=0;k<10;k++){
+        const patch=(u,v)=>[-2.1+(u-.5)*(.337+.049*v),1.377+.335*v+.008*Math.cos(7*u)*v,5.842-.063*Math.sin(Math.PI*u)*(.54+.46*v)];
+        const coords=[[k/10,0],[(k+1)/10,0],[(k+1)/10,1],[k/10,1]];
+        quad(coords.map(q=>patch(...q)),coords,clothPatch);
+        const [x,y,z]=patch(k/10,1);b(x,y+.003,z,.002,.006+.013*Math.sin(k*8)**2,.003,'#ffde8f');
+      }
       clue('missing','Check the lost property board',-2.064,1.756,5.753,.566,'Found  /  Yellow coat','A scrap of film in the pocket. The picture is too small to make out, but someone has written a date on the perforations. Tomorrow.');
       bay(0);
       counter(-2.146,2.56,1.48,.961,metal);

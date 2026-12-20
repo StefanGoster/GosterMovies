@@ -3,11 +3,15 @@
 (() => {
   'use strict';
   const moving = new WeakMap();
+  // A call is audible even when the listener is outside the cab. Do not
+  // retain model references across a visit or schedule timers after exit.
+  let callStart=-Infinity;
+  const receive=()=>{callStart=performance.now()};
   const ease = (a,b,t) => { const q = Math.min(1, Math.max(0, (t-a)/(b-a))); return q*q*(3-2*q); };
 
   // A paint or trim part may share a single index buffer with the front
   // door. Split by welded islands to keep the jamb and rocker stationary.
-  function doorIndices(shape) {
+  function doorIndices(shape,side=-1,minX=-.205,maxX=.83,minZ=.56,minY=.38) {
     const pos = shape.attributes.position, indices = shape.index.array;
     const id = new Int32Array(pos.count), same = new Map();
     for(let i=0;i<pos.count;i++) {
@@ -23,7 +27,7 @@
     }
     const outside = new Uint8Array(pos.count);
     for(const i of indices) {
-      if(pos.getX(i)<-.205 || pos.getX(i)>.83 || pos.getZ(i)>-.56 || pos.getY(i)<.38)
+      if(pos.getX(i)<minX || pos.getX(i)>maxX || pos.getZ(i)*side<minZ || pos.getY(i)<minY)
         outside[root(i)]=1;
     }
     return i => !outside[root(i)];
@@ -76,6 +80,22 @@
       }
       pickupWell.computeVertexNormals();
     }
+    // Positive winding faces the inside of the two moulded cup wells.
+    const cup=own(new T.BufferGeometry());
+    {
+      const pts=[],idx=[],n=light?24:40;
+      const lip=[[.041,-.048],[.043,.001],[.045,.003],[.049,.003],[.052,-.001],[.052,-.005]];
+      for(let i=0;i<=n;i++){
+        const a=i*Math.PI*2/n;
+        for(const [r,y] of lip)pts.push(r*Math.cos(a),y,r*Math.sin(a));
+        if(i)for(let j=0;j<5;j++){
+          const p=(i-1)*6+j;
+          idx.push(p,p+6,p+1,p+6,p+7,p+1);
+        }
+      }
+      cup.setAttribute('position',new T.Float32BufferAttribute(pts,3));
+      cup.setIndex(idx);cup.computeVertexNormals();
+    }
     const grain=texture(256,256,(c,w,h)=>{
       let seed=41;
       for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -90,10 +110,24 @@
     const mat=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.69,metalness:.035,envMapIntensity:.23}));
     const fabric=own(new T.MeshStandardMaterial({vertexColors:true,map:grain,roughness:.71,metalness:.026,
       envMapIntensity:.38,emissive:0x090906}));
+    // Blend the three projections in the round edges of the seat.
+    // Filtering at grazing incidence stops the tiny grain from sparkling.
+    fabric.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec3 hidePoint,hideAxis;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        hidePoint=position*5.6;
+        hideAxis=abs(normal);
+      `);
+      shader.fragmentShader='varying vec3 hidePoint,hideAxis;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        vec3 w=pow(hideAxis,vec3(4.));
+        w/=max(dot(w,vec3(1.)),.0001);
+        float grain=dot(w,vec3(texture2D(map,hidePoint.yz).r,texture2D(map,hidePoint.zx).r,texture2D(map,hidePoint.xy).r));
+        diffuseColor.rgb*=mix(.71,grain,.48);`);
+    };
     const step=new T.Object3D(), v=new T.Vector3(), nm=new T.Matrix3(), tint=new T.Color();
     const make = (parent,name) => {
       const xyz=[],normals=[],faces=[],colors=[],uv=[];
-      const lined=name==='Passenger compartment'||name==='Vinyl door card';
+      const lined=name==='Passenger compartment'||name==='Vinyl door card'||name.startsWith('Front door ');
       function put(primitive,color,x,y,z,w,h,d,rx=0,ry=0,rz=0,order='XYZ') {
         step.position.set(x,y,z); step.rotation.set(rx,ry,rz,order); step.scale.set(w,h,d); step.updateMatrix();
         nm.getNormalMatrix(step.matrix);
@@ -106,7 +140,9 @@
           normals.push(v.x,v.y,v.z);
           if(lined){
             const [a,b,c]=[xyz[xyz.length-3],xyz[xyz.length-2],xyz[xyz.length-1]];
-            uv.push((Math.abs(v.x)>.67?c:a)*3.4,(Math.abs(v.y)>.75?c:b)*3.4);
+            // A continuous bias cut across the bolster, with no UV jumps
+            // at the boundary between horizontal and vertical faces.
+            uv.push((a+.49*c-.24*b)*5.6,(b-.79*c+.16*a)*5.6);
           }
           const f=lined?1.28+.23*v.y:.81+.19*v.y;
           colors.push(tint.r*f,tint.g*f,tint.b*f);
@@ -125,7 +161,7 @@
         parent.add(mesh);
         return mesh;
       }
-      return {flare:put.bind(null,pickupWell),bolt:put.bind(null,head),arch:put.bind(null,well),block:put.bind(null,cube),pad:put.bind(null,padded),oval:put.bind(null,ball),ring:put.bind(null,wheel),disc:put.bind(null,disc),finish};
+      return {cup:put.bind(null,cup),flare:put.bind(null,pickupWell),bolt:put.bind(null,head),arch:put.bind(null,well),block:put.bind(null,cube),pad:put.bind(null,padded),oval:put.bind(null,ball),ring:put.bind(null,wheel),disc:put.bind(null,disc),finish};
     };
     make.grain=grain;
     return make;
@@ -347,6 +383,14 @@
       if(name==='bmw'){
         for(const x of [1.4107,-1.1732]){
           const {round}=face(x,.3086,side>0?.8098:-.8163,0,side);
+          round('#403d3c',0,0,-.072,.348,.012);
+          round('#827d74',0,0,-.065,.334,.003);
+          round('#736d66',0,0,-.063,.311,.002);
+          round('#4e4943',0,0,-.061,.224,.005);
+          if(!light)for(let i=0;i<18;i++){
+            const a=i*Math.PI/9;
+            round('#352d28',.144*Math.cos(a),.144*Math.sin(a),-.061,.006,.001);
+          }
           for(let i=0;i<6;i++){
             const angle=i*Math.PI/3,u=.06575*Math.sin(angle),v=.06575*Math.cos(angle);
             // Set each bolt just below the lip of its recessed bore.
@@ -373,6 +417,18 @@
           const x=front?(side>0?1.15996:1.23358):-1.24468;
           const z=front?(side>0?.74822:-.74047):.75095*side;
           const {round,strip}=face(x,.325,z,front?-.337:0,side);
+          // In the open gap immediately behind the lowest pair of spokes.
+          const depth=front?.097:.102;
+          const placeValve=(ink,v,d,h,bolt=false)=>{
+            const a=front?-.337:0;
+            (bolt?batch.bolt:batch.disc)(ink,x-.01*Math.cos(a)+side*depth*Math.sin(a),
+              .325+v,z+.01*Math.sin(a)+side*depth*Math.cos(a),d,h,d,0,a);
+          };
+          placeValve('#1e2022',-.223,.018,.014);
+          placeValve('#303134',-.211,.011,.021);
+          placeValve('#a59982',-.201,.01,.006);
+          placeValve('#393737',-.194,.011,.011,true);
+          for(let i=0;i<3;i++)placeValve('#17191a',-.196+i*.0028,.0113,.001);
           const u=front?.15:.128,d=front?.0306:.0298;
           strip('#6d411b',u,0,d,.030,.078,.0025);
           strip('#a36321',u,0,d+.001,.023,.071,.002);
@@ -411,7 +467,7 @@
   // One sheet for all seven cars. The tach, speedometer, fuel and water
   // temperature share bezels, but the layouts and scales vary by model.
   const trimSpec={
-    porsche:['911','013 027','CHRONO   00:27','#eee2c8','#ba9274','#312524'],
+    porsche:['911','000 027','CHRONO   00:27','#eee2c8','#ba9274','#312524'],
     volvo240:['240','168 911','FM  98.7   ST','#e6e9cf','#998975','#43382b'],
     bmw:['BMW','084 423','FM  101.7   TP','#ffac69','#696461','#202023'],
     lexus:['LEXUS','095 432','CD  02    04:27','#c8ecff','#ad9073','#44291e'],
@@ -539,6 +595,36 @@
             text(key,1682,141+i*22,20,ink,32,'monospace');
           }
         }
+        // Reuse the unused right margin, leaving the original gauge
+        // centres undisturbed. Three independent slip validation punches.
+        if(name==='bmw'||name==='lexus'||name==='porsche'){
+          const [id,when,color]=({
+            bmw:[420,'NORTH  /  06:15','#226f63'],
+            lexus:[915,'SOUTH  /  08:40','#96331f'],
+            porsche:[581,'NORTH  /  23:27','#374871']
+          })[name];
+          c.save();c.translate(1730,119);
+          rect(0,0,294,162,'#e9dfc8');rect(6,6,282,28,color);
+          text('CEDAR RIVER • FERRY',147,21,21,'#fffbe8',264);
+          text(when,147,54,24,'#302921',268,'monospace');
+          text('31 OCT 99   •   CAR '+id,147,84,18,'#302921',265,'monospace');
+          for(let i=0;i<55;i++)rect(18+3.91*i,106,1+(i*id%11)*.24,41,'#342c28');
+          dot(256,126,19,color);dot(256,126,16,'#eee4ca');
+          text(id===581?'3':id===420?'2':'1',256,126,22,color,28);
+          dot(3,42+id%98,5,'#64523f');c.restore();
+        }
+        if(name==='civic'){
+          for(let i=0;i<6;i++){
+            rect(1652+i*62,119,60,52,'#141319');
+            text(String(i+1),1682+i*62,145,35,'#f3e7d0',45);
+          }
+          rect(1652,184,139,47,'#ad2617');text('PRESS',1721,207,32,'#fad3af',121);
+          for(const [i,t] of ['RATE','WAIT','END'].entries()){
+            rect(1802+76*i,184,74,40,'#121319');text(t,1839+76*i,204,22,'#ffd89a',63);
+          }
+          rect(1795,178,5,55,'#58f97b');
+          rect(1652,236,371,43,'#0a1415');text('RX   •   BRIDGE',1838,258,34,'#fdd779',342,'monospace');
+        }
         c.restore();
       }
       // The same material also carries the little things seen when looking
@@ -572,15 +658,10 @@
         }
         text('C90   •   NORMAL',196,207,16,'#cdc9bd',158);c.restore();
       }
-      rect(1570,9,456,266,'#e5decb');rect(1584,20,427,43,'#8b2622');
-      text('CEDAR  RIVER  •  FERRY',1794,43,28,'#fff4d5',387);
-      text('SINGLE   /   ONE VEHICLE',1795,96,25,'#252527',407,'monospace');
-      text('OCT   31    1999',1795,143,34,'#252527',401,'monospace');
-      for(let j=0;j<87;j++)rect(1611+4.29*j,179,1+(j*13%5)*.55,62,'#242326');
       c.restore();
     });
     atlas.anisotropy=4;
-    const mat=own(new T.MeshBasicMaterial({map:atlas,color:0xc9c6be,side:T.DoubleSide}));
+    const mat=own(new T.MeshBasicMaterial({map:atlas,color:0xc9c6be,side:T.DoubleSide,vertexColors:true}));
     // Use the plaza's existing six-face capture for the rear-view mirror.
     // A negative atlas coordinate reserves this pane without another pass.
     mat.onBeforeCompile=shader=>{
@@ -606,6 +687,44 @@
     };
     return (model,name)=>{
       const row=names.indexOf(name)*288, pos=[],coords=[],idx=[];
+      const controls=names.indexOf('civic')*288;
+      const windows=[];
+      let led;
+      let powered=false,dynamic;
+      // Vertex tint is per car. The texture, material and draw call stay
+      // shared even when one car is on and the identical car beside it is off.
+      const tint=[];
+      function illuminate(first,r,g=r,b=g){
+        for(let i=first;i<first+4;i++){
+          if(dynamic)dynamic.setXYZ(i,r,g,b);
+          else tint[i]=[r,g,b];
+        }
+        if(dynamic)dynamic.needsUpdate=true;
+      }
+      function accessory(on){
+        powered=!!on;
+        for(const {i} of windows)illuminate(i,powered?1.55:name==='taxi'?.71:.19);
+      }
+      function presets(x,y,z,spacing,lean=0){
+        const w=spacing*.69;
+        for(let i=0;i<6;i++)print(x,y,z+(i-2.5)*spacing,w,w*.74,1654+i*62,121,1710+i*62,169,lean,controls);
+      }
+      function ticket(x,y,z,angle){
+        const source=names.indexOf(({taxi:'bmw',lexus:'lexus',pickup:'porsche'})[name])*288;
+        const offset=pos.length;
+        top(x,y,z,.084,.144,1731,120,2023,280,angle,source);
+        if(name==='pickup')for(let i=offset;i<pos.length;i+=3)pos[i+1]+=.123*(pos[i]-x);
+      }
+      function press(x,y,z){
+        top(x,y,z,.008,.02,1653,185,1790,230,0,controls);
+      }
+      function tariff(x,y,z){
+        led=pos.length/3;
+        // Tiny green receive lamp. Use the solid interior of the swatch.
+        print(x+.001,y+.001,z+.116,.019,.004,1796,184,1798,216,0,controls);
+        illuminate(led,.13);
+        for(let i=0;i<3;i++)print(x,y,z+.036*i,.028,.012,1803+76*i,185,1875+76*i,223,0,controls);
+      }
       if(name==='porsche'){
         const crest=model.children.find(m=>m.material?.name==='logo')?.material.map?.image;
         if(crest?.width&&paintSheet){
@@ -631,19 +750,49 @@
           else coords.push((a<0?u:r)/size,1-(source+(c<0?b:v))/height);
         }
         idx.push(first,first+1,first+2,first,first+2,first+3);
+        if(u===1411)windows.push({i:first,radio:true});
+        if(name==='taxi'&&u===1652)windows.push({i:first,radio:false});
       }
       function finish(){
         const geo=own(new T.BufferGeometry());
         geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
         geo.setAttribute('uv',new T.Float32BufferAttribute(coords,2));
+        accessory(false);
+        dynamic=new T.Float32BufferAttribute(Array.from({length:pos.length/3},(_,i)=>tint[i]||[1,1,1]).flat(),3);
+        geo.setAttribute('color',dynamic);
         geo.setIndex(idx);const labels=new T.Mesh(geo,mat);
+        const radio=windows.find(w=>w.radio);
+        if(name==='taxi' && radio){
+          const at=radio.i,uv=geo.attributes.uv;
+          let last=false,lit=false;
+          labels.onBeforeRender=()=>{
+            const elapsed=performance.now()-callStart;
+            const active=elapsed>=0 && elapsed<6200;
+            const pulse=active && (elapsed%762<155||elapsed%762>241&&elapsed%762<406);
+            const changed=last!==active;
+            if(changed){
+              last=active;
+              for(let k=0;k<4;k++){
+                const right=k===1||k===2;
+                uv.setXY(at+k,(active?(right?2022:1653):(right?2030:1411))/size,
+                  1-(active?controls+(k<2?278:237):row+(k<2?108:14))/height);
+              }
+              uv.needsUpdate=true;
+            }
+            if(changed || pulse!==lit){
+              lit=pulse;
+              illuminate(at,active?(pulse?2.2:1.02):powered?1.55:.71);
+              if(led!==undefined)illuminate(led,pulse?4.8:.13);
+            }
+          };
+        }
         labels.name='Dials and radio';model.add(labels);
       }
       function top(x,y,z,depth,w,u,v,r,b,angle=0,perCar=false){
         const first=pos.length/3,cs=Math.cos(angle),sn=Math.sin(angle);
         for(const [a,c] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
           pos.push(x+cs*c*depth/2+sn*a*w/2,y,z+cs*a*w/2-sn*c*depth/2);
-          coords.push((a<0?u:r)/size,1-((perCar?row:2016)+(c<0?b:v))/height);
+          coords.push((a<0?u:r)/size,1-((typeof perCar==='number'?perCar:perCar?row:2016)+(c<0?b:v))/height);
         }
         idx.push(first,first+1,first+2,first,first+2,first+3);
       }
@@ -661,10 +810,20 @@
       }
       // Conform the two worn shift diagrams to the original rounded
       // lever tops. The cap faces the driver, like the rubber moulding.
-      function knob(x,y,z,R,column){
+      function knob(x,y,z,R,column,small=false){
         const first=pos.length/3;
         for(let j=0;j<=3;j++)for(let i=0;i<20;i++){
           const a=i*Math.PI/10,dx=j/3*Math.cos(a),dz=j/3*Math.sin(a);
+          if(!column){
+            const r=small?.012:.018;
+            pos.push(x+r*dx,y-(small?.0013:.00035)*(j/3)**2,z+r*dz);
+            coords.push((137+dz*126)/size,1-(2016+141-126*dx)/height);
+            if(j){
+              const p=first+20*j+i,q=first+20*j+(i+1)%20;
+              idx.push(p-20,q-20,p,q-20,q,p);
+            }
+            continue;
+          }
           const f=dx*.0178,h=Math.sqrt(R*R-(.0178*j/3)**2);
           pos.push(x+.94*f-.341*h,y+.341*f+.94*h,z+.0178*dz);
           coords.push((column+dz*66)/size,1-(row+196-66*dx)/height);
@@ -697,7 +856,7 @@
           }
         }
       }
-      return {print,finish,top,dial,knob,tape,
+      return {print,finish,top,dial,knob,tape,presets,press,ticket,tariff,accessory,
         climate:(x,y)=>print(x,y,0,.196,.071,1656,129,2024,263,0,names.indexOf('volvo240')*288)};
     };
   }
@@ -736,11 +895,12 @@
     block('#222225',(dash+seat)/2,base-.046,0,dash-seat,.122,.256);
     block('#191b1c',back+.034,belt-.27,0,.068,.455,width*.88);
     block('#191a1c',back+.1,belt-.065,0,.46,.058,width*.9);
+    const cards={};
     for(const side of [-1,1]){
       const z=track*side;
       if(volvo){
         latch(c,-.825,side,false);
-        if(!door || side>0) latch(c,.021,side,true);
+        if(door && side>0) latch(c,.021,side,true);
       }
       pad(leather,seat+.115,base-(travelling&&side<0?.126:0),z,.47,.115,.465);
       pad(leather,seat,belt-.158,z,.128,.523,.455,0,0,.161);
@@ -770,10 +930,21 @@
       for(let j=0;j<ribs;j++){
         const a=z+((j+.5)/ribs-.5)*.246;
         pad(leather,seat+.064,belt-.148,a,.026,.368,.232/ribs,0,0,.161);
-        block(leather,seat+.179,seatY+.059,a,.308,.008,.23/ribs);
+        // A feathered welt terminates under the front roll. Lower the
+        // central flutes along the footprint of a loose cassette.
+        const loaded=side===1 && Math.abs(a-z-.015)<.066 && !travelling;
+        if(loaded){
+          pad(leather,seat+.179,seatY+.056,a,.314,.008,.235/ribs);
+          for(const dir of [-1,1])pad(leather,seat+.179+dir*.104,seatY+.057,a,.11,.012,.233/ribs);
+        }else pad(leather,seat+.179,seatY+.057,a,.314,.012,.235/ribs);
       }
       block(soot,seat+.082,seatY+.076,z-side*.244,.049,.131,.037,0,0,-.14);
-      block('#b02b1a',seat+.088,seatY+.143,z-side*.244,.036,.009,.024);
+      const latchZ=z-side*.244;
+      pad('#2c2b2b',seat+.091,seatY+.14,latchZ,.047,.012,.038);
+      block('#080909',seat+.102,seatY+.146,latchZ,.007,.001,.028);
+      for(const e of [-1,1])block('#656058',seat+.102+.0043*e,seatY+.1466,latchZ,.001,.001,.028);
+      pad('#b02b1a',seat+.085,seatY+.146,latchZ,.017,.008,.029);
+      labels.press(seat+.085,seatY+.1503,latchZ);
       const neck=top-.18;
       for(const e of [-1,1])block(chrome,seat-.044,(belt+neck)/2,z+e*.069,.011,neck-belt+.035,.011);
       pad(leather,seat-.059,neck,z,.127,.187,.249,0,0,.117);
@@ -792,7 +963,9 @@
       // Overlap the lower trim with the carpeted floor and the rear shelf.
       // Otherwise the outside of the shell reads through the quarter panel.
       const movingSide=door&&side<0;
-      const end=movingSide?-.17:dash;
+      const end=movingSide?-.17:travelling?dash:seat;
+      const card=travelling?c:make(model,side<0?'Front door left':'Front door right');
+      cards[side]=card;
       const face=side*width*.495;
       block('#24232a',(back+end)/2,belt-.241,face,end-back,.517,.045);
       block(trim,(back+end)/2,belt-.017,face,end-back,.047,.067);
@@ -850,7 +1023,8 @@
       }
       if(name==='taxi'){
         // Cover the bright inner door top, below the glass bead.
-        block('#272527',(back+dash)/2,belt-.021,side*(width*.5+.041),span,.057,.124);
+        block('#272527',(back+end)/2,belt-.021,side*(width*.5+.041),end-back,.057,.124);
+        if(!travelling)card.block('#272527',(seat+dash)/2,belt-.021,side*(width*.5+.041),dash-seat,.057,.124);
       }
     }
     // A separate inner sill, armrest, latch, lock and speaker for each
@@ -858,7 +1032,16 @@
     for(const sign of [-1,1]){
       const z=sign*(width*.495-.03),center=(seat+dash)*.5;
       if(door && sign<0)continue;
-      block(trim,(back+dash)/2,belt-.076,z,span,.082,.014);
+      const card=cards[sign];
+      const {block,pad}=card;
+      if(!travelling){
+        const face=sign*width*.495;
+        block('#24232a',center,belt-.241,face,dash-seat,.517,.045);
+        block(trim,center,belt-.017,face,dash-seat,.047,.067);
+        if(volvo)latch(card,.021,sign,true);
+        c.block(trim,(back+seat)/2,belt-.076,z,seat-back,.082,.014);
+      }
+      block(trim,travelling?(back+dash)/2:center,belt-.076,z,travelling?span:dash-seat,.082,.014);
       pad(leather,center,belt-.198,z-sign*.007,dash-seat,.164,.04);
       pad(trim,center-.062,belt-.215,z-sign*.049,.391,.063,.079);
       // Recess the release against a dark pocket. The rocker hinges on
@@ -867,7 +1050,7 @@
       pad(soot,center-.049,belt-.183,z-sign*.049,.183,.008,.049);
       pad('#363636',center-.083,belt-.18,z-sign*.049,.095,.005,.031);
       pad('#0d0e10',center-.083,belt-.178,z-sign*.049,.082,.004,.021);
-      c.disc('#737478',key,belt-.179,z-sign*.049,.009,.039,.009,Math.PI/2);
+      card.disc('#737478',key,belt-.179,z-sign*.049,.009,.039,.009,Math.PI/2);
       pad('#3b3c3b',key,belt-.176,z-sign*.049,.042,.008,.026,0,0,.116);
       for(const side of [-1,1])block('#cccabe',key+.009,belt-.1706,z-sign*.049+side*.003,.001,.001,.009,0,side*.79,.116);
       pad('#38393c',center+.061,belt-.086,z-sign*.015,.145,.054,.043);
@@ -878,8 +1061,9 @@
       block(soot,center+.199,belt-.277,z-sign*.035,.119,.094,.018);
       for(let j=0;j<7;j++)block('#585753',center+.199,belt-.313+j*.012,z-sign*.046,.108,.003,.006);
       block('#242427',center,belt-.355,z-sign*.021,dash-seat,.17,.059);
-      block(trim,seat-.109,belt-.017,z,.012,.052,.013);
-      block(soot,seat-.109,belt+.01,z,.022,.015,.026);
+      block(trim,seat+.038,belt-.017,z,.012,.052,.013);
+      block(soot,seat+.038,belt+.01,z,.022,.015,.026);
+      if(!travelling)card.finish();
     }
     const skin=sports?'#242021':volvo?'#32302c':name==='pickup'?'#40342c':'#25272a';
     // Dark cowl under the glass, return below the dash, glove box and vents.
@@ -930,13 +1114,27 @@
       block(soot,hub+.058,y-.016,-track+side*.112,.016,.014,.133,.13*side);
       block('#272526',hub+.058,y-.005,-track+side*.167,.023,.024,.063,.13*side);
     }
-    ring('#191819',hub,y,-track,1,1,1,0,0,-.305);
+    // 1990s four-spoke squib, wagon safety pad, and fleet wheel with
+    // two broad horn switches. Keep their upper profile under the dials.
+    const bmw=name==='bmw',taxi=name==='taxi';
+    const grip=volvo?.94:taxi?1.06:bmw?1.18:1;
+    ring(volvo?'#37312a':'#191819',hub,y,-track,grip,1,1,0,0,-.305);
     for(const side of [-1,1]){
-      pad('#2c2b2a',hub,y+.008,-track+side*.096,.041,.04,.124,side*.123,0,-.305);
-      block(sports?chrome:'#434443',hub-.022,y+.01,-track+side*.103,.008,.012,.074,side*.135,0,-.305);
+      const slope=bmw?-.165:taxi?.232:volvo?.049:.123;
+      const center=bmw?-.004:taxi?.003:volvo?-.014:.008;
+      pad('#2c2b2a',hub+center*.3,y+center,-track+side*.096,.041,volvo?.066:bmw?.033:.04,.128,side*slope,0,-.305);
+      if(taxi||volvo){
+        pad('#171719',hub-.023+center*.3,y+center,-track+side*.117,.009,volvo?.033:.024,.058,side*slope,0,-.305);
+        block('#757066',hub-.028+center*.3,y+center,-track+side*.117,.002,.002,.025,side*slope,0,-.305);
+      }else block(sports?chrome:'#434443',hub-.022,y+center+.002,-track+side*.103,.008,.012,.074,side*slope,0,-.305);
+      if(bmw||volvo)pad('#262527',hub-.022,y-.074,-track+side*(bmw?.071:.058),.032,.133,.039,-side*(bmw?.69:.481),0,-.305);
     }
-    for(const s of sports?[-1,1]:[0])block('#28282b',hub-.031,y-.109,-track+s*.034,.033,.118,.033,s*-.212,0,-.305);
-    pad('#282829',hub-.019,y,-track,.068,.111,sports?.117:.162,0,0,-.305);
+    if(!bmw&&!volvo)for(const s of sports?[-1,1]:[0])
+      pad('#28282b',hub-.031,y-.109,-track+s*.034,.033,.118,taxi?.057:.033,s*-.212,0,-.305);
+    if(bmw){
+      c.disc('#272629',hub-.018,y-.002,-track,.117,.066,.117,0,0,Math.PI/2-.305);
+      c.disc('#181719',hub-.048,y+.008,-track,.077,.008,.077,0,0,Math.PI/2-.305);
+    }else pad('#282829',hub-.019,y,-track,.068,volvo?.109:.111,sports?.117:volvo?.185:taxi?.145:.162,0,0,-.305);
     labels.dial(hub-.057,y+.003,-track,.042,-1,.307);
     labels.print(hub-.064,y-.025,-track,.054,.007,1435,249,1605,266,.307);
     const consoleX=dash-.259;
@@ -945,6 +1143,7 @@
     labels.print(consoleX-.006,belt-.148,0,.152,.024,1411,14,2030,108);
     for(let i=0;i<6;i++)block('#18191a',consoleX-.009,belt-.177,(i-2.5)*.023,.011,.013,.018);
     for(const z of [-.092,.092])c.disc(soot,consoleX-.012,belt-.155,z,.029,.019,.029,0,0,Math.PI/2);
+    labels.presets(consoleX-.0148,belt-.177,0,.023);
     labels.climate(consoleX-.0006,belt-.238);
     for(let k=-1;k<2;k++){
       const z=.065*k;
@@ -961,22 +1160,38 @@
       pad(soot,hub+.089,y-.053,-track+.246,.038,.028,.092,.192);
       pad('#171818',seat+.333,base+.119,0,.245,.032,.149);
       block('#313136',seat+.329,base+.136,0,.194,.004,.114);
-      for(let j=0;j<4;j++)block(soot,seat+.278+j*.036,base+.139,0,.014,.007,.089);
+      // Speaker slots, sprung cradle and corded push-to-talk handset.
+      pad('#19191b',seat+.336,base+.142,.022,.161,.015,.067);
+      for(let j=0;j<11;j++)block('#08090b',seat+.268+j*.012,base+.15,.022,.006,.003,.05);
+      for(const e of [-1,1]){
+        pad('#515055',seat+.326+e*.057,base+.155,-.037,.017,.032,.06);
+        pad('#0f1011',seat+.326+e*.047,base+.172,-.037,.033,.032,.055);
+      }
+      pad('#252428',seat+.326,base+.17,-.037,.12,.026,.043);
+      pad('#8a3320',seat+.321,base+.181,-.054,.049,.008,.011);
+      for(let i=0;i<4;i++)block(soot,seat+.364+i*.006,base+.188,-.037,.002,.002,.033);
+      for(let i=0;i<14;i++)c.disc('#1a191c',seat+.39+i*.005,base+.17-i*.004,-.037,.013,.006,.013,0,0,.91);
+      block(soot,seat+.459,base+.11,-.037,.014,.029,.014);
     }else if(automatic){
       block('#181818',seat+.351,base+.111,0,.197,.02,.104);
       block(chrome,seat+.351,base+.122,0,.184,.004,.087);
       block('#111012',seat+.351,base+.125,0,.177,.005,.079);
-      block('#464245',seat+.351,base+.129,.009,.153,.004,.017);
+      block('#08080a',seat+.351,base+.129,.009,.157,.005,.023);
+      for(let j=0;j<22;j++)pad('#3d3939',seat+.277+j*.007,base+.131,.009,.0068,.003,.019);
+      for(let k=0;k<6;k++)block(k?'#b7ab93':'#e56537',seat+.415-.025*k,base+.13,-.006,.002,.002,.006);
       labels.top(seat+.351,base+.129,-.023,.154,.024,1653,129,1711,263,0,true);
       block(chrome,seat+.408,base+.168,.009,.018,.08,.015);
       pad(trim,seat+.407,base+.214,.009,.049,.049,.085);
-      pad('#595855',seat+.407,base+.213,-.035,.027,.015,.009);
+      pad('#0a0a0b',seat+.407,base+.213,-.034,.036,.028,.014);
+      pad('#736e68',seat+.407,base+.213,-.042,.027,.015,.01);
+      pad(chrome,seat+.408,base+.135,.009,.018,.004,.026);
     }else{
       block('#131313',seat+.351,base+.111,0,.14,.016,.103);
       for(let k=0;k<4;k++)pad('#232225',seat+.35,base+.125+k*.012,0,.127-k*.02,.022,.1-k*.016);
       block(chrome,seat+.344,base+.187,0,.02,.085,.018,0,0,.13);
       pad('#292324',seat+.337,base+.235,0,.058,.06,.059);
-      labels.top(seat+.337,base+.2655,0,.036,.036,10,14,264,268);
+      c.disc('#766e60',seat+.337,base+.264,0,.039,.003,.039);
+      labels.knob(seat+.337,base+.266,0,0,0);
     }
     // A tape on the seat follows the local seat base, not the car roof.
     if(!travelling){
@@ -985,7 +1200,7 @@
       const angle=volvo?.29:sports?-.313:.127;
       if(slip){
         block('#b1a795',x,h-.004,z,.084,.003,.144,0,angle);
-        labels.top(x,h-.0021,z,.084,.144,1572,10,2025,274,angle);
+        labels.ticket(x,h-.0021,z,angle);
       }else{
         const place=(f,r)=>[x+Math.cos(angle)*f+Math.sin(angle)*r,z+Math.cos(angle)*r-Math.sin(angle)*f];
         block('#514438',x,h-.0047,z,.069,.00075,.107,0,angle);
@@ -1013,13 +1228,29 @@
         block('#4b2c22',X,h+.001,Z,.0006,.0038,.068,0,angle);
       }
     }
-    block('#151516',seat+.151,base+.144,-.055,.167,.027,.03,0,0,-.092);
+    if(!taxi){
+      for(let i=0;i<4;i++)pad(i===3?'#191919':'#282628',seat+.089+i*.002,base+.111+i*.01,-.055,.087-i*.011,.021,.047-i*.004);
+      pad('#151516',seat+.16,base+.155,-.055,.148,.03,.032,0,0,.102);
+      for(let i=0;i<3;i++)c.disc('#292625',seat+.133+i*.006,base+.152,-.055,.031,.003,.031,0,0,Math.PI/2+.102);
+      c.disc('#8c8a81',seat+.236,base+.163,-.055,.016,.014,.016,0,0,Math.PI/2+.102);
+    }
     block('#212121',dash-.291,top-.081,0,.021,.091,.02,0,0,.25);
     pad('#252426',dash-.291,top-.114,0,.041,.073,.235);
     labels.print(dash-.313,top-.114,0,.214,.057,-1,0,0,0);
     if(name==='taxi'){
-      pad('#26231d',dash-.148,belt+.054,.028,.129,.099,.198);
-      labels.print(dash-.215,belt+.054,.028,.166,.062,1652,128,2028,265);
+      c.disc('#131316',dash-.148,belt-.008,.028,.089,.029,.089);
+      c.disc('#656463',dash-.148,belt+.01,.028,.047,.018,.047);
+      pad('#26231d',dash-.148,belt+.067,.028,.129,.099,.198);
+      labels.print(dash-.215,belt+.078,.028,.166,.059,1652,128,2028,265);
+      for(let i=0;i<3;i++)pad('#121215',dash-.212,belt+.036,-.031+i*.036,.015,.017,.032);
+      labels.tariff(dash-.22,belt+.036,-.031);
+      pad('#194427',dash-.212,belt+.037,.085,.006,.009,.025);
+      const trail=[[.092,.055,.12],[.069,.039,.158],[.051,.002,.163],[.051,-.022,.163]];
+      for(let i=1;i<trail.length;i++){
+        const [a,b,d]=trail[i-1],[p,q,r]=trail[i];
+        c.disc('#131314',dash-(a+p)/2,belt+(b+q)/2,(d+r)/2,.007,Math.hypot(p-a,q-b,r-d)+.001,.007,
+          Math.atan2(d-r,b-q),0,Math.atan2(a-p,Math.hypot(q-b,r-d)),'ZXY');
+      }
     }
     labels.finish();
     if(volvo && !travelling){
@@ -1190,6 +1421,32 @@
           shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
             #include <roughnessmap_fragment>
             vec3 p=cabPoint;
+            if(cabCivic<.5){
+              // The factory skin uses two flat circles on the console.
+              // Cut the openings in the original instead of stacking a
+              // second console above it. Keep the lower tray intact.
+              float cupR=length(vec2(abs(p.x-.493)-.063,p.z-.0066));
+              if(p.y>.673 && p.y<.715 && cupR<.047)discard;
+              if(cupR<.064&&p.y>.683&&p.y<.705)diffuseColor.rgb=mix(vec3(.082,.064,.043),diffuseColor.rgb,smoothstep(.051,.064,cupR));
+              if(abs(p.z)>.68 && abs(p.z)<.76){
+                // A routed rounded rectangle and longitudinal grain,
+                // conforming to the stock door instead of a floating card.
+                vec2 xy=p.xy-vec2(.627,.994);
+                vec2 corner=abs(xy)-vec2(.307,.022);
+                float r=length(max(corner,0.))+min(0.,max(corner.x,corner.y));
+                vec2 grip=abs(xy-vec2(.17,.0))-vec2(.027,.007);
+                float edge=length(max(grip,0.))+min(0.,max(grip.x,grip.y));
+                float mask=(1.-smoothstep(.027,.03,r))*smoothstep(.023,.027,edge);
+                float groove=xy.y*1250.+7.*sin(18.*xy.x+xy.y*17.)+sin(67.*xy.x+xy.y*137.);
+                float figure=sin(groove*.192)+.31*sin(groove)+.7*sin(groove*.63);
+                float grain=texture2D(cabNap,p.xy*vec2(.89,6.2)).r-.68;
+                float bevel=smoothstep(.021,.027,r)+1.-smoothstep(.025,.029,edge);
+                vec3 veneer=vec3(.175,.077,.026)*(1.+.172*figure+.7*grain);
+                veneer=mix(veneer,vec3(.27,.18,.095),.77*bevel);
+                diffuseColor.rgb=mix(diffuseColor.rgb,veneer,mask);
+                roughnessFactor=mix(roughnessFactor,.38,mask);
+              }
+            }
             float seat=1.-smoothstep(.215,.335,abs(p.x-(cabCivic>.5?-.15:.35)));
             seat*=1.-smoothstep(.175,.29,abs(abs(p.z)-.38));
             float floorY=cabCivic>.5?.318:.509;
@@ -1213,6 +1470,20 @@
           `).replace('#include <metalnessmap_fragment>',`
             #include <metalnessmap_fragment>
             metalnessFactor*=1.-.95*textile;
+            if(cabCivic>.5){
+              // Satin inlay follows the original Honda centre embossing.
+              vec3 delta=cabPoint-vec3(.242,.835,-.3367);
+              if(abs(delta.x-.6*delta.y)<.004 && abs(delta.y)<.024 && abs(delta.z)<.026){
+                float arm=abs(abs(delta.z)-(.0109+.15*delta.y))-.00215;
+                float stem=max(abs(delta.y+.001)-.0015,abs(delta.z)-.011);
+                float radius=length(delta.zy*vec2(1.,1.169));
+                float width=min(max(min(arm,stem),radius-.0195),abs(radius-.0248)-.00085);
+                float satin=1.-smoothstep(-.0006,.00035,width);
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.25,.27,.29),satin);
+                metalnessFactor=mix(metalnessFactor,.64,satin);
+                roughnessFactor=mix(roughnessFactor,.33,satin);
+              }
+            }
           `);
       };
       node.children[0].material=lining;
@@ -1391,10 +1662,18 @@
             bool front=vGm.x>0.;
             vec2 axle=vGm.xz-(front?vec2(axles.x,side*axles.z):vec2(axles.y,side*axles.w));
             if(row==0. && front) axle-=vec2(-.03681*side,.00387);
+            if(row==6. && front) {
+              // Use the two actual front wheel centres. The artist baked
+              // different steer angles and offsets into left and right.
+              axle=vGm.xz-(side>0.?vec2(1.592,.787):vec2(1.66,-.785));
+              float steer=side>0.?-.2893:-.2572;
+              vec2 rot=vec2(cos(steer),sin(steer));
+              axle=mat2(rot.x,rot.y,-rot.y,rot.x)*axle;
+            }
             if(row==1.) axle.y+=.0021;
             if(row==2.) axle.y+=.003;
             if(row==4.) axle.y+=front?.008:.011;
-            if(front)axle=mat2(tread.y,tread.z,-tread.z,tread.y)*axle;
+            if(front&&row!=6.)axle=mat2(tread.y,tread.z,-tread.z,tread.y)*axle;
             vec2 q=vec2(axle.x*side,vGm.y-section.x);
             float r=length(q), track=abs(axle.y)/section.w;
             float wall=(r-section.z)/(section.y-section.z);
@@ -1463,6 +1742,24 @@
             #include <normal_fragment_begin>`)
           .replace('#include <normal_fragment_maps>',`vec3 castNormal=normal;
             #include <normal_fragment_maps>
+            if(inWheel && wall>.4 && row==6.){
+              float edge=smoothstep(.49,.81,wall)*smoothstep(.31,.61,track);
+              vec3 shoulder=normalize(vec3(q.x*side,q.y,sign(axle.y)*smoothstep(.5,.96,track)*.54));
+              if(front){
+                float steer=side>0.?-.2893:-.2572;
+                vec2 rot=vec2(cos(steer),sin(steer));
+                shoulder.xz=mat2(rot.x,-rot.y,rot.y,rot.x)*shoulder.xz;
+              }
+              // The source mesh splits each notch into two hard wedges.
+              // Suppress their tangential highlights under the tread lip,
+              // preserving the atlas normal on the flat central tread.
+              vec3 radial=normalize(normalMatrix*shoulder);
+              float notch=1.-smoothstep(.66,.91,dot(castNormal,radial));
+              float groove=notch*smoothstep(.52,.80,wall)*smoothstep(.14,.35,track);
+              normal=normalize(mix(normal,radial,max(edge*.63,groove*.94)));
+              diffuseColor.rgb=min(diffuseColor.rgb,vec3(mix(.77,.085,edge)))*(1.-.54*groove);
+              roughnessFactor=mix(roughnessFactor,.89,groove);
+            }
             if(inWheel && wall>-.015 && row!=6.){
               // Do not layer the old embossed tyre branding over the new mould.
               normal=normalize(mix(normal,castNormal,.95)-treadSlope);
@@ -1540,6 +1837,13 @@
         // only by the deck lid and the rear quarters of the same material.
         text('555-0199',179,494,'900 53px Arial',334,ink);
         text('420',492,494,'900 58px Arial',132,ink);
+        text('TAXI',719,496,'900 63px Arial',220,ink);
+        // Small stone chips live on the printed sheet instead of screen noise.
+        for(let i=0;i<2600;i++){
+          const x=(i*317+i*i*13)%1024,y=275+(i*23+i*i*7)%171;
+          box(x,y,1+i%6,1+(i%3),i%7?'#6850343a':'#d3ab5844');
+        }
+        for(let j=0;j<13;j++)box(979+(j*41)%9,366+j*3,8+j%6,3,paper);
         for(let i=0;i<810;i++)box((i*307)%1024,(i*123+i*i*59)%511,1+i%4,1,'#b6996330');
       });
       const compile=material.onBeforeCompile;
@@ -1576,6 +1880,14 @@
               if(max(abs(label.x),abs(label.y))<.5)
                 diffuseColor.rgb=mix(diffuseColor.rgb,touchup.rgb,touchup.a);
             }
+            if(lid && abs(sheet.x-388.)<17. && abs(sheet.y-124.5)<5.8){
+              vec2 nameplate=vec2(388.-sheet.x,124.5-sheet.y)/vec2(30.,9.);
+              vec4 ink=texture2D(cabSigns,(vec2(719.,38.)+nameplate*vec2(224.,57.))/vec2(1024.,512.));
+              vec3 yellow=texture2D(map,(sheet-vec2(0.,11.))/1024.).rgb;
+              diffuseColor.rgb=mix(diffuseColor.rgb,yellow,1.-smoothstep(.68,.86,diffuseColor.r));
+              if(max(abs(nameplate.x),abs(nameplate.y))<.5)
+                diffuseColor.rgb=mix(diffuseColor.rgb,ink.rgb,ink.a);
+            }
             if(abs(vGm.z)>.876){
               // Continue adjacent paint beneath the replacement print.
               vec2 span=abs(sheet-old);
@@ -1584,6 +1896,10 @@
                   diffuseColor.rgb,smoothstep(.75,.89,diffuseColor.r));
               if(max(abs(uvPrint.x-.5),abs(uvPrint.y-.5))<.499 && uvPrint.y>.126)
                 diffuseColor.rgb=mix(diffuseColor.rgb,printInk.rgb,printInk.a);
+              if(uvPrint.y>.126&&uvPrint.y<.48&&abs(uvPrint.x-.5)<.48){
+                float soil=(1.-smoothstep(.126,.48,uvPrint.y))*(1.-diffuseColor.r*.63);
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.119,.063),.16*soil);
+              }
             }
           `);
       };
@@ -1606,6 +1922,13 @@
           }`);
         shader.fragmentShader=shader.fragmentShader
           .replace('#include <normal_fragment_begin>',`
+            if(vGm.x< -2.30 && vGm.y>.709 && vGm.y<.991 && abs(vGm.z)>.53){
+              // The chromed triangles are the mould under the curved lens.
+              // Tuck their specular edge into a graphite rubber seal.
+              diffuseColor.rgb=vec3(.016,.013,.013);
+              totalEmissiveRadiance=vec3(0.);
+              roughnessFactor=.74;metalnessFactor=.01;
+            }
             if(vGm.x>2.05 && vGm.y>.61 && vGm.y<.81 && abs(vGm.z)>.38){
               vec2 ribs=vec2(vGm.x*551.,vGm.y*673.);
               vec2 cut=sin(ribs)*(1.-smoothstep(vec2(.55),vec2(2.8),fwidth(ribs)));
@@ -1620,6 +1943,36 @@
       };
     }
 
+    function paneBasis(g){
+      // Weld duplicated normal and UV seams only for classifying each
+      // pane. Its horizontal axis then stays constant as the glass curves.
+      if(g.attributes.gmPaneU)return;
+      const p=g.attributes.position,index=g.index?.array;
+      if(!p||!index)return;
+      const keys=new Map(),parents=new Int32Array(p.count),span=new Map();
+      for(let i=0;i<p.count;i++){
+        const key=[p.getX(i),p.getY(i),p.getZ(i)].map(x=>Math.round(x*2000)).join(',');
+        if(!keys.has(key))keys.set(key,i);
+        parents[i]=keys.get(key);
+      }
+      function root(i){while(i!==parents[i])i=parents[i]=parents[parents[i]];return i;}
+      for(let i=0;i<index.length;i+=3){
+        const a=root(index[i]);parents[root(index[i+1])]=a;parents[root(index[i+2])]=a;
+      }
+      for(const i of index){
+        const a=root(i);
+        if(!span.has(a))span.set(a,[Infinity,-Infinity,Infinity,-Infinity]);
+        const v=span.get(a),x=p.getX(i),z=p.getZ(i);
+        v[0]=Math.min(v[0],x);v[1]=Math.max(v[1],x);
+        v[2]=Math.min(v[2],z);v[3]=Math.max(v[3],z);
+      }
+      const u=new Float32Array(p.count);
+      for(const i of index){
+        const [x0,x1,z0,z1]=span.get(root(i));
+        u[i]=z1-z0>x1-x0?p.getZ(i):p.getX(i);
+      }
+      g.setAttribute('gmPaneU',new T.BufferAttribute(u,1));
+    }
     function trim(model,name,travelling) {
       const info=cabins[name];
       if(!info)return;
@@ -1646,6 +1999,7 @@
       }
       for(const mesh of model.children.slice()){
         if(!mesh.isMesh)continue;
+        if(name==='taxi' && mesh.material.name==='plate.001')mesh.visible=false;
         if(name==='taxi' && mesh.material.name==='parts')indicators(mesh.material);
         if(name==='taxi' && mesh.material.name==='main_frame.001' && mesh.material.map) cabDoors(mesh.material);
         if(mesh.material.name===mirror?.[0])mesh.material.userData.sideMirror=mirror.slice(1);
@@ -1658,9 +2012,10 @@
           for(let i=0;i<uv.count;i++)if(position.getZ(i)>0)uv.setX(i,1-uv.getX(i));
         }
         if(name==='porsche'){
-          if(mesh.material.name==='window'){mesh.material=windowLook; glazed=true;}
+          if(mesh.material.name==='window'){paneBasis(mesh.geometry);mesh.material=windowLook; glazed=true;}
 
           if(mesh.material.name==='glass'){
+            paneBasis(mesh.geometry);
             mesh.material.transparent=true;
             mesh.material.opacity=.24;
             mesh.material.depthWrite=false;
@@ -1701,7 +2056,7 @@
           if(!buckets[i].length)continue;
           const glass=i%2===1;
           const piece=new T.Mesh(subset(buckets[i]),glass?windowLook:mesh.material);
-          if(glass){piece.name='Cabin glass';glazed=true;}
+          if(glass){paneBasis(piece.geometry);piece.name='Cabin glass';glazed=true;}
           (i>=2?door:model).add(piece);
         }
       }
@@ -1709,20 +2064,45 @@
       if(name==='porsche' && !light) brakes(model);
       if(!travelling)wheelHardware(make,model,name,light);
       const interior=!travelling && interiors.get(name);
+      const labels=panel(model,name);
       if(interior){
         const inner=make(model,'Wheel liners');
         engineBay(inner,name,true);
-        const labels=panel(model,name);
         if(name==='civic'){
           // The original three instruments have separate needle pivots.
           labels.dial(.560,.797,-.433,.079,1,.408);
           labels.dial(.563,.806,-.337,.094,2,.408);
           labels.dial(.560,.797,-.241,.079,0,.408);
           labels.print(.369,.747,-.026,.142,.023,1411,14,2030,108,.51);
+          labels.presets(.3446,.7212,.004,.0227,.51);
+          labels.knob(.230,.561,.009,0,0,true);
+          // The imported Civic floor is 17 cm above the road. Follow its
+          // 1.3 percent slope under the glovebox and leave room at each rail.
+          inner.pad('#1b1e21',.48,.172,.351,.382,.008,.368,0,0,-.013);
+          labels.top(.48,.179,.351,.362,.348,293,11,718,274);
+          for(const edge of [-1,1]){
+            inner.pad('#2c2b2a',.48,.18,.351+edge*.179,.37,.013,.009,0,0,-.013);
+            inner.pad('#262423',.48+edge*.184,.18-edge*.0024,.351,.009,.013,.354);
+          }
+          for(let i=0;i<9;i++)inner.block('#141518',.487+i*.02,.18,.35,.015,.003,.341);
         }else{
           for(const [offset,d,i] of [[-.131,.047,0],[-.074,.061,1],[.001,.08,2],[.073,.055,3],[.129,.048,4]])
             labels.dial(.987,1.094,-.35+offset,d,i,.562);
           labels.print(.935,.889,0,.123,.022,1411,14,2030,108,.185);
+          labels.presets(.932,.868,.0066,.021,.185);
+          // Fit the printed pass to the imported seat's 7° rake.
+          inner.block('#c7bfa4',.548,.7261,.38,.085,.0014,.145,0,.127,.122,'ZYX');
+          labels.ticket(.548,.727,.38,.127);
+          for(const x of [.43,.556]){
+            const y=x<.5?.698:.696;
+            inner.cup('#393632',x,y,.0066,1,1,1,0,0,-.017);
+            inner.disc('#151311',x,y-.048,.0066,.084,.004,.084);
+            inner.disc('#23201d',x,y-.045,.0066,.073,.002,.073);
+            if(x>.5)for(let j=0;j<21;j++){
+              const a=j*.211;
+              inner.block('#684532',x+.031*Math.sin(a),y-.0439,.0066+.031*Math.cos(a),.007,.0005,.0015,0,a);
+            }
+          }
           labels.knob(.73521,.94392,.02515,.0275,1740);
           labels.knob(.86782,.8993,-.03411,.0263,1928);
         }
@@ -1730,7 +2110,7 @@
         inner.finish();
         model.add(interior.clone());
       }else{
-        cabin(make,model,name,travelling,door,light,panel(model,name));
+        cabin(make,model,name,travelling,door,light,labels);
       }
       if(name==='volvo240'){
         const body=model.children.find(m=>m.material?.name==='paint');
@@ -1749,7 +2129,7 @@
       const wipe=name==='volvo240'?wipers(T,own,model,reflections.showers,travelling):null;
       if(door) return prepareDriver(make,model,door,wipe);
       const [,belt,dash,seat,,top,track]=cabins[name];
-      return {name,belt,dash,seat,top,track,eyeLift:interior&&name==='civic'?.07:0,title:({
+      return {name,belt,dash,seat,top,track,accessory:labels.accessory,eyeLift:interior&&name==='civic'?.07:0,title:({
         porsche:'Gost’s 911',volvo240:'Volvo 240',bmw:'BMW',pickup:'4 × 4 pickup',
         civic:'Civic',lexus:'Lexus',taxi:'Cedar River Cab'
       })[name]};
@@ -1759,7 +2139,7 @@
     // a model. Give each plate a separate stamped insert so the rear lamps
     // can glow without turning the plate itself into a headlight.
     const tags={
-      porsche:'TRE 911',volvo240:'GBV 418',pickup:'RDS 581',bmw:'CTA 345',
+      porsche:'TRE 911',taxi:'YEL 420',volvo240:'GBV 418',pickup:'RDS 581',bmw:'CTA 345',
       lexus:'CXR 046',civic:'HND 095',
     };
     const inserts=new Map();
@@ -1801,6 +2181,20 @@
         inserts.set(serial,own(new T.MeshStandardMaterial({map,roughness:.42,metalness:.12,emissiveMap:map,emissive:0xffebcb,emissiveIntensity:.18,envMapIntensity:.33})));
       }
       const frames=make(model,'Plate recesses');
+      // Unlike the other cars the taxi has the plate in the body atlas,
+      // not the lamp mesh. Seat these at the stock bracket coordinates.
+      if(name==='taxi'){
+        for(const [x,y,dir] of [[-2.554,.796,-1],[2.692,.444,1]]){
+          frames.pad('#222321',x,y,0,.015,.177,.342);
+          const plate=new T.Mesh(own(new T.PlaneGeometry(.327,.164)),inserts.get(serial));
+          plate.rotation.y=dir*Math.PI/2;
+          plate.position.set(x+dir*.0085,y,0);
+          plate.name='Washington plate';
+          model.add(plate);
+        }
+        frames.finish();
+        return;
+      }
       for(const part of model.children.slice()){
         if(!part.isMesh || !part.geometry.index)continue;
         const g=part.geometry, ids=g.index.array,p=g.attributes.position;
@@ -1849,5 +2243,5 @@
       }
     };
   }
-  window.GosterMotors=Object.freeze({create, fitDriver:model=>moving.get(model)?.()});
+  window.GosterMotors=Object.freeze({create, cabins, doorIndices, receive, fitDriver:model=>moving.get(model)?.()});
 })();

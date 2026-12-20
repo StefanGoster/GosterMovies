@@ -63,6 +63,7 @@
       const pole=new T.Mesh(cube,rail);pole.scale.set(.069,2.28,.069);pole.position.set(36.92,1.04,z);road.add(pole);
     }
     // The crossing belongs to the memory and vanishes when the tape stops.
+    let shifted=false;
     let warmUp=0, cabin, running=false, last=0, t=0, previous=-1, playing=null, cooling=0;
     road.visible=false;
     function hush() {
@@ -104,12 +105,6 @@
         }
       }
       if (!sound?.on) hush();
-      if (t>=cooling) {
-        if (t<16) sound?.street?.('engine',.57,1.08-.022*t);
-        if (t>=13 && t<13.92) sound?.street?.('horn',.6);
-        if (t>=20.6 && t<21.5) sound?.street?.('door',.69);
-        cooling=t+.851;
-      }
       const clamp=v=>Math.max(0,Math.min(1,v));
       location.style.opacity=early?1:clamp((t-.25)*2)*clamp((4-t)*2);
       supers.style.opacity=clamp((t-20.56)*1.45);
@@ -121,6 +116,15 @@
       // Begin on the last bridge span, after the approach around the bend.
       const route=time<9.52?2.89+time*(9.52-2.89)/9.52:Math.min(14.14,time);
       const car=window.GosterCedarRiver.journey(route);
+      const power=window.GosterCedarRiver.powertrain(route,window.GosterCedarRiver.instruments(route));
+      if(route<7.02)shifted=false;
+      else if(!shifted&&route<7.71){shifted=true;sound?.street?.('downshift',.63);}
+      if(t>=cooling){
+        if(t<16)sound?.street?.('engine',.55*power.load,.39+power.rpm*.39);
+        if(t>=13&&t<13.92)sound?.street?.('horn',.6);
+        if(t>=20.6&&t<21.5)sound?.street?.('door',.69);
+        cooling=t+.851;
+      }
       const inside=(t>=3.9 && t<7.6)||(t>=11.2 && t<17.96);
       river.filming(route,inside);
       cabin.group.visible=inside;
@@ -136,7 +140,7 @@
         const x=car.x-.28*left, z=car.z-.28*ahead;
         shot(62,x,1.129+shake,z,x+ahead*9,1.46,z-left*9);
         const velocity=window.GosterCedarRiver.instruments(route);
-        cabin.update(t,velocity,-.49*clamp((t-14.16)*2)*clamp((16.6-t)*1.4),car);
+        cabin.update(t,velocity,car.steer,car,river.wet,power.rpm);
       } else if(t<11.2) {
         shot(31,17.36,.63+(t-7.6)*.085,16.45,car.x,1.12,car.z);
       } else if(t<20.58) {

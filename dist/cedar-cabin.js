@@ -185,15 +185,16 @@
       gradient(c,w,h,'#191d2b','#545666','#131321','#37394a');
       c.fillStyle='#0b0c12';c.fillRect(0,0,w,17);
     });
-    const lamps=texture(768,192,(c,w,h)=>{
+    const layers=[0,1].map(near=>texture(768,192,(c,w,h)=>{
       for(let j=0;j<28;j++){
-        const x=rnd()*w,y=78+rnd()*25,r=5+rnd()*17;
+        const x=rnd()*w,y=78+rnd()*25,r=near?9+rnd()*13:3+rnd()*5;
+        if((j%3===0)!==Boolean(near))continue;
         const g=c.createRadialGradient(x,y,0,x,y,r);
         g.addColorStop(0,j%3?'#ffbd67d1':'#c4e6ffb9');g.addColorStop(1,'#ffe9db00');
         c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);
       }
-    });
-    lamps.wrapS=T.RepeatWrapping;
+    }));
+    for(const layer of layers)layer.wrapS=T.RepeatWrapping;
     const demister=texture(768,192,(c,w,h)=>{
       c.fillStyle='#131621a0';for(let i=30;i<179;i+=22)c.fillRect(0,i,w,2);
       c.fillStyle='#0d0f17';c.fillRect(0,162,w,31);
@@ -201,7 +202,7 @@
       grain(c,w,h,4600);
     });
     face(mirror,paint('#fff',rear),0,0,.0108,.248,.069);
-    for(const [i,tex] of [lamps,demister].entries()){
+    for(const [i,tex] of [...layers,demister].entries()){
       const mat=paint('#fff',tex);mat.depthWrite=false;mat.transparent=true;
       face(mirror,mat,0,0,.011+i*.0001,.247,.0688).renderOrder=7+i;
     }
@@ -251,15 +252,28 @@
       box(p,ink,-.355,.006,.012,.047,.014,.01);
       return p;
     });
-    function update(seconds,speed=0,steer=0,pose) {
+    let lastTick=0,stroke=0,pause=0;
+    function update(seconds,speed=0,steer=0,pose,wet=1,engine=.84) {
       if(pose){
-        lamps.offset.x=(pose.x*.0036+pose.z*.0017+Math.sin(pose.yaw)*.23)%1;
-        lamps.offset.y=.013*Math.sin(pose.x*.32);
+        for(const [i,layer] of layers.entries()){
+          const d=Math.hypot(pose.x-1,pose.z-13);
+          const k=i?1:.24;
+          layer.repeat.x=1+k*.44/(1+d*.038);
+          layer.offset.x=(1-layer.repeat.x)*.5+k*(pose.x*.008+pose.z*.003+Math.sin(pose.yaw)*.27);
+          layer.offset.y=.014*k*Math.sin(pose.x*.32);
+        }
       }
       const velocity=Math.abs(speed),motion=Math.min(1,velocity*.15);
-      wheel.rotation.z=steer*4.7+Math.sin(seconds*2.7)*motion*.012;
-      mph(velocity*2.237);rpm(.84+velocity*.122+.026*Math.sin(seconds*8.1));
-      const phase=seconds*3.16+.34;
+      wheel.rotation.z=steer*12.6+Math.sin(seconds*2.7)*motion*.012;
+      mph(velocity*2.237);rpm(engine+.026*Math.sin(seconds*8.1));
+      if(seconds<lastTick){stroke=0;pause=0;}
+      const delta=Math.min(.15,Math.max(0,seconds-lastTick));lastTick=seconds;
+      if(pause>0)pause-=delta;
+      else if(wet>.08||stroke>0){
+        stroke+=delta/(1.49-.46*wet);
+        if(stroke>=1){stroke=0;pause=.18+3.35*(1-wet)**2;}
+      }
+      const phase=stroke*Math.PI*2;
       for(const p of wipers)p.rotation.z=-(.08+.54*(1-Math.cos(phase)));
       glassMat.uniforms.sweep.value=phase;glassMat.uniforms.time.value=seconds;
       group.position.y=motion*(.0012*Math.sin(9.1*seconds)+.0006*Math.sin(21.4*seconds));

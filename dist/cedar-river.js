@@ -42,14 +42,23 @@
       // Ease through the narrow gap beside the coffee stand first.
       const lane=out?1.61:-1.61;
       const d=.46*Math.exp(-Math.pow((s-15)/3.6,2));
-      const mix=clamp((s-21)/14), f=mix*mix*(3-2*mix);
+      // Quintic lane change keeps both yaw and steering continuous
+      // when the bridge approach meets the straight.
+      const mix=clamp((s-19.25)/15.75),f=mix**3*(10-15*mix+6*mix**2);
+      const first=30*mix**2*(1-mix)**2/15.75;
+      const second=60*mix*(1-mix)*(1-2*mix)/15.75**2;
       const side=.71+d, offset=side+(lane-side)*f;
-      const slope=(1-f)*(15-s)*d/6.48+(lane-side)*6*mix*(1-mix)/14;
+      const slope=(1-f)*(15-s)*d/6.48+(lane-side)*first;
       const path=road.at(s,offset);
       x=path.x; z=path.z;
       yaw=(out?0:Math.PI)-path.a-Math.atan(slope);
       const arcEnd=road.start+(road.radius-lane)*Math.PI*.5;
-      steer=(out?-1:1)*Math.atan(2.69/(road.radius-lane))*ease(road.start-1,road.start+1,s)*(1-ease(arcEnd-1,arcEnd+1,s));
+      // Derivative of the same offset curve that sets yaw. The signed
+      // radius switches when the vehicle is following the inbound lane.
+      const dd=d*((15-s)*(15-s)/41.9904-1/6.48);
+      const curvature=(1-f)*dd-2*(15-s)*d/6.48*first+(lane-side)*second;
+      steer=Math.atan((out?-1:1)*2.617*curvature/Math.pow(1+slope*slope,1.5))+
+        (out?-1:1)*Math.atan(2.69/(road.radius-lane))*ease(road.start-1,road.start+1,s)*(1-ease(arcEnd-1,arcEnd+1,s));
     } else {
       const b = backing ? 1-ease(45,50,t) : clamp((t-9.52)/4.48);
       const v = (backing ? b : 1-(1-b)*(1-b)) * (Math.PI*.5*2.42 + 2.74);
@@ -57,6 +66,8 @@
       x = backing ? -3.84 + 2.42*Math.sin(angle) : 1 - 2.42*Math.sin(angle);
       z = 15.79 + 2.42*Math.cos(angle) - Math.max(0,v-Math.PI*.5*2.42);
       yaw = backing ? angle : Math.PI-angle;
+      const progress=v/(Math.PI*.5*2.42);
+      steer=(backing?1:-1)*.55*ease(-.01,.12,progress)*(1-ease(.9,1.05,progress));
     }
     return {x,z,yaw,steer,braking:t>8 && t<15 || t>49 && t<=51, reverse:backing && !out, parked:t>=stop && !backing, turn:bend && t<14};
   }
@@ -69,7 +80,7 @@
       for(let i=1;i<=32;i++){
         const ahead=i*.04,p=journey(t+ahead);
         if(!p)break;
-        if(!obstacle(p))continue;
+        if(!obstacle(p,ahead))continue;
         // Reserve the final 0.12 s of path time as a stand-off. The
         // square-root approach keeps deceleration nearly constant.
         target=Math.sqrt(Math.max(0,(ahead-.12)/1.16));
@@ -77,6 +88,17 @@
       }
     }
     return Math.max(0,rate+Math.max(-dt*.95,Math.min(dt*.54,target-rate)));
+  }
+  function rearTravel(a,b){
+    const dx=b.x-a.x-1.18324*(Math.cos(b.yaw)-Math.cos(a.yaw));
+    const dz=b.z-a.z+1.18324*(Math.sin(b.yaw)-Math.sin(a.yaw));
+    const length=Math.hypot(dx,dz);
+    return length<2?(b.reverse?-length:length):0;
+  }
+  function powertrain(t,speed){
+    const blip=ease(7.02,7.21,t)*(1-ease(7.28,7.79,t));
+    const ratio=.118+.065*ease(7.07,7.31,t);
+    return {rpm:.84+speed*ratio+.48*blip,load:1+.21*blip-.12*ease(7.33,8.19,t)};
   }
   function instruments(t){
     const a=Math.max(0,t-.035),b=Math.min(63.999,t+.035);
@@ -244,6 +266,29 @@
       for(const x of [-1.42,1.42]) for(const z of [-.84,.84]) mesh(wheelRubber,black,carBody,x,.31,z).rotation.x=Math.PI/2;
     }
     let loaded = !real, reflection, axles, seatedProxy, travel=0;
+    const signal={value:0},backingLamp={value:0};
+    function fitLens(mesh,tail){
+      // Animate only the outboard turn section and inner clear insert.
+      // Clone this material so the parked Volvos stay independent.
+      const m=mesh.material=own(mesh.material.clone());
+      m.emissiveMap=m.map;m.emissive=tail?rear.color:front.color;
+      m.customProgramCacheKey=()=>tail?'240-tail-mask':'240-head-mask';
+      m.onBeforeCompile=shader=>{
+        Object.assign(shader.uniforms,{signal,backingLamp});
+        shader.vertexShader='varying vec3 lensPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\nlensPosition=position;');
+        shader.fragmentShader='varying vec3 lensPosition; uniform float signal,backingLamp;\n'+shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',`
+          #include <emissivemap_fragment>
+          float edge=abs(lensPosition.z);
+          float indicator=smoothstep(${tail?'.667,.685':'.656,.672'},edge)*step(lensPosition.z,0.);
+          totalEmissiveRadiance=mix(totalEmissiveRadiance,vec3(.024,.009,.002)+signal*vec3(4.3,1.16,.017),indicator);
+          ${tail?`
+          float clearPanel=(1.-smoothstep(.57,.59,edge))*smoothstep(.637,.653,lensPosition.y)*(1.-smoothstep(.70,.712,lensPosition.y));
+          totalEmissiveRadiance=mix(totalEmissiveRadiance,vec3(.019)+backingLamp*vec3(2.1,1.93,1.73),clearPanel);` : ''}
+        `);
+      };
+    }
     function vehicle(model,length) {
       if (model) {
         axles=window.GosterAxles?.fit({THREE:T,model,own});
@@ -255,8 +300,8 @@
       if (model) model.traverse(part=>{
         if (!part.isMesh) return;
         const m=part.material;
-        if (/^headlights_texture/.test(m.name)) {m.emissiveMap=m.map;m.emissive=front.color;}
-        if (/^tail_lights/.test(m.name)) {m.emissiveMap=m.map;m.emissive=rear.color;}
+        if (/^headlights_texture/.test(m.name))fitLens(part,false);
+        if (/^tail_lights/.test(m.name))fitLens(part,true);
       });
       else for(const side of [-1,1]) {
         fixture(length/2-.07,.62,.59*side,.094,.12,.31,front);
@@ -332,12 +377,19 @@
       if (t===null && filmTime!==null) {route=filmTime>=14?14:65;delay=route===14?0:weather(hour).open?13:95;}
       filmTime=t;interior=inside;
     }
+    let dive=0,diveRate=0;
     function drive(dt,pos,sound) {
       const previousRoute=route;
-      const occupiedAhead=p=>overlaps(p,pos.x,pos.z,.15);
+      const obstructed=(p,ahead)=>p&&towns.some(n=>{
+        if(n.next>=0)return false;
+        const stride=n.speed*Math.min(.7,ahead);
+        return overlaps(p,n.x+Math.sin(n.heading)*stride,n.z+Math.cos(n.heading)*stride,.19)||
+          overlaps(p,n.x,n.z,.12);
+      });
+      const occupiedAhead=(p,ahead)=>overlaps(p,pos.x,pos.z,.15)||obstructed(p,ahead);
       const nextRate=filmTime!==null||!loaded?1:approachRate(route,rate,dt,occupiedAhead);
       const next=route+(loaded?dt*(rate+nextRate)*.5:0);
-      const held=overlaps(journey(next),pos.x,pos.z,.09)||doorSpace(next,pos.x,pos.z)||meetingDriver(next,pos);
+      const held=obstructed(journey(next),dt)||overlaps(journey(next),pos.x,pos.z,.09)||doorSpace(next,pos.x,pos.z)||meetingDriver(next,pos);
       if (filmTime!==null) route=filmTime;
       else if (!held) {
         route=next;
@@ -355,38 +407,49 @@
       road.visible = Boolean(car) && !interior;
       if (reflection) reflection.visible = road.visible;
       traffic.value.set(100,100,1,0);
+      if(!car||interior)sound?.traffic?.();
       if (!car) return;
       const {x,z,yaw,reverse,parked,turn}=car;
       const braking=car.braking=car.braking||(!parked&&yielding);
       car.rate=rate;
-      if (before) {
-        const delta = Math.hypot(x-before.x,z-before.z);
-        if (delta<2) travel += delta * (reverse?-1:1);
+      if(before)travel+=rearTravel(before,car);
+      const speed=instruments(route)*rate;
+      const acceleration=dt&&before?(speed-(before.speed??speed))/dt:0;
+      car.speed=speed;
+      const aim=(reverse?-1:1)*Math.max(-.017,Math.min(.012,acceleration*.0032));
+      // Damped suspension. Integrate small substeps even at low frame rates.
+      let remaining=dt;
+      while(remaining>.000001){
+        const h=Math.min(remaining,1/90);
+        diveRate+=((aim-dive)*218-diveRate*21)*h;
+        dive+=h*diveRate;remaining-=h;
       }
-      const steer = car.steer-.57*ease(9,9.58,route)*(1-ease(10.95,11.9,route))+
-        .57*ease(46.4,47.4,route)*(1-ease(49.44,50.78,route));
-      axles?.(travel,steer,route,Boolean(cast));
+      axles?.(travel,car.steer,route,Boolean(cast),dive);
+      if(!interior)sound?.traffic?.(x,z,speed);
       road.position.set(x,ground,z);
       road.rotation.y=yaw;
       if (reflection) {
         reflection.position.copy(road.position);
         reflection.rotation.y=yaw;
       }
-      rear.color.set(reverse?'#ffecd5':braking?'#ff3724':parked?'#541211':'#af1e13').multiplyScalar(braking?3:1);
-      front.color.set(parked?'#7c7873':'#ffefd2').multiplyScalar(parked?.15:3.76);
-      blink.color.set(turn && seconds%1<.52?'#ffc35b':'#824519');
+      signal.value=turn&&seconds%.81<.39?1:0;
+      backingLamp.value=reverse?1:0;
+      const beams=Math.max(1-ease(.21,.49,sun.value),ease(.58,.82,showers.value));
+      rear.color.set(braking?'#ff3724':parked?'#541211':'#af1e13').multiplyScalar(braking?3:1);
+      front.color.set(parked?'#7c7873':'#ffefd2').multiplyScalar(parked?.15:.57+3.19*beams);
+      blink.color.set(signal.value?'#ffc35b':'#824519');
       // Keep the rain mask on the parked roof. Shortening the direction
       // vector tells the pavement shader that both beams are off.
-      const beam=parked?.92:1;
+      const beam=parked?.92:.947+.053*beams;
       traffic.value.set(x,z,beam*Math.cos(yaw),-beam*Math.sin(yaw));
       const shutDoor=(previousRoute<16.38 && route>=16.38) || (previousRoute<43.72 && route>=43.72);
       if (dt && (shutDoor || seconds>=nextNoise)) {
         const d = Math.hypot(x-pos.x,z-pos.z);
         if (d<15) {
           const gain = Math.max(0,1-d/15)*(.17+.83*ease(4.5,9.3,pos.z));
-          if(!parked){
+          if(!parked&&!interior){
             const squeal=braking&&!brakeCue&&rate>.09;
-            const rev=.69+Math.min(.72,instruments(route)*.058)*rate;
+            const rev=.35+powertrain(route,speed).rpm*.42;
             sound?.street?.(squeal?'brake':'engine',gain*(.49+.51*rate),rev,x,z);
             brakeCue=braking;
           }
@@ -424,7 +487,8 @@
         sound?.street?.('ring',Math.max(.14,1-Math.hypot(pos.x+3.3,pos.z-27)/27));
       }
       const ringing=mystery && !still && nextRing-seconds>32;
-      answer.color.set(ringing && seconds%1>.5?'#fff288':'#185739');
+      const sinceRing=seconds-(nextRing-37);
+      answer.color.set(ringing && (sinceRing<.82 || sinceRing>=2.2&&sinceRing<3.02)?'#fff288':'#185739');
       radio.visible=real && (found || seconds<glowUntil);
       if (radio.visible) clue.opacity=still?.84:.76+.18*Math.sin(seconds*4);
       if (dt && seconds>nextBird && pos.z>8.3) {
@@ -464,7 +528,7 @@
       ['#2c3543','#272632','#241f1d','#a9795a','#c19e6b'],
     ];
     // Local forward is +Z. Sizes on round parts are radii.
-    function person(id,x,y,z,heading,dist,speed,rain,scale=1,seated=0,doorTime=-1,browse=0) {
+    function person(id,x,y,z,heading,dist,speed,rain,scale=1,seated=0,doorTime=-1,browse=0,context={}) {
       const [jacket,denim,hair,skin,cap] = locals[id], s=Math.sin(heading),c=Math.cos(heading);
       const length=window.GosterPeople?.strides?.[id]??1.34;
       const stride = dist / (length*scale), phase = stride*Math.PI*2;
@@ -493,7 +557,7 @@
             .213*planted,.411*planted,1,-Math.PI/2);
         }
       }
-      if (cast?.person(id,x,y,z,heading,dist,speed,rain,scale,seconds,seated,doorTime,browse)) return;
+      if (cast?.person(id,x,y,z,heading,dist,speed,rain,scale,seconds,seated,doorTime,browse,context)) return;
       for (const side of [-1,1]) {
         const a = (stride+(side===1?.5:0))%1;
         const swing = Math.max(0,Math.sin((a-.5)*2*Math.PI))*speed;
@@ -594,6 +658,20 @@
       }
       return null;
     }
+    const pavement=(x,z)=>crossing(x,z)??ground+(.105-ground)*ease(-.17,.17,Math.min(x+16.2,22.2-x,z-24.65));
+    // A sightline through the storefront remains valid. Do not track a
+    // customer through a tenant partition, the rear wall or a service door.
+    function sight(n,pos){
+      const dx=pos.x-n.x,dz=pos.z-n.z;
+      if(Math.hypot(dx,dz)>6.2)return false;
+      if(Math.max(n.z,pos.z)<27.4)return true;
+      if(pos.z>45.36)return false;
+      for(let bay=0;bay<=6;bay++){
+        const wall=-15.9+6.3*bay;
+        if((n.x-wall)*(pos.x-wall)<0 && n.z+dz*(wall-n.x)/dx>=27.4)return false;
+      }
+      return true;
+    }
     function advance(n,dt,pos,still){
       if(n.next>seconds)return;
       if(n.next>=0){
@@ -604,7 +682,10 @@
           heading:n.id===2?-1.57:1.57,travel:0,chat:0,aside:null,blocked:0});
       }
       const dx=pos.x-n.x,dz=pos.z-n.z,nearest=Math.hypot(dx,dz);
-      const talking=seconds<n.chat&&nearest<3.4, waiting=seconds<n.wait;
+      const visible=sight(n,pos);
+      const talking=seconds<n.chat&&nearest<3.4&&visible, waiting=seconds<n.wait;
+      if(talking&&waiting){n.wait+=dt;n.arrived+=dt;}
+      n.inspectReach=0;
       const [tx,tz]=n.route[n.goal],mag=Math.hypot(tx-n.x,tz-n.z)||1;
       const projected=(dx*(tx-n.x)+dz*(tz-n.z))/mag;
       if(!n.aside&&!talking&&!waiting&&nearest<1.8&&projected>.76&&nearest*nearest-projected*projected<.34){
@@ -644,7 +725,8 @@
         gap<.08?Math.atan2(dx,dz):Math.atan2(x-n.x,z-n.z);
       const delta=facing-n.heading;
       const angle=Math.atan2(Math.sin(delta),Math.cos(delta));
-      n.heading+=angle*(1-Math.exp(-dt*8));
+      const lead=talking?ease(.12,.34,seconds-n.addressed):1;
+      n.heading+=Math.max(-dt*5.1,Math.min(dt*5.1,angle*(1-Math.exp(-dt*(talking?5.5:8)))))*lead;
       if(Math.abs(angle)>.93)desired*=Math.max(0,Math.cos(angle));
       n.speed+=Math.max(-dt*3.4,Math.min(dt*2.25,desired-n.speed));
       let remaining=Math.min(n.speed*dt,gap);
@@ -663,10 +745,13 @@
           n.direction=-1;n.goal--;n.arrived=seconds;n.wait=seconds+(n.id===3?7.4:10+n.id*2);n.speed=0;break;
         }else n.goal+=n.direction;
       }
-      const curb=Math.min(n.x+16.2,22.2-n.x,n.z-24.65);
-      const y=crossing(n.x,n.z)??ground+(.105-ground)*ease(-.17,.17,curb);
+      const y=pavement(n.x,n.z);
+      const target=n.id===1?[1.936,1.276,31.402]:[5.3155,1.31,30.128];
       person(n.id,n.x,y,n.z,n.heading,n.travel,still?0:clamp(n.speed/n.v),showers.value>.62&&n.id===3,.91+n.id*.041,0,-1,
-        waiting&&!talking&&!still&&n.id!==3?seconds-n.arrived:0);
+        waiting&&!talking&&!still&&n.id!==3?seconds-n.arrived:0,{
+          visible,talking,remaining:Math.max(0,n.chat-seconds),speech:n.speech||'',ground:pavement,
+          rain:n.z<26.2?showers.value:0,still,target,onReach:amount=>{n.inspectReach=amount;}
+        });
     }
     function riderAt(t){
       const foot=clamp((t-1.53)/3.06),path=clamp((t-4.48)/2.35);
@@ -688,7 +773,7 @@
       if (car && !interior && (route<15 || route>43.6)) {
         // Anchor the same person to the steering wheel through both turns.
         const {x,z,yaw}=car, c=Math.cos(yaw), s=Math.sin(yaw);
-        const seated=cast?.person(0,x+.106*c-.37*s,ground-.378,z-.106*s-.37*c,yaw+Math.PI/2,0,0,false,.906,seconds,1,Math.min(route-15,43.6-route));
+        const seated=cast?.person(0,x+.106*c-.37*s,ground-.378,z-.106*s-.37*c,yaw+Math.PI/2,0,0,false,.906,seconds,1,Math.min(route-15,43.6-route),0,{steering:car.steer,returning:route>30,still});
         if(seatedProxy) seatedProxy.visible=!seated;
       }
       if (car && !interior && route>=15 && route<=43.6) {
@@ -705,7 +790,7 @@
         const d=edge*.97+foot*3.853+path*2.287;
         const moving=ease(1.31,1.73,t)*(1-ease(6.55,7.08,t));
         rider=[x,height+1.24,z];
-        person(0,x,height,z,facing,outward?d:14.22-d,moving,false,.906+.08*rise,seated,t);
+        person(0,x,height,z,facing,outward?d:14.22-d,moving,false,.906+.08*rise,seated,t,0,{returning:!outward,still,rain:showers.value,ground:(x,z)=>z>10.04?ground:ground*(1-ease(10.04,10.4,20.08-z))});
       }
       for (const npc of towns) advance(npc,dt,pos,still);
       cast?.end();
@@ -850,6 +935,10 @@
         return ['Kodak  /  Receiving','Two prints. One envelope. The driver signed your name thirty seconds before the Porsche arrived. Somebody has drawn an arrow back to the wash.'];
       }
       // The mechanisms still work when the clue changes between chapters.
+      if(id==='soda'&&vending?.busy){
+        sound?.street?.('relay',.81,1,5.32,26.68);
+        return ['One at a time',vending.drink+' is already on its way. Check the tray.'];
+      }
       const drink=(id==='gum'||id==='soda') && vending?.use(id,seconds,still,gumBay,flavour%3);
       const message=returns.visit(id,hour);
       if (message) {sound?.slide();return message;}
@@ -899,7 +988,7 @@
       if (id==='tapes') return ['Returns  /  9 cases',knows
         ? 'A Super 8 reel inside the last case. Hold it to a lamp. Frame by frame, you reach under the wiper. The camera’s inside the car.'
         : 'The last tape is labelled “Top rentals of the 2000s.” Just like the wall. The return slip says October 1999. In the rewind window, a strip of red paint.'];
-      if (id==='taxi') {sound?.street?.('tune');return ['Cab 420  /  $19.99','The fare is frozen. Dispatch calls for a pickup from the bridge. “Just a kid. He has a camera.”'];}
+      if (id==='taxi') {window.GosterMotors?.receive?.();sound?.street?.('tune');return ['Cab 420  /  $19.99','The fare is frozen. Dispatch calls for a pickup from the bridge. “Just a kid. He has a camera.”'];}
       if (id==='wagon') return ['Volvo  /  back seat','A mitten and an empty film cartridge. There’s a circle in the fog on the glass, just high enough for a child to see out.'];
       if (id==='pickup') return ['County roads  /  lost property','Old bolts in a paint tin. Two of them have polished grooves where they used to knock together.'];
       if (id==='coupe') return ['Service due  /  10 31 99','The mileage reads 27. Every invoice in the glove box is for water damage.'];
@@ -924,6 +1013,8 @@
       const citizen=towns.find(n=>n.name===id);
       if(citizen){
         citizen.chat=seconds+6.8;
+        citizen.addressed=seconds;
+        const answer=()=>{
         journeyLog.notice('rider');
         const again=citizen.spoken;citizen.spoken=true;
         if(id==='mill')return ['Annie  /  North Bend Woolen Mills',found?'“Turn the print sideways. You see the line in the sky? That’s the crease from his wallet. He carried that thing for years.”':
@@ -932,6 +1023,9 @@
           again?'“Ask for the test pressing. If the needle sticks, leave it. That groove is all we have of him.”':'“I cut a record for Gost once. Didn’t have any music on it. He wanted the room before the band walked out.”'];
         return ['Sam  /  Night Run Club',knows?'“I know that plate. Had the fastest time across the bridge. Twenty-seven years. I beat him on foot.”':
           again?'“If the phone rings twice I start running. I can get to the store before the third one.”':'“You hear that bell? I’m the one who pulled the wire out. Two summers ago.”'];
+        };
+        const reply=answer();
+        citizen.speech=reply[1];return reply;
       }
       if (id==='rider') {
         sound?.knockOn();
@@ -959,7 +1053,7 @@
         return hour>=6 && hour<19 ? ['Drive-through  /  $1.25','Double drip, sleeve on the house. “Gost still owes me two tapes and a ride to Seattle.”']:['Back at six','Someone’s still grinding beans in there.'];
       }
       if (id==='laundry') {
-        sound?.knockOn();return ['Maytag  /  75¢','Dryer three is empty. In the reflection there’s a red sock going round.'];
+        sound?.knockOn();return ['Maytag  /  75¢','Washer three has a red sock against the glass. The machine beside it is empty. I can see that same sock turning in both.'];
       }
       if (id==='gum') {
         sound?.street?.('gum',.73,1,2.18,26.95);return ['25¢  /  '+['Sour apple','Blue raspberry','Cinnamon'][flavour++%3],'Your quarter comes back warm. It’s dated 2026.'];
@@ -985,5 +1079,5 @@
       get recommended() {return journeyLog.read?journeyLog.receipt(false)?.film:null;},
       get state() { return {hour, label:label(), trail:returns.progress, seconds, route, loaded, open:weather(hour).open, car:car&&{...car}, pedestrians:towns.filter(p=>p.next<0).length+(rider?1:0)}; }};
   }
-  window.GosterCedarRiver = {create, weather, journey, instruments, approachRate, bounds, prompts, road, crossing, phoneHours};
+  window.GosterCedarRiver = {create, weather, journey, instruments, rearTravel, powertrain, approachRate, bounds, prompts, road, crossing, phoneHours};
 })();

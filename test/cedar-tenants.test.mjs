@@ -163,10 +163,19 @@ test('drink selection follows the physical buttons from either end of the sidewa
       assert.equal(get('can').visible,false);
       machines.update(2.28,false);
       const can=get('can'),drop=can.position.y;
+      const other=new THREE.Vector3(4.983,1.343-((i+1)%names.length)*.082,26.537);
+      machines.select(new THREE.Ray(from,other.sub(from).normalize()));
+      assert.equal(machines.busy,true);
+      assert.equal(machines.use('soda',2.29,false),name);
+      assert.equal(machines.take(),false);
       assert.equal(can.visible,true);
       machines.update(3,false);
       assert.ok(can.position.y<drop && Math.abs(can.position.y-.294)<.001);
       assert.ok(can.position.z<26.5 && can.position.z>26.4);
+      assert.equal(machines.busy,true);
+      assert.equal(machines.drink,name);
+      assert.equal(machines.take(),true);
+      assert.equal(machines.busy,false);
     }
     machines.reset();
     assert.equal(get('can').visible,false);
