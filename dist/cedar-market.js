@@ -13,7 +13,7 @@
     const u=z-middle,d=x-front;
     if(d<-.31)return true;
     if(Math.abs(u)>4.47 || (d<.32 && Math.abs(u)>.56) || d>extension+2.53)return false;
-    if(u<-1.32 && d<1.21)return false;
+    if(u<-1.32 && u>-4.26 && d>.95 && d<2.21)return false;
     if(gondolas.some(([a,b])=>Math.hypot(Math.max(Math.abs(u-a)-.955,0),Math.max(Math.abs(d-b)-.36,0))<.28))return false;
     return true;
   }
@@ -47,7 +47,7 @@
         c.restore();
       };
       for(const [u,d] of gondolas)shadow(u,d,1.86,.65);
-      shadow(0,length-.31,9.6,.6);shadow(-2.787,.577,2.32,.632);
+      shadow(0,length-.31,9.6,.6);shadow(-2.787,1.577,2.32,.632);
       shadow(0,-.056,9.7,.18);
       for(const s of [-1,1])shadow(4.85*s,length/2,.18,length);
       c.fillStyle='#414348';c.fillRect(w/2-127,h-127,254,126);
@@ -535,49 +535,59 @@
     });
     box(4.759,1.907,1.614,.033,1.307,1.934,dark);
     edge(4.731,1.907,1.614,1.851,1.237,travel);
-    box(-2.787,.496,.577,2.32,.926,.632,blue);box(-2.787,.97,.577,2.444,.063,.763,cloth);
-    // A faded ivory till, dot-matrix paper and the customer's LED display.
-    const register=label(768,512,(r,t,c)=>{
-      blend(c,0,0,768,192,['#3c4340','#151921','#242728'],true);
-      r(12,12,744,168,'#0b231e');
-      t('12.40',502,104,409,124,'#80e2a8','Courier New');
-      t('TOTAL',145,115,169,47,'#71ce96','Courier New');
-      for(let n=0;n<25;n++)r(12,12+n*7,744,1,'#021112aa');
-      r(0,194,768,318,'#c6bc9d');
-      t('N C R',104,262,121,42,navy);
-      for(let j=0;j<18;j++)r(444+j*16,235,6,121,'#4d4a43');
-      r(45,389,273,62,'#716f67');r(58,411,245,21,navy);
-      t('THANK YOU',573,425,255,31,navy);
-    });
-    box(-2.99,1.067,.518,.492,.129,.471,black);
-    box(-2.99,1.156,.51,.475,.08,.435,cloth);
-    box(-2.99,1.262,.602,.437,.186,.21,cloth);
-    rear(-2.99,1.259,.71,.433,.178,register,crop(2,195,764,314,768,512));
-    box(-3.131,1.376,.599,.049,.189,.047,black);
-    box(-3.131,1.498,.589,.319,.104,.082,ink);
-    rear(-3.131,1.498,.632,.294,.075,register,crop(1,1,766,189,768,512));
-    for(let n=0;n<4;n++)box(-2.989,1.203,.337+n*.043,.376,.016,.031,n===3?black:metal);
-    box(-2.867,1.376,.566,.07,.065,.009,cloth);
-    box(-2.837,1.071,.756,.151,.022,.021,chromed);
-    box(-2.787,.855,.904,2.281,.061,.054,chromed);
-    box(-2.787,.153,.908,2.288,.113,.047,black);
-    for(let j=0;j<3;j++){
-      const x=-3.66+j*.114;
-      drink(x,1.003,.672,.049,.189,j,false);
-      rear(x,1.097,.678,.099,.188,stock,crop((j%4)*384,0,384,384,1536,1536));
+    // A 1.2 m staff lane behind the register. Keep the receipt and
+    // display fixed to the same movable counter as the drawer and keypad.
+    function checkout(offset){
+      const box=(u,y,d,...args)=>near.box(u,y,-d-offset,...args);
+      const back=(u,y,d,...args)=>rear(u,y,d+offset,...args);
+      const point=(u,y,d)=>at(u,y,d+offset);
+      box(-2.787,.496,.577,2.32,.926,.632,blue);box(-2.787,.97,.577,2.444,.063,.763,cloth);
+      // A faded ivory till, dot-matrix paper and the customer's LED display.
+      const register=label(768,512,(r,t,c)=>{
+        blend(c,0,0,768,192,['#3c4340','#151921','#242728'],true);
+        r(12,12,744,168,'#0b231e');
+        t('12.40',502,104,409,124,'#80e2a8','Courier New');
+        t('TOTAL',145,115,169,47,'#71ce96','Courier New');
+        for(let n=0;n<25;n++)r(12,12+n*7,744,1,'#021112aa');
+        r(0,194,768,318,'#c6bc9d');
+        t('N C R',104,262,121,42,navy);
+        for(let j=0;j<18;j++)r(444+j*16,235,6,121,'#4d4a43');
+        r(45,389,273,62,'#716f67');r(58,411,245,21,navy);
+        t('THANK YOU',573,425,255,31,navy);
+      });
+      box(-2.99,1.067,.518,.492,.129,.471,black);
+      box(-2.99,1.156,.51,.475,.08,.435,cloth);
+      box(-2.99,1.262,.602,.437,.186,.21,cloth);
+      back(-2.99,1.259,.71,.433,.178,register,crop(2,195,764,314,768,512));
+      box(-3.131,1.376,.599,.049,.189,.047,black);
+      box(-3.131,1.498,.589,.319,.104,.082,ink);
+      back(-3.131,1.498,.632,.294,.075,register,crop(1,1,766,189,768,512));
+      for(let n=0;n<4;n++)for(let k=0;k<10;k++){
+        box(-3.178+k*.042,1.203,.337+n*.043,.036,.018,.035,k===0?red:k===9?blue:n===3?black:metal);
+      }
+      box(-2.867,1.376,.566,.07,.065,.009,cloth);
+      box(-2.837,1.071,.756,.151,.022,.021,chromed);
+      box(-2.787,.855,.904,2.281,.061,.054,chromed);
+      box(-2.787,.153,.908,2.288,.113,.047,black);
+      for(let j=0;j<3;j++){
+        const x=-3.66+j*.114;
+        drink(x,1.003,offset+.672,.049,.189,j,false);
+        back(x,1.097,.678,.099,.188,stock,crop((j%4)*384,0,384,384,1536,1536));
+      }
+      box(-1.94,1.124,.481,.294,.248,.133,teal);
+      back(-1.94,1.124,.552,.287,.242,promo);
+      for(let j=0;j<9;j++){
+        const x=-2.067+j*.032;
+        box(x,1.254,.478,.021,.03+rnd()*.04,.104,j%2?red:cloth);
+      }
+      const receipt=label(320,416,(r,t)=>{
+        r(0,0,320,416,paper);t('EXTRA MILE',160,47,273,43,navy);
+        for(const [k,l] of ['10/31/99   11:58 PM','PUMP 03   8.992 GAL','FUEL         $12.40','CARD      .... 0911','CHANGE         0.00','ODOMETER    000027','KEEP THIS RECEIPT'].entries())
+          t(l,160,101+k*44,281,25,navy,'Courier New');
+      });
+      quad([point(-2.32,1.011,.906),point(-2.621,1.011,.906),point(-2.621,1.011,.526),point(-2.32,1.011,.526)],uv,receipt,false);
     }
-    box(-1.94,1.124,.481,.294,.248,.133,teal);
-    rear(-1.94,1.124,.552,.287,.242,promo);
-    for(let j=0;j<9;j++){
-      const x=-2.067+j*.032;
-      box(x,1.254,.478,.021,.03+rnd()*.04,.104,j%2?red:cloth);
-    }
-    const receipt=label(320,416,(r,t)=>{
-      r(0,0,320,416,paper);t('EXTRA MILE',160,47,273,43,navy);
-      for(const [k,l] of ['10/31/99   11:58 PM','PUMP 03   8.992 GAL','FUEL         $12.40','CARD      .... 0911','CHANGE         0.00','ODOMETER    000027','KEEP THIS RECEIPT'].entries())
-        t(l,160,101+k*44,281,25,navy,'Courier New');
-    });
-    quad([at(-2.32,1.011,.906),at(-2.621,1.011,.906),at(-2.621,1.011,.526),at(-2.32,1.011,.526)],uv,receipt,false);
+    checkout(1);
     const stamp=label(512,256,(r,t)=>{r(0,0,512,256,'#1b334c');r(9,9,494,238,'#ece1b2');t('HOT COFFEE',256,62,471,65,navy);t('59¢',256,164,363,129,'#b42b1d');});
     wall(-3.106,1.487,-.135,1.249,.678,stamp);
     wall(2.882,1.467,-.146,1.61,.503,sign('TWO FOR $1.49','#f9be53',512,128));
@@ -786,5 +796,5 @@
     geometry.setAttribute('position',new T.Float32BufferAttribute(rubber,3));
     geometry.computeVertexNormals();scene.add(new T.Mesh(geometry,hoseColor));
   }
-  window.GosterMarket={build,allows,forecourt,cooler:front+extension+2.97};
+  window.GosterMarket={build,allows,forecourt,receipt:front+1.73,cooler:front+extension+2.97};
 })();

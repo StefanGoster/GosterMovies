@@ -38,8 +38,25 @@ test('Volvo travels continuously, rests, reverses, then pulls forward without pi
   assert.equal(journey(64),null);
 });
 test('props are solid and each shop has a clear approach',()=>{
-  for (const p of [[-11.4,18.6],[6.6,16.28],[15.2,14.47],[-3.3,26.7],[5.32,26.4],[17.89,15.7]]) assert.equal(bounds(...p),false);
-  for (const p of [[0,8.65],[4.05,16.75],[-3.3,25.95],[5.32,25.7],[-6.34,25.95],[11.25,23.98+1.92],[17.95,26.1]]) assert.equal(bounds(...p),true);
+  for (const p of [[-11.4,18.6],[-8.18,10.51],[15.2,14.47],[-3.3,26.7],[5.32,26.4],[17.89,15.7]]) assert.equal(bounds(...p),false);
+  for (const p of [[6.6,16.28],[0,8.65],[4.05,16.75],[-3.3,25.95],[5.32,25.7],[-6.34,25.95],[11.25,23.98+1.92],[17.95,26.1]]) assert.equal(bounds(...p),true);
+});
+test('walk both service lanes, the crosswalk and three wash bays without going through walls',()=>{
+  const check=(x,z)=>assert.ok(bounds(x,z),'unexpected obstruction at '+x+', '+z);
+  for(let z=10.3;z<24.6;z+=.05)check(4.25,z);
+  for(let x=-17.88;x<24.5;x+=.1)check(x,47.5);
+  for(let z=25;z<47.5;z+=.1){
+    check(-17.88,z);
+    // Pass between the Civic and the building, then go round the power pole.
+    check(22.97+Math.min(1,Math.max(0,z-42)),z);
+  }
+  for(let x=-14;x<27.8;x+=.1)check(x,-12.25);
+  for(let z=-12;z<8.44;z+=.1)check(-11.9,z);
+  for(const x of [13.4,17.6,21.8]){
+    for(let z=-11;z> -21.8;z-=.05)check(x,z);
+    assert.equal(bounds(x,-22.25),false);
+  }
+  for(const [x,z] of [[23,46.22],[15.5,-19.2],[19.7,-18.3],[2.8,46],[-6,23],[8.72,23],[15.22,23],[25.84,28],[1,-2],[4,44.9]])assert.equal(bounds(x,z),false);
 });
 test('the same last decision reads differently after different journeys, and every recommendation is stocked',()=>{
   const paths={reach:['car','phone'],watch:['press','car','phone'],stay:['rider','car','phone']};

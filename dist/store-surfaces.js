@@ -52,7 +52,7 @@
         vec3 shine = vec3(0.0), spark = vec3(0.0);
         float sharpness = min(700.0, 2.0 / max(0.003, pow(roughnessFactor, 4.0)));
         for (int i = 0; i < 4; i++) {
-          vec2 post = i == 0 ? vec2(-5.2, 16.9) : i == 1 ? vec2(6.6, 16.9) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+          vec2 post = i == 0 ? vec2(-8.18, 10.51) : i == 1 ? vec2(10.9, 11.26) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
           vec3 to = vec3(post.x, 6.4, post.y) - at;
           float d2 = dot(to, to);
           vec3 l = to / sqrt(d2);

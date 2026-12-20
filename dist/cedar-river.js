@@ -50,18 +50,18 @@
     ['steam','Pull a shot',16.015,1.27,14.601,.36],
     ['pump','Check the last fill',27.25,1.16,5.8,.57],
     ['pump4','Read the gauge',27.25,1.16,7.8,.57],
-    ['roadSlip','Read the fuel receipt',32.37,1.03,1.02,.42],
+    ['roadSlip','Read the fuel receipt',window.GosterMarket?.receipt??33.37,1.03,1.02,.42],
     ['freezer','Check the cooler',window.GosterMarket?.cooler??41.81,1.26,3.5,.88],
     ['espresso','Ring the service bell',14.36,1.47,13.7,1.43],
     ['car','Check the radio',1.42,1.0,12.95,1.42],
     ['record','Listen at Tower Records',6.15,1.7,27.35,1.65],
     ['laundry','Look for the missing sock',-.15,1.42,27.3,1.55],
     ['photo','Check the photo envelopes',-6.45,1.5,27.29,1.52],
-    ['register','Look up the rental',5.39,1.57,4.18,.38],
+    ['register','Look up the rental',5.39,1.57,4.27,.38],
     ['slot','Check the return slot',2.94,.74,4.39,.34],
     ['dial','Check the wall clock',7.6,2.77,3.63,.37],
     ['tapes','Read the returned cases',6.22,1.35,4.36,.32],
-    ['taxi','Check the meter',4.62,1,21.86,1.35],
+    ['taxi','Check the meter',8.72,1,22.94,1.35],
     ['wagon','Look through the back window',-4.12,1,13.15,1.43],
     ['pickup','Check the truck bed',-9.6,.96,13.14,1.28],
     ['coupe','Read the service tag',6.9,1,13.05,1.28],
@@ -70,6 +70,8 @@
     ['taco','Look in the window',12.92,1.51,27.27,1.63],
     ['tower','Check the plaza directory',-11.4,2.52,18.6,1.87],
     ['bridge','Read the detour',17.84,1.6,15.7,.88],
+    ['wash','Check the coin return',15.93,1.36,-18.22,.46],
+    ['loading','Look at the manifest',-4.22,1.51,45.59,.37],
     ['rider','Say hello',0,0,0,.42],
     ['mill','Talk to Annie',0,0,0,.38],
     ['dj','Talk to Jules',0,0,0,.38],
@@ -79,22 +81,39 @@
   // Physical boundaries in metres. Keep the open path through both rows.
   const barriers = [
     [5.5,8.25,10.2,15.6],[-11,-8.24,10.4,16.1],[9.9,11.9,10.02,15.55],
-    [-7.62,-4.92,19.24,24.38],[3.27,5.92,19.14,24.52],[6.04,8.84,19.12,24.38],
-    [8.94,11.49,19.25,24.28],[-7.4,-6.29,15.71,16.84],[6.05,7.14,15.71,16.84],
+    // Parallel parking opposite the nose-in row leaves a continuous through lane.
+    [-8.92,-3.69,21.79,24.11],[6.09,11.34,21.72,24.15],[12.56,17.88,21.71,24.09],
+    [23.26,28.42,26.76,29.16],[-8.72,-7.64,9.93,11.07],[-15.02,-14.01,11.98,13.02],
+    [-14.39,-12.41,9.87,15.35],[-14.39,-12.41,18.46,23.97],[19.41,21.39,18.46,23.97],
+    [9.73,14.96,.13,2.64],[9.78,14.99,-5.32,-2.88],[7.74,8.99,-3.79,-.72],
+    [21.91,22.96,30.65,32.06],[-16.87,-15.83,35.03,36.29],
+    [2.12,3.49,45.28,46.48],[11.17,12.63,45.28,46.27],[-12.5,-10.39,45.28,46.34],
+    [1.3,3.94,-9.43,-7.88],[-8.92,-7.82,-5.92,-4.21],
     [-12.65,-10.14,17.64,19.63],[4.77,5.62,9.22,10.12],[9.66,10.83,8.2,9.46],
     [11.87,12.98,7.75,8.77],[17,19.28,7.6,9.75],[17.52,18.35,15.04,16.39],
     [-8.67,-6.98,26.02,27.5],[7.5,9.24,26.02,27.5],[4.6,6.05,26.03,27.5],[1.36,2.85,26.35,27.5],
     [-3.85,-2.8,26.5,27.5],[16.03,17.85,25.52,27.5],[-15.91,-12.72,25.89,27.5],[-11.26,-10.01,26.12,27.5],[10.12,11.43,26.08,27.5],
   ];
   function bounds(x,z) {
-    if (x>18.42 && x<=19.46 && z>9.76 && z<14.05)return true;
-    if (z <= 8.38 || z >= 27.11 || x <= (z>24.5?-15.46:-12.11) || x >= (z>24.5?21.48:18.6)) return false;
+    // Public paths wrap around both buildings. Keep the player inside
+    // surfaced land or the road, with a margin at corners for the camera.
+    const road=x>=35.12 && x<54.5 && z>14.43 && z<20.57;
+    const lot=x> -16.37&&x<35.18&&z> -17.98&&z<32;
+    const lane=z>24 && z<49.16 && x> -19.64 && x<27.05;
+    const east=x>30&&x<45.43&&z> -3.9&&z<10.86;
+    const wash=x>11.75 && x<23.45 && z> -21.89 && z< -15.57;
+    if(!lot&&!road&&!lane&&!east&&!wash)return false;
+    if(x> -8.21&&x<8.21&&z> -8.24&&z<=8.38)return false;
+    if(x> -16.25&&x<22.25&&z>=27.1&&z<45.69)return false;
+    if(z< -16.04 && x>10.77 && x<24.43 && (!wash||Math.abs(x-15.5)<.52||Math.abs(x-19.7)<.52))return false;
+    if(x>31.33&&x<42.78&&z> -1.71&&z<8.72)return false;
+    if(z>45.7&&z<46.74&&[-9,7,23].some(p=>Math.abs(p-x)<.69))return false;
     // Only the core is off limits when there is no detailed kiosk. The
     // rotated service counter and doorway have their own local clearance.
     if (Math.abs(x-15.2)+Math.abs(z-14.47)<1.26) return false;
     // Timber posts on the north arcade stand on projecting stone feet.
     const bay=Math.round((x+15.9)/6.3);
-    if (z>24.62 && z<25.76 && Math.abs(x-(-15.9+bay*6.3))<.57) return false;
+    if (bay>=0&&bay<=6&&z>24.62 && z<25.76 && Math.abs(x-(-15.9+bay*6.3))<.57) return false;
     return !barriers.some(([a,b,c,d])=> x>a && x<b && z>c && z<d);
   }
 
@@ -297,8 +316,8 @@
         const d = Math.hypot(x-pos.x,z-pos.z);
         if (d<15) {
           const gain = Math.max(0,1-d/15);
-          if (!parked) sound?.street?.(braking?'brake':'engine',gain,route<11?1.3-route*.05:reverse?.93:.76+Math.max(0,route-51)*.09);
-          if (shutDoor) sound?.street?.('door',gain);
+          if (!parked) sound?.street?.(braking?'brake':'engine',gain,route<11?1.3-route*.05:reverse?.93:.76+Math.max(0,route-51)*.09,x,z);
+          if (shutDoor) sound?.street?.('door',gain,1,x,z);
           nextNoise=seconds+.84;
         }
       }
@@ -605,14 +624,14 @@
     function hit(ray,reach) {
       let best=Infinity, found='';
       for (const [id,,x,y,z,r] of stops) {
-        if ((ray.origin.z<8.3 && ray.origin.x<19.44)!==['register','slot','dial','tapes'].includes(id)) continue;
+        if ((ray.origin.z<8.3 && ray.origin.z> -7.97 && Math.abs(ray.origin.x)<7.95)!==['register','slot','dial','tapes'].includes(id)) continue;
         if (id==='rider'&&!rider) continue;
         const citizen=towns.find(n=>n.name===id);
         if(citizen){
           if(citizen.next>=0 || (citizen.z>27.39)!==(ray.origin.z>27.39))continue;
           if (citizen.z>27.39 && Math.floor((21.9-citizen.x)/6.3)!==Math.floor((21.9-ray.origin.x)/6.3))continue;
           point.set(citizen.x,1.55,citizen.z);
-        } else if(ray.origin.z>27.39) continue;
+        } else if(ray.origin.z>27.39 && id!=='loading') continue;
         else if(id==='rider') point.fromArray(rider); else point.set(x,y,z);
         if((id==='cafeNote'||id==='steam') && Math.hypot(ray.origin.x-15.2,ray.origin.z-14.47)>1.75)continue;
         if((id==='roadSlip'||id==='freezer') && ray.origin.x<31.64)continue;
@@ -705,6 +724,14 @@
         knows=call=found=false;glowUntil=-1;evidence=null;lastCall=-100;
         setHour(18.35,still);vending?.reset();consequence?.('');stamp?.(null);sound?.slide();
         return ['Rewind  /  Sunday, Oct 31','The car is cold again. What if you start somewhere else?'];
+      }
+      if(id==='wash'){
+        sound?.street?.('door',.36,1.43,15.93,-18.22);
+        return ['Bay 02  /  Coin return',hour>=22||hour<6?'The quarter is dry. The paper folded around it is still warm. “Deliver to the rear of One Hour Photo. No negatives.”':'There’s a quarter taped inside the return. Someone scratched TRE 911 on its face. Look again after ten.'];
+      }
+      if(id==='loading'){
+        sound?.slide();
+        return ['Kodak  /  Receiving','Two prints. One envelope. The driver signed your name thirty seconds before the Porsche arrived. Somebody has drawn an arrow back to the wash.'];
       }
       // The mechanisms still work when the clue changes between chapters.
       const drink=(id==='gum'||id==='soda') && vending?.use(id,seconds,still,gumBay,flavour%3);

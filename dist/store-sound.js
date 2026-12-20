@@ -1,7 +1,5 @@
-/* What the shop sounds like. Everything is made here from oscillators and
-   noise: three short original tunes for the ceiling speakers, tube hum, air
-   handling, rain on the front glass, footsteps, plastic cases and the till.
-   Nothing is downloaded, and nothing plays before the first click or key. */
+/* Local store radio, optional weather loops and surface-dependent footsteps.
+   Sound starts only with user activation and an active, unmuted store. */
 (() => {
   'use strict';
 
@@ -131,6 +129,137 @@
     const embedded = () => Boolean(hush && document.querySelector('dialog[open] iframe'));
     const wanted = () => on && active && !busy && !document.hidden && !stopped && !embedded();
 
+    const samples = new Map(), beds = new Map(), weather = ['rain', 'drizzle', 'roof', 'wind'];
+    const shoes = ['carpet', 'concrete', 'grass', 'wood'];
+    const clips = [...weather, ...shoes.flatMap(name => [0,1,2].map(i => name+'-'+i))];
+    const ear = { x:0, z:0, yaw:0, cabin:false };
+    let audio, loading, lastMix = -1, shoe = 'carpet', splash = 0, heel = 1, lastTake = -1;
+    let compressorUntil = -1;
+    let carX, carZ, cached = null;
+    function carPosition(x,z){
+      carX=x; carZ=z;
+      move(audio.car.pan,bearing(x,z),.14);
+    }
+    const clamp = x => Math.max(0, Math.min(1, x));
+    const near = (x,z) => Math.hypot(x-ear.x,z-ear.z);
+    // The player's right vector is (+cos(yaw), -sin(yaw)) in the lot.
+    function bearing(x,z) {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
+      return .82*((x-ear.x)*Math.cos(ear.yaw)-(z-ear.z)*Math.sin(ear.yaw))/Math.max(1.2,near(x,z));
+    }
+    function panTo(to, side=0) {
+      if(!context.createStereoPanner)return to;
+      const node=context.createStereoPanner();
+      node.pan.value=side;node.connect(to);
+      return node;
+    }
+    const move = (param,value,lag=.12) => param?.setTargetAtTime(value,context.currentTime,lag);
+    function face(node,x,z){move(node.pan,bearing(x,z),.055);}
+    function trim(node,value,lag){move(node.gain,value,lag);}
+    // GOSTLUM Weather 1.2.0 and Kenney Impact Sounds 1.0 (CC0) live in
+    // the optional lot. Pictures, controls and first sound never await them.
+    function startWeather() {
+      if (!wanted() || context?.state!=='running') return;
+      for(const name of weather){
+        const buffer=samples.get(name);
+        if(!buffer||beds.has(name))continue;
+        const gain=context.createGain();gain.gain.value=0;
+        gain.connect(name==='roof'?out:audio.open);
+        // A short offset between the sides keeps the rain wide, including
+        // when listening through the driver's window.
+        const wide=name==='rain'||name==='roof';
+        for(const lateral of wide?[-.68,.68]:[name==='wind'?-.29:.37]){
+          const loop=context.createBufferSource();loop.buffer=buffer;loop.loop=true;
+          loop.playbackRate.value=name==='wind'?.91:name==='drizzle'?1.07:1;
+          loop.connect(panTo(gain,lateral));
+          loop.start(0,lateral>0?buffer.duration*.427:0);
+        }
+        beds.set(name,gain);lastMix=-1;
+      }
+    }
+    async function loadLot() {
+      const found=await window.GosterStoreModels?.list?.();
+      if(!found||stopped)return;
+      // Only two in flight. Unsupported Vorbis or an absent asset leaves
+      // the original Web Audio voice in place.
+      const pending=clips.filter(key=>found.has('river-'+key+'.ogg'));
+      async function read(){
+        while(pending.length && !stopped){
+          const key=pending.shift();
+          try{
+            const response=await fetch('/lot/river-'+key+'.ogg',{credentials:'same-origin'});
+            if(!response.ok)continue;
+            const bytes=await response.arrayBuffer();
+            if(stopped||bytes.byteLength>300000)continue;
+            const buffer=await context.decodeAudioData(bytes);
+            if(stopped)return;
+            samples.set(key,buffer);
+            if(weather.includes(key)){startWeather();mix();}
+          }catch(_){ /* Optional layer. */ }
+        }
+      }
+      await Promise.all([read(),read()]);
+    }
+    const overlap=(x,left,right,edge=.65)=>clamp(.5+Math.min(x-left,right-x)/edge);
+    function mix(force=false){
+      if(!audio || !wanted() || context?.state!=='running')return;
+      const now=context.currentTime;
+      if(!force && now-lastMix<.067)return;
+      lastMix=now;
+      const {x,z,yaw,cabin}=ear;
+      // A stationary listener needs no new automation. Resume the coolers
+      // after the gap, even if the player stays put to listen.
+      const mutedCooler=now<compressorUntil;
+      if(!force && cached && cached.x===x && cached.z===z && cached.yaw===yaw &&
+         cached.cabin===cabin && cached.wet===humidity && cached.loops===beds.size && cached.silent===mutedCooler)return;
+      cached={x,z,yaw,cabin,wet:humidity,loops:beds.size,silent:mutedCooler};
+      move(audio.car.pan,bearing(carX,carZ),.075);
+      const box=(a,b,c,d)=>overlap(x,a,b)*overlap(z,c,d);
+      const main=box(-7.72,7.72,-7.7,7.91),strip=box(-15.9,21.9,27.4,45.36);
+      const mart=box(31.64,42.4,-1.38,8.36);
+      const coffee=overlap((15.2-x)*.703+(z-14.47)*.711,-1.45,1.45)*overlap((15.2-x)*.711+(14.47-z)*.703,-1.03,1.03);
+      const wash=box(10.96,24.24,-22.72,-15.63);
+      const shelter=Math.max(box(-16,22,24.65,27.53),box(-8,8,7.8,9.67),box(23.8,31.2,-2,9),wash);
+      const alley=Math.max(box(-20,25,45.25,49.5),box(-20,-15.9,26,46),box(-13,12,-13,-7.7),box(21.9,26,26,46));
+      const inside=Math.max(main,strip,mart,coffee);
+      const glass=Math.max(main*clamp((z-4.7)/3.3),strip*clamp((31-z)/3.7),mart*clamp((35-x)/3.4),coffee*.7);
+      const wet=clamp(humidity), exposure=cabin?.31:1-.91*inside+.27*glass;
+      const air=exposure*(1-.5*shelter);
+      shoe=main>.5&&z<6?'carpet':coffee>.5?'wood':x< -16.72&&z<24.36?'grass':'concrete';
+      splash=wet*(1-inside)*(1-shelter);
+      move(audio.open.frequency,cabin?620:12000-11100*inside-3800*shelter*(1-inside),.085);
+      trim(audio.road,cabin?.29:1-.76*inside);
+      trim(audio.vent,cabin?.18:.28+.64*inside+.28*alley);
+      trim(audio.wet,cabin?.05:.09+.25*inside+.24*alley+.32*wash+.1*shelter);
+      // The original music stays in the shop. Only a doorway-sized patch
+      // leaks across the sidewalk, falling away behind the building.
+      const leak=clamp(1-near(0,8)/10)**2*(1-main);
+      trim(speakers,main*.57+leak*(cabin?.021:.18),.17);
+      move(audio.dull.frequency,760+main*2540);
+      move(audio.music.pan,main*.25*bearing(-3.4,1.9)+(1-main)*bearing(0,8));
+      const downpour=wet*wet;
+      trim(rain,(beds.has('rain')?.003:.041)*wet*air,.31);
+      for(const [name,node] of beds){
+        const level=name==='rain'?(.016*wet+.043*downpour)*air:
+          name==='drizzle'?.044*wet*(1-.72*wet)*air:
+          name==='roof'?wet*(cabin?.045:.038*shelter+.006*inside+.009*glass):
+          (.012+.013*wet+.018*alley)*exposure;
+        trim(node,level,.22);
+      }
+      const strength=(sx,sz,range)=>clamp(1-near(sx,sz)/range)**1.6;
+      // Freezer, unbalanced drum, wash pump and the service fan stay put
+      // in world space. Closed walls cut off their higher frequencies.
+      const cool=strength(41.8,3.5,9.8)*mart*(mutedCooler?0:1);
+      const drum=strength(-.15,38.36,13.1)*strip*overlap(x,-3.3,3);
+      const fan=Math.max(strength(17.4,-19.5,9.5)*wash,strength(5.3,46.1,11)*alley,strength(-5,-8.3,10)*alley);
+      face(audio.coolPan,41.8,3.5);face(audio.drumPan,-.15,38.36);
+      face(audio.fanPan,wash?17.4:z>25?5.3:-5,wash?-19.5:z>25?46.1:-8.3);
+      trim(audio.cool,cool,.09);trim(audio.drum,drum);trim(audio.fan,fan);
+      face(audio.phone,-3.3,27.1);
+      trim(audio.deskGain,main+.14*leak);
+      face(audio.desk,3.85,5.3);
+    }
+
     function build() {
       context = new Audio({ latencyHint: 'playback' });
       out = context.createGain(); out.gain.value = 0;
@@ -147,38 +276,56 @@
       // Small ceiling speakers pass neither bass nor sparkle.
       speakers = context.createGain(); speakers.gain.value = 0.6;
       const thin = filter(context, 'highpass', 260), dull = filter(context, 'lowpass', 3300);
-      speakers.connect(thin); thin.connect(dull); dull.connect(out); dull.connect(room);
-      const bed = (type, frequency, loud, q) => {
-        const source = context.createBufferSource(), shape = filter(context, type, frequency, q), gain = context.createGain();
-        source.buffer = hiss; source.loop = true; gain.gain.value = loud;
-        source.connect(shape); shape.connect(gain); gain.connect(out);
+      const bus=(to=out,value=0)=>{
+        const gain=context.createGain();gain.gain.value=value;gain.connect(to);return gain;
+      };
+      const open=filter(context,'lowpass',10000);
+      open.connect(out);
+      const road=bus(open,1), vent=bus(out,.7), music=panTo(out),deskGain=bus();
+      const coolPan=panTo(out), drumPan=panTo(out), fanPan=panTo(open);
+      const cool=bus(coolPan), drum=bus(drumPan),fan=bus(fanPan);
+      audio={open,road,vent,music,wet,dull,cool,drum,fan,coolPan,drumPan,fanPan,
+        phone:panTo(road),car:panTo(road),desk:panTo(deskGain),deskGain};
+      speakers.connect(thin); thin.connect(dull); dull.connect(music); dull.connect(room);
+      const bed = (type, frequency, loud, q, to=vent) => {
+        const source = context.createBufferSource(), shape = filter(context, type, frequency, q), gain = bus(to,loud);
+        source.buffer = hiss; source.loop = true;
+        source.connect(shape); shape.connect(gain);
         source.start(0, Math.random() * 2);
         return gain;
       };
-      bed('lowpass', 210, 0.1);
-      bed('bandpass', 620, 0.009, 0.5);
-      rain = bed('bandpass', 3400, 0.003, 0.35);
-      for (const [frequency, loud] of [[120, 0.006], [240, 0.0035], [360, 0.0018]]) {
-        const osc = context.createOscillator(), gain = context.createGain();
-        osc.frequency.value = frequency; gain.gain.value = loud;
-        osc.connect(gain); gain.connect(out); osc.start();
+      bed('lowpass',210,.088);
+      bed('bandpass',620,.008,.5);
+      rain=bed('bandpass',3400,.003,.35,open);
+      for(const [frequency,loud,to] of [[120,.004,vent],[240,.002,vent],[360,.001,vent],[58.4,.017,cool],[116.9,.005,cool]]){
+        const osc=context.createOscillator();
+        osc.frequency.value=frequency;
+        osc.connect(bus(to,loud));osc.start();
       }
+      bed('bandpass',383,.044,.9,cool);
+      bed('lowpass',202,.16,.76,fan);
+      bed('bandpass',853,.037,1.68,fan);
+      const roll=bed('bandpass',139,.17,.9,drum);
+      bed('lowpass',380,.09,.74,drum);
+      const eccentric=context.createOscillator();
+      eccentric.frequency.value=1.16;
+      eccentric.connect(bus(roll.gain,.081));eccentric.start();
     }
 
     // One plastic or paper knock: a burst of noise through one resonance.
-    function knock(frequency, length, loud, { type = 'bandpass', q = 1.2, after = 0 } = {}) {
+    function knock(frequency, length, loud, { type = 'bandpass', q = 1.2, after = 0, to=out } = {}) {
       if (!wanted() || context?.state !== 'running') return;
       const from = context.currentTime + after, source = context.createBufferSource(), shape = filter(context, type, frequency, q), gain = context.createGain();
       source.buffer = hiss; gain.gain.setValueAtTime(loud, from); gain.gain.exponentialRampToValueAtTime(0.0001, from + length);
-      source.connect(shape); shape.connect(gain); gain.connect(out); gain.connect(room);
+      source.connect(shape); shape.connect(gain); gain.connect(to); if(to===out)gain.connect(room);
       source.start(from, Math.random() * 2); source.stop(from + length);
     }
-    function bell(frequency, length, loud, after = 0, type = 'sine') {
+    function bell(frequency, length, loud, after = 0, type = 'sine', to=out) {
       if (!wanted() || context?.state !== 'running') return;
       const from = context.currentTime + after, osc = context.createOscillator(), gain = context.createGain();
       osc.type = type; osc.frequency.value = frequency;
       gain.gain.setValueAtTime(0.0001, from); gain.gain.linearRampToValueAtTime(loud, from + 0.005); gain.gain.exponentialRampToValueAtTime(0.0001, from + length);
-      osc.connect(gain); gain.connect(out); gain.connect(room);
+      osc.connect(gain); gain.connect(to); if(to===out)gain.connect(room);
       osc.start(from); osc.stop(from + length);
     }
 
@@ -212,7 +359,7 @@
     function phone() {
       clearTimeout(ringer);
       ringer = setTimeout(() => {
-        for (const after of [0, 2.4]) for (let i = 0; i < 14; i++) bell(i % 2 ? 1180 : 950, 0.07, 0.011, after + i * 0.055);
+        for (const after of [0, 2.4]) for (let i = 0; i < 14; i++) bell(i % 2 ? 1180 : 950, 0.07, 0.011, after + i * 0.055, 'sine', audio.desk);
         phone();
       }, 70000 + Math.random() * 90000);
     }
@@ -238,7 +385,9 @@
       if (!wanted() || context?.state !== 'running') return;
       out.gain.cancelScheduledValues(context.currentTime);
       out.gain.setTargetAtTime(hush ? 0.3 : 0.85, context.currentTime, 0.25);
-      if (first) door();
+      startWeather();mix(true);
+      loading ??= loadLot().catch(()=>{});
+      if(first&&Math.abs(ear.x)<7.8&&ear.z<8.3&&ear.z>-7.8)door();
       phone();
       play();
     }
@@ -280,15 +429,19 @@
         if (value && Audio) { trailer = new MutationObserver(settle); trailer.observe(document.body, { childList: true, subtree: true }); }
         settle();
       },
-      // Rain is loudest with your nose on the glass.
-      place(x, z) {
-        if (!rain || context.state !== 'running') return;
-        const near = Math.max(0, 1 - Math.min(Math.max(0, 7.9 - z), Math.hypot(Math.max(0, 7.6 - x), Math.max(0, 3.8 - z))) / 6);
-        const shelter = z>27.3 ? .095+.64*Math.exp(-(z-27.3)*2.4) : z>24.9 ? .72 : 1;
-        rain.gain.setTargetAtTime((0.003 + near * near * 0.04)*humidity*shelter, context.currentTime, 0.3);
+      place(x,z,yaw=ear.yaw,cabin=ear.cabin) {
+        const changed=cabin!==ear.cabin;
+        ear.x=x;ear.z=z;ear.yaw=yaw;ear.cabin=cabin;
+        mix(changed);
+        if(changed){
+          // Catch, gasket and a soft thump as the window seals.
+          knock(1420,.074,.091);
+          knock(cabin?158:244,.31,cabin?.49:.29,{type:'lowpass',after:.067});
+          knock(698,.087,.048,{after:.094});
+        }
       },
-      rainfall(x,z,wet) { humidity=wet; this.place(x,z); },
-      street(kind,level=1,rate=1) {
+      rainfall(x,z,wet) { humidity=wet; ear.x=x;ear.z=z;mix(true); },
+      street(kind,level=1,rate=1,x,z) {
         if (!wanted() || context?.state!=='running') return;
         if (kind==='engine' || kind==='brake') {
           // A low four-cylinder note and the hiss of the tyres. Crossfade the
@@ -300,7 +453,8 @@
           gain.gain.linearRampToValueAtTime(.11*level,start+.29);
           gain.gain.setValueAtTime(.11*level,start+.83);
           gain.gain.linearRampToValueAtTime(0,start+1.16);
-          source.connect(exhaust);exhaust.connect(gain);gain.connect(out);
+          carPosition(x,z);
+          source.connect(exhaust);exhaust.connect(gain);gain.connect(audio.car);
           source.start(start);source.stop(start+1.17);
           const osc=context.createOscillator(), motor=context.createGain();
           osc.type='triangle';
@@ -320,14 +474,22 @@
         } else if (kind==='breaker') {
           knock(370,.15,.27);knock(2350,.082,.12,{after:.045});bell(59,1.03,.029,.07);
         } else if (kind==='door') {
-          knock(236,.21,.81*level,{type:'lowpass'});knock(1460,.09,.15*level,{after:.036});
+          carPosition(x,z);
+          const to=audio.car;
+          knock(236,.21,.81*level,{type:'lowpass',to});knock(1460,.09,.15*level,{after:.036,to});
         } else if (kind==='ring') {
-          for (const t of [0,2.2]) for(let i=0;i<10;i++) bell(i%2?1350:1020,.138,.028*level,t+i*.074);
+          for (const t of [0,2.2]) for(let i=0;i<10;i++) bell(i%2?1350:1020,.138,.028*level,t+i*.074,'sine',audio.phone);
         } else if (kind==='horn') {
-          for(const hz of [116,174,232])bell(hz,3.6,.012*level,.1);
+          const channel=panTo(audio.road,bearing(56,18));
+          for(const hz of [116,174,232])bell(hz,3.6,.012*level,.1,'sine',channel);
         } else if (kind==='gull') {
-          knock(550,2.4,.067*level,{q:.62});knock(780,1.9,.04*level,{after:1.4,q:2});
+          const to=panTo(audio.road,bearing(-24,31));
+          knock(550,2.4,.067*level,{q:.62,to});knock(780,1.9,.04*level,{after:1.4,q:2,to});
         } else if (kind==='echo') {
+          if(near(41.8,3.5)<3.6){
+            compressorUntil=context.currentTime+3;
+            mix(true);
+          }
           for (const t of [.18,1.51]) { bell(1318.5,.62,.028,t);bell(1046.5,1,.027,t+.24); }
           knock(160,3.5,.09,{type:'lowpass',after:1.61});
         } else if (kind==='receiver') {
@@ -341,9 +503,27 @@
           [293.66,440,493.88,369.99].forEach((hz,i)=>bell(hz,.71,.022,.17+i*.24,'triangle'));
         }
       },
-      step(hard) {
-        if (hard) { knock(1500, 0.035, 0.09, { q: 0.8 }); knock(190, 0.07, 0.2, { type: 'lowpass' }); }
-        else { knock(260, 0.1, 0.17, { type: 'lowpass' }); knock(900, 0.07, 0.012, { q: 0.5 }); }
+      step(hard,pace=2.1) {
+        if(!wanted()||context?.state!=='running'||ear.cabin)return;
+        const running=clamp((pace-1.3)/2.2);
+        heel=-heel;
+        const take=lastTake<0?0:(lastTake+1+(Math.random()<.5?1:0))%3;
+        lastTake=take;
+        const clip=samples.get(shoe+'-'+take);
+        if(clip){
+          const source=context.createBufferSource(),gain=context.createGain();
+          source.buffer=clip;
+          source.playbackRate.value=.91+.083*running+.081*Math.random();
+          gain.gain.value=(shoe==='carpet'?.103:shoe==='grass'?.16:.145)*(.79+.42*running);
+          source.connect(gain);gain.connect(panTo(out,heel*.13));gain.connect(room);
+          source.start();
+          knock(147,.092,.074+.065*running,{type:'lowpass',after:.022});
+        } else if (hard||shoe==='concrete') {
+          knock(1500,.035,.09,{q:.8});knock(190,.07,.2,{type:'lowpass'});
+        } else {
+          knock(260,.1,.17,{type:'lowpass'});knock(900,.07,.012,{q:.5});
+        }
+        if(splash>.1&&shoe==='concrete')knock(2500+Math.random()*1000,.09+.052*running,.029*splash,{after:.062,q:.6});
       },
       lift() { knock(2900, 0.03, 0.12); knock(1500, 0.05, 0.1, { after: 0.05 }); knock(4200, 0.12, 0.022, { after: 0.07, q: 0.5 }); },
       shelve() { knock(1300, 0.05, 0.13); knock(420, 0.08, 0.17, { after: 0.015 }); knock(2600, 0.025, 0.07, { after: 0.09 }); },
@@ -372,6 +552,7 @@
         listeners.forEach((off) => off());
         context?.close().catch(() => {});
         context = null; current = null; tapes.length = 0;
+        beds.clear();samples.clear();audio=null;
       },
     };
   }

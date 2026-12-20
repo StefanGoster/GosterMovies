@@ -146,11 +146,13 @@
     porsche:[1.197,-1.245,.329,.763],
     lexus:[1.421,-1.257,.322,.748]
   };
-  function engineBay(c,name){
+  function engineBay(c,name,original=false){
     const [front,rear,r,w]=liners[name];
     const rubber='#090a0a';
     for(const x of [front,rear]){
-      c.block(rubber,x,r+.092,0,2*r+.15,.435,w*1.43);
+      // The factory pickup carpet reaches farther into the front footwell.
+      const clearance=original&&name==='pickup'&&x===front?.27:0;
+      c.block(rubber,x+clearance/2,r+.092,0,2*r+.15-clearance,.435,w*1.43);
       if(name==='volvo240'||name==='taxi'||name==='bmw'||name==='lexus'){
         c.pad(rubber,x,1.68*r,0,2*r+.122,1.29*r,1.81*w);
       }
@@ -361,8 +363,8 @@
       c.save();c.translate(0,2016);
       rect(0,0,size,288,'#181818');
       dot(137,141,126,'#9b9a92');dot(137,141,120,'#181717');
-      text('1    3    5',137,81,160,36,'#efe6d2','monospace');
-      text('2    4    R',137,199,160,36,'#efe6d2','monospace');
+      text('1    3    5',137,81,36,'#efe6d2',176,'monospace');
+      text('2    4    R',137,199,36,'#efe6d2',176,'monospace');
       for(const x of [68,135,202])rect(x,106,5,66,'#e6dccb');
       rect(68,135,138,5,'#e6dccb');
       rect(292,10,427,265,'#3a3a38');rect(300,17,411,250,'#242428');
@@ -373,18 +375,18 @@
         rect(0,0,390,244,'#161615');rect(10,8,370,166,'#e3d9b6');
         rect(10,47,370,15,i?'#b12621':'#dd8038');
         rect(24,76,340,88,'#313135');
-        text(line,191,28,328,26,'#192235','monospace');
+        text(line,191,28,26,'#192235',328,'monospace');
         rect(135,91,121,54,'#796446');rect(149,96,89,44,'#141517');
         for(const x of [82,308]){
           dot(x,119,34,'#0b0c10');dot(x,119,26,'#cac9b5');dot(x,119,17,'#1a181b');
           dot(x,207,9,'#969994');
         }
-        text('C90   •   NORMAL',196,207,158,16,'#cdc9bd');c.restore();
+        text('C90   •   NORMAL',196,207,16,'#cdc9bd',158);c.restore();
       }
       rect(1570,9,456,266,'#e5decb');rect(1584,20,427,43,'#8b2622');
-      text('CEDAR  RIVER  •  FERRY',1794,43,387,28,'#fff4d5');
-      text('SINGLE   /   ONE VEHICLE',1795,96,407,25,'#252527','monospace');
-      text('OCT   31    1999',1795,143,401,34,'#252527','monospace');
+      text('CEDAR  RIVER  •  FERRY',1794,43,28,'#fff4d5',387);
+      text('SINGLE   /   ONE VEHICLE',1795,96,25,'#252527',407,'monospace');
+      text('OCT   31    1999',1795,143,34,'#252527',401,'monospace');
       for(let j=0;j<87;j++)rect(1611+4.29*j,179,1+(j*13%5)*.55,62,'#242326');
       c.restore();
     });
@@ -430,7 +432,18 @@
         }
         idx.push(first,first+1,first+2,first,first+2,first+3);
       }
-      return {print,finish,top};
+      // Match the round instrument wells in the imported cars. Their planes
+      // lean back, so project the existing atlas along the measured slope.
+      function dial(x,y,z,d,i,lean){
+        const first=pos.length/3,dy=d*.5/Math.hypot(1,lean);
+        for(let k=-1;k<32;k++){
+          const a=k<0?0:Math.cos(k*Math.PI/16),b=k<0?0:Math.sin(k*Math.PI/16);
+          pos.push(x+lean*b*dy,y+b*dy,z+a*d*.5);
+          coords.push((140+280*i+137*a)/size,1-(row+144-137*b)/height);
+          if(k>=0)idx.push(first,first+1+k,first+1+(k+1)%32);
+        }
+      }
+      return {print,finish,top,dial};
     };
   }
 
@@ -759,7 +772,34 @@
     };
   }
 
-  function create({THREE:T,own,texture,light,reflections}) {
+  function create({THREE:T,own,texture,light,reflections,models}) {
+    // These are optional subsets of the original vehicles, before the
+    // exterior-only visibility pass. The glass stays on the matching shell.
+    // Share the source geometry, textures and materials across parked copies.
+    const interiors=new Map();
+    const sourceMaterials={pickup:['plastic'],civic:['Black_MAT']};
+    async function prepare(name){
+      const expected=sourceMaterials[name];
+      if(!models?.model || !expected || interiors.has(name))return;
+      const key='cabin-'+name;
+      const source=await models.model(T,key).catch(()=>null);
+      if(!source)return;
+      const node=source.getObjectByName(key);
+      if(node?.children.length!==expected.length ||
+        !expected.every((material,i)=>node.children[i].isMesh && node.children[i].material.name===material)){
+        source.userData.dispose();
+        return;
+      }
+      own({dispose:source.userData.dispose});
+      // Keep the original black vinyl, lifting its near-zero albedo for
+      // indirect light in the plaza. The source material remains untouched.
+      if(name==='civic'){
+        const vinyl=own(node.children[0].material.clone());
+        vinyl.color.multiplyScalar(5);
+        node.children[0].material=vinyl;
+      }
+      interiors.set(name,node);
+    }
     const make=builder(T,own,light,texture), panel=instruments(T,own,texture,reflections);
     const glazing = new Map();
     function glassFor(name){
@@ -907,7 +947,8 @@
     }
 
     // The two distance levels of a parked car share its paint and rubber.
-    // Install the tire shader once on the shared material.
+    // Wrap each shared material once, including both levels of the phone taxi.
+    const signedDoors=new WeakSet(), recessedIndicators=new WeakSet();
     const dressedTyres=new WeakSet(), treadCache=new WeakMap();
     function tyres(material,profile){
       if(dressedTyres.has(material))return;
@@ -1045,6 +1086,8 @@
     // Restore the small door lettering at close range. Both sides use
     // the stock UV layout, including the seam around the door handles.
     function cabDoors(material){
+      if(signedDoors.has(material))return;
+      signedDoors.add(material);
       const markings=texture(1024,512,(ctx)=>{
         const ink='#111a21', paper='#f8bd29';
         const text=(s,x,y,style,w,color=paper)=>{
@@ -1098,6 +1141,8 @@
     }
 
     function indicators(material){
+      if(recessedIndicators.has(material))return;
+      recessedIndicators.add(material);
       const compile=material.onBeforeCompile;
       material.customProgramCacheKey=()=>'motors-indicators-v1';
       material.onBeforeCompile=(shader,r)=>{
@@ -1213,7 +1258,28 @@
       }
       if(!glazed)return;
       if(name==='porsche' && !light) brakes(model);
-      cabin(make,model,name,travelling,door,light,panel(model,name));
+      const interior=!travelling && interiors.get(name);
+      if(interior){
+        const inner=make(model,'Wheel liners');
+        engineBay(inner,name,true);
+        const labels=panel(model,name);
+        if(name==='civic'){
+          // The original three instruments have separate needle pivots.
+          labels.dial(.560,.797,-.433,.079,1,.408);
+          labels.dial(.563,.806,-.337,.094,2,.408);
+          labels.dial(.560,.797,-.241,.079,0,.408);
+          labels.print(.369,.747,-.026,.142,.023,1411,14,2030,108,.51);
+        }else{
+          for(const [offset,d,i] of [[-.131,.047,0],[-.074,.061,1],[.001,.08,2],[.073,.055,3],[.129,.048,4]])
+            labels.dial(.987,1.094,-.35+offset,d,i,.562);
+          labels.print(.935,.889,0,.123,.022,1411,14,2030,108,.185);
+        }
+        labels.finish();
+        inner.finish();
+        model.add(interior.clone());
+      }else{
+        cabin(make,model,name,travelling,door,light,panel(model,name));
+      }
       if(name==='volvo240'){
         const body=model.children.find(m=>m.material?.name==='paint');
         if(body){
@@ -1231,7 +1297,7 @@
       const wipe=name==='volvo240'?wipers(T,own,model,reflections.showers,travelling):null;
       if(door) return prepareDriver(make,model,door,wipe);
       const [,belt,dash,seat,,top,track]=cabins[name];
-      return {name,belt,dash,seat,top,track,title:({
+      return {name,belt,dash,seat,top,track,eyeLift:interior&&name==='civic'?.07:0,title:({
         porsche:'Gost’s 911',volvo240:'Volvo 240',bmw:'BMW',pickup:'4 × 4 pickup',
         civic:'Civic',lexus:'Lexus',taxi:'Cedar River Cab'
       })[name]};
@@ -1322,7 +1388,7 @@
     }
 
     return {
-      plateFor,
+      plateFor,prepare,
       fit(model,name,travelling=false){
         contact(model,name);
         // The moving 240 needs to extract the rolling wheel islands first.

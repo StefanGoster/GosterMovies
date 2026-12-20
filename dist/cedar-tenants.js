@@ -98,13 +98,13 @@
       // Keep every point on a fixture in the same six-metre bay:
       // surfaces, contact field, collision and its interaction target.
       let offset=0;
-      const bay=n=>{offset=n*6;};
+      const bay=(n,shift=0)=>{offset=n*6+shift;};
       const worldZ=z=>FRONT+offset+z;
       let seed=7249+i;
       const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
       function shade(mat,mode='paint') {
         mat.side=T.DoubleSide;
-        mat.customProgramCacheKey=()=> 'shop-light-5-'+mode+'-'+(light?1:0);
+        mat.customProgramCacheKey=()=> 'shop-light-6-'+mode+'-'+(light?1:0);
         mat.onBeforeCompile=shader=>{
           Object.assign(shader.uniforms,{
             shadowField:{value:volume.map},tenantLight:room.lit,centreX:{value:mid},day:sun,
@@ -185,6 +185,18 @@
             vec3 diffuseLamp=roomTint*(roomFill+direct*cone*(.285+.58*angle)*shelter);
             diffuseLamp+=roomTint*(.23*direct*smoothstep(2.6,2.84,p.y));
             diffuseLamp*=1.+.052*cos(3.14159*p.z+.834*shopIndex);
+            // A separate strip of task lighting under the menu or over
+            // the work bench. Match its falloff to the actual lit strip.
+            if(p.z>14.) {
+              vec2 strip=shopIndex<2.5?vec2(-.56,2.16):
+                (shopIndex<3.5?vec2(0.,2.83):(shopIndex<4.5?vec2(1.1,1.68):vec2(1.78,1.14)));
+              float lampY=shopIndex<1.5?1.754:(shopIndex<2.5?2.089:(shopIndex<3.5?2.625:(shopIndex<4.5?1.91:2.36)));
+              float lampZ=shopIndex<1.5?17.21:(shopIndex<2.5?17.48:(shopIndex<3.5?17.31:(shopIndex<4.5?17.64:17.43)));
+              vec3 delta=vec3(clamp(p.x,strip.x-strip.y,strip.x+strip.y)-p.x,lampY-p.y,lampZ-p.z);
+              float pool=smoothstep(14.,15.,p.z)*smoothstep(-.015,.128,delta.y)/(1.+4.*dot(delta.xz,delta.xz)+1.56*delta.y*delta.y);
+              diffuseLamp+=mix(vec3(1.,.684,.396),vec3(.915,.973,1.),step(1.5,shopIndex))*pool*
+                (.38+.76*max(dot(normalShop,delta*inversesqrt(dot(delta,delta)+.002)),0.));
+            }
             // The two dining booths have their own low suspended shades.
             if(shopIndex<1.5) {
               vec2 centreShade=p.x<0.?vec2(-2.285,1.395):vec2(shopIndex<.5?2.045:1.48,1.18);
@@ -310,7 +322,7 @@
       else window.GosterWorkshops?.build(ctx);
       bay(0);
       const [id,x,y,z,r]=[['pizza',1.92,.99,1.18,.52],['taco',1.24,.98,1.14,.44],['record',-2.57,1.61,2.03,.46],
-        ['laundry',0,.79,10.96,.31],['photo',1.81,1.33,15.68,.52],['hardware',1.83,1.59,17.74,.56]][i];
+        ['laundry',0,.79,10.96,.31],['photo',1.81,1.33,15.46,.52],['hardware',1.83,1.59,17.74,.56]][i];
       clue(id,'',x,y,z,r);
       decorate(ctx,room,rand);
       for(const [mat,b] of batches) {
@@ -413,6 +425,72 @@
       get current(){return names[player]||'';},
       get collected(){return visits.size;},
       get travel(){return rooms.map(r=>r.travel);}};
+  }
+  // Service doors line up with the outside receiving apron. The
+  // hardware and kick plate stay inside the wall collision margin.
+  function receiving({i,box,face,print,light,materials:m},rand) {
+    const side=i===5,center=i===4?-1.26:2.4;
+    const point=(u,y,d)=>side?[3.066-d,y,16.03-u]:[center+u,y,17.941-d];
+    const part=(u,y,d,w,h,t,c)=>box(...point(u,y,d),side?t:w,h,side?w:t,c);
+    const frame=i<2?m.timber:i===2?m.ink:m.metal;
+    const leaf=['#7f5345','#457262','#525761',null,'#b8b599','#6e8077'][i];
+    // One atlas for the old embossed push plate, enamel sign and wired
+    // vision glass. Light enters through the mottled reinforced pane.
+    const sheet=print(light?256:384,light?256:384,(c,w,h)=>{
+      c.scale(w/384,h/384);
+      const fill=(x,y,a,b,col)=>{c.fillStyle=col;c.fillRect(x,y,a,b);};
+      const stamp=(s,y,size,w,col)=>{
+        c.fillStyle=col;c.textAlign='center';c.font='bold '+size+'px Arial';c.fillText(s,192,y,w);
+      };
+      fill(0,0,384,384,'#c5c1af');
+      const g=c.createLinearGradient(0,0,171,221);
+      for(const [t,col] of [[0,'#41565b'],[.32,'#829ea6'],[.46,'#687c82'],[.84,'#273436'],[1,'#435158']])g.addColorStop(t,col);
+      fill(0,0,187,235,g);
+      for(let j=0;j<3500;j++)fill(rand()*183,rand()*234,rand()*4,rand()*3,j%2?'#0a263333':'#d8eee937');
+      c.strokeStyle='#142a2f9d';c.lineWidth=1.35;
+      for(let j=-245;j<425;j+=18){
+        c.beginPath();c.moveTo(j,0);c.lineTo(j+235,235);c.moveTo(j,0);c.lineTo(j-235,235);c.stroke();
+      }
+      for(let y=0;y<236;y++)fill(187,y,201,1,'rgb('+(144+32*Math.sin(y*.084))+',154,154)');
+      for(let k=0;k<1100;k++)fill(190+rand()*189,rand()*236,rand()*53,.8,k%2?'#fcffff24':'#36271522');
+      fill(0,237,384,147,'#342a23');fill(2,239,380,143,'#ebdec0');fill(7,244,370,66,'#942c25');
+      stamp('EMPLOYEES ONLY',294,44,351,'#fff4e2');
+      stamp(['DELIVERIES','RECEIVING','STOCK ROOM','','KEEP CLOSED','LOADING BAY'][i],359,45,337,'#171818');
+      for(const x of [13,371])for(const y of [249,370])fill(x-2,y-2,5,5,'#484539');
+    });
+    const patch=(x,y,d,w,h,u,v,a,b)=>face(...point(x,y,d),w,h,sheet,side?'left':'front',
+      whole.map(([s,t])=>[(u+s*a)/384,1-(v+(1-t)*b)/384]));
+    part(0,1.173,.027,1.057,2.128,.051,m.dark);
+    part(0,1.136,.053,.929,2.017,.024,leaf);
+    for(const s of [-1,1]){
+      part(s*.502,1.171,.057,.059,2.114,.094,frame);
+      part(s*.471,1.141,.069,.009,2.04,.007,m.metal);
+    }
+    part(0,2.198,.063,1.059,.076,.096,frame);
+    part(0,.124,.085,1.054,.023,.165,m.alloy0);
+    part(0,.273,.069,.884,.247,.007,m.metal);
+    patch(0,.273,.074,.876,.238,195,6,182,224);
+    for(const x of [-.417,-.145,.145,.417])for(const y of [.17,.372])part(x,y,.075,.009,.009,.004,m.dark);
+    for(const y of [.345,1.124,1.963]){
+      part(.464,y,.092,.027,.152,.023,m.metal);
+      part(.464,y+.019,.101,.019,.051,.013,m.chromed);
+    }
+    part(0,1.696,.074,.347,.485,.042,m.metal);
+    part(0,1.696,.091,.318,.456,.017,m.dark);
+    patch(0,1.696,.102,.296,.43,4,4,178,224);
+    part(0,1.317,.073,.445,.169,.019,m.metal);
+    patch(0,1.317,.084,.439,.163,2,239,380,142);
+    part(.251,2.08,.099,.321,.086,.064,m.metal);
+    part(.172,2.118,.136,.031,.059,.076,m.alloy0);
+    part(.075,2.149,.167,.213,.012,.022,m.metal);
+    part(-.017,2.173,.141,.022,.056,.061,m.alloy0);
+    part(0,1.064,.092,.813,.105,.048,m.dark);
+    part(0,1.064,.117,.728,.093,.041,m.alloy0);
+    part(0,1.064,.153,.537,.061,.039,m.chromed);
+    for(const x of [-.388,.388])part(x,1.064,.128,.069,.118,.089,m.metal);
+    part(0,.564,.078,.444,.178,.024,m.metal);
+    part(0,.564,.092,.424,.156,.019,m.ink);
+    for(let k=0;k<8;k++)part(0,.492+.02*k,.108,.41,.013,.026,m.alloy0);
   }
   function decorate({i,face,box,print,materials:m,light},room,rand) {
     const palette=[['#b58460','#613222','#993628'],['#dec498','#b68c64','#235942'],['#43424b','#383a44','#732629'],
@@ -532,6 +610,7 @@
         for(const t of [-1,1])box(x+s*.584,2.739,z+t*.127,.008,.006,.009,m.metal);
       }
     }
+    if(i!==3)receiving({i,face,box,print,materials:m,light},rand);
     const exit=print(256,96,(c,w,h)=>{c.fillStyle='#144e35';c.fillRect(0,0,w,h);c.fillStyle='#edffe5';c.font='bold 79px Arial';c.textAlign='center';c.fillText('EXIT',128,78);});
     exit.userData.shopFinish=[0,0,58,169];
     box(OFFSET,2.417,.104,.573,.244,.147,m.dark);

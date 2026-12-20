@@ -975,7 +975,8 @@
       plaque('THANK YOU', 5.0, 2.58, 7.75, 3.2, 0.30, 0, true);
 
       // Beige CRT, keyboard, scanner and neatly stacked tapes.
-      const tilt = -0.94;
+      // The operator sits behind the blue counter, facing the keypad.
+      const tilt = Math.atan2(4.2-5.45,3.04-4.27);
       const screenMap = texture(512, 384, (ctx, w, h) => {
         ctx.fillStyle = '#102a22';
         ctx.fillRect(0, 0, w, h);
@@ -989,7 +990,7 @@
         ctx.fillStyle = '#05171155';
         for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
       });
-      window.GosterStoreCases.computer({ THREE, scene, own, texture, aged, screen: screenMap, x: 5.45, y: 1.183, z: 4.14, turn: tilt });
+      window.GosterStoreCases.computer({ THREE, scene, own, texture, aged, screen: screenMap, x: 5.45, y: 1.183, z: 4.27, turn: tilt });
       window.GosterStoreCases.desk({ THREE, scene, own, texture, aged });
       for (let i = 0; i < 9; i++) loose.add(6.23 + (i % 2) * 0.006, 1.2 + i * 0.0285, 4.38, { turn: 0.09 - i * 0.03 + (i % 3) * 0.05, flat: true });
 
@@ -1862,7 +1863,7 @@
       cabinView={position:camera.position.clone(),rotation:camera.quaternion.clone(),yaw,near:camera.near};
       camera.near=.036;camera.updateProjectionMatrix();
       camera.position.set(x+Math.cos(angle)*eye-Math.sin(angle)*track,
-        ground+Math.min(top-.115,belt+.18),z-Math.sin(angle)*eye-Math.cos(angle)*track);
+        ground+Math.min(top-.115,belt+.18+(info.eyeLift||0)),z-Math.sin(angle)*eye-Math.cos(angle)*track);
       walk.yaw=yaw;walk.pitch=0;
       turn(-.116,-.378);
       heading.firstElementChild.textContent=info.title;
@@ -1910,12 +1911,12 @@
         parts = actor.clips(text, movie).map(words => ({ name: actor.clip(words) }));
         if (!available(parts)) return;
       }
-      const list = parts.map(({ name, title }) => {
+      const list = parts.map(({ name }) => {
         const item = new Audio('/lot/' + name + '.ogg');
         item.preload = 'auto';
         item.volume = 0.9;
-        // The title library predates this take. Match its register to his new voice.
-        if (title || legacy) { item.preservesPitch = false; item.playbackRate = 0.94; }
+        // The new dialogue and film titles share a voice and native rate.
+        if (legacy) { item.preservesPitch = false; item.playbackRate = 0.94; }
         return item;
       });
       const mine = voice = {
@@ -2081,13 +2082,16 @@
       doors.wide = reducedMotion.matches ? want : doors.wide + left * (1 - Math.exp(-dt * 4.5));
       return true;
     }
+    const offFloor=(x,z)=>z>8.3||Math.abs(x)>7.95||z< -7.97;
+    const inMarket=(x,z)=>x>31.64 && x<42.48 && z> -1.46 && z<8.47;
+    const inWash=(x,z)=>x>10.96&&x<24.24&&z< -15.63&&z> -22.72;
     function thingAt(x, y, reach) {
       if(cabinView)return 'step-out';
       pointer.set(x, y);
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer, camera);
-      if (camera.position.z>=27.4 && outside?.tenants) return outside.river?.hit(raycaster.ray,2.48) || outside.tenants.hit(raycaster.ray,reach);
-      if ((camera.position.z > 8.3 || camera.position.x>19.45) && outside?.river?.hit) {
+      if (camera.position.z>=27.4 && outside?.tenants?.current) return outside.river?.hit(raycaster.ray,2.48) || outside.tenants.hit(raycaster.ray,reach);
+      if (offFloor(camera.position.x,camera.position.z) && outside?.river?.hit) {
         const windowTarget=walk.on && outside.windowAt?.(raycaster.ray);
         return windowTarget || outside.river.hit(raycaster.ray, Math.min(reach,3.7));
       }
@@ -2157,15 +2161,16 @@
     const view = new THREE.Frustum(), lens = new THREE.Matrix4(), glance = new THREE.Vector3();
     function rainfall(now) {
       if (!outside) return false;
-      const patio = walk.on && (camera.position.z > 8.3 || camera.position.x>19) && Boolean(outside.river?.update);
+      const patio = walk.on && offFloor(camera.position.x,camera.position.z) && Boolean(outside.river?.update);
       if (almanac.hidden === patio) {
         almanac.hidden = !patio;
         shell.classList.toggle('is-riverside',patio);
         if (!patio) streetNote.hidden = true;
       }
+      sound?.place(camera.position.x,camera.position.z,walk.on ? walk.yaw : camera.rotation.y,Boolean(cabinView));
       const stamp = outside.river?.update?.(now, camera.position, reducedMotion.matches, sound, outsideDay);
       const clockText=outside.tenants?.current || (outside.cafe?.inside(camera.position.x,camera.position.z)?'Espresso hut':
-        camera.position.x>31.64?'Extra Mile':stamp);
+        inMarket(camera.position.x,camera.position.z)?'Extra Mile':inWash(camera.position.x,camera.position.z)?'Brown Bear':stamp);
       if (patio && clockText !== timeLabel.textContent) timeLabel.textContent = clockText;
       if (outside.river && outside.riverHour) {
         outside.riverHour.value=outside.river.hour;
@@ -2220,15 +2225,15 @@
       ...(window.GosterStoreProps?.blocks || []),
       [-1.19, -1.05, 6.68, 7.32], [1.05, 1.19, 6.68, 7.32], [-2.6, -2.1, 7.0, 7.6],
     ].map(([a, b, c, d]) => [a - REACH, b + REACH, c - REACH, d + REACH]);
-    // The doors open by themselves, and the first row of the car park can be
-    // walked.
+    // Keep a continuous path between the automatic doors and the service lane.
     const parkedCars = [[-1.2, -0.66, 8.2, 9.2], [0.66, 1.2, 8.2, 9.2], [0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0], ...(window.GosterStorePlaza?.blocks || [])];
     function outdoors(x,z) {
-      if (x>=19.45 && z<14.05) return Boolean(outside?.market?.allows(x,z));
+      if (x>=19.45 && x<42.79 && z> -1.67 && z<14.05 && (x<31.32||z<8.72))
+        return Boolean(outside?.market?.allows(x,z));
       const kiosk=outside?.cafe?.allows(x,z);
       if (kiosk!=null) return kiosk;
       if (z>24 && outside?.river?.occupied(x,z,camera.position)) return false;
-      if (z>=27.10) return Boolean(outside?.tenants?.allows(x,z));
+      if (z>=27.10 && z<45.69 && x> -16.25 && x<22.25) return Boolean(outside?.tenants?.allows(x,z));
       if (z>7.4 && z<9.2 && Math.abs(x)<.62) return true;
       const path=window.GosterCedarRiver?.bounds(x,z) ?? (z>8.38 && z<18 && x>-5.6 && x<5.5);
       return path && !outside?.river?.blocked?.(x,z) && !parkedCars.some(([a,b,c,d])=>x>a && x<b && z>c && z<d);
@@ -2452,7 +2457,7 @@
       choose(hit.movie);
     }
 
-    const placeAt = (x, z) => outside?.cafe?.inside(x,z)?['ESPRESSO','Drive-through']:x>19.45&&z<14.05?['CHEVRON',x>31.64?'Extra Mile':'Self service']:z>=27.4 && outside?.tenants?.current ? [outside.tenants.current, 'Cedar River Plaza'] : z > 8.3 ? ['THE CAR PARK', 'Cedar River Plaza'] : z < -4.6 ? ['THE BACK WALL', 'New releases']
+    const placeAt = (x, z) => outside?.cafe?.inside(x,z)?['ESPRESSO','Drive-through']:inWash(x,z)?['BROWN BEAR','Self service wash']:inMarket(x,z)?['CHEVRON','Extra Mile']:x>19.45&&z<14.05&&z> -1.8&&x<31.64?['CHEVRON','Self service']:z>=27.4 && outside?.tenants?.current ? [outside.tenants.current, 'Cedar River Plaza'] : z>45.45||z< -7.97||Math.abs(x)>7.95&&z<8.3 ? ['DELIVERIES','Cedar River Plaza'] : z > 8.3 ? ['THE CAR PARK', 'Cedar River Plaza'] : z < -4.6 ? ['THE BACK WALL', 'New releases']
       : z < 2.1 ? (Math.abs(x) < 1.6 ? ['CENTER AISLE', 'Comedy & family'] : x < -5.1 ? ['LEFT WALL', 'Drama & the ’90s']
         : x > 5.1 ? ['RIGHT WALL', 'Horror & the 2000s'] : x < 0 ? ['AISLE 1', 'Action, sci-fi & fantasy'] : ['AISLE 2', 'Crime & suspense'])
         : x > 2 ? ['CHECKOUT', 'Be kind. Rewind.'] : x < -2.6 ? ['BARGAINS', 'Ex-rental, 3 for $10'] : ['THE FRONT', 'Inside GOSTBUSTERS.'];
@@ -2490,14 +2495,18 @@
       walk.stride += pace * dt;
       if (Math.floor(walk.stride * 8.4 / (Math.PI * 2)) !== strides) {
         const {x,z}=camera.position;
-        sound?.step(z>6.02 && z<27.4 && x<31.64 && !outside?.cafe?.inside(x,z));
+        sound?.step(offFloor(x,z) && !inMarket(x,z) && !outside?.tenants?.current && !outside?.cafe?.inside(x,z),pace);
       }
       // The door chime notices anybody who passes the gates.
-      const offsite = camera.position.z > 7.05 || camera.position.x>19;
+      const offsite = camera.position.z > 7.05 || offFloor(camera.position.x,camera.position.z);
       if (offsite !== walk.outside) { if (walk.outside !== undefined && Math.abs(camera.position.x) < 1.1) sound?.door(); walk.outside = offsite; }
       const sway = reducedMotion.matches || preferences.steady || zoom.target > 1 ? 0 : Math.sin(walk.stride * 8.4) * 0.016 * Math.min(1, pace / 2);
       const inCafe=outside?.cafe?.inside(camera.position.x,camera.position.z);
-      const level=inCafe?.085:camera.position.x>31?.059:camera.position.z>24.65?.104:camera.position.z>10||camera.position.x>19?-.108:0;
+      const ramp=x>10.9&&x<24.3&&z< -14.73&&z>= -15.63;
+      const level=inCafe?.085:inMarket(x,z)?.059:inWash(x,z)?.068:ramp?-.108+.174*Math.min(1,(-14.73-z)/.86):
+        z>24.65&&z<45.42&&x> -15.98&&x<21.98?.104:
+        (z>8.15&&z<9.99&&x> -16&&x<9.61)||(x>7.95&&x<9.61&&z> -7.77&&z<8.15)?0:
+        offFloor(x,z)?-.108:0;
       const rise=EYE+sway+level-camera.position.y;
       camera.position.y += rise * Math.min(1, dt * 11);
       const [zone, name] = placeAt(camera.position.x, camera.position.z);
@@ -2513,7 +2522,6 @@
         walk.near = [camera.position.x, camera.position.z, walk.yaw, now];
         camera.updateMatrixWorld();
         nearbyCovers?.();
-        sound?.place(camera.position.x, camera.position.z);
       }
       return Boolean(ahead || side || spin || tilt || arrow || walk.nudge) || pace > 0.01 || Math.abs(rise) > 0.02;
     }

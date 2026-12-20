@@ -105,9 +105,9 @@ test('the forecourt reaches the cooler without crossing a pump or passing throug
   for(let z=11;z>3.5;z-=.025)assert.ok(allows(29.6,z));
   for(let x=29.6;x<41.35;x+=.025)assert.ok(allows(x,3.5));
   // Walk the perimeter, both cross aisles and the full length of the shop.
-  for(const z of [-.51,3.5,7.52])for(let x=33.1;x<=41.31;x+=.05)assert.ok(allows(x,z));
-  for(const x of [33.21,36.82,40.96])for(let z=-.5;z<7.52;z+=.05)assert.ok(allows(x,z));
-  for(const [x,z] of [[27.3,5.8],[27.3,7.8],[23.6,3.4],[31.65,5.6],[41.61,3.5],[34.92,6.1],[35.25,1.22],[38.48,1.24],[38.48,5.79]])assert.ok(!allows(x,z));
+  for(const z of [-.91,3.5,7.52])for(let x=33.1;x<=41.31;x+=.05)assert.ok(allows(x,z));
+  for(const x of [32.32,34.22,36.82,40.96])for(let z=-.5;z<7.52;z+=.05)assert.ok(allows(x,z));
+  for(const [x,z] of [[33.19,.72],[27.3,5.8],[27.3,7.8],[23.6,3.4],[31.65,5.6],[41.61,3.5],[34.92,6.1],[35.25,1.22],[38.48,1.24],[38.48,5.79]])assert.ok(!allows(x,z));
 });
 
 // Use the actual dispenser geometry and interaction clock without requiring

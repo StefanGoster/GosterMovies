@@ -257,8 +257,29 @@
         return 'Three turns. A child’s sock catches on the glass. The number sewn into its cuff is the same one scratched on the phone.';
       });
       bay(2);
-      f(0,2.23,5.924,2.4,.99,notice('MAYTAG','WASH 75¢    DRY 25¢','LAST LOAD   •   24 HOURS',navy));
-      pinboard(-2.17,2.23,5.869,1.48,.92);
+      // Sheet-metal plenum over the washer bank, with a continuous
+      // inspection light and the service risers visible at the far end.
+      b(0,2.744,5.571,6.025,.229,.723,m.alloy0);
+      b(0,2.741,5.208,6.047,.163,.027,navy);
+      for(let j=0;j<3;j++){
+        const a=(j-1)*1.946;
+        b(a,2.62,5.367,1.904,.051,.212,metal);
+        b(a,2.591,5.339,1.851,.017,.127,'#fffdf2');
+        for(let q=0;q<4;q++)b(a,2.696+q*.029,5.188,1.824,.012,.012,metal);
+      }
+      b(0,2.105,5.837,2.414,.847,.147,metal);
+      f(0,2.105,5.761,2.387,.82,notice('MAYTAG','WASH 75¢    DRY 25¢','OPEN   •   24 HOURS',navy));
+      for(const x of [1.449,1.587,2.768]){
+        round(x,1.623,5.796,.038,.038,1.017,'#b97f52',8);
+        for(const y of [1.671,1.948,2.513])round(x,y,5.796,.046,.046,.055,metal,10);
+        b(x,2.006,5.762,.038,.04,.166,metal);
+        b(x,2.006,5.674,.104,.035,.039,x===1.587?red:navy);
+      }
+      b(2.179,2.146,5.782,.761,.789,.213,metal);
+      b(2.179,2.146,5.662,.687,.714,.039,m.alloy0);
+      for(let j=0;j<9;j++)b(2.179,1.896+j*.038,5.639,.536,.015,.017,ink);
+      f(2.179,2.38,5.636,.49,.146,notice('CAUTION','MAIN SHUTOFF','STAFF ONLY',navy));
+      pinboard(-2.17,2.134,5.869,1.48,.86);
       clue('ride','Read the notices',-2.17,2.22,5.78,.53,'Ride home  /  After 11','The last tab is gone. The paper under it is still white. “No questions,” someone wrote. “We’re already driving that way.”');
       bay(0);
       block(-2.23,.66,1.42,.93);block(1.8,.58,1.46,.84);
@@ -358,6 +379,29 @@
           t('2 QUARTERS',x+96,228,23,164,slate);t('PUSH IN',x+96,261,22,164,'#923024');
         }
       });
+      // Unattended. A note validator, return button and recessed coin
+      // cup are aimed at people arriving from the folding tables.
+      const change=poster(520,288,(r,t,o)=>{
+        r(0,0,520,288,navy);r(6,5,508,277,'#cdab4b');r(13,12,494,264,navy);
+        t('CHANGE',260,85,115,461,'#fcd870','Arial','900');
+        t('QUARTERS ONLY',260,167,51,458);
+        r(29,198,462,3,paper);t('$1   •   $5   •   $10',260,242,39,412,paper,'Courier New');
+      });
+      const q=4.169;
+      block(2.785,q,.486,.649);
+      b(2.785,1.052,q,.486,1.88,.649,navy);
+      b(2.545,1.226,q,.05,1.459,.609,metal);
+      b(2.517,1.231,q,.032,1.406,.562,m.alloy0);
+      f(2.496,1.728,q,.53,.303,change,'left');
+      b(2.474,1.329,q,.099,.338,.324,dark);
+      b(2.407,1.287,q,.073,.051,.249,metal);
+      b(2.368,1.29,q,.013,.021,.186,ink);
+      b(2.417,1.427,q,.019,.015,.136,'#7ce7a5');
+      b(2.475,.903,q,.085,.231,.286,ink);
+      b(2.409,.798,q,.168,.034,.248,metal);
+      for(const s of [-1,1])b(2.414,.849,q+s*.125,.178,.131,.021,metal);
+      b(2.319,.82,q,.024,.079,.266,chromed);
+      b(2.484,.979,q+.208,.046,.058,.05,red);
       for(const z of [2.389,3.751])b(2.522,1.107,z,.047,1.892,.02,metal);
       for(const y of [.165,.859,1.318,2.056])b(2.525,y,3.07,.055,.021,1.358,metal);
       for(let k=0;k<4;k++){
@@ -408,7 +452,11 @@
         }
       });
       bay(2);
-      f(0,2.39,5.921,3.16,.824,notice('ONE HOUR PHOTO','COLOR PRINTS    •    E-6','SAME DAY IF IN BY 5 PM',ruby,yellow));
+      b(1.104,2.323,5.725,3.447,.796,.246,ink);
+      const labSign=notice('ONE HOUR PHOTO','COLOR PRINTS    •    E-6','SAME DAY IF IN BY 5 PM',ruby,yellow);
+      labSign.userData.shopFinish=[0,0,82,115];
+      f(1.104,2.323,5.595,3.397,.756,labSign);
+      b(1.104,1.91,5.698,3.382,.031,.192,m.warm);
       bay(1);
       f(-3.046,1.898,3.12,2.78,1.148,strip,'right');
       bay(0);
@@ -561,8 +609,30 @@
       f(X-.059,1.469,z,.121,.056,proof,'left');
       f(X,1.465,z-.102,.081,.037,proof);
       clue('portrait','Check the portrait camera',X,1.49,z,.323,'Passport photographs','Two poses. One stamp. In the second photograph you are looking over your shoulder, straight at the door you came through.');
-      bay(2);
-      cabinet(.95,.112,3.85,3.892,.85,.735,'#ad9166');
+      // Preserve the printer tray and leave 91 cm for the operator.
+      bay(2,-.22);
+      // Drawer pulls stay on the staff side. The front is a wood panel
+      // with an inset film processing strip at counter height.
+      const color='#ad9166';
+      block(.95,3.85,3.892,.735);
+      b(.95,.536,3.85,3.823,.848,.637,oak);
+      b(.95,.192,3.85,3.845,.158,.652,ink);
+      b(.95,.914,3.85,3.901,.096,.736,ink);
+      b(.95,.948,3.85,3.918,.032,.746,cloth);
+      for(let j=0;j<7;j++){
+        const x=-.668+j*.54;
+        b(x,.561,4.18,.526,.575,.045,color);
+        b(x+.173,.745,4.212,.112,.031,.042,metal);
+        b(x,.563,3.525,.528,.576,.029,color);
+      }
+      b(.95,.813,3.505,3.814,.054,.022,ruby);
+      b(.95,.761,3.506,3.814,.034,.021,gold);
+      b(-.044,.57,3.477,1.536,.331,.041,ink);
+      f(-.044,.57,3.452,1.50,.299,poster(848,168,(r,t)=>{
+        r(0,0,848,168,yellow);r(0,0,283,168,ruby);t('Kodak',141,85,79,248,yellow);
+        t('PHOTO PICKUP',566,85,72,518,slate);
+      }));
+      window.GosterDining.till({box:b,face:f,quad,print,materials:m,i},.53,.965,3.85);
       const slots=['A – F','G – P','Q – Z'].map(range=>poster(512,192,(r,t)=>{
         r(0,0,512,192,'#473c34');for(let k=0;k<16;k++){
           r(k*31+7,12+(13*k)%32,26,166,[paper,'#d8b871','#dfd4be','#fcce70'][k%4]);
@@ -624,6 +694,7 @@
         detail(x-.028,1.089,z-.212,.074,.047,.003,'#111522');
       };
       camera(-.029,3.795);
+      bay(2,.135);
       const film=poster(768,384,(r,t,o)=>{
         r(0,0,768,384,'#333938');r(15,27,394,324,'#151d20');r(25,36,374,306,'#8fac88');
         t('FRAME  06',211,121,56,328,'#20363a','Courier New');t('C-41   37.8',216,193,46,332,slate,'Courier New');
@@ -697,7 +768,7 @@
         b(x,y+h/2,z,.223,h,.31,[cloth,gold,metal][k]);f(x,y+h/2,z-.156,.221,h-.004,mailers[k]);
         b(x,y+h-.014,z,.226,.012,.313,ink);
       }
-      pinboard(-1.182,1.455,5.882,1.21,.84);
+      pinboard(-2.45,2.404,5.882,1.024,.573);
     }
     if(i===5){
       const vermilion='#ad271c',paint=['#34618a','#d09734','#913934','#776b5e','#284e42','#ded8ca'];
@@ -884,6 +955,24 @@
       b(1.823,1.398,5.708,.004,.149,.004,metal);
       // Belt cover, finned motor, tracing pin, brass cutting wheel and
       // two hand-tightened jaws on a single steel carriage.
+      // Task light for cutting keys. Adjustable slotted uprights under the
+      // wall canopy, with a real supply conduit to the switch and sockets.
+      for(const x of [.595,2.967]){
+        b(x,1.656,5.797,.046,1.427,.079,metal);
+        b(x,2.393,5.596,.059,.061,.537,m.alloy0);
+        for(let k=0;k<14;k++)b(x,1.056+k*.086,5.754,.016,.041,.013,ink);
+      }
+      b(1.779,2.412,5.614,2.47,.083,.518,metal);
+      b(1.779,2.393,5.341,2.478,.109,.037,red);
+      b(1.779,2.348,5.442,2.313,.031,.096,'#fffdf2');
+      round(.349,.114,5.901,.017,.017,2.226,metal,8);
+      for(const y of [.335,1.006,1.83,2.238])b(.349,y,5.887,.083,.025,.053,m.alloy0);
+      b(.349,1.346,5.863,.232,.194,.134,metal);
+      b(.349,1.346,5.786,.218,.178,.027,cloth);
+      for(const x of [.295,.398])for(const dy of [-.039,.039]){
+        for(const t of [-1,1])b(x+t*.018,1.356+dy,5.77,.008,.026,.011,dark);
+        b(x,1.324+dy,5.77,.013,.013,.01,ink);
+      }
       for(const x of [.723,1.235])for(const z of [5.267,5.57])round(x,.932,z,.026,.03,.027,dark);
       b(.977,.98,5.413,.592,.052,.409,metal);
       b(.977,1.008,5.413,.586,.017,.401,m.alloy0);
@@ -929,7 +1018,8 @@
       f(.781,1.093,5.324,.126,.044,badge);
       for(let j=0;j<71;j++)b(1.295+.21*Math.sin(j*9.12),.933,5.39+.183*Math.cos(j*19.7),.002+j%4*.002,.002,.003,j%3?'#ceb283':metal);
       f(-3.043,2.221,2.601,2.476,.927,notice('PAINT','MATCH ANY COLOR','BRING A SAMPLE',vermilion),'right');
-      f(0,2.555,5.909,2.176,.536,notice('ACE  HARDWARE','CEDAR RIVER','FAMILY OWNED SINCE 1968',vermilion));
+      b(-1.69,2.549,5.811,2.289,.553,.143,metal);
+      f(-1.69,2.549,5.734,2.215,.523,notice('ACE  HARDWARE','CEDAR RIVER','FAMILY OWNED SINCE 1968',vermilion));
       const panel=poster(432,648,(r,t,o)=>{
         r(0,0,432,648,'#5d625d');r(12,13,407,622,'#b5b6aa');
         r(26,22,381,109,'#e1b237');t('CAUTION',216,62,50,360,slate);t('PANEL  27    /    240 V',216,108,24,350,slate);

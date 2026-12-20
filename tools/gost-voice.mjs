@@ -1,12 +1,13 @@
 // Offline dialogue. Requires local kokoro-js, cached fp32 weights and FFmpeg.
-// The counter uses am_onyx. The driver uses am_michael. Both use rubberband.
+// The clerk uses an original blend of stock Kokoro styles. The driver is unchanged.
 // Point GOST_VOICE_HOME at the existing install. No model or audio in Git.
 // node tools/gost-voice.mjs [--record] [--part=0 --of=2] [--check]
 // node tools/gost-voice.mjs --drive --record --check
+// node tools/gost-voice.mjs --titles --record --check
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { existsSync, mkdirSync, renameSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { setPriority } from 'node:os';
 
@@ -15,18 +16,21 @@ const hero = require('../dist/store-hero.js');
 const base = resolve(import.meta.dirname, '..', 'scratch');
 const home = resolve(process.env.GOST_VOICE_HOME || join(base, 'voice'));
 const drive = process.argv.includes('--drive');
-const out = join(base, drive ? 'drive-noir' : 'voice-output');
-const speaker = drive ? 'am_michael' : 'am_onyx';
+const titles = process.argv.includes('--titles');
+if (titles && drive) throw Error('Choose --titles or --drive, not both.');
+const out = join(base, drive ? 'drive-noir' : titles ? 'new-titles' : 'new-gost');
+const speaker = drive ? 'am_michael' : 'am_fenrir';
+const blend = { bm_george: .51, am_michael: .33, am_fenrir: .16 };
 const arg = (name, fallback) => Number(process.argv.find(a => a.startsWith('--' + name + '='))?.split('=')[1] ?? fallback);
 const part = arg('part', 0), of = arg('of', 1);
 if (![part, of].every(Number.isInteger) || part < 0 || part >= of) throw Error('Require 0 <= part < of');
 
 const performances = {
-  teller: [1.00, -2.55], dry: [1.04, -2.85], warm: [0.97, -2.45], hush: [0.93, -3.15], up: [1.07, -2.05],
+  teller: [1.055, -1.12], dry: [1.078, -1.26], warm: [1.029, -1.22], hush: [1.002, -1.54], up: [1.092, -.96],
 };
 const readings = new Map();
 function add(text, take = 'teller') {
-  const name = drive ? hero.clip('drive noir ' + text) : hero.takeName(text);
+  const name = drive ? hero.clip('drive noir ' + text) : titles ? hero.clip(text) : hero.takeName(text);
   if (readings.has(name) && readings.get(name).text !== text) throw Error('Duplicate clip name for ' + text);
   readings.set(name, { text, take });
 }
@@ -37,6 +41,8 @@ if (drive) {
   add('That bridge went down in ninety-nine.', [.93, -1.98, 2.90]);
   add('My tires were still wet from crossing it.', [.95, -2.08, 2.90]);
   add('Gost’s car. With my keys in my pocket.', [.97, -2.15, 3.15]);
+} else if (titles) {
+  for (const { title } of require('../dist/store-stock.js').movies) add(title);
 } else {
   for (const node of [...Object.values(hero.NODES), ...Object.values(hero.PHOTO), ...Object.values(hero.RIVER)]) {
     for (const [line, pose] of node.say) add(line, node.tone || ({ think: 'hush', chest: 'warm', shrug: 'dry', open: 'up' })[pose]);
@@ -93,34 +99,60 @@ async function record(queue) {
   const modelId = 'Kokoro-82M-v1.0-ONNX';
   const model = await StyleTextToSpeech2Model.from_pretrained(modelId, {
     local_files_only: true, device: 'cpu', dtype: 'fp32',
-    session_options: { intraOpNumThreads: 5, interOpNumThreads: 1 },
+    session_options: { intraOpNumThreads: titles ? 3 : 5, interOpNumThreads: 1 },
   });
   const tokenizer = await AutoTokenizer.from_pretrained(modelId, { local_files_only: true });
-  // A light rhotic accent. Keep dental fricatives and initial w intelligible.
-  const voice = new KokoroTTS(model, drive ? tokenizer : (s, opts) => tokenizer(s.replace(/ɹ/g, 'r').replace(/ɾ/g, 't')
-    .replace(/ɜːr|ɚ|ɝ/g, 'ɛr').replace(/ʌ/g, 'a').replace(/æ/g, 'ɛ').replace(/ʊ/g, 'u'), opts));
+  // Kokoro 1.0 stores one 256-value style per input length. Mix the three
+  // supplied vectors at the same index, leaving their source files intact.
+  const stock = new Map();
+  if (!drive) for (const name of Object.keys(blend)) {
+    const bytes = readFileSync(pkg('kokoro-js', 'voices', name + '.bin'));
+    stock.set(name, new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4));
+  }
+  function mixed(feed) {
+    const start = Math.min(509, Math.max(0, feed.input_ids.dims.at(-1) - 2)) * 256;
+    feed.style.data.fill(0);
+    for (const [name, values] of stock) {
+      for (let k = 0; k < 256; k++) feed.style.data[k] += values[start + k] * blend[name];
+    }
+    return model(feed);
+  }
+  let brand = false;
+  const voice = new KokoroTTS(drive ? model : mixed, drive ? tokenizer : (s, opts) => tokenizer(
+    s.replace(/ɹ/g, 'r').replace(/ɾ/g, 't').replace(/ɜːr|ɝ/g, 'ɛr').replace(/ɚ/g, 'ər')
+      .replace(brand ? /ʌ(?!st)/g : /ʌ/g, 'a'), opts));
   mkdirSync(out, { recursive: true });
   setPriority(10);
   let count = 0;
   try {
     for (const { file, text, take } of queue) {
       const [speed, semitones] = drive ? take : performances[take];
-      const words = text.replace(/’/g, "'").replace(/GOSTBUSTERS/g, 'Gostbusters').replace(/GOSTLUM/g, 'Gostlum')
+      let words = text.replace(/’/g, "'").replace(/GOSTBUSTERS/g, 'Gostbusters').replace(/GOSTLUM/g, 'Gostlum')
         .replace(/\bQR\b/g, 'Q R').replace(/&/g, 'and').replace(/\bNu,/g, 'Noo,');
+      brand = text.includes('GOSTBUSTERS');
+      if (titles) {
+        words = words.replace(/\bIII\b/g, 'Three').replace(/\bII\b/g, 'Two').replace(/Episode I\b/g, 'Episode One')
+          .replace('Thir13en', 'Thirteen').replace('1408', 'Fourteen Oh Eight').replace('H20', 'H Two Oh')
+          .replace('1600', 'Sixteen Hundred').replace('U-571', 'U Five Seventy One').replace('X2', 'X Two')
+          .replace(/Vol\./g, 'Volume').replace(/([^.!?])$/, '$1.');
+      } else if (!drive) {
+        words = words.replace('Same guy. Last', 'Same guy. ... Last').replace(/^Da\./, 'Dah.').replace(/\bKazan\b/g, 'Kah-zahn');
+      }
       const sound = await voice.generate(words, { voice: speaker, speed });
       const pitch = (2 ** (semitones / 12)).toFixed(5);
       const fx = [
-        'rubberband=pitch=' + pitch + ':formant=shifted',
+        ...(drive ? ['rubberband=pitch=' + pitch + ':formant=shifted'] : ['asetrate=' + Math.round(24000 * Number(pitch)), 'aresample=24000']),
         'silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.03', 'areverse',
         'silenceremove=start_periods=1:start_threshold=-51dB:start_silence=0.05', 'areverse',
-        'highpass=f=58', 'bass=g=1.3:f=135',
-        ...(drive ? ['acompressor=threshold=0.12:ratio=2.2:attack=21:release=145', 'treble=g=-1.8:f=5100']
-          : ['equalizer=f=3100:t=q:w=0.8:g=1.4']),
+
+        ...(drive ? ['highpass=f=58', 'bass=g=1.3:f=135', 'acompressor=threshold=0.12:ratio=2.2:attack=21:release=145', 'treble=g=-1.8:f=5100']
+          : ['highpass=f=61', 'bass=g=1.15:f=137', 'equalizer=f=368:t=q:w=1.1:g=-1.1',
+            'acompressor=threshold=0.155:ratio=1.85:attack=23:release=129', 'equalizer=f=3100:t=q:w=0.8:g=1.4']),
         'apad=pad_dur=0.12', 'loudnorm=I=-17:TP=-2:LRA=8', 'aresample=24000',
       ];
       const tmp = file + '.part';
       execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ar', '24000', '-ac', '1', '-i', 'pipe:0', '-af', fx.join(','),
-        '-c:a', 'libvorbis', '-q:a', '4', '-f', 'ogg', tmp], { input: Buffer.from(sound.audio.buffer, sound.audio.byteOffset, sound.audio.byteLength), windowsHide: true });
+        '-c:a', 'libvorbis', '-q:a', drive ? '4' : '6', '-f', 'ogg', tmp], { input: Buffer.from(sound.audio.buffer, sound.audio.byteOffset, sound.audio.byteLength), windowsHide: true });
       renameSync(tmp, file);
       if (++count % 10 === 0 || count === queue.length) console.log('Worker', part, count, '/', queue.length);
     }
