@@ -102,19 +102,40 @@ async function desktop() {
   // Nothing in the room can be walked through, whatever the direction.
   await page.keyboard.down('ShiftLeft');
   const solid = [[-5.1, 0.57], [-2.05, 0.57], [2.05, 0.57], [5.1, 0.57]];
+  // A diagonal sprint can reach the open front door. Sample every frame
+  // so a skipped threshold or a trip through the glass still fails.
+  await page.evaluate(() => {
+    const points = [];
+    function sample() {
+      points.push([...gmStoreWalk.at, gmStoreWalk.door]);
+      frame = requestAnimationFrame(sample);
+    }
+    let frame = requestAnimationFrame(sample);
+    window.finishSprint = () => { cancelAnimationFrame(frame); return points; };
+  });
   for (const code of ['KeyA', 'KeyW', 'KeyD', 'KeyS', 'KeyA']) {
     await page.keyboard.down(code);
-    for (let i = 0; i < 8; i++) {
-      await page.waitForTimeout(120);
-      const [x, z] = await at(page);
-      assert.ok(Math.abs(x) < 7.5 && z > -6.9 && z < 7.8, 'Inside the walls');
-      assert.ok(!solid.some(([c, w]) => Math.abs(x - c) < w && z > -4.6 && z < 2.1), 'Outside the racks');
-      assert.ok(!(x > 2.9 && x < 7 && z > 3.6 && z < 4.95), 'Outside the counter');
-      assert.ok(!(x < -7 && z > 3.72 && z < 4.48) && !(x > 3.28 && x < 3.96 && z > 7.02) && !(x > -4.08 && x < -3.03 && z > -5.36 && z < -4.88), 'Outside the cooler, the cabinet and the trolley');
-    }
+    await page.waitForTimeout(960);
     await page.keyboard.up(code);
   }
   await page.keyboard.up('ShiftLeft');
+  const path = await page.evaluate(() => window.finishSprint());
+  assert.ok(path.length > 40, 'Sprint sampled throughout');
+  let throughDoor = false;
+  for (const [x, z, , opening] of path) {
+    assert.ok(Math.abs(x) < 7.5 && z > -6.9, 'Inside side and rear walls');
+    if (z >= 7.72 && z <= 8.38) {
+      assert.ok(Math.abs(x) < 0.62 && opening > 0.7, 'Cross the front wall only through the open doors');
+      throughDoor = true;
+    } else if (z > 8.38) {
+      assert.ok(throughDoor, 'No shortcuts through the windows');
+    } else {
+      throughDoor = false;
+    }
+    assert.ok(!solid.some(([c, w]) => Math.abs(x - c) < w && z > -4.6 && z < 2.1), 'Outside the racks');
+    assert.ok(!(x > 2.9 && x < 7 && z > 3.6 && z < 4.95), 'Outside the counter');
+    assert.ok(!(x < -7 && z > 3.72 && z < 4.48) && !(x > 3.28 && x < 3.96 && z > 7.02 && z < 7.72) && !(x > -4.08 && x < -3.03 && z > -5.36 && z < -4.88), 'Outside the cooler, the cabinet and the trolley');
+  }
 
   await reachShelf(page);
   const name = (await page.locator('.store-scene-hover').innerText()).split(' · ')[0];

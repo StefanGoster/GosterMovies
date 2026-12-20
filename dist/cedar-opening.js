@@ -35,13 +35,13 @@
       groups.get(mat).push(node.matrix);
     }
     for (const z of [14.18,20.82]) {
-      for(const y of [.19,.59,4.56])beam(y===.59?rail:steel,51,y,z,25,.145,.18);
-      for(let i=0;i<7;i++) {
+      for(const y of [.19,.59,4.56])beam(y===.59?rail:steel,49,y,z,21,.145,.18);
+      for(let i=0;i<6;i++) {
         const x=39+4*i;
         beam(steel,x,2.25,z,.208,4.7,.24);
         beam(rail,x,.58,z,.23,1.15,.26);
         beam(marker,x+.13,.77,z,.028,.11,.14);
-        if(i!==6)beam(steel,x+2,2.43,z,.157,5.68,.147,(i%2?-1:1)*.7854);
+        if(i!==5)beam(steel,x+2,2.43,z,.157,5.68,.147,(i%2?-1:1)*.7854);
         for(const y of [.22,.93,4.43])beam(steel,x,y,z,.29,.18,.31);
         if(z<17) beam(steel,x,4.55,17.5,.21,.24,6.8);
       }
@@ -118,7 +118,8 @@
       // A bridge, the driver's seat, roadside compression, the turn,
       // then a match cut from the mystery slip to the light over the store.
       const time=t<3.9?t*.42:t<7.6?1.638+(t-3.9)*.4:t<14.5?3.118+(t-7.6)*.94:9.604+(t-14.5)*1.37;
-      const route=Math.min(14.14,time);
+      // Begin on the last bridge span, after the approach around the bend.
+      const route=time<9.52?2.89+time*(9.52-2.89)/9.52:Math.min(14.14,time);
       const car=window.GosterCedarRiver.journey(route);
       const inside=(t>=3.9 && t<7.6)||(t>=11.2 && t<17.96);
       river.filming(route,inside);
@@ -129,7 +130,7 @@
         lens.fov=fov+(narrow?12:0);lens.position.set(x,y,z);lens.lookAt(tx,ty,tz);
       }
       if (t<3.9) {
-        shot(35,39.43,.64+t*.088,20.18-t*.036,car.x,1.19,18.25);
+        shot(35,39.43,.64+t*.088,20.18-t*.036,car.x,1.19,car.z);
       } else if (inside) {
         const dir=car.yaw, ahead=Math.cos(dir), left=Math.sin(dir), shake=.006*Math.sin(t*12)*(1-clamp((t-15)/2));
         const x=car.x-.28*left, z=car.z-.28*ahead;

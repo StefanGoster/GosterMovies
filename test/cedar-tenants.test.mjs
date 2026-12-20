@@ -98,6 +98,30 @@ test('each circuit is reachable from the floor, repeat finds count once and the 
   assert.doesNotMatch(shops.inspect('fuse',null,true)[0],/borrowed light/);
 });
 
+test('the market leaves clear both shoulders before the gap permits passage',()=>{
+  const scene=new THREE.Scene();
+  const market=window.GosterMarket.build({
+    THREE,scene,own:x=>x,texture:()=>new THREE.Texture(),shown:()=>({}),sign:()=>({}),
+    quad(){},frame:()=>({box(){},wall(){},at:(u,y,d)=>[-d,y,u]})
+  });
+  const sensor={x:30.7,z:3.5},leaf=scene.children.find(o=>o.isGroup);
+  const x=leaf.position.x;
+  market.update(0,sensor,false);
+  assert.equal(market.allows(x,3.5),false);
+  assert.equal(market.allows(x-.2,3.5),false);
+  for(let ms=10;ms<=330;ms+=10){
+    market.update(ms,sensor,false);
+    const stile=leaf.children.find(o=>o.position.z>0);
+    const half=3.5-leaf.position.z-stile.position.z-stile.scale.z/2;
+    for(const offset of [0,.14,.36,.53,.55])for(const s of [-1,1])
+      assert.equal(market.allows(x,3.5+s*offset),half>=.247+offset,'gap at '+ms+' ms, offset '+s*offset);
+  }
+  assert.ok(market.allows(x,4.05));
+  assert.ok(!market.allows(x,4.1));
+  market.update(390,{x:41,z:3.5},true);
+  assert.equal(market.allows(x,3.5),false);
+});
+
 test('the forecourt reaches the cooler without crossing a pump or passing through glass',()=>{
   const {allows}=window.GosterMarket;
   for(let x=18.36;x<19.45;x+=.025)assert.ok(window.GosterCedarRiver.bounds(x,11));

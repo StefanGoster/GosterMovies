@@ -130,6 +130,25 @@
     const surface = own(new THREE.MeshStandardMaterial({
       map: slip, roughness: .76, emissive: 0xffeaca, emissiveMap: slip, emissiveIntensity: .17, side: THREE.DoubleSide,
     }));
+    // Look through the windshield at the unprinted reverse. The current
+    // stamp and handwriting show faintly through the same damp paper.
+    surface.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <map_fragment>',`
+          #include <map_fragment>
+          if(!gl_FrontFacing){
+            vec2 edge=min(vMapUv,1.-vMapUv);
+            float rim=smoothstep(0.,.035,min(edge.x,edge.y));
+            float fold=1.-smoothstep(.0,.022,abs(vMapUv.y-.605));
+            float stock=fract(52.982*fract(dot(floor(vMapUv*vec2(280.,540.)),vec2(.06711,.00584))));
+            vec3 paper=vec3(.73,.59,.39)*(.79+.21*rim-.10*fold+.067*(stock-.5));
+            diffuseColor.rgb=mix(paper,diffuseColor.rgb,.135);
+          }
+        `).replace('#include <emissivemap_fragment>',`
+          #include <emissivemap_fragment>
+          if(!gl_FrontFacing)totalEmissiveRadiance=diffuseColor.rgb*.115;
+        `);
+    };
     const shadow = own(new THREE.MeshBasicMaterial({ color: 0x080807, transparent: true, opacity: .53, depthWrite: false }));
     // The source car already has two blades. The tail of the receipt slips
     // under the driver's blade, with one creased upper corner lifting free.

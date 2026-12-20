@@ -54,10 +54,14 @@
       const chin=y<-.047+ax*.74+(ax>.061?(ax-.061)*1.55:0)+random()*.005;
       const moustache=ax<.031 && y<.006-ax*.43 && y>-.009-ax*.25;
       if (!chin&&!moustache && !(ax>.022&&ax<.031&&y<-.009&&y>-.039)) continue;
-      const d=.001+random()*(moustache?.003:.011);
+      const d=.00055+random()*(moustache?.0029:.0079);
       const f=random();
       const pigment=f>.95?'#b09b8685':f>.8?'#796455af':f>.45?'#4a3126ba':'#1a120ecf';
-      line(x,y,x+(moustache?1:-1)*Math.sign(x)*d*random()*.6,y-d,pigment,.00017+random()*.00044);
+      const flow=moustache?.26:-.82*Math.min(1,ax/.048)+.31*Math.sin(x*177+y*121);
+      const lean=Math.sign(x)*d*(flow+(random()-.5)*.8);
+      c.strokeStyle=pigment;c.lineWidth=.00011+random()*.00033;
+      c.beginPath();c.moveTo(x,y);
+      c.quadraticCurveTo(x+lean*.23,y-d*.65,x+lean,y-d);c.stroke();
     }
     c.restore();
     // Freckles occupy the upper half, above the beard.
@@ -188,7 +192,11 @@
         if (layer===1) {
           if(id===0) {
             y=1.709+(y-1.709)*.857;
-            z+=.006*Math.max(0,Math.min(1,(y-1.72)/.06));
+            const front=Math.max(0,Math.min(1,(z-.028)/.058));
+            // Seat the sweatband against the forehead, under the visor.
+            const cuff=front*Math.max(0,Math.min(1,(1.759-y)/.026));
+            y+=.005*cuff;
+            z+=.006*Math.max(0,Math.min(1,(y-1.72)/.06))-.006*cuff;
           }
           if(id===2) {
             // The original head mesh ends under the hat. Keep the crown to
@@ -249,6 +257,11 @@
       const bump=(v,s)=>Math.exp(-(v*v)/(s*s));
       for (let i=0;i<x.length;i+=3) {
         const ax=Math.abs(x[i]),y=x[i+1],z=x[i+2];
+        // The upper helix tucks under the rolled wool and hair at the temple.
+        if(id===1&&ax>.068&&z<.008){
+          x[i]-=Math.sign(x[i])*.0065*Math.min(1,(ax-.068)/.017)
+            *bump(y-1.704,.023)*bump(z+.023,.025);
+        }
         if (z<.007 || y<1.563) continue;
         const weight=Math.min(1,(z-.007)/.053)*Math.min(1,(y-1.563)/.019);
         const chin=bump(y-1.594,.032),nose=bump(ax,.021)*bump(y-1.663,.021);
@@ -268,7 +281,7 @@
           const h=eyes[i+1],rim= Math.min(lids[i]-h,h-lids[i+1]);
           const dome=bump(eyes[i],9)*bump(h,6), weight=lids[i+2];
           x[i+2]+=weight*(.00127*dome+.00046*bump(rim+.67,1.03)
-            +.0018*bump(h+16,6)*bump(eyes[i],16));
+            +(id===0?.00085:.0018)*bump(h+16,6)*bump(eyes[i],16));
           x[i+1]+=weight*([.105,.24,.19,.22][id]*h*bump(h,7))* .001;
         }
         x[i]+=weight*(x[i]*(chin*[.19,-.097,-.095,.046][id]+nose*[.152,-.19,-.13,.295][id]+upperLip*[.07,.09,.10,.118][id])
@@ -341,7 +354,7 @@
             // under the actual lid, nose and eyebrows intact.
             vec3 skinBase=diffuse*vec3(.408,.186,.115);
             float bag=(1.-smoothstep(.38,1.29,tear))*front;
-            diffuseColor.rgb=mix(diffuseColor.rgb,skinBase,.76*bag*(walker==.0?.65:1.));
+            diffuseColor.rgb=mix(diffuseColor.rgb,skinBase,.76*bag);
             diffuseColor.rgb*=1.+(walker==1.?.23:walker==2.?.32:.26)*bag;
             diffuseColor.rgb+=bag*vec3(.015,.011,.011);
             if(walker==3.)diffuseColor.rgb*=vec3(.84,1.13,1.31);
@@ -363,12 +376,20 @@
               float strand=cos(1050.*(p.x+.12*p.y+.48*p.z))*.001;
               float hairline=1.746-.042*lateral-.057*back+strand+.002*cos(p.x*166.);
               float root=smoothstep(hairline-.012,hairline+.002,p.y);
+              if(walker==2.)root=smoothstep(hairline-.016,hairline+.009,p.y);
               if (walker!=2.)root*=lateral;
               float ear=length(vec2((p.z+.009)*32.,(p.y-1.677)*28.));
               root*=smoothstep(.72,1.03,ear);
               if(walker==3.)root*=smoothstep(1.664,1.723,p.y)*.89;
               vec3 base=walker==1.?vec3(.073,.034,.014):vec3(.025,.014,.010);
               diffuseColor.rgb=mix(diffuseColor.rgb,base*(1.+strand*132.),root);
+              if(walker==3.){
+                float browLine=p.z+.26*(1.68-p.y);
+                float temple=smoothstep(.054,.069,abs(p.x))*smoothstep(-.005,.014,p.z)
+                  *(1.-smoothstep(.025,.043,browLine))*smoothstep(1.647,1.691,p.y);
+                float stubble=texture2D(skinGrain,vec2(p.z*10.+p.y*1.2,p.y*4.5)).r;
+                diffuseColor.rgb=mix(diffuseColor.rgb,base*.6,temple*(.39+.60*stubble));
+              }
               if(walker==.0){
                 float temple=smoothstep(.058,.071,abs(p.x))*smoothstep(.004,.021,p.z)
                   *(1.-smoothstep(.036,.05,p.z))*smoothstep(1.627,1.679,p.y);
@@ -384,13 +405,14 @@
             }
             float age=smoothstep(1.717,1.73,p.y)*(1.-smoothstep(1.742,1.754,p.y));
             if(walker==.0) {
-
               vec2 whisker=vec2(abs(p.x),p.y-1.64);
               float beard=smoothstep(.008,.024,whisker.x)*smoothstep(.023,.037,whisker.x)
                 *smoothstep(.0,.018,.019-whisker.y);
               float stubble=texture2D(skinGrain,p.xy*13.+p.z*5.).x;
               diffuseColor.rgb*=1.-front*beard*(.22+.31*stubble);
-              diffuseColor.rgb=mix(diffuseColor.rgb,grain.rgb,grain.a*hair*.87);
+              float lipGuard=smoothstep(.88,1.11,length(vec2(p.x*39.,(p.y-1.625)*113.)));
+              float beardEdge=1.-smoothstep(.055,.072,abs(p.x));
+              diffuseColor.rgb=mix(diffuseColor.rgb,grain.rgb,grain.a*hair*.96*lipGuard*beardEdge);
               diffuseColor.rgb*=1.-.15*pow(max(.0,cos(920.*(p.y+p.x*p.x))),14.)*age;
               diffuseColor.rgb*=1.-.2*smoothstep(1.7,1.726,p.y)*front;
             } else if (walker==1.) {
@@ -444,11 +466,16 @@
           diffuseColor.rgb=mix(diffuseColor.rgb,mix(lid,ball,seen),here);
           `)
           .replace('eyeWet = here * seen;',`eyeWet = here * seen;
-          vec2 glint=(spot-vec2(.536,.527))*vec2(.9,1.4);
+          vec3 eyeView=normalize(vViewPosition);
+          vec3 eyeNormal=normalize(vNormal);
+          vec2 reflectAt=vec2(.536,.527)+.036*(eyeView-eyeNormal).xy-.027*eyeGaze.xy;
+          vec2 glint=(spot-reflectAt)*vec2(.9,1.4);
           vec3 dye=walker==1.?vec3(.83,1.14,1.22):walker==2.?vec3(.81,1.14,1.46):walker==3.?vec3(.51,.34,.24):vec3(.91,.63,.49);
           diffuseColor.rgb*=mix(vec3(1.),dye,eyeWet*(1.-iris));
           float skyStrip=(1.-smoothstep(.0,.033,abs(spot.y-.54)))*(1.-smoothstep(.043,.11,abs(spot.x-.50)));
-          diffuseColor.rgb+=eyeWet*vec3(.83,.89,.97)*((1.-smoothstep(.003,.017,length(glint)))+.07*skyStrip);
+          float reflected=aperture*smoothstep(-.15,1.49,under)*smoothstep(.0,1.3,over)
+            *smoothstep(.02,.61,dot(eyeNormal,eyeView));
+          diffuseColor.rgb+=eyeWet*reflected*vec3(.83,.89,.97)*((1.-smoothstep(.003,.019,length(glint)))+.07*skyStrip);
           diffuseColor.rgb+=eyeWet*vec3(.034,.031,.028)*(1.-smoothstep(.1,.66,over));
           `)
           .replace('mix(normal, nonPerturbedNormal, eyeWet)', `mix(normal, nonPerturbedNormal,
@@ -506,7 +533,7 @@
                 knit=.88+.32*cos(53.*a)+.14*cos(217.*a)*(1.-smoothstep(.006,.015,fwidth(a)));
               }
               if(walker!=2.&&p.z>.04) {
-                vec2 q=vec2(.5+p.x/.078,((walker==.0?1.791:1.775)-p.y)/.039);
+                vec2 q=vec2(.5+p.x/.078,((walker==.0?1.769:1.775)-p.y)/(walker==.0?.029:.039));
                 if(min(q.x,q.y)>.0&&max(q.x,q.y)<1.) {
                   vec4 badge=texture2D(printSheet,vec2((q.x+walker)*.25,.125+q.y*.125));
                   dye=mix(dye,badge.rgb,.88*badge.a);
@@ -712,7 +739,7 @@
           n.set(pos.x,pos.y-.157,pos.z-.017).normalize();
           u.crossVectors(n,axis).normalize();
           v.crossVectors(axis,u).normalize();
-          const width=wide*(.021+.979*Math.pow(1-t*t,.94));
+          const width=wide*(.021+.979*Math.pow(1-t*t,id===1?1.18:.94));
           const ripple=Math.sin(t*Math.PI)*Math.sin(start[2]*46+start[0]*117+t*7.2+1.13*Math.cos(startIndex))*(id===1?.0034:.0024);
           pos.x+=u.x*ripple;pos.y+=u.y*ripple;pos.z+=u.z*ripple;
           for(let k=0;k<3;k++) {
@@ -735,14 +762,15 @@
         const x=Math.sin(angle),z=-Math.cos(angle);
         const temple=Math.abs(t-.5)>.35;
         const length=(id===1?.147:id===2?.076:.046)*(.87+r()*.22+.072*Math.sin(31*t));
-        const endY=.157-length+(temple?.015:0)+(id===1?.012*Math.sin(15*t):0);
+        const endY=.157-length+(temple?.015:0)+(id===1?.018*Math.sin(15*t):0);
         const w=id===0?.0019:id===1?.0039:.0034;
         const curl=id===1?.014*Math.sin(25*t+.32*r()):.002*Math.cos(25*t);
         if(id!==1) {
-          addLock([.053*x,.184,.013+.078*z],[.082*x,.148,.023+.102*z],
-            [(.061+r()*.009)*x,endY,.015+(.08+r()*.013)*z],w*(.6+r()*.75),.85);
+          const close=id===2?.007:0;
+          addLock([.053*x,.184,.013+.078*z],[.082*x,.148,.023+(.102-close)*z],
+            [(.061+r()*.009)*x,endY+close,.015+(.08-close+r()*.011)*z],w*(.6+r()*.75),.85);
         }else{
-          addLock([.066*x,.192,.014+.089*z],[.1*x,.127,.016+.118*z],
+          addLock([.059*x,.196,.014+.079*z],[.1*x,.127,.016+.118*z],
             [(.074+r()*.009)*x+.007*Math.sin(17*t)+curl,endY,.009+(.086+r()*.012)*z],
             w*(.6+r()*.83),1,[.092*x-.44*curl,.085,.008+.108*z+curl]);
         }
@@ -755,35 +783,52 @@
           const x=Math.sin(a),z=Math.cos(a),side=Math.tanh(10*(x+.34));
           const fringe=Math.max(0,Math.min(1,(z-.40)/.40));
           const back=Math.max(0,-z);
-          const width=.00105+.00334*r();
+          const width=.00124+.00294*r();
           const length=.108+.046*fringe-.036*back+.022*r()+.006*Math.cos(a*16);
           const part=Math.exp(-Math.pow((x+.32)*3.9,2))*fringe;
           const radius=.962+.033*r()+.021*Math.cos(21*a);
           const drift=(.017*side+.019)*fringe;
           const yaw=a+drift*6.9;
           const reach=Math.cos(yaw),span=Math.sin(yaw);
-          addLock([-.022+.005*x,.226+.009*r(),.018+z*.042],
-            [.109*x-.028*fringe,.274+.015*r()+.001*fringe,.012+z*.106],
-            [span*(.082-.005*back),length+.017*part,.012+reach*(reach>0?.113:.098)],
-            width,1.03,[.098*span*radius+.013*side, .166+.043*fringe-.026*back,.013+reach*(reach>0?.131:.123)*radius]);
+          const lift=.025*(1-z*z)-.018*z*z+.006*Math.sin(3*a)-.006*part;
+          addLock([-.022+.005*x,.228+.008*r(),.018+z*.042],
+            [.109*x-.028*fringe,.274+.013*r()+lift,.012+z*.106],
+            [span*(.082-.011*back),length+.017*part+.004*back,.012+reach*(reach>0?.111:.077)],
+            width,1.03,[.098*span*radius+.013*side, .166+.043*fringe-.026*back,.013+reach*(reach>0?.131:.116)*radius]);
         }
         // Smaller interleaved groups soften the line of the fringe without
         // transparent polygons or a second layer over the eyes.
         for(let i=0;i<140;i++) {
-          const t=i/140,x=.122*(t-.5),s=Math.tanh((x+.022)*140),depth=.122-4.9*x*x;
-          const tip=.156+.017*r()+.007*Math.cos(t*31)+.013*(1-Math.abs(s));
+          const t=(i+.36*Math.sin(i*21))/140,x=.133*(t-.5),s=Math.tanh((x+.022)*140),depth=.119-5.7*x*x;
+          const tip=.155+.018*r()+.007*Math.cos(t*31)+.008*(1-Math.abs(s));
           addLock([-.024+.012*r(),.221,.030],[x-.021,.244,depth-.008],
-            [x+.015*s,tip,depth+.002*r()],.00048+.00224*r(),1.19,
-            [x+.002*s,.205,depth+.007]);
+            [x+.012*s+.003*Math.sin(47*t),tip,depth+.005*r()],.00069+.00189*r(),1.19,
+            [x+.004*s,.205,depth+.008]);
+        }
+        // A dark inner row follows the part. Keep all its strips in both
+        // index buffers so a bright window cannot shine through the crown.
+        const rows=6,cols=40;
+        for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
+          const a=2*Math.PI*i/cols,x=Math.sin(a),z=Math.cos(a);
+          const t=j/rows,radius=.24+.76*Math.sin(t*1.83);
+          const edge=.167+.01*Math.max(0,z)-.061*Math.max(0,-z)**3+.003*Math.cos(9*a);
+          const h=.234-(.234-edge)*t*t;
+          const u=vertices.length/3;
+          vertices.push(.066*x*radius,h,.018+z*radius*(z>0?.098:.086));
+          grain.push(i*.52,t);
+          direction.push(x*(1-t),-t,z*(1-t));
+          colors.push(base.r*.52,base.g*.49,base.b*.46);
+          if(i&&j)for(const out of [indices,sparse])
+            out.push(u-cols-2,u-1,u,u-cols-2,u,u-cols-1);
         }
       } else if(id===1) {
         // Soft wisps folded around the glasses and the top of the ear.
         for(const s of [-1,1]) for(let j=0;j<112;j++) {
           const t=j/112,z=-.027+.097*t;
           const curl=.007*Math.cos(22*t+.45*r());
-          addLock([s*.047,.179,z*.61],[s*.105,.135,z*.86],
-            [s*(.083+.011*r()+curl),.003+.035*r()+.016*t,z-.007+.009*Math.sin(11*t)],
-            .00068+r()*.0033,1.09,[s*(.096+.007*r()),.066,z+.013-.61*curl]);
+          addLock([s*.055,.19,z*.55],[s*.104,.134,z*.91],
+            [s*(.084+.009*r()+curl*.6),.001+.042*r()+.013*t,z-.004+.006*Math.sin(11*t)],
+            .00082+r()*.0029,1.09,[s*(.092+.006*r()),.064,z+.003-.31*curl]);
         }
       }
       const g=own(new T.BufferGeometry());
@@ -829,9 +874,12 @@
         const peak=new T.Group();bone.add(peak);
         const bill=(v,t)=>{
           const q=2*t-1;
-          return [.075*q*(1+.155*v),.183-.027*q*q-.014*v,.107-.055*q*q+v*(.098-.021*q*q)];
+          return [.070*q*(1+.21*v),.186-.023*q*q-.017*v,.092-.056*q*q+v*(.109-.017*q*q)];
         };
         mesh(peak,surface(6,28,bill),cap);
+        mesh(peak,surface(6,28,(v,t)=>{
+          const [x,y,z]=bill(v,1-t);return [x,y-.0023,z];
+        }),cap);
         for(const sign of [-1,1])lineTube(peak,cap,Array.from({length:8},(_,i)=>bill(i/7,sign>0?1:0)),.0024);
         for (const [m,v,r] of [[cap,1,.0027],[edge,.91,.00052],[edge,.86,.00039]]) {
           lineTube(peak,m,Array.from({length:14},(_,i)=>bill(v,i/13)),r);
@@ -888,13 +936,18 @@
             diffuseColor.a+=.29*grazing;
             #include <opaque_fragment>`);
         };
-        const hinge=own(new T.BoxGeometry(.006,.0048,.008));
+        const hinge=own(new T.SphereGeometry(.0025,10,8));
         const pad=own(new T.SphereGeometry(.0028,10,8));
         for (const s of [-1,1]) {
           const outline=t=>[s*(.035+.027*Math.cos(t)),.126+.019*Math.sin(t),.135-.008*Math.cos(t)];
-          lineTube(glasses,frame,Array.from({length:24},(_,i)=>outline(i*Math.PI/12)),.00195,true);
-          lineTube(glasses,frame,[[s*.061,.13,.127],[s*.069,.131,.119],[s*.078,.13,.078],[s*.081,.13,.026],[s*.078,.111,.013]],.0018);
-          mesh(glasses,hinge,frame,s*.062,.127,.126);
+          const rim=lineTube(glasses,frame,Array.from({length:24},(_,i)=>outline(i*Math.PI/12)),.00157,true);
+          const rimPos=rim.geometry.attributes.position,rimN=rim.geometry.attributes.normal;
+          for(let j=0;j<rimPos.count;j++){
+            const w=.00037*Math.sin(Math.PI*2*Math.floor(j/7)/48);
+            rimPos.setXYZ(j,rimPos.getX(j)+w*rimN.getX(j),rimPos.getY(j)+w*rimN.getY(j),rimPos.getZ(j)+w*rimN.getZ(j));
+          }
+          lineTube(glasses,frame,[[s*.061,.13,.127],[s*.069,.131,.119],[s*.078,.13,.078],[s*.081,.13,.026],[s*.078,.111,.013]],.00138);
+          mesh(glasses,hinge,frame,s*.062,.128,.126).scale.set(1.1,.9,1.34);
           mesh(glasses,pad,frame,s*.009,.121,.14).scale.set(1,1.9,1.33);
           mesh(glasses,surface(5,32,(r,t)=>{
             const [x,y,z]=outline(t*Math.PI*2);
@@ -1020,10 +1073,38 @@
         const y=pos.getY(i);
         if(y<1.670||y>1.692||pos.getZ(i)<.053)continue;
         const dx=(Math.abs(pos.getX(i))-.032)/.030,dy=(y-1.684)/.016;
-        const weight=Math.max(0,1-dx*dx-dy*dy)*[.61,1,.95,.87][id];
+        const weight=Math.max(0,1-dx*dx-dy*dy)*[.95,1,.95,.87][id];
         const x=sculpted.getX(i),z=sculpted.getZ(i),h=sculpted.getY(i)*(1-weight);
         const inv=1/Math.max(.001,Math.hypot(x,h,z));
         sculpted.setXYZ(i,x*inv,h*inv,z*inv);
+      }
+      // Relax normals inside the ear bowl without rounding the helix or
+      // welding the ear to the head. Positions and skin weights stay intact.
+      const bowl=new Map(),weld=new Map();
+      for(let i=0;i<pos.count;i++){
+        const x=Math.abs(pos.getX(i)),y=pos.getY(i),z=pos.getZ(i);
+        const d=((y-1.681)/.032)**2+((z+.016)/.022)**2;
+        if(x<.067||d>=1)continue;
+        // UV seams duplicate positions. Share the average only among
+        // coincident samples on this ear, without editing the source mesh.
+        const key=[pos.getX(i),y,z].map(n=>Math.round(n*1e5)).join(',');
+        if(!weld.has(key))weld.set(key,{weight:.73*(1-d*d),normal:new T.Vector3()});
+        bowl.set(i,weld.get(key));
+      }
+      const tri=face.index.array,other=new T.Vector3(),local=new T.Vector3();
+      for(let t=0;t<tri.length;t+=3)for(let j=0;j<3;j++){
+        const i=tri[t+j],item=bowl.get(i);
+        if(!item)continue;
+        local.fromBufferAttribute(sculpted,i);
+        for(let k=1;k<=2;k++){
+          other.fromBufferAttribute(sculpted,tri[t+(j+k)%3]);
+          if(other.dot(local)>.1)item.normal.add(other);
+        }
+      }
+      for(const [i,{weight,normal}] of bowl){
+        if(normal.lengthSq()<.001)continue;
+        local.fromBufferAttribute(sculpted,i).lerp(normal.normalize(),weight).normalize();
+        sculpted.setXYZ(i,local.x,local.y,local.z);
       }
       full.setAttribute('normal',sculpted);reduced.setAttribute('normal',sculpted);
       const {walkingCoat,distantCoat}=tailor(id);

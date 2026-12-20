@@ -3,6 +3,14 @@
 (() => {
   'use strict';
   const front=31.64, middle=3.5, extension=7.2, length=3.61+extension;
+  // Collision and the moving pair share one eased stroke. Account for
+  // the near edge of each 48 mm stile and the walker's shoulders.
+  const leafCentre=t=>.417+t*t*(3-2*t)*.829;
+  const leafTrack=front-.152;
+  const doorway=(x,z,t)=>Math.hypot(
+    Math.max(0,Math.abs(x-leafTrack)-.0265),
+    Math.max(0,Math.abs(Math.abs(z-middle)-leafCentre(t))-.395-.024)
+  )>=.247;
   // One footprint for the shelving, the contact shadows and the walking path.
   const gondolas=[[2.456,3.28],[-2.26,3.62],[2.29,6.84],[-2.26,6.84]];
   function allows(x,z){
@@ -50,6 +58,18 @@
       shadow(0,length-.31,9.6,.6);shadow(-2.787,1.577,2.32,.632);
       shadow(0,-.056,9.7,.18);
       for(const s of [-1,1])shadow(4.85*s,length/2,.18,length);
+      // Soft cool spill, interrupted by each refrigerator mullion. Bake
+      // it into the tiles so the wall stays bright on mobile as well.
+      const sill=(1-(extension+2.957)/length)*h;
+      for(let j=0;j<10;j++){
+        const x=(j+.5)*w/10;
+        const g=c.createRadialGradient(x,sill,0,x,sill,201);
+        g.addColorStop(0,'#d4f7ff80');g.addColorStop(.3,'#afdfff45');g.addColorStop(1,'#81d8ff00');
+        c.fillStyle=g;c.fillRect(x-201,sill,402,201);
+      }
+      const base=c.createLinearGradient(0,sill,0,sill+59);
+      base.addColorStop(0,'#08101baf');base.addColorStop(.35,'#15192837');base.addColorStop(1,'#161b2600');
+      c.fillStyle=base;c.fillRect(0,sill,w,59);
       c.fillStyle='#414348';c.fillRect(w/2-127,h-127,254,126);
       for(let j=0;j<34;j++){c.fillStyle='#12171286';c.fillRect(w/2-124,h-j*3.6-5,248,1.2);}
       c.fillStyle='#dddace';c.textAlign='center';c.font='bold 32px Arial';c.fillText('WELCOME',w/2,h-49);
@@ -149,7 +169,7 @@
       add(.015,2.118,.77,0,1.15,glass);
       for(const u of [-.395,.395])add(.053,2.175,.048,u,1.159,metal);
       for(const y of [.152,1.043,2.201])add(.053,y===.152?.154:.064,.784,0,y,metal);
-      leaf.position.set(front-.152,0,middle+s*.417);scene.add(leaf);doors.push(leaf);
+      leaf.position.set(leafTrack,0,middle+s*leafCentre(0));scene.add(leaf);doors.push(leaf);
     }
     box(0,2.28,-.144,1.847,.12,.171,metal);
     box(0,2.241,-.235,.194,.079,.044,ink);
@@ -253,11 +273,7 @@
         t(s,x+147,201,137,64,'#731619');
         for(let n=0;n<21;n++)r(x+8+n*3,181,1+rnd()*2,39,navy);
       });
-      ['SOFT DRINKS','TEA  &  SODA','FRESH DAIRY','SPRING WATER','FRUIT JUICE'].forEach((s,j)=>{
-        const x=j*205;
-        blend(c,x,259,205,91,['#0c3062','#176194','#102f50'],true);
-        t(s,x+102,305,134,47);r(x,348,205,6,'#d5352a');
-      });
+      // Cooler headers use a dedicated full-width strip below.
       blend(c,0,362,1024,146,['#606972','#3c454c','#151d26'],true);
       for(let i=0;i<7;i++)for(let k=0;k<4;k++)r(k*256+4,368+i*20,248,12,'#071018');
     });
@@ -282,26 +298,65 @@
     }),.92,{transparent:true,depthWrite:false,opacity:.81});
     const black=own(new T.MeshBasicMaterial({color:'#11161b'}));
     const types=[[0,0,1,2,3,4],[2,4,5,7,14,6],[10,11,15,10,11,15],[8,9,8,9,8,8],[12,13,7,6,12,13]];
+    const titles=label(1024,480,(r,t,c)=>{
+      ['SOFT DRINKS','TEA  &  SODA','FRESH DAIRY','SPRING WATER','FRUIT JUICE'].forEach((title,j)=>{
+        const y=96*j;
+        blend(c,0,y,1024,96,['#0b284f','#205e95','#133a5e'],true);
+        r(0,y+3,1024,2,'#ccedff55');r(0,y+87,1024,6,'#df3b30');
+        t(title,512,y+46,859,60,'#101d3b');t(title,512,y+43,859,60);
+        for(const x of [14,1010])spot(c,x,y+45,4,'#819dbb');
+      });
+    });
     const shelfHeights=[.264,.609,.954,1.299,1.644];
-    function drink(x,y,d,R,H,k,back){
+    // One draw for the small contact patches, including the stock placed
+    // on the laminate sales counter. Keep the cooler light on its own shelf.
+    const patch=shown(texture(96,96,(c,w,h)=>{
+      const g=c.createRadialGradient(48,48,0,48,48,48);
+      g.addColorStop(0,'#0e1013df');g.addColorStop(.51,'#100f14af');g.addColorStop(.71,'#10121d41');g.addColorStop(1,'#07121b00');
+      c.fillStyle=g;c.fillRect(0,0,w,h);
+    }),1,{transparent:true,depthWrite:false});
+    const top=(u,y,d,w,l,m,coords=uv)=>quad([
+      at(u-w/2,y,d-l/2),at(u+w/2,y,d-l/2),at(u+w/2,y,d+l/2),at(u-w/2,y,d+l/2)
+    ],coords,m,false);
+    const shelf=shown(texture(384,96,(c,w,h)=>{
+      blend(c,0,0,w,h,['#c1e7ee','#8797aa','#646b77','#8da8be','#c7e7f1']);
+      blend(c,0,0,w,h,['#2c385288','#61788710','#14233054','#11111cb1'],true);
+      for(let j=0;j<3;j++)for(let k=0;k<36;k++){
+        c.fillStyle='#101e263d';c.fillRect(6+10.5*k,14+31*j,5,2);
+      }
+    }),.84);
+    function drink(x,y,d,R,H,k,back,full=false){
       const can=k<5||k===14;
-      const parts=back?3:6;
+      const parts=full?12:back?3:6;
+      top(x,y+.001,d,3.15*R,3.12*R,patch);
       const rings=back?(can?[[0,1],[1,.93]]:[[0,1],[.74,1],[.875,.41],[1,.41]]):can?[[0,.84],[.074,1],[.894,1],[.957,.86],[1,.895]]:
         [[0,.87],[.055,1],[.63,1],[.798,.88],[.87,.409],[1,.41]];
       const point=(a,v,radius)=>at(x+R*radius*Math.sin(a),y+v*H,d-R*radius*Math.cos(a));
       const turn=(rnd()-.5)*.15;
-      for(let j=0;j<parts;j++){
-        const a=(j/parts-.5)*Math.PI,b=a+Math.PI/parts;
+      // Cooler stock is seen through one face. Counter cans have a
+      // complete rolled rim and two uninterrupted sides around the axis.
+      for(let j=0;j<parts*(full?2:1);j++){
+        const a=(j/parts-.5)*Math.PI,b=a+Math.PI/parts,u=j%parts;
         const st=(u,v)=>[(k%4+.012+.976*Math.min(1,Math.max(0,u+turn)))/4,(3-Math.floor(k/4)+.008+.984*v)/4];
         for(let i=1;i<rings.length;i++){
           const [v,p]=rings[i-1],[w,q]=rings[i];
           quad([point(a,v,p),point(b,v,p),point(b,w,q),point(a,w,q)],
-            [st(j/parts,v),st((j+1)/parts,v),st((j+1)/parts,w),st(j/parts,w)],stock,false);
+            [st(u/parts,v),st((u+1)/parts,v),st((u+1)/parts,w),st(u/parts,w)],stock,false);
         }
         if(!back){
           const radius=can?.895:.41;
-          quad([point(a,1,radius),point(b,1,radius),at(x,y+H,d),at(x,y+H,d)],uv,chromed,false);
+          if(full){
+            const inset=(t,r,lift)=>at(x+R*r*Math.sin(t),y+H+lift,d-R*r*Math.cos(t));
+            quad([point(a,1,radius),point(b,1,radius),inset(b,.823,.0018),inset(a,.823,.0018)],uv,chromed,false);
+            quad([inset(a,.823,.0018),inset(b,.823,.0018),inset(b,.79,-.002),inset(a,.79,-.002)],uv,metal,false);
+            quad([inset(a,.79,-.002),inset(b,.79,-.002),at(x,y+H-.002,d),at(x,y+H-.002,d)],uv,chromed,false);
+          }else quad([point(a,1,radius),point(b,1,radius),at(x,y+H,d),at(x,y+H,d)],uv,chromed,false);
         }
+      }
+      if(full){
+        box(x,y+H-.0009,d-.008,.012,.002,.027,metal);
+        box(x,y+H+.0004,d-.013,.006,.001,.008,dark);
+        box(x,y+H+.0006,d+.002,.004,.001,.004,chromed);
       }
     }
     for(let j=0;j<5;j++){
@@ -311,7 +366,7 @@
       face(x,.149,extension+2.957,1.89,.16,rails,crop(0,364,1023,145,1024,512));
       box(x,.149,extension+3.214,1.894,.166,.49,black);
       box(x,2.091,extension+3.222,1.899,.208,.515,black);
-      face(x,2.085,extension+2.958,1.842,.162,rails,crop(j*205+2,260,201,94,1024,512));
+      face(x,2.085,extension+2.958,1.842,.162,titles,crop(1,96*j+1,1022,94,1024,480));
       for(const s of [-1,1]){
         const center=x+s*.464;
         box(x+s*.924,1.137,extension+3.218,.04,1.971,.512,black);
@@ -327,19 +382,24 @@
       for(let row=0;row<5;row++){
         const y=shelfHeights[row];
         box(x,y-.021,extension+3.254,1.823,.04,.422,metal);
+        top(x,y-.00045,extension+3.254,1.817,.415,shelf);
         face(x,y-.02,extension+3.037,1.822,.045,rails,crop(0,0,1024,128,1024,512));
         for(const s of [-1,1]){
           const center=x+s*.463;
           const k=types[j][(row+(s>0?2:0))%6];
           const can=k<5||k===14,n=can?7:6,step=.805/n;
-          const H=(can?.193:k===10||k===11?.279:.292)*(.974+.038*rnd());
-          const R=step*.438;
+          const variation=.984+.028*rnd();
           for(let col=0;col<n;col++){
             const u=center+(col-(n-1)/2)*step+(rnd()-.5)*.006;
             const kind=col>=n-2&&row%2?types[j][(row+3)%6]:k;
+            // A substitution is an actual different product, not just
+            // another label painted onto the previous bottle or can.
+            const soda=kind<5||kind===14, dairy=kind===10||kind===11;
+            const R=soda?.034:dairy?.049:kind===15?.038:.042;
+            const H=(soda?.125:dairy?.266:kind===15?.181:.237)*variation;
             const sold=rnd()<(row===0?.26:.143);
             if(!sold||rnd()>.56)drink(u,y,extension+(sold?3.326:3.146+rnd()*.058),R,H*(.981+rnd()*.028),kind,false);
-            if(!sold&&col%2===0)drink(u,y,extension+3.37,R,.949*H,kind,true);
+            if(!sold&&col%2===0)drink(u,y,extension+3.37,R,H,kind,true);
           }
           for(const a of [-1,1]){
             const code=(row+j+(a===1?1:0))%4;
@@ -393,6 +453,7 @@
     });
     snacks.side=T.DoubleSide;
     function bag(x,y,d,h,w,k,s){
+      top(x,y+.0006,d,1.35*w,.14,patch);
       const skew=rnd()*.019-.0095,tilt=rnd()*.039-.022;
       const cols=[-1,-.68,.04,.67,1],rows=[0,.11,.52,.88,1];
       const points=rows.map((v,j)=>cols.map((a,m)=>{
@@ -508,6 +569,7 @@
             if(rnd()<.083)continue;
             const h=(i===1?.262:i===2?.219:.186)+.008*(k%4),w=.161;
             const d=b+side*(.304-rnd()*.042-(rnd()<.12?.096:0)),base=y+.024;
+            top(u,base+.0006,d-side*.054,.225,.152,patch);
             frontSide(u,base+h*.5,d,w,h,grocery,crop(x+1,t+2,262,412,1536,1536));
             for(const e of [-1,1])endCap(u+e*w/2,base+h*.5,d-side*.054,.108,h,e,crop(x+269,t+1,113,414,1536,1536));
             quad([at(u-w/2,base+h,d),at(u+w/2,base+h,d),at(u+w/2,base+h,d-side*.108),at(u-w/2,base+h,d-side*.108)],
@@ -533,8 +595,8 @@
       t('Drive the Cascades',384,84,668,78,navy,'Georgia');
       t('W A S H I N G T O N   •   1 9 9 9',384,465,564,33,paper);
     });
-    box(4.759,1.907,1.614,.033,1.307,1.934,dark);
-    edge(4.731,1.907,1.614,1.851,1.237,travel);
+    box(4.759,1.716,1.614,.033,1.307,1.934,dark);
+    edge(4.741,1.716,1.614,1.851,1.237,travel);
     // A 1.2 m staff lane behind the register. Keep the receipt and
     // display fixed to the same movable counter as the drawer and keypad.
     function checkout(offset){
@@ -555,24 +617,62 @@
         r(45,389,273,62,'#716f67');r(58,411,245,21,navy);
         t('THANK YOU',573,425,255,31,navy);
       });
+      top(-2.99,1.002,offset+.518,.792,.703,patch);
       box(-2.99,1.067,.518,.492,.129,.471,black);
+      box(-2.99,1.063,.278,.467,.095,.014,dark);
+      for(const s of [-1,1])box(-2.99+s*.074,1.064,.259,.014,.024,.028,metal);
+      box(-2.99,1.064,.247,.166,.019,.014,chromed);
+      box(-2.823,1.063,.269,.025,.025,.009,chromed);
+      box(-2.823,1.063,.263,.004,.015,.004,ink);
       box(-2.99,1.156,.51,.475,.08,.435,cloth);
       box(-2.99,1.262,.602,.437,.186,.21,cloth);
       back(-2.99,1.259,.71,.433,.178,register,crop(2,195,764,314,768,512));
       box(-3.131,1.376,.599,.049,.189,.047,black);
       box(-3.131,1.498,.589,.319,.104,.082,ink);
       back(-3.131,1.498,.632,.294,.075,register,crop(1,1,766,189,768,512));
+      const controls=label(800,320,(r,t,c)=>{
+        const rows=[
+          ['VOID','P1','P2','7','8','9','PLU','FUEL','RCPT','CRDT'],
+          ['RF','P3','P4','4','5','6','QTY','TAX','FILL','DEBT'],
+          ['CLR','REG','PLUS','1','2','3','×','SUB','AMT','CHK'],
+          ['ESC','SUP','AUTH','0','00','.','+','FEED','TOTAL','CASH']
+        ];
+        rows.forEach((row,j)=>row.forEach((s,k)=>{
+          const x=k*80,y=j*80,cap=k===0?'#922c21':k===9?'#264d72':k<3?'#597e82':k>5?'#494545':'#e9dabd';
+          r(x,y,80,80,cap);
+          blend(c,x,y,80,80,['#ffffff53','#ffffff06','#18141520','#100d0d42'],true);
+          r(x+5,y+5,70,3,'#ffffff46');r(x+5,y+72,70,3,'#00000038');
+          t(s,x+40,y+41,65,s.length===1?43:26,k>2&&k<6?navy:paper);
+          if(j===3||k===5)for(let q=0;q<74;q++)r(x+17+(q*17.11)%48,y+23+(q*7.25)%35,2,3,'#e9e5bf33');
+        }));
+      });
       for(let n=0;n<4;n++)for(let k=0;k<10;k++){
-        box(-3.178+k*.042,1.203,.337+n*.043,.036,.018,.035,k===0?red:k===9?blue:n===3?black:metal);
+        const x=-3.178+k*.042,d=.337+n*.043;
+        box(x,1.203,d,.036,.018,.035,k===0?red:k===9?blue:n===3?black:metal);
+        top(x,1.2126,d+offset,.035,.034,controls,crop(k*80+1,(3-n)*80+1,78,78,800,320));
       }
-      box(-2.867,1.376,.566,.07,.065,.009,cloth);
-      box(-2.837,1.071,.756,.151,.022,.021,chromed);
+      box(-2.867,1.357,.569,.129,.006,.042,metal);
+      box(-2.867,1.361,.569,.097,.004,.015,ink);
+      for(let k=0;k<18;k++)box(-2.909+k*.005,1.364,.576,.0028,.007,.004,chromed);
+      const strip=label(176,240,(r,t)=>{
+        r(0,0,176,240,'#f9edcf');t('EXTRA MILE',88,37,148,25,navy,'Courier New');
+        t('REG 02  /  031',88,78,146,15,navy,'Courier New');
+        t('PUMP 03',88,133,149,19,navy,'Courier New');t('TOTAL $12.40',88,177,148,18,navy,'Courier New');
+        for(let i=0;i<14;i++)r(11+i*11,105,7,2,navy);
+      });
+      const curl=(u,v)=>point(-2.867+(u-.5)*.079,1.361+.11*v-.029*v*v,.568-.044*v*v);
+      for(let n=0;n<6;n++){
+        const a=n/6,l=(n+1)/6,coords=[[0,a],[1,a],[1,l],[0,l]];
+        quad(coords.map(([u,v])=>curl(u,v)),coords,strip,false);
+        quad(coords.map(([u,v])=>curl(1-u,v)),uv,cloth,false);
+      }
+      box(-2.99,1.272,.493,.398,.112,.013,dark);
+      face(-2.99,1.272,offset+.485,.366,.088,register,crop(1,1,766,189,768,512));
       box(-2.787,.855,.904,2.281,.061,.054,chromed);
       box(-2.787,.153,.908,2.288,.113,.047,black);
       for(let j=0;j<3;j++){
-        const x=-3.66+j*.114;
-        drink(x,1.003,offset+.672,.049,.189,j,false);
-        back(x,1.097,.678,.099,.188,stock,crop((j%4)*384,0,384,384,1536,1536));
+        const x=-3.66+j*.099;
+        drink(x,1.002,offset+.672,.034,.125,j,false,true);
       }
       box(-1.94,1.124,.481,.294,.248,.133,teal);
       back(-1.94,1.124,.552,.287,.242,promo);
@@ -585,7 +685,16 @@
         for(const [k,l] of ['10/31/99   11:58 PM','PUMP 03   8.992 GAL','FUEL         $12.40','CARD      .... 0911','CHANGE         0.00','ODOMETER    000027','KEEP THIS RECEIPT'].entries())
           t(l,160,101+k*44,281,25,navy,'Courier New');
       });
-      quad([point(-2.32,1.011,.906),point(-2.621,1.011,.906),point(-2.621,1.011,.526),point(-2.32,1.011,.526)],uv,receipt,false);
+      // The last inch of the thermal paper still holds the curve of the roll.
+      top(-2.47,1.002,offset+.726,.169,.273,patch);
+      const paperAt=(u,v)=>point(-2.47+(.5-u)*.111+.013*(v-.5),
+        1.0028+.009*Math.max(0,1-6*v)**2,.832-.211*v+.007*(.5-u));
+      const edges=[0,.04,.09,.17,1];
+      for(let j=1;j<edges.length;j++){
+        const lo=edges[j-1],hi=edges[j];
+        const tex=[[0,lo],[1,lo],[1,hi],[0,hi]];
+        quad(tex.map(([u,v])=>paperAt(u,v)),tex,receipt,false);
+      }
     }
     checkout(1);
     const stamp=label(512,256,(r,t)=>{r(0,0,512,256,'#1b334c');r(9,9,494,238,'#ece1b2');t('HOT COFFEE',256,62,471,65,navy);t('59¢',256,164,363,129,'#b42b1d');});
@@ -653,8 +762,8 @@
       const dt=Math.min(.123,(now-(last??now))/1000);last=now;
       if(want&&!slide)sound?.slide();
       slide=still?Number(want):Math.max(0,Math.min(1,slide+dt*(want?3.26:-1.52)));
-      doors.forEach((leaf,j)=>leaf.position.z=middle+(2*j-1)*(.417+slide*slide*(3-2*slide)*.829));
-    },allows:(x,z)=>allows(x,z)&&!(Math.abs(x-front)<.33&&slide<.71)};
+      doors.forEach((leaf,j)=>leaf.position.z=middle+(2*j-1)*leafCentre(slide));
+    },allows:(x,z)=>allows(x,z)&&doorway(x,z,slide)};
   }
   // The dispensers are visible from both approaches. Hoses follow a
   // hanging loop below the nozzle, with end collars aligned to the swivel.

@@ -8,6 +8,11 @@ const window={GosterStoreStock:createRequire(import.meta.url)('../dist/store-sto
 for(const f of ['river','story']) vm.runInNewContext(readFileSync(new URL('../dist/cedar-'+f+'.js',import.meta.url),'utf8'),{window});
 const {weather,journey,bounds}=window.GosterCedarRiver;
 
+test('the late call starts at ten and ends at six independently of retail hours',()=>{
+  const {phoneHours}=window.GosterCedarRiver;
+  for(const h of [6,6.5,12,21.5,21+59/60])assert.equal(phoneHours(h),false);
+  for(const h of [22,23.5,0,5+59/60,24.5])assert.equal(phoneHours(h),true);
+});
 test('daylight, rain and the quiet hours wrap without a midnight flash',()=>{
   const noon=weather(12), night=weather(23.5);
   assert.ok(noon.open && !night.open && noon.day>night.day && night.wet>noon.wet);
@@ -36,6 +41,39 @@ test('Volvo travels continuously, rests, reverses, then pulls forward without pi
   }
   assert.ok(back>6 && back<7);
   assert.equal(journey(64),null);
+});
+test('the bend hides both ends of the drive, with separate lanes and clear shoulders',()=>{
+  const {road}=window.GosterCedarRiver;
+  for(let i=0;i<64*60;i++){
+    const t=i/60,p=journey(t);
+    if(p.x<35)continue;
+    const offset=road.offset(p.x,p.z);
+    assert.ok(Math.abs(offset-(t<14?-1.61:1.61))<.001);
+    for(const along of [-2.5,2.5])for(const side of [-1.01,1.01]){
+      const x=p.x+Math.cos(p.yaw)*along+Math.sin(p.yaw)*side;
+      const z=p.z-Math.sin(p.yaw)*along+Math.cos(p.yaw)*side;
+      assert.ok(Math.abs(road.offset(x,z))<3.27,'curb clearance at '+t);
+    }
+  }
+  for(const t of [0,63.99]){
+    const p=journey(t);
+    assert.ok(p.z>road.middle+road.radius+3);
+  }
+  assert.ok(journey(1.42).steer>0 && journey(62).steer<0);
+});
+test('crossing landings slope to street level clear of the hydrant',()=>{
+  const {crossing}=window.GosterCedarRiver;
+  for(const x of [3.65,4.43,5.18]){
+    for(let i=0;i<=100;i++){
+      const u=i/100;
+      for(const [z,y] of [[9.96-.92*u,-.101+.097*u],[24.65+1.33*u,-.101+.205*u]]){
+        assert.ok(bounds(x,z));
+        assert.ok(Math.abs(crossing(x,z)-y)<.001);
+      }
+    }
+  }
+  assert.equal(bounds(6.04,9.62),false);
+  assert.equal(crossing(4.4,15.5),null);
 });
 test('props are solid and each shop has a clear approach',()=>{
   for (const p of [[-11.4,18.6],[-8.18,10.51],[15.2,14.47],[-3.3,26.7],[5.32,26.4],[17.89,15.7]]) assert.equal(bounds(...p),false);

@@ -74,22 +74,23 @@
       bars.forEach(([x,y,z,w,h,d],j)=>bar.setMatrixAt(j,m.makeScale(w,h,d).setPosition(x,y,z)));
       own(bar);door.add(bar);
       piece(0,1.199,0,1.26,1.764,0,windowPane);
-      const print=own(new T.MeshBasicMaterial({map:texture(512,280,(c,w,h)=>{
+      const slidePrint=inside=>own(new T.MeshBasicMaterial({map:texture(512,280,(c,w,h)=>{
         c.fillStyle='#d0c6a9';c.fillRect(0,0,w,h);c.fillStyle='#132432';c.fillRect(6,6,w-12,h-12);
         c.textAlign='center'; c.fillStyle='#f7cf62'; c.font='bold 37px Georgia';c.fillText('H O U R S',256,51);
         c.fillStyle='#fff5e3'; c.font='bold 55px Arial';
         c.fillText(['11 AM – 11 PM','10 AM – 10 PM','9 AM – MIDNIGHT','OPEN 24 HOURS','9 AM – 8 PM','8 AM – 7 PM'][i],256,124,475);
         c.font='bold 25px Arial';c.fillText(i===4?'AFTER HOURS PICKUP':'SEVEN DAYS A WEEK',256,173);
-        c.fillStyle='#ffcc44';c.fillRect(6,201,w-12,73);c.fillStyle='#17191a';c.font='bold 32px Arial';c.fillText('AUTOMATIC  DOOR   ▶',256,249,461);
+        c.fillStyle='#ffcc44';c.fillRect(6,201,w-12,73);c.fillStyle='#17191a';c.font='bold 32px Arial';
+        c.fillText(inside?'◀   AUTOMATIC  DOOR':'AUTOMATIC  DOOR   ▶',256,249,461);
       })}));
-      piece(.158,1.597,-.016,.414,.227,0,print).rotation.y=Math.PI;
-      piece(.158,1.597,.016,.414,.227,0,print);
+      piece(.158,1.597,-.016,.414,.227,0,slidePrint(false)).rotation.y=Math.PI;
+      piece(.158,1.597,.016,.414,.227,0,slidePrint(true));
       door.position.set(centre(i)-OFFSET,0,FRONT-.148);
     }
     // All furniture in a room shares one indexed buffer and one pool of
     // finish colours. Labels are individual surfaces and are frustum culled.
     for (let i=0;i<6;i++) {
-      const room={i,name:names[i],travel:0,solids:[],items:[],lit:{value:1}},mid=centre(i);
+      const room={i,name:names[i],travel:0,solids:[],contacts:[],items:[],lit:{value:1}},mid=centre(i);
       rooms.push(room);slide(room,i);
       room.interior=new T.Group();
       room.interior.name='Inside '+names[i];
@@ -104,7 +105,7 @@
       const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
       function shade(mat,mode='paint') {
         mat.side=T.DoubleSide;
-        mat.customProgramCacheKey=()=> 'shop-light-6-'+mode+'-'+(light?1:0);
+        mat.customProgramCacheKey=()=> 'shop-light-7-'+mode+'-'+(light?1:0);
         mat.onBeforeCompile=shader=>{
           Object.assign(shader.uniforms,{
             shadowField:{value:volume.map},tenantLight:room.lit,centreX:{value:mid},day:sun,
@@ -201,6 +202,12 @@
             if(shopIndex<1.5) {
               vec2 centreShade=p.x<0.?vec2(-2.285,1.395):vec2(shopIndex<.5?2.045:1.48,1.18);
               float row=clamp(floor((p.z-centreShade.y)/3.+.5),0.,4.);
+              // No table pendant above the arcade or soda island.
+              if(p.x>0. && row==3.)row=p.z<10.18?2.:4.;
+              float dz=min(abs(p.z-6.04),min(abs(p.z-11.43),abs(p.z-14.85)));
+              vec3 spill=vec3((abs(p.x)-2.8)*1.51,(p.y-1.747)*.76,dz);
+              float rr=dot(spill,spill);
+              diffuseLamp+=vec3(1.015,.486,.138)*(1.-smoothstep(.23,1.6,rr))/(1.+8.6*rr);
               vec3 delta=vec3(centreShade.x-p.x,2.03-p.y,centreShade.y+row*3.-p.z);
               float pool=1./(1.+3.3*dot(delta.xz,delta.xz)+.44*delta.y*delta.y);
               diffuseLamp+=vec3(1.,.653,.337)*pool*(.39+.51*max(dot(normalize(delta),normalShop),0.))*smoothstep(-.14,.27,delta.y);
@@ -310,7 +317,11 @@
           quad([at(k,1),at(k+1,1),[x,y+h,z],[x,y+h,z]],whole,m,1.08);
         }
       }
-      function block(x,z,w,d){room.solids.push([x-w/2,x+w/2,z+offset-d/2,z+offset+d/2]);}
+      function block(x,z,w,d,shadow=true){
+        const area=[x-w/2,x+w/2,z+offset-d/2,z+offset+d/2];
+        room.solids.push(area);
+        if(shadow)room.contacts.push(area);
+      }
       function clue(id,label,x,y,z,radius,title,body,action) {
         room.items.push({id,x:mid-x,y,z:worldZ(z),radius});
         if (!title)return;
@@ -508,7 +519,7 @@
       for(let k=0;k<41000;k++) {c.fillStyle=k%3?'#20130014':'#efead416';c.fillRect(rand()*w,rand()*h,rand()*4,rand()*3);}
       for(let k=0;k<250;k++) {const x=rand()*w,y=rand()*h;c.strokeStyle='#32231820';c.beginPath();c.moveTo(x,y);c.lineTo(x+rand()*41,y-12-rand()*29);c.stroke();}
       // Contact shadows derive from the same footprints used by collision.
-      for (const [l,r,a,b] of room.solids){
+      for (const [l,r,a,b] of room.contacts){
         const x=(l+3.07)/6.14*w,y=(1-b/17.94)*h;
         for(let f=20;f>=0;f-=4){
           c.fillStyle='rgba(14,8,5,'+(.03+(.10-f*.005))+')';

@@ -4,12 +4,26 @@
   const clamp = v => Math.max(0, Math.min(1, v));
   function ease(a, b, v) { const t = clamp((v - a) / (b - a)); return t*t*(3-2*t); }
   const hours = v => ((v % 24) + 24) % 24;
+  const phoneHours=h=>hours(h)>=22||hours(h)<6;
   function weather(h) {
     const day = ease(5, 8.5, h) * (1 - ease(16.6, 20.4, h));
     const rim = Math.max(0, 1 - Math.min(Math.abs(h-6.5), Math.abs(h-18.6))/2.2);
     const wet = .1 + .9 * Math.max(ease(14,18,h),1-ease(6.5,11,h));
     return { day, rim: rim*rim, wet, open: h >= 7 && h < 21.5 };
   }
+  // Distance along the straight becomes distance along a quarter circle.
+  // The centreline, curbs, shoulder plants and vehicle all use this survey.
+  const road = { start:57.5, radius:13.35, middle:17.5,
+    at(s,lane=0) {
+      const r=this.radius-lane, a=clamp((s-this.start)/(Math.PI*.5*r))*Math.PI*.5;
+      const beyond=Math.max(0,s-this.start-r*Math.PI*.5);
+      return {x:Math.min(s,this.start)+r*Math.sin(a),
+        z:this.middle+this.radius-r*Math.cos(a)+beyond,a};
+    },
+    offset(x,z) {
+      return x<this.start?z-this.middle:this.radius-Math.hypot(x-this.start,Math.min(0,z-this.middle-this.radius));
+    }
+  };
   // Times are seconds of travel. Steering is tangent to the path. A departing
   // wagon backs into the lane before pulling forward towards the highway.
   function journey(t) {
@@ -18,17 +32,24 @@
     const backing = t >= reverse;
     const out = t > 50;
     const bend = t > 7;
-    let x, z, yaw;
-    if (t < 9.52) {
-      const v = t/9.52;
-      x = 58 - 57.0*(1.54*v - .54*v*v);
-      z = 18.21 + .46*Math.exp(-Math.pow((x-15)/3.6,2));
-      yaw = Math.PI + Math.atan((x-15)*(z-18.21)/6.48);
-    } else if (out) {
-      const a = Math.max(0,t-51);
-      x = -3.84 + .4*a*a;
-      z = 18.21 + .46*Math.exp(-Math.pow((x-15)/3.6,2));
-      yaw = Math.atan((x-15)*(z-18.21)/6.48);
+    let x, z, yaw, steer=0;
+    if (t < 9.52 || out) {
+      const left=9.52-t, a=Math.max(0,t-50.8);
+      const approach=1+10.35*left-(10.35-2.93)*(left<3.32?left-left*left/6.64:1.66);
+      const depart=-3.84+9.19*(a<6.25?a*a/12.5:a-3.125);
+      const s=out?depart:approach;
+      // Pull to the right of the centre line before leaving the driveway.
+      // Ease through the narrow gap beside the coffee stand first.
+      const lane=out?1.61:-1.61;
+      const d=.46*Math.exp(-Math.pow((s-15)/3.6,2));
+      const mix=clamp((s-21)/14), f=mix*mix*(3-2*mix);
+      const side=.71+d, offset=side+(lane-side)*f;
+      const slope=(1-f)*(15-s)*d/6.48+(lane-side)*6*mix*(1-mix)/14;
+      const path=road.at(s,offset);
+      x=path.x; z=path.z;
+      yaw=(out?0:Math.PI)-path.a-Math.atan(slope);
+      const arcEnd=road.start+(road.radius-lane)*Math.PI*.5;
+      steer=(out?-1:1)*Math.atan(2.69/(road.radius-lane))*ease(road.start-1,road.start+1,s)*(1-ease(arcEnd-1,arcEnd+1,s));
     } else {
       const b = backing ? 1-ease(45,50,t) : clamp((t-9.52)/4.48);
       const v = (backing ? b : 1-(1-b)*(1-b)) * (Math.PI*.5*2.42 + 2.74);
@@ -37,7 +58,7 @@
       z = 15.79 + 2.42*Math.cos(angle) - Math.max(0,v-Math.PI*.5*2.42);
       yaw = backing ? angle : Math.PI-angle;
     }
-    return {x,z,yaw,braking:t>8 && t<15 || t>49 && t<=51, reverse:backing && !out, parked:t>=stop && !backing, turn:bend && t<14};
+    return {x,z,yaw,steer,braking:t>8 && t<15 || t>49 && t<=51, reverse:backing && !out, parked:t>=stop && !backing, turn:bend && t<14};
   }
 
   const stops = [
@@ -59,7 +80,7 @@
     ['photo','Check the photo envelopes',-6.45,1.5,27.29,1.52],
     ['register','Look up the rental',5.39,1.57,4.27,.38],
     ['slot','Check the return slot',2.94,.74,4.39,.34],
-    ['dial','Check the wall clock',7.6,2.77,3.63,.37],
+    ['dial','Check the wall clock',7.12,2.91,3.98,.37],
     ['tapes','Read the returned cases',6.22,1.35,4.36,.32],
     ['taxi','Check the meter',8.72,1,22.94,1.35],
     ['wagon','Look through the back window',-4.12,1,13.15,1.43],
@@ -89,11 +110,19 @@
     [21.91,22.96,30.65,32.06],[-16.87,-15.83,35.03,36.29],
     [2.12,3.49,45.28,46.48],[11.17,12.63,45.28,46.27],[-12.5,-10.39,45.28,46.34],
     [1.3,3.94,-9.43,-7.88],[-8.92,-7.82,-5.92,-4.21],
-    [-12.65,-10.14,17.64,19.63],[4.77,5.62,9.22,10.12],[9.66,10.83,8.2,9.46],
+    [-12.65,-10.14,17.64,19.63],[5.61,6.46,9.22,10.12],[9.66,10.83,8.2,9.46],
     [11.87,12.98,7.75,8.77],[17,19.28,7.6,9.75],[17.52,18.35,15.04,16.39],
     [-8.67,-6.98,26.02,27.5],[7.5,9.24,26.02,27.5],[4.6,6.05,26.03,27.5],[1.36,2.85,26.35,27.5],
     [-3.85,-2.8,26.5,27.5],[16.03,17.85,25.52,27.5],[-15.91,-12.72,25.89,27.5],[-11.26,-10.01,26.12,27.5],[10.12,11.43,26.08,27.5],
   ];
+  function crossing(x,z){
+    const north=z>20, edge=north?24.65:9.96;
+    const run=(z-edge)*(north?1:-1),depth=north?1.33:.92;
+    const left=north?3.48:3.19;
+    if(x<left||x>5.65||run<0||run>depth+.00001)return null;
+    const flare=x<3.64?(3.64-x)/(3.64-left):x>5.22?(x-5.22)/.43:0;
+    return -.101+(north?.205:.097)*(flare+(1-flare)*run/depth);
+  }
   function bounds(x,z) {
     // Public paths wrap around both buildings. Keep the player inside
     // surfaced land or the road, with a margin at corners for the camera.
@@ -291,14 +320,14 @@
       car = loaded ? journey(route) : null;
       road.visible = Boolean(car) && !interior;
       if (reflection) reflection.visible = road.visible;
-      traffic.value.set(100,100,0,0);
+      traffic.value.set(100,100,1,0);
       if (!car) return;
       const {x,z,yaw,braking,reverse,parked,turn}=car;
       if (before) {
         const delta = Math.hypot(x-before.x,z-before.z);
         if (delta<2) travel += delta * (reverse?-1:1);
       }
-      const steer = -.57*ease(9,9.58,route)*(1-ease(10.95,11.9,route))+
+      const steer = car.steer-.57*ease(9,9.58,route)*(1-ease(10.95,11.9,route))+
         .57*ease(46.4,47.4,route)*(1-ease(49.44,50.78,route));
       axles?.(travel,steer,route,Boolean(cast));
       road.position.set(x,ground,z);
@@ -310,12 +339,15 @@
       rear.color.set(reverse?'#ffecd5':braking?'#ff3724':parked?'#541211':'#af1e13').multiplyScalar(braking?3:1);
       front.color.set(parked?'#7c7873':'#ffefd2').multiplyScalar(parked?.15:3.76);
       blink.color.set(turn && seconds%1<.52?'#ffc35b':'#824519');
-      if (!parked) traffic.value.set(x,z,Math.cos(yaw),-Math.sin(yaw));
+      // Keep the rain mask on the parked roof. Shortening the direction
+      // vector tells the pavement shader that both beams are off.
+      const beam=parked?.92:1;
+      traffic.value.set(x,z,beam*Math.cos(yaw),-beam*Math.sin(yaw));
       const shutDoor=(previousRoute<16.38 && route>=16.38) || (previousRoute<43.72 && route>=43.72);
-      if (dt && (shutDoor || seconds>=nextNoise) && pos.z>7) {
+      if (dt && (shutDoor || seconds>=nextNoise)) {
         const d = Math.hypot(x-pos.x,z-pos.z);
         if (d<15) {
-          const gain = Math.max(0,1-d/15);
+          const gain = Math.max(0,1-d/15)*(.17+.83*ease(4.5,9.3,pos.z));
           if (!parked) sound?.street?.(braking?'brake':'engine',gain,route<11?1.3-route*.05:reverse?.93:.76+Math.max(0,route-51)*.09,x,z);
           if (shutDoor) sound?.street?.('door',gain,1,x,z);
           nextNoise=seconds+.84;
@@ -338,8 +370,12 @@
       // Two matching chimes, then one unbroken dip in the power on this row.
       const elapsed=seconds-lastCall;
       const dip=still ? 0 : ease(1.15,1.75,elapsed)*(1-ease(4,5.85,elapsed));
-      if (dip) {halo.opacity*=1-dip;spill.opacity*=1-dip;warm.color.copy(amber).multiplyScalar(1.18-dip*1.14);}
-      const mystery = !weather(hour).open && !call;
+      // Compute from the current exposure on every frame, even on a slow
+      // device where several game frames share one daylight update.
+      halo.opacity=.8*(1-sun.value)*(1-dip);
+      spill.opacity=.84*(1-sun.value*.86)*(1-dip);
+      warm.color.copy(amber).multiplyScalar((1.18-sun.value*.84)*(1-.97*dip));
+      const mystery=phoneHours(hour)&&!call;
       if (mystery && !still && pos.z>9 && seconds>=nextRing) {
         nextRing=seconds+37;
         sound?.street?.('ring',Math.max(.14,1-Math.hypot(pos.x+3.3,pos.z-27)/27));
@@ -569,7 +605,7 @@
         }else n.goal+=n.direction;
       }
       const curb=Math.min(n.x+16.2,22.2-n.x,n.z-24.65);
-      const y=ground+(.105-ground)*ease(-.17,.17,curb);
+      const y=crossing(n.x,n.z)??ground+(.105-ground)*ease(-.17,.17,curb);
       person(n.id,n.x,y,n.z,n.heading,n.travel,still?0:clamp(n.speed/n.v),showers.value>.62&&n.id===3,.91+n.id*.041);
     }
     function riderAt(t){
@@ -656,10 +692,23 @@
       ctx.fillText('BRIDGE',256,100);ctx.fillText('CLOSED',256,187);ctx.font='bold 34px monospace';ctx.fillText('DETOUR  27 MI',256,254);
       ctx.fillRect(115,295,282,18);ctx.beginPath();ctx.moveTo(72,303);ctx.lineTo(138,268);ctx.lineTo(138,342);ctx.fill();
       for(let i=0;i<1750;i++){ctx.fillStyle=i%3?'#432a0926':'#ffeaad66';ctx.fillRect((i*7879)%512,(i*i*41+i)%384,i%7+1,1);}
-    }),side:T.DoubleSide,roughness:.55}));
+    }),roughness:.55}));
     fixture(17.95,.82,15.7,.075,1.84,.075,detour,scene);
     const warning=mesh(plane,notice,scene,17.89,1.58,15.7);
     warning.rotation.y=-1.43;warning.scale.set(.9,.675,1);
+    // Front face only. A solid galvanized back, straps and socket remain
+    // legible even when the viewer walks up behind the detour sign.
+    const zinc=own(new T.MeshStandardMaterial({color:'#858f94',roughness:.61,metalness:.41}));
+    const backing=new T.Group();scene.add(backing);
+    backing.position.copy(warning.position);backing.rotation.y=warning.rotation.y;
+    fixture(0,0,-.013,.912,.688,.023,zinc,backing);
+    for (const y of [-.213,.213]){
+      fixture(0,y,-.039,.757,.041,.035,zinc,backing);
+      for(const x of [-.34,.34])fixture(x,y,-.062,.021,.021,.015,black,backing);
+      fixture(0,y,-.091,.122,.036,.028,detour,backing);
+    }
+    fixture(17.95,ground+.033,15.7,.295,.066,.295,black,scene);
+    fixture(17.95,ground+.111,15.7,.112,.126,.112,zinc,scene);
     let knows=false, call=false, found=false, flavour=0, playlist=0, nextRing=0, glowUntil=-1;
     const clue = own(new T.MeshBasicMaterial({color:'#b1e5ff',transparent:true,depthWrite:false,blending:T.AdditiveBlending,
       map:texture(128,64,(ctx,w,h)=>{
@@ -726,7 +775,7 @@
         return ['Rewind  /  Sunday, Oct 31','The car is cold again. What if you start somewhere else?'];
       }
       if(id==='wash'){
-        sound?.street?.('door',.36,1.43,15.93,-18.22);
+        sound?.street?.('coin',.74,1,15.93,-18.22);
         return ['Bay 02  /  Coin return',hour>=22||hour<6?'The quarter is dry. The paper folded around it is still warm. “Deliver to the rear of One Hour Photo. No negatives.”':'There’s a quarter taped inside the return. Someone scratched TRE 911 on its face. Look again after ten.'];
       }
       if(id==='loading'){
@@ -738,13 +787,13 @@
       const message=returns.visit(id,hour);
       if (message) {sound?.slide();return message;}
       if (id!=='photo'||!call) journeyLog.notice(id);
-      const night=!weather(hour).open;
+      const night=phoneHours(hour);
       if (id==='bench') {
         nextRing=seconds;
         wait(still);
         showers.value=weather(hour).wet;
         sound?.shelve();
-        return [label(),hour>21?'Even the highway has gone quiet. Across the lot, the phone is ringing.':hour<8?'First pot is on at the drive-through.':hour<15?'Rain lets up. The paper boy has already been.':'The last bus pulls away. Someone left the porch lights on.'];
+        return [label(),phoneHours(hour)?(call?'A truck downshifts on the highway. The phone stays quiet.':'Even the highway has gone quiet. Across the lot, the phone is ringing.'):hour<8?'First pot is on at the drive-through.':hour<15?'Rain lets up. The paper boy has already been.':'The last bus pulls away. Someone left the porch lights on.'];
       }
       if (id==='car') {
         knows=true;glowUntil=seconds+9;sound?.street?.('tune');
@@ -759,6 +808,7 @@
       }
       if (id==='phone') {
         sound?.street?.('receiver');
+        if(call)return ['Cedar River  /  555-0911',found?'One click, then another. Someone is winding the film back into its canister.':'No operator this time. In the pause between tones, a camera shutter clicks next door.'];
         if (knows && night) {
           call=true; glowUntil=seconds+19;lastCall=seconds;
           sound?.street?.('echo');
@@ -822,7 +872,7 @@
       }
       if(id==='cafeNote')return ['Shift change  /  11:58','Two drips. One black, one with milk. Paid in advance. The pickup name is a license plate.'];
       if(id==='steam'){
-        sound?.street?.('can',.53);
+        sound?.street?.('steam',.86,1,16.015,14.601);
         return ['Double shot','Steam clouds the service window. Someone drew a map in the condensation, a line from here to pump three.'];
       }
       if(id==='pump'||id==='pump4') {
@@ -838,13 +888,14 @@
       }
       if (id==='espresso') {
         sound?.street?.('service');
+        if(hour<6||hour>=19)sound?.street?.('grinder',.58,1,15.2,14.47);
         return hour>=6 && hour<19 ? ['Drive-through  /  $1.25','Double drip, sleeve on the house. “Gost still owes me two tapes and a ride to Seattle.”']:['Back at six','Someone’s still grinding beans in there.'];
       }
       if (id==='laundry') {
         sound?.knockOn();return ['Maytag  /  75¢','Dryer three is empty. In the reflection there’s a red sock going round.'];
       }
       if (id==='gum') {
-        sound?.slide();return ['25¢  /  '+['Sour apple','Blue raspberry','Cinnamon'][flavour++%3],'Your quarter comes back warm. It’s dated 2026.'];
+        sound?.street?.('gum',.73,1,2.18,26.95);return ['25¢  /  '+['Sour apple','Blue raspberry','Cinnamon'][flavour++%3],'Your quarter comes back warm. It’s dated 2026.'];
       }
       sound?.street?.(id==='soda'?'can':'tune');
       const titles=Object.values(shelved||{}).flat().filter(m=>m?.title && (!m.year || Number(m.year)<=1999));
@@ -867,5 +918,5 @@
       get recommended() {return journeyLog.read?journeyLog.receipt(false)?.film:null;},
       get state() { return {hour, label:label(), trail:returns.progress, seconds, route, loaded, open:weather(hour).open, car:car&&{...car}, pedestrians:towns.filter(p=>p.next<0).length+(rider?1:0)}; }};
   }
-  window.GosterCedarRiver = {create, weather, journey, bounds, prompts};
+  window.GosterCedarRiver = {create, weather, journey, bounds, prompts, road, crossing, phoneHours};
 })();

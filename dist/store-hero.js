@@ -388,26 +388,35 @@
     rest: {},
     open: both([-0.16, 0, -0.24], [-1.05, 0.3, -0.34], [-0.1, 0.5, 0.15], 0.03),
     shrug: { ...both([-0.1, 0, -0.2], [-1.15, 0.45, -0.12], [-0.15, 0.7, 0.25], 0.13), head: [0.02, 0, 0.12] },
-    nod: { ...arm('R', [-0.1, 0, 0.26], [-0.85, -0.2, 0.4]), head: [0.1, 0, 0] },
+    nod: { ...arm('R', [-0.1, 0, 0.26], [-0.85, -0.2, 0.4]) },
     think: { ...arm('R', [-0.4, 0, 0.3], [-2.05, 0, 0.92], [-0.25, 0, 0.1]), ...arm('L', [-0.2, 0, -0.3], [-1.3, 0, -1.25]), head: [0.04, 0.06, -0.09] },
-    point: { ...arm('L', [-0.5, 0.2, 0.28], [-0.75, 0.25, 0.1], [0, 0, 0.05]), chest: [0.02, 0.1, -0.02] },
+    point: {
+      ...arm('L', [-0.5, 0.2, 0.28], [-0.75, 0.25, 0.1], [0, 0, 0.05]), chest: [0.02, 0.1, -0.02],
+      thumb1L: [-0.18, 0.19, 0.04], index1L: [0, 0, 0.02], index2L: [0, 0, -0.045], index3L: [0, 0, -0.02],
+      middle1L: [0, 0, -0.56], middle2L: [0, 0, -0.93], middle3L: [0, 0, -0.47],
+      ring1L: [0, 0, -0.63], ring2L: [0, 0, -1.02], ring3L: [0, 0, -0.54],
+      small1L: [0, 0, -0.7], small2L: [0, 0, -1.08], small3L: [0, 0, -0.56],
+    },
     chest: { ...arm('R', [-0.12, 0, 0.24], [-1.55, 0, 1.2], [0, 0, 0.1]), head: [0.1, 0, 0] },
     wave: { ...arm('R', [-0.5, 0, -0.55], [-1.75, 0, -0.35], [0.1, 0, 0]), head: [0, 0, 0.07] },
   };
 
   function figure(THREE, group) {
     const { bones, eyes } = group.userData, faces = [group.userData.head, group.userData.mouth];
-    const now = {}, want = {}, mood = { jaw: 0, round: 0, smile: 0, press: 0, tuck: 0 };
-    for (const name of Object.keys(bones)) now[name] = [...(REST[name] || [0, 0, 0])];
+    const now = {}, want = {}, neutral = {}, mood = { jaw: 0, round: 0, smile: 0, press: 0, tuck: 0, brows: 0, knit: 0 };
     // Loose fingers, never a flat palm.
     for (const name of Object.keys(bones)) {
       const found = /^(thumb|index|middle|ring|small)([123])([LR])$/.exec(name);
-      if (!found) continue;
-      const s = found[3] === 'L' ? 1 : -1, deep = { thumb: 0.1, index: 0.2, middle: 0.27, ring: 0.32, small: 0.36 }[found[1]] * (found[2] === '1' ? 0.8 : 1.15);
-      now[name] = found[1] === 'thumb' ? [0.05, -s * deep, 0] : [0, 0, -s * deep];
+      if (found) {
+        const s = found[3] === 'L' ? 1 : -1, deep = { thumb: 0.1, index: 0.2, middle: 0.27, ring: 0.32, small: 0.36 }[found[1]] * (found[2] === '1' ? 0.8 : 1.15);
+        neutral[name] = found[1] === 'thumb' ? [0.05, -s * deep, 0] : [0, 0, -s * deep];
+      } else neutral[name] = REST[name] || [0, 0, 0];
+      now[name] = [...neutral[name]];
+      want[name] = [...neutral[name]];
     }
     const home = { x: group.position.x, z: group.position.z, turn: group.rotation.y };
     let pose = 'rest', poseEnds = 0, blink = 2, glance = 0, glanceEnds = 0, lively = 1, turned = home.turn, lookX = 0, lookY = 0;
+    let started = 0, wasEngaged = false, glanceTarget = 0;
     const eye = new THREE.Vector3();
     const set = (name, value) => { for (const mesh of faces) { const i = mesh.morphTargetDictionary[name]; if (i !== undefined) mesh.morphTargetInfluences[i] = value; } };
 
@@ -421,27 +430,54 @@
       const body = interested ? home.turn + Math.max(-0.75, Math.min(0.75, wrap(facing - home.turn) * 0.7)) : home.turn;
       turned += wrap(body - turned) * k(still ? 60 : 2.4);
       group.rotation.y = turned;
-      if (time > glanceEnds) { glance = engaged ? (Math.random() - 0.5) * 0.12 : (Math.random() - 0.5) * 0.9; glanceEnds = time + 1.6 + Math.random() * 3.4; }
+      if (engaged && !wasEngaged) {
+        glance = glanceTarget = 0;
+        glanceEnds = time + 0.78;
+      } else if (time > glanceEnds) {
+        glanceTarget = (Math.random() - 0.5) * (engaged ? 0.12 : 0.9);
+        glanceEnds = time + (engaged ? 0.75 + Math.random() * 1.35 : 1.6 + Math.random() * 3.4);
+      }
+      wasEngaged = !!engaged;
+      glance += (glanceTarget - glance) * k(18);
       const aimX = interested ? Math.max(-0.95, Math.min(0.95, wrap(facing - turned))) + (engaged ? glance : 0) : glance;
       const aimY = interested ? Math.max(-0.35, Math.min(0.35, Math.atan2(1.66 - viewer.y, Math.max(0.6, far)))) : 0.06;
       lookX += (aimX - lookX) * k(5); lookY += (aimY - lookY) * k(5);
       const live = still ? 0 : 1, breath = Math.sin(time * 1.45) * live, drift = Math.sin(time * 0.43) * live, sway = Math.sin(time * 0.61 + 1.3) * live;
+      const age = Math.max(0, time - started);
+      const action = pose === 'wave' && age > 1.58 ? 'rest' : pose;
       for (const name of Object.keys(now)) {
-        const goal = want[name] ||= [0, 0, 0], from = POSES[pose][name] || REST[name];
-        if (!from) continue;
+        const goal = want[name], from = POSES[action][name] || neutral[name];
         goal[0] = from[0]; goal[1] = from[1]; goal[2] = from[2];
       }
-      const beat = letter && !still ? Math.sin(time * 5.1) * 0.5 + Math.sin(time * 3.3 + 1) * 0.5 : 0;
+      const beat = !still && /[\p{L}\p{N}]/u.test(letter) ? Math.sin(age * 5.1) * 0.5 + Math.sin(age * 3.3 + 1) * 0.5 : 0;
       want.spine[2] += sway * 0.012; want.spine2[0] = breath * 0.006; want.spine3[0] = breath * 0.008; want.chest[2] -= sway * 0.014; want.chest[0] -= breath * 0.008;
       want.neck[0] += lookY * 0.35; want.neck[1] += lookX * 0.32; want.head[0] += lookY * 0.5 + beat * 0.022 - breath * 0.004; want.head[1] += lookX * 0.55 + drift * 0.03; want.head[2] += drift * 0.015 - beat * 0.012;
       want.clavicleL[2] += breath * 0.01; want.clavicleR[2] -= breath * 0.01;
-      want.foreL[0] += (pose === 'rest' ? drift * 0.02 : beat * 0.1); want.foreR[0] += (pose === 'rest' ? -drift * 0.02 : pose === 'wave' ? 0 : beat * 0.1);
-      if (pose === 'wave' && !still) want.foreR[2] += Math.sin(time * 8.2) * 0.24;
-      if (pose === 'nod' && !still) want.head[0] += Math.max(0, Math.sin(time * 5.4)) * 0.09;
+      if (action === 'rest') {
+        want.foreL[0] += drift * 0.02;
+        want.foreR[0] -= drift * 0.02;
+      } else if (action === 'wave' && !still) {
+        const t = Math.min(1, Math.max(0, (age - 0.19) / 1.23));
+        const arc = Math.sin(4 * Math.PI * t) * Math.sin(Math.PI * t);
+        want.handR[2] += arc * 0.36;
+        want.foreR[2] += arc * 0.14;
+      } else if (action === 'point') {
+        want.foreL[0] += beat * 0.055;
+      } else if (action === 'open' || action === 'shrug') {
+        want.foreL[0] += beat * 0.035;
+        want.foreR[0] += beat * 0.095;
+      } else if (action === 'chest' || action === 'nod') {
+        want.foreR[0] += beat * 0.048;
+      }
+      if (action === 'nod' && !still && age < 0.87) {
+        const t = age / 0.87;
+        want.head[0] += Math.sin(2 * Math.PI * t) * (t < 0.5 ? 0.19 : 0.048);
+      }
       const ease = k(still ? 60 : 6.5);
       for (const [name, value] of Object.entries(now)) {
         const goal = want[name];
-        if (goal) for (let i = 0; i < 3; i++) value[i] += (goal[i] - value[i]) * ease;
+        const blend = !still && action === 'wave' && name === 'handR' ? k(15) : ease;
+        for (let i = 0; i < 3; i++) value[i] += (goal[i] - value[i]) * blend;
         bones[name].rotation.set(value[0], value[1], value[2]);
       }
       // Face
@@ -453,7 +489,11 @@
       set('blink', shut); eyes.blink.value = shut;
       set('jaw', mood.jaw); set('pucker', mood.round); set('press', mood.press * 0.8); set('tuck', mood.tuck); set('smile', mood.smile * 0.5);
       set('corners', (engaged ? 0.25 : 0.1) + mood.smile * 0.2); set('lower', mood.jaw * 0.25); set('upper', mood.jaw * 0.18);
-      set('brows', Math.max(0, beat) * 0.35 + (pose === 'open' || pose === 'shrug' ? 0.3 : 0)); set('knit', pose === 'think' ? 0.4 : 0);
+      const brows = Math.max(0, beat) * 0.35 + (pose === 'open' || pose === 'shrug' ? 0.3 : 0);
+      const knit = pose === 'think' ? 0.4 : 0;
+      mood.brows += (brows - mood.brows) * k(still ? 60 : brows > mood.brows ? 17 : 11);
+      mood.knit += (knit - mood.knit) * k(still ? 60 : knit > mood.knit ? 13 : 9);
+      set('brows', mood.brows); set('knit', mood.knit);
       // The eyes arrive before the head does.
       eyes.gaze.value[0] = Math.max(-0.8, Math.min(0.8, (aimX - lookX) * 1.2 + glance * 0.5));
       eyes.gaze.value[1] = Math.max(-0.7, Math.min(0.5, (lookY - aimY) * 1.2 - lookY * 0.25));
@@ -461,7 +501,13 @@
     }
     return {
       update,
-      gesture(name, time, seconds = 2.6) { if (POSES[name]) { pose = name; poseEnds = time + seconds; } },
+      gesture(name, time, seconds = 2.6) {
+        if (!POSES[name]) return;
+        // Voice metadata can revise the duration just after the line begins.
+        if (pose !== name || time < started || time - started > 0.55) started = time;
+        pose = name;
+        poseEnds = time + seconds;
+      },
       get pose() { return pose; },
       get eye() { return bones.head.getWorldPosition(eye).setY(eye.y + 0.13); },
       get lively() { return lively; },

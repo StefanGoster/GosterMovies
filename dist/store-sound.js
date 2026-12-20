@@ -223,9 +223,12 @@
       const alley=Math.max(box(-20,25,45.25,49.5),box(-20,-15.9,26,46),box(-13,12,-13,-7.7),box(21.9,26,26,46));
       const inside=Math.max(main,strip,mart,coffee);
       const glass=Math.max(main*clamp((z-4.7)/3.3),strip*clamp((31-z)/3.7),mart*clamp((35-x)/3.4),coffee*.7);
-      const wet=clamp(humidity), exposure=cabin?.31:1-.91*inside+.27*glass;
+      const wet=clamp((humidity-.1)/.9), exposure=cabin?.31:1-.91*inside+.27*glass;
       const air=exposure*(1-.5*shelter);
-      shoe=main>.5&&z<6?'carpet':coffee>.5?'wood':x< -16.72&&z<24.36?'grass':'concrete';
+      // Compacted soil at the playable forest margins. Keep the service
+      // lane and middle of the crosswalk on the concrete samples.
+      const verge=x< -16.01&&z<24.21||x< -19.31&&z>24.36||z>48.83;
+      shoe=main>.5&&z<6?'carpet':coffee>.5?'wood':verge?'grass':'concrete';
       splash=wet*(1-inside)*(1-shelter);
       move(audio.open.frequency,cabin?620:12000-11100*inside-3800*shelter*(1-inside),.085);
       trim(audio.road,cabin?.29:1-.76*inside);
@@ -496,6 +499,30 @@
           knock(910,.1,.086);bell(425,1.6,.018,.23);bell(350,1.6,.015,.23);
         } else if (kind==='service') {
           bell(1532,1.3,.041);bell(2040,.8,.024);
+        } else if (kind==='coin'||kind==='gum'){
+          const to=panTo(out,bearing(x,z)),gum=kind==='gum';
+          knock(1540,.083,.107*level,{to});
+          bell(2350,.127,.028*level,.052,'sine',to);
+          if(gum){
+            for(let i=0;i<6;i++)knock(760+i*94,.052,.074*level,{after:.095+.074*i,to});
+            knock(448,.13,.146*level,{after:.633,q:1.6,to});
+            knock(371,.066,.064*level,{after:.739,to});
+          }else{
+            knock(730,.12,.127*level,{after:.086,to});
+            bell(3120,.124,.034*level,.23,'sine',to);
+            bell(2530,.092,.021*level,.321,'sine',to);
+          }
+        } else if(kind==='steam'||kind==='grinder'){
+          const to=panTo(out,bearing(x,z));
+          if(kind==='steam'){
+            knock(865,.073,.135*level,{to});
+            knock(4760,1.81,.102*level,{type:'highpass',after:.071,to});
+            knock(2860,1.14,.087*level,{after:.27,q:.52,to});
+            bell(1810,.212,.031*level,.953,'sine',to);
+          }else{
+            for(const f of [104,208,416])bell(f,.92,.026*level,.32,'triangle',to);
+            knock(691,1.28,.12*level,{after:.26,q:.55,to});
+          }
         } else if (kind==='can') {
           knock(340,.16,.25);knock(1270,.08,.1,{after:.15});knock(6200,1.72,.034,{after:.34});
         } else if (kind==='tune') {

@@ -18,7 +18,7 @@
       t(name,304,68,68,556,light); t(sub,304,166,46,555,col);t(slogan,304,216,25,556,col,'Courier New');
     });
     // The two curved forms have no box in the shadow grid.
-    const grounded=i!==4&&print(96,96,c=>{
+    const grounded=print(96,96,c=>{
       if(i===3){
         for(let j=0;j<14;j++){
           c.fillStyle='rgba(15,13,9,'+(.006+j*.012)+')';
@@ -38,22 +38,62 @@
       }
       block(cx,z,w,depth);
     };
-    const cabinet=(x,y,z,w,h,d,col)=>{
+    // The writing desk opens along its long side. Keep the original
+    // footprints for navigation and recess the plinth under each carcass.
+    const cabinet=(x,y,z,w,h,d,col,side=false)=>{
       block(x,z,w,d);
-      b(x,y+h/2,z,w-.055,h,d-.052,col);b(x,y+h-.033,z,w,.066,d,ink);b(x,y+h-.009,z,w+.01,.022,d+.01,cloth);
-      b(x,y+.063,z,w-.08,.12,d-.039,dark);
-      const n=Math.ceil(w/.58);
+      const run=side?d:w,deep=side?w:d;
+      const part=(u,v,n,l,t,p,c)=>side?
+        b(x+w/2-n,y+v,z+u,p,t,l,c):b(x+u,y+v,z-d/2+n,l,t,p,c);
+      part(0,.055,deep/2+.044,run-.118,.11,deep-.162,dark);
+      part(0,h/2+.028,deep/2+.014,run-.055,h-.151,deep-.07,col);
+      b(x,y+h-.033,z,w,.066,d,ink);b(x,y+h-.009,z,w+.01,.022,d+.01,cloth);
+      const n=Math.ceil(run/.54),width=(run-.06)/n;
       for(let j=0;j<n;j++){
-        const a=x-w/2+(j+.5)*w/n;
-        b(a,y+h*.51,z-d/2+.014,w/n-.028,h-.218,.043,col);
-        b(a+.09,y+h-.20,z-d/2-.017,.114,.029,.035,metal);
+        const u=(j+.5-n/2)*width;
+        part(u,h-.159,.023,width-.009,.17,.03,col);
+        part(u,h*.5-.064,.023,width-.009,h-.373,.03,col);
+        for(const [a,v] of [[u,h-.159],[u+(j%2?-1:1)*(width/2-.116),h-.313]]){
+          for(const s of [-1,1])part(a+s*.052,v,-.005,.012,.017,.031,metal);
+          part(a,v,-.023,.125,.014,.014,chromed);
+        }
       }
     };
     function counter(x,z,w,h,top){
       block(x,z,w,.68);b(x,h/2+.05,z,w-.07,h-.12,.61,oak);
       for(const s of [-1,1]){
         b(x,.207,z+s*.312,w-.055,.17,.026,ink);b(x,h-.085,z+s*.311,w-.008,.054,.023,metal);
-        for(let k=0;k<Math.round(w/.099);k++)b(x-w*.47+k*.098,h/2+.105,z+s*.309,.009,h-.366,.014,'#623720');
+        if(i===5&&s===1){
+          // Three banks of shallow drawers, with brass label holders.
+          const slips=poster(432,864,(r,t,o,c)=>{
+            const labels=['K01 – K10','K11 – K20','BRASS BLANKS','SPLIT RINGS','MACHINE BOLTS','KEY TAGS','HEX NUTS','WASHERS','BRASS SCREWS'];
+            labels.forEach((name,k)=>{
+              const y=96*k;
+              r(0,y,432,96,k===3?'#eeddaf':'#eee1c4');
+              r(0,y,432,6,'#542c17');r(0,y+84,432,3,'#b66542');
+              t(name,192,y+50,46,334,slate,'Courier New');
+              c.save();c.translate(382,y+51);c.rotate(-.14);
+              if(k===1||k===5){
+                t('4',-10,4,34,26,'#79594b','Georgia');
+                r(-26,2,31,3,slate);
+                t('9',18,-2,38,27,navy,'Georgia');
+              }else t(String(12+k*2),0,2,31,49,navy,'Georgia');
+              c.restore();
+            });
+          });
+          b(x,.571,z+.308,w-.115,.551,.014,ink);
+          for(let c=-1;c<=1;c++)for(let j=0;j<3;j++){
+            const a=x+c*.444,v=.393+.18*j;
+            b(a,v,z+.321,.437,.171,.024,oak);
+            b(a,v+.029,z+.336,.154,.044,.008,gold);
+            b(a,v+.029,z+.341,.139,.031,.004,cloth);
+            const index=(2-j)*3+1-c;
+            f(a,v+.029,z+.344,.138,.03,slips,'back',
+              [[0,0],[1,0],[1,1],[0,1]].map(([u,w])=>[u,1-(index+.985-.97*w)/9]));
+            for(const s of [-1,1])b(a+s*.063,v-.025,z+.347,.015,.023,.034,metal);
+            b(a,v-.025,z+.365,.147,.018,.018,chromed);
+          }
+        }else for(let k=0;k<Math.round(w/.099);k++)b(x-w*.47+k*.098,h/2+.105,z+s*.309,.009,h-.366,.014,'#623720');
       }
       b(x,h-.029,z,w,.058,.678,top);
     }
@@ -77,23 +117,46 @@
             r(-65,-48,130,78,slate);circle(0,-21,19,'#c8a585');circle(0,15,25,'#d3aa42');r(-19,-43,38,15,'#cf6429');
           } else for(let k=0;k<10;k++)r(-83,-48+7*k,167-(k*13)%51,2.2,slate);
           t(['TRE 911','$15 A LESSON','AFTER 11 PM','SUNDAY','YELLOW COAT','$285 / MONTH','35 MM','TUESDAYS','2 FOR $20','MEET HERE','FOR HIRE','VINTAGE LENSES','CALL BOB','NIGHT SHIFT','ASK FOR KIT','BY THE HOUR','SET OF TWO','FREE QUOTES'][j+(i-3)*6],0,57,21,189,navy);
-          for(let q=0;q<11;q++)r(-88+q*17,76,1.5,31,slate);
+          for(let q=0;q<11;q++){
+            const at=-88+q*17;
+            r(at,76,1.5,31,slate);
+            if(i===3&&j===2){
+              c.save();c.translate(at+9,92);c.rotate(-Math.PI/2);t('0118',0,0,9,26,navy,'Courier New');c.restore();
+            }
+          }
+          if(i===3&&j===2){
+            // Someone has taken the far-right tab. A scrap remains caught
+            // against the second layer, still white where the paper tore.
+            c.beginPath();c.moveTo(82,76);c.lineTo(89,82);c.lineTo(94,78);c.lineTo(103,83);
+            c.lineTo(103,108);c.lineTo(82,108);c.closePath();c.fillStyle='#fff9de';c.fill();
+            r(82,90,21,17,'#eedbb1');r(82,107,21,3,'#3d211a66');
+            for(let q=0;q<18;q++)r(82+q,79+4*Math.sin(q*.48),1,3,'#ba975c');
+          }
           circle(0,-98,6,'#a7221e');circle(-2,-100,2,'#ffafa1');c.restore();
         }
       });
       f(x,y,z-.032,w-.054,h-.03,board);
     }
     if(i===3) {
-      const plate=poster(768,256,(r,t,circle)=>{
+      const faceplate=dryer=>poster(768,256,(r,t,circle)=>{
         r(0,0,768,256,'#bbbcb6');r(6,6,756,244,'#ece9dd');r(16,21,739,218,'#1b242b');
-        r(32,43,258,66,'#334b61');t('MAYTAG',161,77,48,229);t('COMMERCIAL   /   EXTRA CAPACITY',169,136,18,269);
-        t('WHITES     COLORS     DELICATE',165,193,16,265);r(306,34,231,185,'#adaca0');
-        r(319,51,203,74,slate);t('QUARTERS ONLY',422,80,25,187,'#fcd869');t('75¢   •   PUSH TO START',420,110,14,177);
-        for(let k=0;k<3;k++)r(352+k*48,144,19,53,'#18232a');
+        r(32,43,258,66,dryer?'#722723':'#334b61');t('MAYTAG',161,77,48,229);
+        t(dryer?'COMMERCIAL   /   TUMBLE DRY':'COMMERCIAL   /   EXTRA CAPACITY',169,136,18,269);
+        t(dryer?'HIGH      LOW      AIR FLUFF':'WHITES     COLORS     DELICATE',165,193,16,265);
+        r(306,34,231,185,'#adaca0');
+        r(319,51,203,74,slate);
+        t(dryer?'25¢    /    10 MIN':'QUARTERS ONLY',422,80,25,187,'#fcd869');
+        t(dryer?'ONE QUARTER':'75¢   •   PUSH TO START',420,110,14,177);
+        for(const x of dryer?[400]:[352,400,448])r(x,144,19,53,'#18232a');
+        if(dryer){
+          t('HIGH',588,32,16,61);t('LOW',672,32,16,57);t('AIR',730,73,16,52);
+          t('HEAT',648,230,17,118);
+        }
         circle(648,129,81,'#b3b5ad');circle(648,129,68,'#373f3e');circle(648,129,35,'#b5b3ad');
         for(let k=0;k<18;k++)circle(648+Math.sin(k*.28)*61,129+Math.cos(k*.28)*61,3,paper);
         r(642,99,10,42,'#2d2f30');
       });
+      const plate=faceplate(false),dryPlate=faceplate(true);
       // Curved pressed-steel rim. The rolled lip, black gasket and latch
       // project in front of the drum, including in the low-detail build.
       const ring=(x,y,z,profile,segments=40,side=false)=>{
@@ -286,12 +349,19 @@
       for(const z of [2.05,3.01,3.97,5.02,5.98,6.94,7.9,13.04,14,14.96]){
         machine(-2.204,.76,z,.445,true,Math.round(z));
         b(-2.626,1.487,z,.839,.042,.95,metal);
-        f(-2.203,1.339,z,.872,.238,plate,'right');
+        f(-2.203,1.339,z,.872,.238,dryPlate,'right');
+        b(-2.196,.237,z,.033,.181,.804,ink);
+        b(-2.176,.237,z,.029,.165,.791,metal);
+        b(-2.159,.249,z,.012,.084,.247,dark);
+        b(-2.143,.272,z,.038,.029,.237,chromed);
+        for(const s of [-1,1])for(let j=0;j<3;j++)
+          b(-2.16,.214+.023*j,z+s*.262,.009,.008,.183,ink);
         ring(-2.204,.76,z,[[.375,0],[.364,-.037,metal],[.346,-.057,chromed],[.318,-.057,m.alloy0],[.298,-.041,chromed],[.273,-.009,ink]],32,true);
         ring(-2.203,1.339,z+.299,[[.054,0],[.048,-.029,metal],[.039,-.035,chromed],[0,-.035,ink]],16,true);
         b(-2.161,1.349,z+.299,.013,.045,.008,cloth);
-        b(-2.167,1.27,z+.041,.075,.027,.175,metal);
-        for(const t of [-.015,.04,.095])b(-2.143,1.29,z+t,.064,.013,.034,chromed);
+        b(-2.167,1.27,z+.032,.075,.027,.087,metal);
+        b(-2.146,1.289,z+.032,.071,.013,.045,chromed);
+        b(-2.106,1.276,z+.032,.017,.045,.083,dark);
         b(-2.147,.76,z-.34,.06,.161,.053,metal);
         for(const dy of [-.096,.096])b(-2.122,.76+dy,z+.336,.089,.036,.04,ink);
         b(-2.079,.76,z+.336,.032,.222,.042,metal);
@@ -479,7 +549,7 @@
         for(let j=0;j<4;j++){r(16,172+29*j,14,14,slate);r(19,175+29*j,8,8,paper);t(['4 x 6    MATTE','4 x 6    GLOSS','TWO SETS','DO NOT CUT'][j],130,181+j*29,18,174,slate);}
         t('CR  0911   /   LAB COPY',127,302,14,213,ruby,'Courier New');
       });
-      cabinet(-2.531,.112,4.189,.91,.94,3.14,oak);
+      cabinet(-2.531,.112,4.189,.91,.94,3.14,oak,true);
       for(const z of [3.227,4.249,5.26]){
         b(-2.548,1.065,z,.447,.024,.344,cloth);
         f(-2.548,1.079,z,.431,.331,order,'top',[[1,0],[1,1],[0,1],[0,0]]);
@@ -560,7 +630,7 @@
       round(2.18,.16,z,.062,.048,.473,chromed);
       round(2.18,.633,z,.218,.229,.072,ink,24);
       const X=-.825;
-      block(X,z,.814,.893);
+      block(X,z,.814,.893,false);
       const map=[[0,0],[1,0],[1,1],[0,1]];
       function tube(a,d,r0,r1,color,n=12){
         const u=new T.Vector3(...d).sub(new T.Vector3(...a)).normalize();
@@ -579,6 +649,9 @@
         tube(point(.53),point(1),.017,.017,metal);
         tube(point(.51),point(.55),.023,.023,dark);
         tube(point(.94),point(1),.022,.027,ink);
+        const [fx,,fz]=point(0);
+        f(fx,.1135,fz,.139,.139,grounded,'top');
+        round(fx,.112,fz,.025,.024,.01,ink,8);
         tube(point(0),point(.04),.021,.016,ink);
         tube(point(.62),[X,.596,z],.009,.009,metal,7);
       }
@@ -633,25 +706,35 @@
         t('PHOTO PICKUP',566,85,72,518,slate);
       }));
       window.GosterDining.till({box:b,face:f,quad,print,materials:m,i},.53,.965,3.85);
-      const slots=['A – F','G – P','Q – Z'].map(range=>poster(512,192,(r,t)=>{
-        r(0,0,512,192,'#473c34');for(let k=0;k<16;k++){
-          r(k*31+7,12+(13*k)%32,26,166,[paper,'#d8b871','#dfd4be','#fcce70'][k%4]);
-          r(k*31+10,54,21,11,k%3?ruby:slate);
-        }
-        r(0,137,512,51,'#a58759');t('PRINTS    •    '+range,256,164,37,444,slate);
+      const slots=['A – F','G – P','Q – Z'].map(range=>poster(512,96,(r,t)=>{
+        r(0,0,512,96,'#edd8a4');r(0,0,512,11,ruby);
+        t('PRINTS    •    '+range,256,55,47,444,slate);
       }));
+      const envelope=poster(288,304,(r,t)=>{
+        r(0,0,288,304,paper);r(0,0,288,68,yellow);t('Kodak',68,34,34,116,ruby);
+        t('PRINTS',213,36,25,123,slate);t('ORDER NO.',75,94,17,115,slate);
+        for(let j=0;j<6;j++)r(18,114+j*32,251,2,'#94765c');
+      });
       for(let k=0;k<3;k++){
         const x=1.49+k*.47;
-        b(x,1.094,3.797,.469,.241,.425,metal);
-        f(x,1.109,3.581,.468,.214,slots[k]);
-        for(let n=0;n<16;n++) {
-          const height=.046+.031*Math.sin(n*43+k);
-          b(x,1.21+height/2,3.63+n*.021,.381,height,.017,n%4?paper:'#ffcc6e');
-          b(x-.096+.055*(n%4),1.219+height,3.63+n*.021,.068,.027,.015,n%3?'#934126':'#7a9688');
+        b(x,.987,3.797,.468,.044,.425,dark);
+        for(const s of [-1,1])b(x+s*.227,1.067,3.797,.012,.201,.425,metal);
+        b(x,1.081,3.998,.449,.229,.024,metal);
+        b(x,1.043,3.599,.45,.139,.025,metal);
+        f(x,1.055,3.584,.417,.078,slots[k]);
+        for(let n=0;n<16;n++){
+          const h=.231+.027*Math.sin(n*43+k),d=3.627+n*.023;
+          b(x,1.009+h/2,d,.408,h,.019,n%4?paper:'#ffcc6e');
+          b(x-.136+.092*(n%4),1.017+h,d,.082,.023,.015,n%3?'#934126':'#7a9688');
+          if(n===0)f(x,1.009+h/2,d-.011,.401,h-.004,envelope);
         }
       }
       const claim=notice('911','HOLD FOR PICKUP','SIGNATURE REQUIRED',ruby);
-      b(1.801,1.296,3.632,.378,.245,.031,cloth);f(1.801,1.302,3.611,.372,.219,claim);
+      b(1.801,1.232,3.598,.018,.31,.029,metal);
+      b(1.801,1.296,3.573,.378,.208,.023,cloth);
+      f(1.801,1.296,3.559,.372,.19,claim);
+      b(1.801,1.396,3.575,.083,.014,.071,metal);
+      b(1.801,1.381,3.548,.083,.029,.013,chromed);
       // Loose 35 mm stock and a set of returned canisters by the camera.
       for(let n=0;n<3;n++){
         const x=-.797+.19*n;
@@ -973,6 +1056,18 @@
         for(const t of [-1,1])b(x+t*.018,1.356+dy,5.77,.008,.026,.011,dark);
         b(x,1.324+dy,5.77,.013,.013,.01,ink);
       }
+      // Grounded rubber plug and cord loop behind the key cutter.
+      b(.398,1.303,5.746,.067,.069,.052,ink);
+      b(.398,1.302,5.712,.036,.037,.026,dark);
+      const lead=new T.CatmullRomCurve3([[.398,1.302,5.714],[.406,1.285,5.669],[.458,1.063,5.625],
+        [.555,.968,5.585],[.645,.981,5.542],[.714,1.114,5.532]].map(p=>new T.Vector3(...p)));
+      const frames=lead.computeFrenetFrames(22,false);
+      const cable=(j,k)=>lead.getPointAt(j/22)
+        .addScaledVector(frames.normals[j],.008*Math.cos(k*Math.PI/3))
+        .addScaledVector(frames.binormals[j],.008*Math.sin(k*Math.PI/3)).toArray();
+      for(let j=0;j<22;j++)for(let k=0;k<6;k++)
+        quad([cable(j,k),cable(j+1,k),cable(j+1,k+1),cable(j,k+1)],uv,dark);
+      b(.71,1.114,5.532,.039,.031,.036,ink);
       for(const x of [.723,1.235])for(const z of [5.267,5.57])round(x,.932,z,.026,.03,.027,dark);
       b(.977,.98,5.413,.592,.052,.409,metal);
       b(.977,1.008,5.413,.586,.017,.401,m.alloy0);

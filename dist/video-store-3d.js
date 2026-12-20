@@ -357,7 +357,7 @@
     almanac.append(element('small','','Cedar River  /  Oct 1999'),timeLabel);
     streetNote.setAttribute('role','status');
     almanac.hidden = streetNote.hidden = true;
-    let noteTimer, outsideDay, syncTime;
+    let noteTimer, outsideDay, syncTime, terminal;
     function caption([title,body,receipt],image) {
       streetNote.replaceChildren(element('strong','',title),document.createTextNode(body));
       streetNote.classList.toggle('has-print',Boolean(image));
@@ -977,19 +977,33 @@
       // Beige CRT, keyboard, scanner and neatly stacked tapes.
       // The operator sits behind the blue counter, facing the keypad.
       const tilt = Math.atan2(4.2-5.45,3.04-4.27);
-      const screenMap = texture(512, 384, (ctx, w, h) => {
+      const terminalPaint=(ctx,w,h,record,cursor)=>{
         ctx.fillStyle = '#102a22';
         ctx.fillRect(0, 0, w, h);
         ctx.fillStyle = '#a4cc9c';
         ctx.font = 'bold 27px monospace';
         ctx.fillText('GOSTBUSTERS VIDEO', 30, 53);
         ctx.font = '23px monospace';
-        ['MEMBER SERVICES', '', 'HAVE A GREAT NIGHT.', '', 'READY  _'].forEach((line, i) =>
+        const lines=record?['MEMBER  0911    DUE   0.00','OCT 31 1999   RENTAL', 'OCT 31 2026   RENTAL',record,'RETURN TO MENU']:['MEMBER SERVICES','','HAVE A GREAT NIGHT.','','READY'];
+        if(cursor)lines[4]+='  _';
+        lines.forEach((line, i) =>
           ctx.fillText(line, 30, 115 + i * 43),
         );
         ctx.fillStyle = '#05171155';
         for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
-      });
+      };
+      const screenMap=texture(512,384,terminalPaint);
+      let screenState='', expires=0, caret=false;
+      terminal=(now,action)=>{
+        const next=action==='register'?({call:'PHOTO   911 READY',print:'PAID   NOV 01 1999'}[outside?.river?.chapter]||'TWO OPEN RECORDS'):now<expires?screenState:'';
+        if(action==='register')expires=now+19000;
+        const visible=reducedMotion.matches || Math.floor(now/664)%2===0;
+        if(next===screenState && (visible===caret||Math.hypot(camera.position.x-5.45,camera.position.z-4.27)>3.3))return;
+        caret=visible;screenState=next;
+        const canvas=screenMap.image;
+        terminalPaint(canvas.getContext('2d'),canvas.width,canvas.height,next,caret);
+        screenMap.needsUpdate=true;
+      };
       window.GosterStoreCases.computer({ THREE, scene, own, texture, aged, screen: screenMap, x: 5.45, y: 1.183, z: 4.27, turn: tilt });
       window.GosterStoreCases.desk({ THREE, scene, own, texture, aged });
       for (let i = 0; i < 9; i++) loose.add(6.23 + (i % 2) * 0.006, 1.2 + i * 0.0285, 4.38, { turn: 0.09 - i * 0.03 + (i % 3) * 0.05, flat: true });
@@ -1044,7 +1058,10 @@
         clockMap.needsUpdate=true;
       };
       const clock = new THREE.Mesh(own(new THREE.CircleGeometry(0.25, 40)), basic(clockMap, { transparent: true }));
-      clock.position.set(7.6, 2.77, 3.63); clock.rotation.y = -Math.PI / 2; scene.add(clock);
+      box(7.51,2.91,3.98,.68,.058,.072,steel);
+      const rim=new THREE.Mesh(own(new THREE.CylinderGeometry(.255,.255,.059,40)),navy);
+      rim.position.set(7.154,2.91,3.98);rim.rotation.z=Math.PI/2;scene.add(rim);
+      clock.position.set(7.12, 2.91, 3.98); clock.rotation.y = -Math.PI / 2; scene.add(clock);
 
       // Glass front, aluminum mullions and the center-entry double doors.
       box(0, 3.15, 8.13, 15.65, 0.32, 0.18, cream, 0, true);
@@ -1204,6 +1221,12 @@
         const mesh = new THREE.Mesh(mirror, chrome);
         mesh.position.set(side * 7.45, 2.8, -7.4);
         mesh.lookAt(side * 3, 1.2, 1);
+        const band=new THREE.Mesh(own(new THREE.TorusGeometry(.341,.018,6,36)),black);
+        band.position.copy(mesh.position);band.quaternion.copy(mesh.quaternion);
+        band.translateZ(.245);scene.add(band);
+        box(side*7.45,2.913,-7.64,.043,.042,.58,steel);
+        box(side*7.45,2.813,-7.362,.043,.241,.043,steel);
+        box(side*7.45,2.91,-7.886,.149,.189,.041,rack);
         scene.add(mesh);
       }
 
@@ -2112,6 +2135,7 @@
         }
         if (thing==='steam') outside.cafe?.steam();
         if (thing==='car' && outside.river.read) outside.tenants?.rewind();
+        if(thing==='register')terminal?.(performance.now(),thing);
         const response=outside.tenants?.inspect(thing,sound,reducedMotion.matches) || outside.river.act(thing, reducedMotion.matches, sound, shelved);
         if (thing==='record' && outside.river.recommended && response[0]==='Side B') {
           pickUp({movie:outside.river.recommended});return;
@@ -2178,6 +2202,7 @@
         outside.cafe?.update(now,reducedMotion.matches);
         outside.market?.update(now,camera.position,reducedMotion.matches,sound);
         syncTime?.(outside.river.hour);
+        terminal?.(now);
       }
       if (outside.glassRain && outside.river) outside.glassRain.opacity = .14+.86*outside.river.wet;
       outside.clock.value = reducedMotion.matches ? 3 : (now / 1000) % 3600;
@@ -2503,7 +2528,8 @@
       const sway = reducedMotion.matches || preferences.steady || zoom.target > 1 ? 0 : Math.sin(walk.stride * 8.4) * 0.016 * Math.min(1, pace / 2);
       const inCafe=outside?.cafe?.inside(camera.position.x,camera.position.z);
       const ramp=x>10.9&&x<24.3&&z< -14.73&&z>= -15.63;
-      const level=inCafe?.085:inMarket(x,z)?.059:inWash(x,z)?.068:ramp?-.108+.174*Math.min(1,(-14.73-z)/.86):
+      const landing=window.GosterCedarRiver?.crossing?.(x,z);
+      const level=landing!=null?landing:inCafe?.085:inMarket(x,z)?.059:inWash(x,z)?.068:ramp?-.108+.174*Math.min(1,(-14.73-z)/.86):
         z>24.65&&z<45.42&&x> -15.98&&x<21.98?.104:
         (z>8.15&&z<9.99&&x> -16&&x<9.61)||(x>7.95&&x<9.61&&z> -7.77&&z<8.15)?0:
         offFloor(x,z)?-.108:0;

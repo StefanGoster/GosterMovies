@@ -222,6 +222,14 @@
             float gmSkyMix=smoothstep(.25,.76,gmBounce.y);
             vec3 gmSample=mix(normalize(gmProj),gmBounce,gmSkyMix);
             float gmLod=.43+roughnessFactor*5.6+.53*glazing+.52*smoothstep(4.,14.,length(vViewPosition));
+            if(gmMirror){
+              // Beyond the lot's capture volume a box intersection collapses
+              // to the wall behind the car. Fade to a distant sky reflection.
+              vec2 outsideLot=max(vec2(-18.,8.2)-gmWorld.xz,gmWorld.xz-vec2(24.,27.4));
+              float edge=smoothstep(-3.,1.,max(outsideLot.x,outsideLot.y));
+              gmSample=mix(gmSample,gmBounce,edge);
+              gmLod=.28+.68*smoothstep(5.,16.,length(vViewPosition));
+            }
             vec3 gmSky=textureLod(gmTown,gmSample,gmLod).rgb;
             float gmCos=clamp(dot(gmRay,gmN),0.,1.);
             float gmFresnel=pow(1.-gmCos,5.);
@@ -286,9 +294,11 @@
     for (const [x,y,span] of contacts) {
       // A tyre touches the pavement in a short flat patch. The second,
       // wider falloff includes ambient occlusion from the wheel arch.
-      for (const [width,splay,blur] of [[.095,1.8,.016],[.043,1.04,.004]]) {
-        ctx.filter = 'blur(' + Math.max(.6,h*blur) + 'px)';
-        ctx.fillRect((x-width/2)*w,(y-span*splay/2)*h,width*w,span*splay*h);
+      for(const [width,splay,blur] of [[.074,1.49,.014],[.031,1.08,.003]]){
+        ctx.filter='blur('+Math.max(.5,h*blur)+'px)';
+        ctx.beginPath();
+        ctx.ellipse(x*w,y*h,w*width*.55,span*h*splay*.55,0,0,Math.PI*2);
+        ctx.fill();
       }
     }
     ctx.filter = 'none';
