@@ -82,7 +82,7 @@
     uniform sampler2D picture, shade, light, soft;
     uniform float focus;
     uniform vec2 texel;
-    uniform float seed;
+    uniform float seed, exterior;
     varying vec2 vUv;
     void main() {
       vec4 color = texture2D(picture, vUv);
@@ -103,6 +103,13 @@
       c += texture2D(light, vUv).rgb * vec3(0.4, 0.35, 0.29);
       vec2 q = vUv - 0.5;
       c *= 1.0 - dot(q, q) * 0.36;
+      // Preserve the cool fill in the parking lot under warm fluorescents.
+      // Compress high-chroma reflections before they hit the display curve.
+      float luminance = dot(c, vec3(.2126,.7152,.0722));
+      float shadow = 1. - smoothstep(.012,.21,luminance);
+      vec3 outside = mix(c,vec3(luminance),.067+.096*smoothstep(.48,1.42,lit));
+      outside *= mix(vec3(1.027,1.037,1.041), vec3(1.11,1.18,1.245),shadow);
+      c = mix(c, outside, exterior);
       gl_FragColor = vec4(c, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -110,7 +117,8 @@
       g = mix(g, g * g * (3.0 - 2.0 * g), 0.1);
       g = mix(g, g * vec3(1.02, 1.005, 0.965), 0.7);
       float noise = fract(sin(dot(gl_FragCoord.xy + seed, vec2(12.9898, 78.233))) * 43758.5453);
-      gl_FragColor.rgb = g + (noise - 0.5) * 0.022;
+      g += exterior*shadow*vec3(.007,.011,.017);
+      gl_FragColor.rgb = g + (noise - 0.5) * mix(.022,.014,exterior);
     }`;
 
   function create(THREE, renderer) {
@@ -136,7 +144,7 @@
     const glowPass = make(glow, { source: null, direction: new THREE.Vector2(), cut: 0 });
     const lensPass = make(lensBlur, { source: picture.texture, shade: shade.texture, texel: new THREE.Vector2(), focus: 0 });
     const printPass = make(print, {
-      picture: picture.texture, shade: shade.texture, light: glowA.texture, soft: blurA.texture, focus: 0, texel: new THREE.Vector2(), seed: 0,
+      picture: picture.texture, shade: shade.texture, light: glowA.texture, soft: blurA.texture, focus: 0, exterior: 0, texel: new THREE.Vector2(), seed: 0,
     }, { toneMapped: true });
 
     function pass(material, target) {
@@ -188,6 +196,12 @@
           lensPass.uniforms.texel.value.set(1 / 1600 * Math.min(1, picture.height / picture.width * 1.78), picture.width / picture.height / 1600);
           pass(lensPass, blurA);
         }
+        // Smooth at both sets of doors. The shop and checkout keep their
+        // original warmth, as do the small businesses past the sidewalk.
+        const p=camera.position;
+        const edge=Math.max(p.z-8.03,Math.abs(p.x)-7.85);
+        const ramp=d=>THREE.MathUtils.smoothstep(d,0,1.55);
+        printPass.uniforms.exterior.value=ramp(edge)*ramp(27.5-p.z)*ramp(31.69-p.x);
         printPass.uniforms.focus.value = focus;
         printPass.uniforms.texel.value.set(1 / shade.width, 1 / shade.height);
         printPass.uniforms.seed.value = (printPass.uniforms.seed.value + 17.3) % 911;

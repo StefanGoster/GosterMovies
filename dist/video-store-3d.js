@@ -1071,7 +1071,7 @@
       plaque('THANKS. SEE YOU SOON.', -4.0, 2.63, 8.015, 3.8, 0.28, Math.PI, true);
       const weather = window.GosterStorePlaza;
       if (weather) {
-        outside = weather.build({ THREE, scene, own, box, sheet, texture, pictured, shadowMaterial, light: coarsePointer.matches });
+        outside = weather.build({ THREE, scene, own, box, sheet, texture, pictured, shadowMaterial, frontGlass: glass, light: coarsePointer.matches });
         shineOutside();
         const drops = own(new THREE.MeshBasicMaterial({ map: texture(2048, 1024, weather.rain), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
         outside.glassRain = drops;

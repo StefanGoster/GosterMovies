@@ -95,7 +95,8 @@
       Object.assign(shader.uniforms,{
         gmTown:reflections?.map ?? {value:null}, gmLocal:reflections?.strength ?? {value:0},
         gmRain:reflections?.showers ?? {value:1}, gmDay:reflections?.sun ?? {value:.2},
-        gmPane:{value:defrost?2:pane?1:0}
+        gmPane:{value:defrost?2:pane?1:0},
+        gmMirrorBox:{value:new THREE.Vector4(...(made.userData.sideMirror || [0,0,0,0]))}
       });
       shader.uniforms.gmTone = { value: new THREE.Vector2(tone, wet ? 1 : 0) };
       shader.vertexShader = shader.vertexShader
@@ -104,6 +105,7 @@
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform vec4 gmPaint;
+          uniform vec4 gmMirrorBox;
           uniform samplerCube gmTown;
           uniform float gmPane, gmLocal, gmRain, gmDay;
           uniform vec2 gmTone;
@@ -120,9 +122,19 @@
             return step(.32, r.x) * from * (1.-smoothstep(.47, 1., out_)) * (.55 + .45 * out_);
           }`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+          // Separate the reflective insert from the painted mirror housing.
+          // The shell shares an atlas with other metal and rubber trim.
+          bool gmMirror=gmMirrorBox.x>0. && vGm.x>=gmMirrorBox.x && vGm.x<=gmMirrorBox.y &&
+            abs(vGm.y-gmMirrorBox.w)<.082 && abs(vGm.z)>gmMirrorBox.z &&
+            vGmNormal.x<-.805 && sign(vGm.z)*vGmNormal.z<-.115 && abs(vGmNormal.y)<.39;
           float gmBright = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
           float gmPanel = gmPaint.w * (1.0 - smoothstep(0.45, 0.7, metalnessFactor)) * smoothstep(0.22, 0.5, gmBright);
           diffuseColor.rgb = mix(diffuseColor.rgb * gmTone.x, diffuseColor.rgb * gmPaint.rgb, gmPanel);
+          if(gmMirror){
+            roughnessFactor=.052;
+            metalnessFactor=.86;
+            diffuseColor.rgb=vec3(.103,.137,.161);
+          }
           // Road dirt climbs the sills.
           float gmSill = 1.0 - smoothstep(0.095, 0.53 + .028 * sin(vGm.x * 11.7), vGm.y);
           float gmSpray = gmSill * (.31 + .07 * sin(vGm.x * 31. + vGm.y * 22.));
@@ -159,36 +171,55 @@
           reflectedLight.directDiffuse *= gmUnder;
           // Box project the plaza onto the glazing and enamel. The reflection
           // of the door stays at the door when you walk alongside the car.
-          float glazing=max(gmPane,(1.-smoothstep(.13,.23,roughnessFactor))*
-            (1.-smoothstep(.038,.115,gmBright))*smoothstep(.59,.78,vGm.y));
-          float polished=1.-smoothstep(.23,.54,roughnessFactor);
+          // gmPane distinguishes tinted and heated glass. Never use the
+          // heater ID as a multiplier on radiance or diffuse transmission.
+          float glazing=step(.5,gmPane);
+          float gmInside=0.;
+          vec3 gmRay=normalize(vViewPosition);
+          vec3 gmN=normal;
+          #ifdef USE_CLEARCOAT
+            gmN=clearcoatNormal;
+          #endif
+          if(glazing>.5){
+            vec3 gmOut=normalize(normalMatrix*vec3(vGm.x,vGm.y-.73,vGm.z*1.45));
+            gmInside=1.-smoothstep(-.12,.06,dot(gmOut,gmN));
+          }
+          float polished=(1.-smoothstep(.21,.56,roughnessFactor));
           if(gmLocal>.0 && polished>.0) {
-            vec3 gmRay=normalize(vViewPosition);
-            vec3 gmN=normal;
-            #ifdef USE_CLEARCOAT
-              gmN=clearcoatNormal;
-            #endif
             vec3 gmBounce=normalize(inverseTransformDirection(reflect(-gmRay,gmN),viewMatrix));
             vec3 gmWorld=cameraPosition-inverseTransformDirection(gmRay,viewMatrix)*length(vViewPosition);
             vec3 gmRoom=vec3(1.4,1.06,16.8);
             vec3 gmEdge=mix(vec3(-18.,-.105,8.2),vec3(24.,12.,27.4),step(vec3(0.),gmBounce));
-            vec3 gmDist=(gmEdge-gmWorld)/(sign(gmBounce)*max(vec3(.0001),abs(gmBounce))+vec3(.00001));
+            vec3 gmDist=(gmEdge-gmWorld)/(mix(vec3(-1.),vec3(1.),step(vec3(0.),gmBounce))*max(vec3(.0001),abs(gmBounce)));
             float gmRange=clamp(min(min(gmDist.x,gmDist.y),gmDist.z),.1,42.);
             vec3 gmProj=gmWorld+gmRange*gmBounce-gmRoom;
-            // Choose a continuous footprint from the surface roughness. Derivatives
-            // of rain-disturbed rays otherwise switch the entire 2x2 pixel quad
-            // to the coarsest mip in a field of black squares.
-            vec3 gmSky=textureLod(gmTown,mix(gmProj,gmBounce*12.,smoothstep(.26,.82,gmBounce.y)),.35+roughnessFactor*5.5).rgb;
-            float gmFresnel=pow(1.-clamp(dot(gmRay,gmN),0.,1.),4.);
-            vec3 gmCast=gmSky*(.091+.48*gmFresnel+.15*glazing)*polished;
-            reflectedLight.indirectSpecular*=1.-.78*polished;
-            reflectedLight.directSpecular*=1.-.39*polished;
+            // For upward rays the sky is at infinity. Blend directions
+            // instead of magnitudes so a steep roof stays continuous.
+            float gmSkyMix=smoothstep(.25,.76,gmBounce.y);
+            vec3 gmSample=mix(normalize(gmProj),gmBounce,gmSkyMix);
+            float gmLod=.43+roughnessFactor*5.6+.53*glazing+.52*smoothstep(4.,14.,length(vViewPosition));
+            vec3 gmSky=textureLod(gmTown,gmSample,gmLod).rgb;
+            float gmCos=clamp(dot(gmRay,gmN),0.,1.);
+            float gmFresnel=pow(1.-gmCos,5.);
+            float skyLight=.014+.29*gmDay;
+            float gmLuma=dot(gmSky,vec3(.2126,.7152,.0722));
+            gmSky=mix(gmSky,vec3(gmLuma),.09+.23*glazing);
+            gmSky+=vec3(.62,.77,.96)*skyLight*smoothstep(.05,.42,gmBounce.y)*(.46+.46*glazing);
+            // Only the outside surface sees the facade. Distant, tinted
+            // panes see interior trim and a faint reflected sky instead.
+            float gmGain=mix(.071+.47*gmFresnel,.139+.54*gmFresnel,glazing);
+            gmGain+=.24*metalnessFactor*metalnessFactor*(1.-glazing);
+            float exposure=mix(.31,1.,smoothstep(-.43,.12,gmBounce.y));
+            if(gmMirror){gmGain=.72;exposure=.94;}
+            vec3 gmCast=gmSky*gmGain*polished*exposure*(1.-.93*gmInside);
+            reflectedLight.indirectSpecular*=1.-(.73+.15*glazing)*polished;
+            reflectedLight.directSpecular*=1.-.35*polished;
             reflectedLight.indirectSpecular+=gmCast;
-            reflectedLight.indirectDiffuse*=1.-.68*glazing;
-            reflectedLight.directDiffuse*=1.-.64*glazing;
+            reflectedLight.indirectDiffuse*=1.-.58*glazing;
+            reflectedLight.directDiffuse*=1.-.58*glazing;
             #ifdef USE_CLEARCOAT
-              clearcoatSpecularIndirect*=.28;
-              clearcoatSpecularDirect*=.61;
+              clearcoatSpecularIndirect*=.41;
+              clearcoatSpecularDirect*=.66;
             #endif
           }
           // A thin cool sky fill and road spray collecting under the rocker panel.
@@ -200,7 +231,7 @@
           // Preserve the skyline on the outside at grazing angles.
           if(gmPane>.5){
             float gmFace=abs(dot(normalize(vViewPosition),normal));
-            diffuseColor.a*=mix(.97,.57,smoothstep(.08,.85,gmFace));
+            diffuseColor.a*=mix(.965,.53,smoothstep(.05,.86,gmFace))*(1.-.39*gmInside);
             if(gmPane>1.5 && vGm.x < -1.08 && abs(vGmNormal.z)<.46){
               // Copper heater strips on the rear screen. A finger cleared a
               // small ring in the condensation, level with the parcel shelf.
@@ -215,7 +246,7 @@
           }
           #include <opaque_fragment>`);
     };
-    made.customProgramCacheKey = () => 'lot-body-cabin';
+    made.customProgramCacheKey = () => 'lot-body-glass';
     return made;
   }
 

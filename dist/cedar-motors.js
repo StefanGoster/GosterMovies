@@ -99,10 +99,71 @@
       batch.block('#191919',x+.104,.845,.831*s,.002,.012,.002);
     }
   }
+  // Axle centres, tyre radii and the outer edges of the inner fenders.
+  // The stock shells stop at the lip. Dark, arched liners behind the
+  // tyres keep the sky from showing through at a low viewing angle.
+  const liners={
+    bmw:[1.411,-1.173,.307,.738],
+    civic:[1.224,-1.411,.302,.727],
+    taxi:[1.595,-1.354,.344,.864],
+    pickup:[1.591,-1.154,.343,.782],
+    volvo240:[1.434,-1.183,.315,.712],
+    porsche:[1.197,-1.245,.329,.763],
+    lexus:[1.421,-1.257,.322,.748]
+  };
+  function engineBay(c,name){
+    const [front,rear,r,w]=liners[name];
+    const rubber='#090a0a';
+    for(const x of [front,rear]){
+      c.block(rubber,x,r+.092,0,2*r+.15,.405,w*1.42);
+      for(let i=0;i<12;i++){
+        const a=(i+.5)*Math.PI/12, arc=r+.06;
+        c.block(rubber,x+arc*Math.cos(a),r+arc*Math.sin(a),0,.036,arc*.285,2*w,0,0,a);
+      }
+    }
+    if(name==='bmw'){
+      c.block('#121315',1.925,.608,0,.064,.207,1.296);
+      c.block('#16171a',2.025,.617,0,.022,.177,.58);
+    }
+    if(name==='pickup'){
+      c.block('#1d1e1e',2.146,.823,0,.081,.246,1.199);
+    }
+    if(name==='civic'){
+      const metal='#c6ced2';
+      // The inset and its enamel field are part of the original mesh.
+      for(const side of [-1,1]){
+        c.block(metal,1.9275,.6428,-.007+side*.013,.03,.0035,.006,0,side*.112,-.62);
+      }
+      c.block(metal,1.928,.643,-.007,.005,.0038,.027,0,0,-.62);
+    }
+  }
+
+  // The decimated model reduces the missing four nose facets to two.
+  // Reuse the model's points, UVs and normals on both edges of the patch.
+  function nose(T,own,mesh){
+    const g=mesh.geometry, pos=g.attributes.position;
+    if(!g.index || !pos)return;
+    const far=pos.count<5000;
+    const anchors=far?[[1.935,.612,-.011],[1.915,.637,-.042],[1.906,.652,.053],[1.9,.609,.006]]:[[1.905,.65,-.007],[1.918,.642,-.007],[1.94,.625,-.007],
+      [1.904,.649,-.066],[1.904,.649,.052],[1.929,.633,-.065],[1.929,.633,.051]];
+    const ids=anchors.map(([x,y,z])=>{
+      for(let i=0;i<pos.count;i++) if(Math.abs(pos.getX(i)-x)<.001 &&
+         Math.abs(pos.getY(i)-y)<.001 && Math.abs(pos.getZ(i)-z)<.001)return i;
+      return -1;
+    });
+    if(ids.includes(-1))return;
+    const shape=own(new T.BufferGeometry());
+    for(const [key,value] of Object.entries(g.attributes))shape.setAttribute(key,value);
+    const [t,m,b,tl,tr,bl,br]=ids;
+    shape.setIndex([...g.index.array,...(far?[t,m,b,t,b,tl]:[t,m,tl,t,tr,m,m,b,bl,m,br,b])]);
+    mesh.geometry=shape;
+  }
+
   function cabin(make,model,name,travelling,door,light) {
     const [,belt,dash,seat,back,top,track]=cabins[name];
     const sports=name==='porsche', volvo=name==='volvo240';
     const c=make(model,'Passenger compartment');
+    engineBay(c,name);
     const {pad,block,ring,oval}=c;
     const charcoal='#18191b', leather=sports?'#544437':volvo?'#504c43':name==='pickup'?'#716658':'#454750';
     const piping=sports?'#936b51':'#6a6963';
@@ -469,10 +530,75 @@
       model.add(occlusion);
     }
 
+    // Restore the small door lettering at close range. Both sides use
+    // the stock UV layout, including the seam around the door handles.
+    function cabDoors(material){
+      const markings=texture(1024,512,(ctx)=>{
+        const ink='#111a21', paper='#f8bd29';
+        const text=(s,x,y,style,w,color=paper)=>{
+          ctx.fillStyle=color;ctx.textAlign='center';ctx.font=style;ctx.fillText(s,x,y,w);
+        };
+        const box=(x,y,w,h,tone)=>{ctx.fillStyle=tone;ctx.fillRect(x,y,w,h)};
+        ctx.fillStyle=ink;ctx.beginPath();ctx.ellipse(256,190,172,142,0,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle=paper;ctx.lineWidth=4;ctx.beginPath();ctx.ellipse(256,190,160,130,0,0,Math.PI*2);ctx.stroke();
+        text('CEDAR RIVER',256,121,'bold 27px Arial',180);
+        text('Yellow',256,203,'italic bold 88px Georgia',282);
+        text('CAB',256,271,'bold 68px Arial',175);
+        box(22,362,468,82,ink);
+        text('DISPATCH   555-0199',256,426,'bold 58px Arial',432);
+        box(543,72,450,350,ink);
+        box(550,80,436,333,paper);
+        box(559,90,418,83,ink);
+        text('TAXI SERVICE',768,152,'bold 64px Arial',390);
+        text('$ 2.00   FIRST  ¼  MILE',768,239,'bold 44px Arial',391,ink);
+        text('25¢   EACH  ADDITIONAL  ¼  MILE',768,291,'bold 32px Arial',390,ink);
+        box(589,317,358,3,ink);
+        text('CITY PERMIT   •   420',768,376,'bold 38px Arial',374,ink);
+        for(let i=0;i<810;i++)box((i*307)%1024,(i*123+i*i*59)%511,1+i%4,1,'#b6996330');
+      });
+      const compile=material.onBeforeCompile;
+      material.customProgramCacheKey=()=>'motors-cab-signs-v1';
+      material.onBeforeCompile=(s,r)=>{
+        compile.call(material,s,r);
+        s.uniforms.cabSigns={value:markings};
+        s.fragmentShader=s.fragmentShader
+          .replace('uniform vec4 gmPaint;', 'uniform vec4 gmPaint;\nuniform sampler2D cabSigns;')
+          .replace('#include <map_fragment>',`#include <map_fragment>
+            vec2 sheet=vMapUv*1024.;
+            bool right=sheet.y>270.;
+            bool front=right?sheet.x>523.:sheet.x<598.;
+            vec2 old=front?(right?vec2(577.,328.):vec2(543.,212.)):
+              (right?vec2(460.,339.):vec2(662.,223.));
+            vec2 center=old+vec2((right?1.:-1.)*(front?10.:7.),front?-6.:-37.);
+            vec2 uvPrint=(sheet-center)/(front?vec2(92.,78.):vec2(94.,54.))+.5;
+            vec4 printInk=texture2D(cabSigns,vec2((clamp(uvPrint.x,0.,1.)+(front?0.:1.))*.5,clamp(uvPrint.y,0.,1.)));
+            if(abs(vGm.z)>.876){
+              // Continue adjacent paint beneath the replacement print.
+              vec2 span=abs(sheet-old);
+              if(span.x<51. && span.y<(front?38.:27.))
+                diffuseColor.rgb=mix(texture2D(map,vec2(.377,.055)+.0006*span).rgb,
+                  diffuseColor.rgb,smoothstep(.75,.89,diffuseColor.r));
+              if(max(abs(uvPrint.x-.5),abs(uvPrint.y-.5))<.499)
+                diffuseColor.rgb=mix(diffuseColor.rgb,printInk.rgb,printInk.a);
+            }
+          `);
+      };
+    }
+
     function trim(model,name,travelling) {
       const info=cabins[name];
       if(!info)return;
       const windowLook=glassFor(name);
+      const mirror=({
+        porsche:['silver',.14,.233,.80,.895],
+        volvo240:['parts',.492,.572,.73,1.004],
+        bmw:['parts',.486,.558,.716,.982],
+        civic:['parts',.380,.455,.795,.917],
+        lexus:['parts',.398,.451,.814,.918],
+        pickup:['paint',.883,.979,.824,1.199],
+        taxi:['main_frame.001',.54,.615,.916,1.082]
+      })[name];
+
       let glazed=false,door;
       if(travelling){
         const hinge=new T.Group();
@@ -484,6 +610,8 @@
       }
       for(const mesh of model.children.slice()){
         if(!mesh.isMesh)continue;
+        if(name==='taxi' && mesh.material.name==='main_frame.001' && mesh.material.map) cabDoors(mesh.material);
+        if(mesh.material.name===mirror?.[0])mesh.material.userData.sideMirror=mirror.slice(1);
         if(name==='porsche'){
           if(mesh.material.name==='window'){mesh.material=windowLook; glazed=true;}
           if(mesh.material.name==='rubber')tyres(mesh.material);
@@ -501,6 +629,7 @@
           continue;
         }
         const paint = mesh.material.name==='paint';
+        if(name==='civic' && paint) nose(T,own,mesh);
         if(mesh.material.name!=='parts' && !(paint && travelling))continue;
         const g=mesh.geometry, {uv,position:pos}=g.attributes;
         if(!g.index||!pos||!uv)continue;
@@ -561,7 +690,7 @@
     const inserts=new Map();
     function plateFor(model,name,x,moving){
       const serial=moving?'RIV 027':name==='bmw'&&x<0?'VHS 035':
-        name==='volvo240'&&x>0?'EDM 719':tags[name];
+        name==='volvo240'&&x>0?'EDM 719':name==='pickup'&&x>0?'MTR 642':tags[name];
       if(!serial)return;
       if(!inserts.has(serial)){
         const map=texture(512,256,(c,w,h)=>{

@@ -17,7 +17,18 @@
     if (z<.33 && (Math.abs(x-OFFSET)>.405 || x>OFFSET-.94+smooth(room.travel)*1.415)) return false;
     return !room.solids.some(([a,b,c,d])=>Math.hypot(Math.max(0,a-x,x-b),Math.max(0,c-z,z-d))<.247);
   }
-  function build({THREE:T,scene,own,texture,materials,riverHour,light,sun,circuit}) {
+  function build({THREE:T,scene,own,texture,materials,riverHour,light,sun,circuit,models}) {
+    // Reuse the local concrete, wood and brushed metal channels used by
+    // the street. A single mipmapped tile serves all six interiors.
+    const grainImage=models?.picture('grains');
+    const grain=texture(light?512:1024,light?512:1024,(c,w,h)=>{
+      if(grainImage)c.drawImage(grainImage,0,0,w,h);
+      else if(window.GosterStoreMaterials?.grains)window.GosterStoreMaterials.grains(c,w,h);
+      else {c.fillStyle='#808080';c.fillRect(0,0,w,h);}
+    });
+    grain.wrapS=grain.wrapT=T.RepeatWrapping;
+    grain.colorSpace=T.NoColorSpace;
+    grain.anisotropy=light?1:4;
     // Occupancy mip levels cast soft contact shadows at three physical scales.
     function occluders(){
       const n=light?64:112,h=n/2;
@@ -27,7 +38,7 @@
       map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
       map.generateMipmaps=true;map.needsUpdate=true;
       const write=(x,y,z,w,t,d)=>{
-        if(y>2.69 || w*t*d<.0003)return;
+        if(y>2.69 || w*t*d<.000085)return;
         const dim=(v,r,scale,max)=>[Math.max(0,Math.round((v-r*.5)*scale)),Math.min(max,Math.max(Math.round((v-r*.5)*scale)+1,Math.round((v+r*.5)*scale)))];
         const [x0,x1]=dim(x+3.1,w,n/6.2,n),[y0,y1]=dim(y,t,h/3,h),[z0,z1]=dim(z,d,n/6,n);
         for(let j=z0;j<z1;j++)for(let k=y0;k<y1;k++){
@@ -85,42 +96,134 @@
       const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
       function shade(mat,mode='paint') {
         mat.side=T.DoubleSide;
-        mat.customProgramCacheKey=()=> 'shops-ambient-2-'+mode;
+        mat.customProgramCacheKey=()=> 'shop-light-5-'+mode+'-'+(light?1:0);
         mat.onBeforeCompile=shader=>{
-          Object.assign(shader.uniforms,{shadowField:{value:volume.map},tenantLight:room.lit,centreX:{value:mid},day:sun});
-          shader.vertexShader='varying vec3 roomP;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nroomP=position;');
-          shader.fragmentShader='varying vec3 roomP; uniform highp sampler3D shadowField; uniform float tenantLight,centreX,day;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+          Object.assign(shader.uniforms,{
+            shadowField:{value:volume.map},tenantLight:room.lit,centreX:{value:mid},day:sun,
+            roomGrain:{value:grain},shopIndex:{value:i},
+            roomTint:{value:new T.Vector3(...[
+              [1.02,.795,.59],[.99,.879,.679],[.946,.938,.918],
+              [.823,.933,1],[1.0,.915,.771],[.995,.886,.736]
+            ][i])}
+          });
+          const pass='varying vec3 roomP; varying vec4 edgeM, surface;\n';
+          shader.vertexShader=pass+'attribute vec4 roomEdge, roomSurface;\n'+shader.vertexShader.replace(
+            '#include <begin_vertex>','#include <begin_vertex>\nroomP=position;edgeM=roomEdge*.0001;surface=roomSurface;');
+          shader.fragmentShader=pass+`
+            uniform highp sampler3D shadowField;
+            uniform sampler2D roomGrain;
+            uniform float tenantLight,centreX,day,shopIndex;
+            uniform vec3 roomTint;
+            // Distance to a luminous rectangle, softened by the finish.
+            float fixtureMask(vec2 p,vec2 halfSpan,float blur){
+              vec2 q=abs(p)-halfSpan;
+              float d=length(max(q,vec2(0.)))+min(max(q.x,q.y),0.);
+              return 1.-smoothstep(-blur,blur,d);
+            }
+          `+shader.fragmentShader.replace('#include <opaque_fragment>',`
             vec3 p=vec3(centreX-roomP.x,roomP.y,roomP.z-27.4);
-            vec2 off=vec2(abs(p.x)-1.47,mod(p.z+0.04,2.)-1.);
-            float direct=exp(-dot(off,off)*.84);
-            float rim=smoothstep(0.,.25,3.07-abs(p.x))*smoothstep(0.,.27,5.96-p.z);
-            float occlusion=(.73+.27*rim)*(.58+.42*smoothstep(.1,.49,p.y));
-            vec3 cold=vec3(.31,.47,.65)*(.24+day*.31);
-            vec3 phosphor=mix(vec3(1.,.864,.678),vec3(.95,1.,1.),step(2.,floor((21.9-centreX)/6.3)));
-            vec3 bulb=phosphor*(.74+.46*direct+.18*smoothstep(1.1,2.78,p.y));
-            vec3 spill=vec3(.48,.58,.75)*(.14+day*.56)*exp(-max(0.,p.z)*.73);
             vec3 eye=vec3(centreX-cameraPosition.x,cameraPosition.y,cameraPosition.z-27.4);
-            vec3 v=normalize(eye-p);
-            vec3 n=normalize(cross(dFdx(p),dFdy(p)));
-            n*=dot(n,v)<0.?-1.:1.;
-            vec3 scale=1./vec3(6.2,3.,6.);
-            vec3 uvw=vec3(p.x+3.1,p.y,p.z)*scale;
-            float tight=textureLod(shadowField,uvw+n*scale*.082,1.08).r;
-            float soft=textureLod(shadowField,uvw+n*scale*.155,2.55).r;
-            float over=textureLod(shadowField,uvw+scale*(n*.115+vec3(0.,.254,0.)),2.35).r;
-            float ao=max(.24,1.-tight*.67-soft*.67-over*.51);
-            vec3 toBulb=vec3(-off.x*sign(p.x),2.76-p.y,-off.y);
-            float spec=pow(max(0.,dot(normalize(toBulb),reflect(-v,n))),18.)*.096;
-            if(n.y<-.85 && p.y>2.72 && p.y<2.798) {ao=1.; bulb*=1.5;}
-            float detail=fract(52.982*fract(dot(floor((p.xy+p.z*vec2(.48,.77))*285.),vec2(.06711,.00584))))-.5;
-            outgoingLight*= (mix(cold,bulb,tenantLight)+spill)*occlusion*ao*(.98+detail*.095);
-            outgoingLight+=vec3(spec*ao*tenantLight);
+            vec3 viewDir=normalize(eye-p);
+            vec3 N=normalize(cross(dFdx(p),dFdy(p)));
+            N*=dot(N,viewDir)<0.?-1.:1.;
+            float metalness=surface.x,wood=surface.y,polish=surface.z,litPanel=surface.w;
+            float isFloor=1.-step(.117,p.y);
+            float onSide=step(.7,abs(N.x));
+            float flatTop=step(.7,abs(N.y));
+            vec3 axisU=mix(vec3(1.,0.,0.),vec3(0.,0.,1.),onSide);
+            vec3 axisV=mix(vec3(0.,1.,0.),vec3(0.,0.,1.),flatTop);
+            vec2 st=vec2(dot(p,axisU),dot(p,axisV));
+            if(wood>.5 && edgeM.w>edgeM.z)st=st.yx;
+            vec3 grainA=texture2D(roomGrain,st*vec2(.84,1.11)+.136*shopIndex).rgb-.5;
+            vec3 grainB=texture2D(roomGrain,st.yx*.348+vec2(.23,.62)).rgb-.5;
+            float pores=mix(grainA.r,grainA.g,wood);
+            pores=mix(pores,grainA.b,metalness);
+            // Each box carries signed distances in real metres. Roll its
+            // normal over the last few mm, keeping lettering and seams flat.
+            vec2 edgeDist=edgeM.zw-abs(edgeM.xy);
+            float radius=clamp(.17*min(edgeM.z,edgeM.w),.001,.007);
+            float pixel=max(.0003,length(fwidth(p))*.46);
+            vec2 bevel=1.-smoothstep(vec2(.0),vec2(radius+pixel),max(edgeDist,vec2(0.)));
+            bevel*=sign(edgeM.xy)*radius/(radius+pixel*.6);
+            vec3 normalShop=normalize(N+.86*(bevel.x*axisU+bevel.y*axisV));
+            float worn=max(abs(bevel.x),abs(bevel.y))*clamp(.56+grainB.r*3.,0.,1.);
+            float patina=pores*(.32+.86*wood+.34*isFloor)+grainB.r*(.23+.16*isFloor);
+            outgoingLight*=clamp(1.+patina,.65,1.23);
+            outgoingLight+=worn*(.016+.044*metalness+.021*wood);
+            // Measure contact, shelter under the counter and occlusion
+            // towards the closest overhead tube using one volume per shop.
+            vec3 invScale=1./vec3(6.2,3.,6.);
+            vec3 uvw=vec3(p.x+3.1,p.y,p.z)*invScale;
+            vec2 centreLamp=vec2(p.x<0.?-1.47:1.47,clamp(floor((p.z+.04)*.5)*2.+.96,.96,4.96));
+            vec3 toLamp=vec3(centreLamp.x-p.x,2.757-p.y,centreLamp.y-p.z);
+            vec3 lampDir=normalize(toLamp);
+            float tight=textureLod(shadowField,uvw+invScale*N*${light?'.108':'.057'},.64).r;
+            float soft=textureLod(shadowField,uvw+invScale*N*.145,2.26).r;
+            float overhead=textureLod(shadowField,uvw+invScale*(N*.083+lampDir*.214),1.93).r;
+            ${light?'':'overhead+=.52*textureLod(shadowField,uvw+invScale*(N*.097+lampDir*.565),2.77).r;'}
+            float ao=clamp(1.-tight*.57-soft*.78,.24,1.);
+            float shelter=max(.15,1.-overhead*.86);
+            float rim=smoothstep(0.,.37,3.08-abs(p.x))*smoothstep(0.,.48,6.-p.z);
+            ao*=mix(.77,1.,rim)*mix(.72,1.,smoothstep(.08,.34,p.y));
+            // Broad wrap from the opposite row and the long diffuse falloff
+            // of the fixture nearest this fragment. No glint between panels.
+            vec2 separation=max(abs(toLamp.xz)-vec2(.47,.147),vec2(.0));
+            float direct=1./(1.+1.68*dot(separation,separation)+.23*toLamp.y*toLamp.y);
+            float cell=smoothstep(0.,.32,abs(p.x))*(1.-smoothstep(.74,1.,abs(toLamp.z)));
+            float angle=mix(max(normalShop.y,0.),max(dot(normalShop,lampDir),0.),cell);
+            shelter=mix(1.-soft*.79,shelter,cell);
+            float cone=smoothstep(-.08,.44,lampDir.y);
+            float roomFill=.43+.139*normalShop.y+.055*smoothstep(.24,1.9,p.y);
+            vec3 diffuseLamp=roomTint*(roomFill+direct*cone*(.285+.58*angle)*shelter);
+            diffuseLamp+=roomTint*(.23*direct*smoothstep(2.6,2.84,p.y));
+            diffuseLamp*=1.+.052*cos(3.14159*p.z+.834*shopIndex);
+            // The two dining booths have their own low suspended shades.
+            if(shopIndex<1.5) {
+              vec2 centreShade=p.x<0.?vec2(-2.285,1.395):vec2(shopIndex<.5?2.045:1.48,1.18);
+              vec3 delta=vec3(centreShade.x-p.x,2.03-p.y,centreShade.y-p.z);
+              float pool=1./(1.+3.3*dot(delta.xz,delta.xz)+.44*delta.y*delta.y);
+              diffuseLamp+=vec3(1.,.653,.337)*pool*(.39+.51*max(dot(normalize(delta),normalShop),0.))*smoothstep(-.14,.27,delta.y);
+            }
+            float skyFacing=.42+.42*max(-normalShop.z,0.)+.135*max(normalShop.y,0.);
+            float windowFalloff=1./(1.+.58*p.z+.44*p.z*p.z);
+            vec3 skyColour=mix(vec3(.19,.265,.37),vec3(.715,.836,1.0),day);
+            vec3 sunlight=skyColour*windowFalloff*skyFacing*(.61+.75*day);
+            vec3 unlit=vec3(.042,.063,.096)*(.8+.56*day);
+            vec3 bounce=mix(unlit,diffuseLamp,tenantLight);
+            // Project the reflected ray onto the ceiling grid and storefront
+            // planes. Rougher surfaces blur the fluorescent tubes and glass.
+            float gloss=clamp(polish+grainA.b*.17+grainB.r*.11,.035,.98);
+            vec3 ray=reflect(-viewDir,normalShop);
+            vec2 cap=p.xz+ray.xz*((2.756-p.y)/max(.06,ray.y));
+            float blur=.037+(1.-gloss)*(1.-gloss)*.917+pixel;
+            vec2 reflected=vec2(abs(cap.x)-1.47,mod(cap.y+.04,2.)-1.);
+            float lampSpec=fixtureMask(reflected,vec2(.535,.176),blur)*smoothstep(.04,.19,ray.y);
+            lampSpec*=smoothstep(.02,.3,cap.y)*smoothstep(.02,.3,5.96-cap.y);
+            vec2 through=p.xy+ray.xy*(p.z/max(.06,-ray.z));
+            float skySpec=fixtureMask(through-vec2(0.,1.596),vec2(2.949,.922),1.67*blur);
+            float bar=abs(mod(through.x+.7625,1.525)-.7625);
+            skySpec*=smoothstep(.04,.21,-ray.z)*mix(.44,1.,smoothstep(.0,.053+blur*.33,bar));
+            float incidence=1.-clamp(dot(viewDir,normalShop),0.,1.);
+            float fresnel=.31+.69*incidence*incidence;
+            float strength=(.48*gloss*gloss+.286*metalness)*fresnel;
+            if(isFloor>.5)strength*=.95;
+            vec3 spec=(roomTint*lampSpec*tenantLight*shelter+skyColour*skySpec*(.25+.6*day))*strength;
+            spec+=metalness*(.012+.069*pow(abs(dot(ray,normalize(vec3(.23,.7,.58)))),4.))*tenantLight;
+            float luminosity=dot(outgoingLight,vec3(.213,.715,.072));
+            outgoingLight=mix(outgoingLight,vec3(luminosity),.054);
+            vec3 lightMix=(bounce+sunlight)*ao;
+            lightMix=mix(lightMix,vec3(1.54,1.49,1.382)*tenantLight+unlit,litPanel);
+            outgoingLight=outgoingLight*lightMix+spec*ao*(1.-litPanel);
             #include <opaque_fragment>`);
         };
         return mat;
       }
       const base=shade(own(new T.MeshBasicMaterial({vertexColors:true})));
-      const print=(w,h,draw)=>shade(own(new T.MeshBasicMaterial({map:texture(w,h,draw)})),'print');
+      const print=(w,h,draw,finish)=>{
+        const mat=shade(own(new T.MeshBasicMaterial({map:texture(w,h,draw)})),'print');
+        mat.userData.shopFinish=finish;
+        return mat;
+      };
       const paints={};
       for(const [k,v] of Object.entries(materials))paints[k]=v.color?.clone()||new T.Color(0x777777);
       Object.assign(paints,{cloth:new T.Color('#e9e2d2'),plaster:new T.Color('#d8ceb4'),redSeat:new T.Color('#a3201c'),
@@ -128,31 +231,55 @@
         oak:new T.Color('#955734'),timber:new T.Color('#5a3521'),metal:new T.Color('#69675e'),
         chromed:new T.Color('#bcc2c5'),ink:new T.Color('#232324'),dark:new T.Color('#17191c'),plank:new T.Color('#71402a')});
       const ink=new T.Color();
-      function quad(points,uv,mat,f=1) {
+      // Store edge coordinates in tenths of a millimetre, finishes in
+      // bytes. The batch count stays independent of the number of props.
+      const finishes=new Map();
+      const setSurface=(types,metal,wood,gloss,emit=0)=>{
+        for(const m of types)if(m)finishes.set(m,[metal,wood,gloss,emit]);
+      };
+      setSurface([paints.chromed],222,0,213);
+      setSurface(['#ceb283','#dfcaa6'],243,0,217);
+      setSurface([paints.metal,paints.alloy0],168,0,156);
+      setSurface([paints.oak,paints.timber,paints.beam,paints.plank],0,255,93);
+      setSurface([paints.teal,paints.redSeat,paints.mustard],0,0,132);
+      setSurface([paints.warm,'#fffdf2'],0,0,0,239);
+      setSurface([paints.ink,paints.dark],15,0,88);
+      setSurface(['#7ce7a5','#66bba2'],0,0,0,208);
+      const matte=[0,0,53,0],printFinish=[0,0,72,0];
+      function quad(points,uv,mat,f=1,edges) {
         const solid=!mat?.isMaterial,m=solid?base:mat;
         let b=batches.get(m);
-        if(!b)batches.set(m,b={pos:[],uv:[],indices:[],colors:[]});
+        if(!b)batches.set(m,b={pos:[],uv:[],indices:[],colors:[],edges:[],finish:[]});
         const start=b.pos.length/3;
+        const finish=solid?(finishes.get(mat)||matte):(mat.userData.shopFinish||printFinish);
         if(solid)ink.set(mat||'#b6b1a2').multiplyScalar(f);
         for(let j=0;j<4;j++){
           const [x,y,z]=points[j];b.pos.push(mid-x,y,FRONT+z);b.uv.push(...uv[j]);
           if(solid)b.colors.push(ink.r,ink.g,ink.b);
+          b.finish.push(...finish);
+          if(edges) {
+            const [u,v,w,h]=edges;
+            b.edges.push(u*(j===0||j===3?-1:1),v*(j<2?-1:1),w,h);
+          }else b.edges.push(0,0,0,0);
         }
         b.indices.push(start,start+1,start+2,start,start+2,start+3);
       }
       // The artwork must read left to right from the intended side.
-      function face(x,y,z,w,h,mat,side='front',uv=whole) {
+      function face(x,y,z,w,h,mat,side='front',uv=whole,easeEdge=false) {
         const W=w/2,H=h/2;
+        const a=Math.round(W*10000),b=Math.round(H*10000);
+        const edges=easeEdge?[(side==='left'||side==='back')?-a:a,side==='bottom'?-b:b,a,b]:null;
         const point=(u,v)=>side==='top'?[x+u,y,z+v]:side==='bottom'?[x+u,y,z-v]:
           side==='left'?[x,y+v,z-u]:side==='right'?[x,y+v,z+u]:[x+(side==='back'?-u:u),y+v,z];
         quad([point(-W,-H),point(W,-H),point(W,H),point(-W,H)],uv,mat,
-          ({front:.96,back:.78,left:.71,right:.82,top:1.08,bottom:.58})[side]);
+          ({front:.98,back:.91,left:.91,right:.94,top:1.04,bottom:.73})[side],edges);
       }
       function box(x,y,z,w,h,d,m) {
         volume.write(x,y,z,w,h,d);
-        face(x,y,z-d/2,w,h,m);face(x,y,z+d/2,w,h,m,'back');
-        face(x-w/2,y,z,d,h,m,'left');face(x+w/2,y,z,d,h,m,'right');
-        face(x,y+h/2,z,w,d,m,'top');if(y-h/2>.115)face(x,y-h/2,z,w,d,m,'bottom');
+        const roll=Math.min(w,h,d)>.013;
+        face(x,y,z-d/2,w,h,m,'front',whole,roll);face(x,y,z+d/2,w,h,m,'back',whole,roll);
+        face(x-w/2,y,z,d,h,m,'left',whole,roll);face(x+w/2,y,z,d,h,m,'right',whole,roll);
+        face(x,y+h/2,z,w,d,m,'top',whole,roll);if(y-h/2>.115)face(x,y-h/2,z,w,d,m,'bottom',whole,roll);
       }
       function round(x,y,z,r0,r1,h,m,n=12){
         volume.write(x,y+h/2,z,(r0+r1)*.79,h,(r0+r1)*.79);
@@ -180,6 +307,8 @@
         const geometry=own(new T.BufferGeometry());
         geometry.setAttribute('position',new T.Float32BufferAttribute(b.pos,3));
         geometry.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));
+        geometry.setAttribute('roomEdge',new T.Int16BufferAttribute(b.edges,4));
+        geometry.setAttribute('roomSurface',new T.Uint8BufferAttribute(b.finish,4,true));
         if(b.colors.length)geometry.setAttribute('color',new T.Float32BufferAttribute(b.colors,3));
         geometry.setIndex(b.indices);
         const mesh=new T.Mesh(geometry,mat);
@@ -301,10 +430,14 @@
       for(let k=0;k<51;k++){c.fillStyle=k%3?'#3f392e':'#26231e';c.fillRect(284,858+3*k,211,2);}
       c.textAlign='center';c.fillStyle='#eadcc0c0';c.font='bold 21px Arial';c.fillText('WELCOME',389,948);
       for(let n=0;n<7;n++){
-        c.save();c.translate(380+(n%2?-15:15)+n*6,959-49*n);c.rotate(.12*rand());
-        c.fillStyle='rgba(13,19,21,'+(.31-n*.04)+')';c.beginPath();c.ellipse(0,0,7,13,0,0,Math.PI*2);c.fill();c.fillRect(-6,15,12,10);c.restore();
+        c.save();c.translate(380+(n%2?-15:15)+n*6,959-49*n);c.rotate(.14*(n%2?-1:1)+.12*rand());
+        c.fillStyle='rgba(13,19,21,'+(.35-n*.04)+')';
+        c.beginPath();c.ellipse(0,0,8,13,0,0,Math.PI*2);c.ellipse(0,20,6.5,6,0,0,Math.PI*2);c.clip();
+        for(let j=-14;j<26;j+=3.4)c.fillRect(-9,j,18,2.7);
+        c.restore();
       }
     });
+    floor.userData.shopFinish=[0,0,i===2?32:i===5?66:146,0];
     face(0,.112,2.953,6.14,5.994,floor,'top');
     const wall=print(1024,512,(c,w,h)=>{
       c.fillStyle=['#be9968','#dec294','#b3a990','#adc7c5','#e3d3b4','#b7a78c'][i];c.fillRect(0,0,w,h);
@@ -315,24 +448,68 @@
       if (i===3)for(let y=347;y<h;y+=32)c.fillRect(0,y,w,1.8);
       c.fillStyle='#281f18';c.fillRect(0,341,w,7);c.fillRect(0,490,w,22);
     });
+    wall.userData.shopFinish=[0,0,29,0];
     face(0,1.49,5.941,6.14,2.77,wall);
     for(const s of [-1,1])face(s*3.066,1.49,2.96,5.95,2.77,wall,s===1?'left':'right');
+    // Rubber cove base, cap rail and the narrow L-trim that takes the
+    // weight of the suspended ceiling along the perimeter.
+    for(const [y,t,d,moulding] of [[.167,.112,.019,m.dark],[1.015,.031,.015,i<3?m.timber:m.metal],
+      [2.844,.048,.021,m.metal],[2.822,.009,.044,m.plaster]]) {
+      box(0,y,5.941-d*.5,6.13,t,d,moulding);
+      if(i>=3||y>2.8)for(const s of [-1,1])box(s*(3.066-d*.5),y,2.966,d,t,5.925-d,moulding);
+    }
     const ceiling=print(1024,1024,(c,w,h)=>{
-      c.fillStyle='#948f7a';c.fillRect(0,0,w,h);
+      c.fillStyle='#b0ab98';c.fillRect(0,0,w,h);
       for(let x=0;x<10;x++)for(let z=0;z<10;z++){
-        c.fillStyle=['#dfdbca','#d2cebd','#dad7c9'][Math.floor(rand()*3)];c.fillRect(x*w/10+1,z*h/10+1,w/10-3,h/10-3);
+        const a=x*w/10,b=z*h/10;
+        c.fillStyle='#514f42';c.fillRect(a+1,b+1,w/10-2,h/10-2);
+        c.fillStyle=['#dad7c9','#c9c4b4','#dedaca'][Math.floor(rand()*3)];c.fillRect(a+1.8,b+2.3,w/10-3.7,h/10-3.9);
+        if(rand()<.08){
+          const g=c.createRadialGradient(a+12,b+8,1,a+12,b+8,48);
+          g.addColorStop(0,'#81440c25');g.addColorStop(.69,'#a2601a20');g.addColorStop(.75,'#91471240');g.addColorStop(.91,'#78340a00');
+          c.fillStyle=g;c.fillRect(a+2,b+2,77,78);
+        }
       }
-      for(let k=0;k<14040;k++){c.fillStyle='#322a2538';c.fillRect(rand()*w,rand()*h,1.5,.9);}
-      for(const x of [102,716]){c.fillStyle='#737066';c.fillRect(x,410,102,102);for(let k=0;k<14;k++){c.fillStyle='#262720';c.fillRect(x+4,415+6.74*k,94,4);}}
+      for(let k=0;k<31600;k++){c.fillStyle=k%5?'#322a2538':'#fffdeb71';c.fillRect(rand()*w,rand()*h,.72+rand()*2,.9);}
     });
+    ceiling.userData.shopFinish=[0,0,7,0];
     face(0,2.866,2.964,6.14,5.96,ceiling,'bottom');
+    for(const s of [-1,1]){
+      const x=2.44*s,z=2.67;
+      box(x,2.85,z,.589,.027,.573,m.cloth);
+      box(x,2.831,z,.532,.015,.523,m.dark);
+      for(let j=-6;j<=6;j++)box(x,2.814,z+j*.039,.508,.019,.023,m.alloy0);
+      box(x,2.805,z,.012,.009,.517,m.metal);
+    }
+    const lens=print(512,192,(c,w,h)=>{
+      c.fillStyle=i===3?'#929997':'#aa9678';c.fillRect(0,0,w,h);
+      for(let j=0;j<3;j++){
+        const g=c.createLinearGradient(0,64*j,0,64*(1+j));
+        for(const [k,v] of [[0,'#fffcef08'],[.24,'#fffee7a6'],[.46,'#fffefa'],[.61,'#fdfff3f1'],[.95,'#fffaf626'],[1,'#fffcef08']])g.addColorStop(k,v);
+        c.fillStyle=g;c.fillRect(0,64*j,w,64);
+      }
+      const g=c.createLinearGradient(0,0,w,0);
+      for(const [k,v] of [[0,'#371f0dce'],[.063,'#584d2e23'],[.22,'#22190f00'],[.8,'#22190f00'],[.94,'#9b651425'],[1,'#2b2418b3']])g.addColorStop(k,v);
+      c.fillStyle=g;c.fillRect(0,0,w,h);
+      for(let y=0;y<h;y+=5)for(let x=0;x<w;x+=5){
+        c.fillStyle='#574d3b27';c.fillRect(x,y,3,1.2);c.fillRect(x,y,1,3);
+        c.fillStyle='#fffdf49d';c.fillRect(x+2,y+2,2,2);
+      }
+      for(let n=0;n<50;n++){c.fillStyle='#3b250e7a';c.fillRect(rand()*w,h-rand()**3*h,rand()*3,rand()*2);}
+    },[0,0,11,233]);
     for(const x of [-1.47,1.47])for(const z of [.96,2.96,4.96]) {
-      box(x,2.821,z,1.207,.071,.487,m.metal);
-      box(x,2.778,z,1.161,.018,.434,'#eeeade');
-      for (const t of [-.122,0,.122])box(x,2.76,z+t,1.093,.026,.074,'#fffdf2');
-      for(let k=-3;k<=3;k++)box(x+k*.144,2.743,z,.008,.008,.434,m.chromed);
+      box(x,2.834,z,1.22,.056,.485,m.alloy0);
+      box(x,2.796,z,1.193,.022,.46,m.metal);
+      box(x,2.773,z,1.161,.028,.434,'#fffdf2');
+      face(x,2.758,z,1.157,.432,lens,'bottom');
+      for(const s of [-1,1]){
+        box(x,2.764,z+s*.216,1.197,.042,.018,m.cloth);
+        box(x+s*.584,2.764,z,.029,.045,.449,m.plaster);
+        for(const t of [-1,1])box(x+s*.584,2.739,z+t*.127,.008,.006,.009,m.metal);
+      }
     }
     const exit=print(256,96,(c,w,h)=>{c.fillStyle='#144e35';c.fillRect(0,0,w,h);c.fillStyle='#edffe5';c.font='bold 79px Arial';c.textAlign='center';c.fillText('EXIT',128,78);});
+    exit.userData.shopFinish=[0,0,58,169];
     box(OFFSET,2.417,.104,.573,.244,.147,m.dark);
     face(OFFSET,2.417,.182,.539,.212,exit,'back');
   }

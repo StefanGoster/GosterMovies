@@ -242,11 +242,34 @@
       for (let k = 0; k < 18; k++) { turn += (random() - 0.5) * 1.1; x += Math.cos(turn) * 13; y += Math.sin(turn) * 13; ctx.lineTo(x, y); }
       ctx.stroke();
     }
-    for (let i = 0; i < 26; i++) {
-      const x = X(-20.6 + Math.floor(random() * 15) * 2.75), y = Z(random() > 0.5 ? 12.6 : 21.4) + random() * 20, r = 8 + random() * 22;
-      const oil = ctx.createRadialGradient(x, y, 0, x, y, r);
-      oil.addColorStop(0, '#0b0c0ee0'); oil.addColorStop(1, '#0b0c0e00');
-      ctx.fillStyle = oil; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    // Oil blooms outwards from a cluster of drips. Small variations in
+    // alignment and wheel path keep the empty stalls from repeating.
+    for(const row of [0,1])for(let i=-5;i<=(row?6:2);i++){
+      const cx=2.75*(i+.5)+row*.6+random()*.42-.21;
+      if(random()>.26){
+        const x=X(cx+random()*.37-.185), y=Z((row?22.4:11.65)+random()*.85-.425);
+        const r=(.1+.33*random())*m;
+        for(let k=0;k<55;k++){
+          const a=random()*Math.PI*2,t=r*random()**1.7;
+          ctx.globalAlpha=.08+.21*random();
+          ctx.fillStyle=k%4?'#171415':'#32312d';
+          ctx.beginPath();
+          ctx.ellipse(x+Math.cos(a)*t*.83,y+Math.sin(a)*t*1.23,.66+r*.27*random(),.45+r*.315*random(),a,0,Math.PI*2);
+          ctx.fill();
+        }
+      }
+      const turn=random()>.5?-1:1, end=row?18.91:15.4, start=row?22.3:11.7;
+      for(const side of [-1,1]){
+        const x=cx+side*.782;
+        for(let k=0;k<9;k++){
+          const d=x+(k-4)*.021;
+          ctx.globalAlpha=.016+.065*random();
+          ctx.lineWidth=(.014+.023*random())*m;ctx.strokeStyle='#0d100e';
+          ctx.beginPath();ctx.moveTo(X(d),Z(start+random()*.83-.415));
+          ctx.bezierCurveTo(X(d),Z(end),X(d+.12*turn),Z(17.67),X(d+turn*3.71),Z(17.21+side*.781));
+          ctx.stroke();
+        }
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -462,7 +485,7 @@
     for (const [x, z] of [[-6, 4], [6, 4], [12, -5]]) piece(x, 9, z, 1.6, 0.2, 0.7, '#ffd8a0', 30);
   }
 
-  function build({ THREE, scene, own, box, sheet, texture, pictured, shadowMaterial, light }) {
+  function build({ THREE, scene, own, box, sheet, texture, pictured, shadowMaterial, frontGlass, light }) {
     const random = dice(1999), clock = { value: 0 }, shiny = [], models = window.GosterStoreModels;
     scene.fog = new THREE.FogExp2(FOG, 0.0125);
     const riverHour = {value:18.35};
@@ -678,6 +701,194 @@
       scene.add(mesh);
     }
 
+    const real = models?.has('car-volvo');
+    const parked = [
+      [1.42, 12.95, Math.PI / 2, 'porsche'], [-4.12, 13.15, Math.PI / 2, 'volvo240', '#6b1a1c'], [6.9, 13.05, Math.PI / 2, 'bmw', '#39506e'], [-9.6, 13.3, -Math.PI / 2, 'pickup', '#35524a'],
+      [12.3, 1.38, 0, 'cruiser'], [12.4, -4.1, Math.PI, 'volvo240', '#c9bda2'], [4.62, 21.86, -Math.PI / 2, 'taxi'], [7.45, 21.82, Math.PI / 2, 'lexus', '#2c4a40'],
+      [-6.3, 21.91, Math.PI / 2, 'bmw', '#b9bdc2'], [10.19, 21.74, -Math.PI / 2, 'civic', '#8f979f'], [23.9, 3.5, -Math.PI / 2, 'pickup','#b7996e'],
+    ].filter(() => real);
+    // Soft, stationary contact shadows at a fixed world scale. These also
+    // cover nearby surfaces that are outside the depth buffer.
+    // Signed distances keep thin feet crisp while leaving broad soft edges.
+    const density=light?18:32, sw=density*56, sh=density*40;
+    const transmission=new Uint8Array(sw*sh).fill(255);
+    const shadeAt=(x,z,width,depth,penumbra,strength,angle=0,radius=0)=>{
+      const c=Math.cos(angle),s=Math.sin(angle),hw=width*.5,hd=depth*.5;
+      const rx=Math.abs(c)*hw+Math.abs(s)*hd+penumbra*2.2,rz=Math.abs(c)*hd+Math.abs(s)*hw+penumbra*2.2;
+      const endX=Math.min(sw,Math.ceil((20+x+rx)*density)),endZ=Math.min(sh,Math.ceil((10+z+rz)*density));
+      const startX=Math.max(0,Math.floor((20+x-rx)*density));
+      for(let j=Math.max(0,Math.floor((10+z-rz)*density));j<endZ;j++){
+        const v=(j+.5)/density-10-z;
+        for(let i=startX;i<endX;i++){
+          const u=(i+.5)/density-20-x;
+          const a=Math.max(0,Math.abs(u*c-v*s)-hw+radius),b=Math.max(0,Math.abs(u*s+v*c)-hd+radius);
+          const d=Math.max(0,Math.sqrt(a*a+b*b)-radius)/penumbra;
+          const k=j*sw+i;
+          transmission[k]=Math.round(transmission[k]*(1-strength*Math.exp(-d*d)));
+        }
+      }
+    };
+    const contact=(x,z,w,d,a=0,r=0)=>{
+      shadeAt(x,z,w,d,.057,.71,a,r);
+      shadeAt(x,z,w,d,.285,.4,a,r);
+    };
+    for(const [x,z,a,name] of parked){
+      const long=name==='pickup'?5:name==='porsche'?4.32:4.64;
+      shadeAt(x,z,long-.4,1.62,.59,.48,a,.41);
+      shadeAt(x,z,long-.29,1.55,.23,.66,a,.22);
+      for(const side of [-1,1])for(const end of [-1,1]){
+        const u=(long*.30+.025)*end,v=.775*side;
+        shadeAt(x+u*Math.cos(a)+v*Math.sin(a),z+v*Math.cos(a)-u*Math.sin(a),.47,.216,.122,.93,a,.095);
+      }
+    }
+    // Both arcades, including gaps where rain reaches the ground.
+    shadeAt(3,27.66,37.9,.64,.53,.77);
+    shadeAt(3,27.15,37.88,1.66,1.36,.4);
+    shadeAt(3,24.73,38,.105,.15,.59);
+    shadeAt(-.06,7.98,16.02,.48,.5,.76);
+    shadeAt(7.8,.21,.42,15.8,.58,.7);
+    shadeAt(-.13,8.26,15.91,.57,1.58,.38);
+    shadeAt(-3.2,9.975,25.6,.042,.113,.51);
+    for(let i=0;i<=6;i++)contact(-15.9+i*6.3,25.25,.634,.637);
+    for(let i=-5;i<=2;i++)contact(i*2.75+1.37,10.75,1.71,.2);
+    for(const x of [-1.6,1.6])contact(x,9.7,.25,.25,0,.125);
+    for(let i=0;i<3;i++){
+      const x=-6.7+i*.56;
+      contact(x,9.2,.352,.352);shadeAt(x,9.18,.462,.42,.385,.4);
+      contact(-4.1+(i-1)*.74,8.64,.066,.507);
+    }
+    shadeAt(-4.1,8.62,1.69,.54,.36,.51);
+    for(const x of [8.37,-7.82]){
+      shadeAt(x,26.69,1.26,.55,.315,.48);
+      for(const d of [-.505,.505])for(const z of [26.94,26.505])contact(x+d,z,.06,.06);
+    }
+    contact(5.32,26.95,.957,.717);
+    contact(-14.9,26.9,1.5,.75);
+    contact(-2.55,8.75,.56,.56,0,.27);
+    contact(5.2,9.62,.34,.34,0,.17);
+    for(const x of [4.3,6.6])contact(x,8.62,1.28,.508);
+    for(const x of [2.38,1.96])contact(x,26.98,.3,.3,0,.145);
+    for(const [x,z] of [[-6.85,16.28],[6.6,16.28],[12.4,8.2],[-14.5,12.5]])contact(x,z,.6,.6,0,.29);
+    for(const d of [-1,1])contact(-11.4+d*.844,18.6+d*.487,.72,.67,2.62);
+    contact(15.2,14.47,3,2.18,-2.35);
+    for(const z of [.2,6.8])contact(27.48,z,1.38,3.37,0,.3);
+    shadeAt(32.2,3.5,1.15,9.28,.69,.66);
+    contact(33.1,3.5,4.4,9.99);
+    for(const [x,z] of [[-13.4,12.6],[10.9,12.8],[-13.4,21.2],[20.4,21.2]]){
+      contact(x,z,1.51,5);
+      shadeAt(x,z,1.43,5,.81,.49,0,.41);
+    }
+    shadeAt(-16.84,10,.53,40,.83,.57);
+    shadeAt(35.62,3.9,.52,19.46,.65,.48);
+    shadeAt(27.49,3.5,4.48,9.72,2.17,.42);
+    // Rain pushes loose alder leaves into the lips of the curb and the
+    // sheltered side of the wheel stops. Curl the blades around a midrib.
+    {
+      const coords=[],tones=[],rng=dice(843);
+      const colors=['#a37231','#a24e1d','#b39139','#77623c','#626128','#70402c'].map(hex=>new THREE.Color(hex));
+      function blade(x,z,y){
+        const theta=rng()*6.28, size=.043+.061*rng(), c=Math.cos(theta)*size,s=Math.sin(theta)*size;
+        const paint=colors[Math.floor(rng()*colors.length)],bend=.06+rng()*.145;
+        const point=(u,v,h)=>[x+c*u-s*v,y+size*h+.003,z+s*u+c*v];
+        const face=(a,b,d,f)=>{
+          coords.push(...a,...b,...d);
+          for(let j=0;j<3;j++)tones.push(paint.r*f,paint.g*f,paint.b*f);
+        };
+        const tip=point(.59,0,bend),joint=point(-.4,0,.013),stem=point(0,.027,.02);
+        for(const side of [-1,1]){
+          const a=point(-.19,side*.253,bend*.5),b=point(.23,side*.17,.004);
+          face(joint,a,stem,.82+.11*side);
+          face(a,b,stem,.95+.23*side);
+          face(b,tip,stem,1.14+.17*side);
+        }
+        face(point(-.55,-.024,0),point(-.56,.015,0),stem,.42);
+        shadeAt(x,z,size*.74,size*.36,.029,.45,-theta,.012);
+      }
+      const drift=(x,z,y,n,wide,depth)=>{
+        for(let i=0;i<(light?Math.ceil(n*.34):n);i++)blade(x+(rng()-.5)*wide,z+depth*(rng()-.5),y);
+      };
+      for(let i=-5;i<=2;i++){
+        const x=i*2.75+1.37;
+        drift(x,10.54,GROUND,5,1.79,.29);
+        drift(x,10.18,GROUND,6+Math.floor(rng()*10),2.74,.31);
+        drift(x,9.72,-.004,3,2.74,.28);
+      }
+      for(let i=0;i<6;i++){
+        const x=-15.9+i*6.3;
+        drift(x+1.65,24.39,GROUND,15,3.85,.33);
+        drift(x+.58,25.14,.104,6,.36,.83);
+      }
+      for(const x of [-14.3,-12.49,9.99,11.84])drift(x,12.83,GROUND,26,.29,4.66);
+      const leaves=own(new THREE.BufferGeometry());
+      leaves.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
+      leaves.setAttribute('color',new THREE.Float32BufferAttribute(tones,3));
+      leaves.computeVertexNormals();
+      const curled=solid('#ebce9c',.57,{side:THREE.DoubleSide,vertexColors:true,envMapIntensity:.29});
+      scene.add(new THREE.Mesh(leaves,curled));
+    }
+
+    // A low resolution plan of the eaves, poles and vehicle roofs. Sample
+    // along the sun direction for soft overcast shadows without rendering
+    // another copy of the scene each frame. Mobile keeps contact only.
+    const heights=light?null:new Uint8Array(sw*sh*2);
+    if(heights){
+      for(let k=0;k<sw*sh;k++)heights[2*k]=transmission[k];
+      const block=(x,z,w,d,y,r=0)=>{
+        const x0=Math.max(0,Math.floor((x+20-w/2)*density)),x1=Math.min(sw,Math.ceil((x+20+w/2)*density));
+        const z0=Math.max(0,Math.floor((z+10-d/2)*density)),z1=Math.min(sh,Math.ceil((z+10+d/2)*density));
+        for(let j=z0;j<z1;j++){
+          const v=Math.max(0,Math.abs((j+.5)/density-10-z)-d/2+r);
+          for(let i=x0;i<x1;i++){
+            const u=Math.max(0,Math.abs((i+.5)/density-20-x)-w/2+r);
+            if(u*u+v*v>r*r)continue;
+            const k=(j*sw+i)*2+1;
+            heights[k]=Math.max(heights[k],Math.round(y*40));
+          }
+        }
+      };
+      block(0,.18,15.93,16.05,4.69);
+      block(3,29.4,38,8.85,3.83);
+      block(27.5,3.5,7.43,11,5.09);
+      block(33.55,3.5,4.11,10,3.61);
+      block(15.2,14.47,3.29,3.29,3.15,.84);
+      for(const [x,z,a,name] of parked){
+        const h=name==='pickup'?1.72:name==='porsche'?1.27:1.41;
+        const w=name==='pickup'?5:name==='porsche'?4.32:4.64;
+        const along=Math.abs(Math.cos(a))>.5;
+        block(x,z,along?w:1.79,along?1.79:w,.83,.35);
+        block(x,z,along?2.39:1.53,along?1.53:2.39,h,.38);
+      }
+      for(const [x,z] of [[-6.85,16.28],[6.6,16.28],[12.4,8.2],[-14.5,12.5]])block(x,z,.23,.23,6.31);
+    }
+    const footprint=own(new THREE.DataTexture(heights||transmission,sw,sh,heights?THREE.RGFormat:THREE.RedFormat));
+    footprint.magFilter=THREE.LinearFilter;footprint.minFilter=THREE.LinearMipmapLinearFilter;
+    footprint.generateMipmaps=true;footprint.needsUpdate=true;
+    // The walkway has a dry band at the glass, a darker wet lip and
+    // individual poured slabs. The supporting posts interrupt the spill.
+    slab.customProgramCacheKey=()=> 'poured-sidewalk';
+    slab.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{streetMask:{value:footprint},sun,showers,duskLight});
+      shader.vertexShader='varying vec3 worldTile;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldTile=(modelMatrix*vec4(transformed,1.)).xyz;');
+      shader.fragmentShader='varying vec3 worldTile;uniform sampler2D streetMask;uniform float sun,showers,duskLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        vec2 p=worldTile.xz;
+        if(worldTile.y<.12 && worldTile.y>-.014){
+          float ao=texture2D(streetMask,(p+vec2(20.,10.))/vec2(56.,40.)).r;
+          float edge=p.y>20.?p.y-24.65:9.96-p.y;
+          float film=(1.-smoothstep(.05,1.45,edge+.48*(diffuseColor.r-.28)))*showers;
+          vec2 d=vec2(mod(p.x+1.646,3.15)-1.575,p.y>20.?p.y-26.2:p.y-8.16);
+          vec2 seams=abs(fract((p+vec2(.47,-.05))/vec2(1.575,1.416))-.5);
+          vec2 gap=(.5-seams)*vec2(1.575,1.416);
+          float joint=1.-smoothstep(.002,.008+min(.02,fwidth(p.x)*.52),min(gap.x,gap.y));
+          float down=exp(-dot(d,d)*1.09)*(1.-sun*.9);
+          vec3 lamp=vec3(1.,.712,.427)*down;
+          vec3 sky=mix(vec3(.48,.59,.71),vec3(.86,.90,.94),sun);
+          outgoingLight*=mix(sky+lamp,vec3(.41,.49,.54)+lamp,film*.72);
+          outgoingLight+=film*(vec3(.024,.038,.053)+lamp*.13)*(.36+.64*sun);
+          outgoingLight*=mix(.12,1.,ao)*(1.-.52*joint);
+        }
+        #include <opaque_fragment>`);
+    };
+
     // Wet asphalt. It thins where water stands and where the view is low.
     const depth = tiled(1024, 1024, water);
     depth.colorSpace = THREE.NoColorSpace;
@@ -692,7 +903,7 @@
         lot: { value: texture(light ? 2048 : 4096, light ? 1160 : 2320, (ctx, w, h) => lot(ctx, w, h, size)) },
         soil: { value: models?.picture('forest') ? repeated(pictured('forest')) : tiled(512, 512, litter) }, verge: { value: models?.picture('grass') ? repeated(pictured('grass')) : tiled(512, 512, litter) },
         paved: { value: new THREE.Vector4(...PAVED) }, road: { value: new THREE.Vector2(...ROAD) },
-        pavement: { value: pavement }, water: { value: depth }, haze, sun, showers, duskLight, traffic, wet: { value: mirrored ? 1 : 0 }, photo: { value: models?.picture('asphalt') ? 1 : 0 }, clock,
+        lotTime:riverHour,streetMask:{value:footprint},pavement: { value: pavement }, water: { value: depth }, haze, sun, showers, duskLight, traffic, wet: { value: mirrored ? 1 : 0 }, photo: { value: models?.picture('asphalt') ? 1 : 0 }, clock,
         size: { value: new THREE.Vector4(size.x0, size.z0, size.w, size.d) },
       },
       vertexShader: 'varying vec3 vWorld; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
@@ -702,8 +913,8 @@
         uniform vec2 road;
         uniform vec3 haze;
         uniform vec4 size;
-        uniform sampler2D pavement;
-        uniform float wet, clock, photo, sun, showers, duskLight; uniform vec4 traffic;
+        uniform sampler2D pavement, streetMask;
+        uniform float wet, clock, photo, sun, showers, duskLight, lotTime; uniform vec4 traffic;
         // Rings from falling drops, in two sizes of cell.
         float rings(vec2 p, float pace) {
           vec2 cell = floor(p), f = fract(p) - 0.5;
@@ -719,7 +930,14 @@
           // Two sizes of the same stone, so neither its scale nor its repeat shows.
           vec3 grain = mix(texture2D(tile, vWorld.xz * 0.97).rgb, texture2D(tile, vWorld.zx * 0.61 + 0.37).rgb, 0.45);
           grain = mix(vec3(0.05, 0.055, 0.062), grain, photo > 0.5 ? mix(0.62, 0.3, smoothstep(5.0, 22.0, far)) : 1.0);
-          vec3 broad = texture2D(tile, vWorld.xz * 0.031).rgb;
+          // The large pattern is an average of the gravel. Magnifying
+          // individual stones looks like holes in the pavement.
+          vec3 broad = textureLod(tile, vWorld.xz * .036, 4.3).rgb;
+          vec2 uvStone = mat2(.92,.38,-.38,.92) * vWorld.xz;
+          float rough = texture2D(pavement,uvStone*.14).r;
+          float grit = texture2D(pavement,uvStone*.54).r*.67+rough*.33;
+          float pebbles = clamp((grit - .57)*2.2,-.47,.47);
+          float basin = texture2D(water,vWorld.xz*.058).r*.73 + texture2D(water,uvStone*.115+.29).r*.27;
           vec2 spot = (vWorld.xz - size.xy) / size.zw;
           vec4 mark = texture2D(lot, vec2(spot.x, 1.0 - spot.y));
           if (spot.x < 0.01 || spot.x > 0.99 || spot.y < 0.01 || spot.y > 0.99) mark = vec4(0.0);
@@ -727,31 +945,50 @@
           vec2 past = max(paved.xy - vWorld.xz, vWorld.xz - paved.zw);
           float beyond = min(max(past.x, past.y), max(abs(vWorld.z - road.x) - road.y, paved.z - vWorld.x));
           float earth = step(0.0, beyond);
-          float pool = (1.0 - earth) * smoothstep(0.29, 0.43, texture2D(water, vWorld.xz * 0.058).r + (broad.r - 0.04) * 1.1);
+          vec2 roofEdge=abs(vWorld.xz-vec2(27.5,3.5))-vec2(3.7,5.5);
+          float overhang=max(roofEdge.x,roofEdge.y);
+          float openAir=smoothstep(-.92,.23,overhang+pebbles*.36);
+          float rainfall=smoothstep(.035,.92,showers)*(.12+.88*openAir);
+          float ridge=basin+(rough-.54)*.154+pebbles*.035;
+          float pool=(1.-earth)*smoothstep(.264,.434,ridge+.048*rainfall)*(.22+.78*rainfall);
+          float slick=smoothstep(.16,.315,ridge)*(.31+.69*rainfall);
           // A double yellow line down the road.
           float line = smoothstep(0.06, 0.04, abs(abs(vWorld.z - road.x) - 0.11)) * step(paved.z - 1.0, vWorld.x);
           mark = mix(mark, vec4(0.75, 0.5, 0.08, 1.0), line * 0.8);
-          vec3 color = mix(grain * mix(0.95, 0.5, pool), mark.rgb * (0.45 + grain.r * 1.6), mark.a * mix(1.0, 0.55, pool));
-          color *= vec3(1.75, 1.9, 2.1) * (0.8 + broad.r * 3.0) * mix(1.0, 0.45, pool);
+          // Repaired tar and lane paint age with the same underlying stone.
+          float worn=clamp(.85+.45*pebbles+1.32*(rough-.56),.13,1.);
+          vec3 mineral=mix(grain,vec3(.068,.071,.074),.145);
+          vec3 color=mix(mineral,mark.rgb*(.39+grain.r*1.01),mark.a*worn);
+          color*=vec3(1.41,1.46,1.5)*clamp(.84+broad.r*1.18,.78,1.16);
+          color*=1.-.25*slick-.41*pool;
           if (earth > 0.5) {
             vec3 leaves = mix(texture2D(soil, vWorld.xz * 0.43).rgb, texture2D(soil, vWorld.zx * 0.27 + 0.4).rgb, 0.4), turf = mix(texture2D(verge, vWorld.xz * 0.71).rgb, texture2D(verge, vWorld.zx * 0.39).rgb, 0.4);
             color = mix(turf * vec3(0.17, 0.27, 0.16), leaves * vec3(0.2, 0.25, 0.22), smoothstep(0.5, 1.9, beyond + (broad.g - 0.06) * 14.0)) * (0.55 + 0.45 * smoothstep(0.0, 0.35, beyond));
           }
-          vec2 uvStone = mat2(.92, .38, -.38, .92) * vWorld.xz;
-          float grit = texture2D(pavement, uvStone * .48).r * .68 + texture2D(pavement, uvStone.yx * .173).r * .32;
-          float pebbles = clamp((grit - .58) * 2.75, -.6, .63);
-          color *= 1. + pebbles * (1. - earth) * (.52 - .36 * pool);
-          float mirror = (1.0 - earth) * wet * mix((0.05 + low * 0.46) * clamp(1.25 - grain.r * 9.0, 0.25, 1.0), 0.34 + low * 0.5, pool);
-          color = mix(color, haze * 0.85, (1.0 - wet) * (0.1 + pool * 0.2 + low * 0.25));
+          color*=1.+pebbles*(1.-earth)*(.44-.28*pool);
+          float fresnel=pow(1.-clamp(view.y/far,.0,1.),3.);
+          float glaze=mix(.026+fresnel*.21,.235+fresnel*.59,pool);
+          float mirror=(1.-earth)*wet*glaze*(.38+.62*slick);
+          color=mix(color,haze*.39,(1.-wet)*(.037+pool*.092+fresnel*.13));
           float drop = far < 22.0 && earth < 0.5 ? (rings(vWorld.xz * 2.1, 1.1) + rings(vWorld.xz * 3.4 + 7.3, 1.45)) * (0.3 + pool * 0.7) * smoothstep(22.0, 8.0, far) : 0.0;
-          drop *= showers;
+          drop*=rainfall*openAir;
+          mirror*=.61+.39*openAir;
           mirror *= clamp(.86 - pebbles * .83 + .19 * pool, .36, 1.2);
-          mirror = clamp((mirror + drop * 0.3) * (0.42 + 0.58 * showers), 0.0, 0.9);
+          mirror=clamp((mirror+drop*.16)*(.46+.54*rainfall),0.,.83);
+          // Sodium lamps reflected in the damp aggregate. Break highlights
+          // into short streaks with the roughness scan, strongest at grazing incidence.
+          vec3 highlights=vec3(0.);
+          vec3 ray=reflect(-view/far,vec3(0.,1.,0.));
           vec3 lamp = vec3(0.0);
           for (int i = 0; i < 4; i++) {
             vec2 post = i == 0 ? vec2(-6.85, 16.28) : i == 1 ? vec2(6.6, 16.28) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
             float d = length(vWorld.xz - post);
-            lamp += vec3(1.0, 0.72, 0.42) * exp(-d * d / 17.0);
+            vec3 bulb=vec3(1.,.67,.345);
+            lamp+=bulb*exp(-d*d/17.);
+            vec3 toLight=normalize(vec3(post.x-vWorld.x,6.61,post.y-vWorld.z));
+            float incidence=max(dot(ray,toLight),0.);
+            float spread=mix(41.,119.,pool);
+            highlights+=bulb*pow(incidence,spread)*(.094+.38*pool);
           }
           vec2 near = vec2(clamp(vWorld.x, -7.4, 7.4), 9.0) - vWorld.xz, row = vec2(clamp(vWorld.x, -15.0, 18.0), 24.6) - vWorld.xz;
           lamp += vec3(1.0, 0.7, 0.4) * 0.85 / (1.0 + dot(near, near) * 0.22) * step(8.0, vWorld.z) + vec3(0.95, 0.84, 0.62) * 0.7 / (1.0 + dot(row, row) * 0.2);
@@ -760,12 +997,36 @@
           float skyLight = .35 + sun * (1.19 + min(shade, 1.0) * 1.12);
           color *= vec3(0.84, 0.96, 1.13) * skyLight + vec3(0.65, 0.26, 0.05) * duskLight;
           lamp *= 1.01 - sun * .83;
+          vec2 station=max(abs(vWorld.xz-vec2(27.5,3.5))-vec2(2.25,4.12),0.);
+          float canopy=exp(-dot(station,station)*.43);
+          lamp+=vec3(.49,.67,.79)*canopy*(1.07-sun*.61);
           vec2 path = vWorld.xz - traffic.xy;
           float ahead = dot(path,traffic.zw);
           float sideRay = dot(path,vec2(-traffic.w,traffic.z));
           vec2 beam = vec2((ahead - 4.2) * .24, (abs(sideRay) - .66) * .88);
           lamp += vec3(1.,.86,.64) * exp(-dot(beam,beam)) * (1.95 - sun) * smoothstep(1.8,2.6,ahead);
-          color += (color * 2.4 + 0.012) * lamp + max(0.0, drop) * (0.02 + lamp * 0.05);
+          color+=(color*1.87+.009)*lamp+max(0.,drop)*(.015+lamp*.06);
+          float scatter=clamp(.37+.95*pebbles+2.6*(grain.r-.09)+drop*.27,.06,1.);
+          color+=highlights*(1.-sun*.95)*scatter*(.17+.83*slick)*(1.-earth);
+          color+=vec3(.043,.065,.11)*sun*(.1+fresnel)*scatter*slick*(1.-earth);
+          vec2 shadowUv=(vWorld.xz+vec2(20.,10.))/vec2(56.,40.);
+          float contact=texture2D(streetMask,clamp(shadowUv,.001,.999)).r;
+          ${light?'':`
+          if(sun>.012 && far<34. && earth<.5){
+            float angle=(lotTime-6.)*.2617994;
+            vec2 stepPlan=vec2(cos(angle),.42)/max(.29,.12+.61*sin(angle))/vec2(56.,40.);
+            float cloud=0.;
+            for(int i=0;i<8;i++){
+              float h=.21+.27*float(i)+.048*float(i*i);
+              vec2 uv=shadowUv+h*stepPlan;
+              float roof=textureLod(streetMask,uv,2.42+.49*float(i)).g*6.375;
+              cloud=max(cloud,smoothstep(-.22,.73,roof-h));
+            }
+            color*=1.-cloud*sun*vec3(.33,.30,.24)*(1.-smoothstep(23.,34.,far));
+          }`}
+
+          color*=.097+.903*contact;
+          mirror*=.16+.84*contact;
           float fog = 1.0 - exp(-pow(far * (.009 + .008*showers + .0045*duskLight), 2.0));
           gl_FragColor = vec4(mix(color, haze, fog), 1.0 - clamp(mirror, 0.0, 0.9) * (1.0 - fog));
           #include <tonemapping_fragment>
@@ -841,6 +1102,51 @@
     shiny.push(window_);
     const tenants = window.GosterShops.build({ THREE, scene, light, clock, own, texture, sun, riverHour, strip, models, pictured, units, reach, wide, deep: DEEP, quad, shown, interior, neon,
       materials: { metal, dark, alloy0, warm, beam, timber, ink, cloth, chromed, oak, redSeat, mustard, plaster, teal, curb, stone, plank, window_ } });
+    // Share the car paint probe. Correct for where a ray leaves the lot,
+    // so a sign stays across the road when you walk past a pane.
+    function shopGlass(mat, arcade) {
+      if (!mat) return;
+      const before=mat.onBeforeCompile, key=mat.customProgramCacheKey();
+      mat.customProgramCacheKey=()=>key+'-plaza-pane-'+arcade;
+      mat.onBeforeCompile=(shader, renderer)=>{
+        before.call(mat,shader,renderer);
+        Object.assign(shader.uniforms,{shopCapture:reflections.map,shopReady:reflections.strength,shopSky:sun,shopRain:showers});
+        const vary='varying vec3 paneWorld, paneNormal;\n';
+        shader.vertexShader=vary+shader.vertexShader.replace('#include <project_vertex>',
+          '#include <project_vertex>\npaneWorld=(modelMatrix*vec4(transformed,1.)).xyz; paneNormal=mat3(modelMatrix)*normal;');
+        shader.fragmentShader=vary+'uniform samplerCube shopCapture; uniform float shopReady, shopSky, shopRain;\n'+
+          shader.fragmentShader.replace('#include <opaque_fragment>',`
+          vec3 eyePane=cameraPosition-paneWorld;
+          vec3 captureAt=vec3(1.4,1.06,16.8);
+          bool sidePane=paneWorld.x>7.8 && paneWorld.z<8.1;
+          bool exterior=${arcade?'eyePane.z<0.':'sidePane ? eyePane.x>0. : eyePane.z>0. && paneWorld.z>8.'};
+          if(shopReady>.5 && exterior && paneWorld.y>0. && distance(cameraPosition,captureAt)>.03){
+            vec3 viewPane=normalize(eyePane);
+            vec3 paneN=normalize(paneNormal);
+            vec3 ray=reflect(-viewPane,paneN);
+            float angle=clamp(abs(dot(viewPane,paneN)),0.,1.);
+            float grazes=pow(1.-angle,4.);
+            vec3 edge=mix(vec3(-17.8,-.105,3.6),vec3(29.,13.,27.4),step(vec3(0.),ray));
+            if(ray.z<0. && !sidePane)edge.z=8.12;
+            vec3 ranges=abs(edge-paneWorld)/max(abs(ray),vec3(.0001));
+            float travel=min(min(ranges.x,ranges.y),ranges.z);
+            vec3 lookup=mix(normalize(paneWorld+ray*travel-captureAt),ray,smoothstep(.22,.72,ray.y));
+            float across=sidePane?paneWorld.z:paneWorld.x;
+            float ripple=sin(across*7.2+sin(paneWorld.y*3.5))+sin(across*43.);
+            float silt=1.-smoothstep(${arcade?'.67,1.':'.05,.4'},paneWorld.y);
+            lookup.y+=ripple*(.0015+.001*shopRain);
+            vec3 reflected=textureLod(shopCapture,lookup,.62+.67*silt+.55*smoothstep(3.,15.,length(eyePane))).rgb;
+            float strength=.082+.088*shopSky+.035*shopRain+.57*grazes;
+            float alpha=max(diffuseColor.a,strength);
+            vec3 dust=vec3(.088,.099,.094)*silt*(.79+.18*ripple);
+            outgoingLight=mix(outgoingLight,reflected*vec3(.92,1.,.98),min(.975,strength/alpha))+dust;
+            diffuseColor.a=alpha;
+          }
+          #include <opaque_fragment>`);
+      };
+    }
+    shopGlass(frontGlass,false);
+    shopGlass(window_,true);
     strip.box(0, 0, 1.3, reach * 2 + 0.6, 0.2, 2.9, curb);
     facing([strip.at(-reach, 0.104, -0.1), strip.at(reach, 0.104, -0.1), strip.at(reach, 0.104, 2.74), strip.at(-reach, 0.104, 2.74)], [[0, 0], [21, 0], [21, 1.6], [0, 1.6]], slab, [0, 1, 0], false);
     units.forEach(([name, color, kind, wall, photo], i) => {
@@ -920,17 +1226,7 @@
 
     // --- Fuel stop beyond the side window ---
     const fuel = frame(27.5, 3.5, -Math.PI / 2);
-    fuel.box(0, 4.75, 0, 11, 0.75, 7.4, white); fuel.box(0, 4.62, 0, 11.06, 0.16, 7.46, red); fuel.box(0, 4.98, 0, 11.06, 0.12, 7.46, blue);
-    board(fuel, 'chevron', 'CHEVRON', '#8fc0ff', 0, 4.79, 4.8, 0.6, 3.75, 1024, 128);
-    for (const u of [-3.6, 0, 3.6]) for (const d of [-2, 0, 2]) fuel.box(u, 4.355, d, 1.3, 0.04, 0.6, cool);
-    for (const u of [-3.3, 3.3]) {
-      fuel.box(u, 2.2, 0, 0.32, 4.6, 0.32, white); fuel.box(u, 0, 0, 3.4, 0.22, 1.3, curb);
-      for (const e of [-1, 1]) {
-        fuel.box(u + e, 0.92, 0, 0.62, 1.65, 0.5, white); fuel.box(u + e, 1.6, 0, 0.65, 0.3, 0.53, blue); fuel.box(u + e, 0.3, 0, 0.65, 0.4, 0.53, dark);
-        fuel.wall(u + e - 0.22, 1.0, u + e + 0.22, 1.35, 0.262, shown(texture(96, 80, (ctx, w, h) => { ctx.fillStyle = '#19211c'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#f2b23a'; ctx.font = '700 26px monospace'; ctx.fillText('12.40', 8, 32); ctx.fillText(' 8.92', 8, 66); }), 1.1));
-        fuel.box(u + e + 0.36, 0.95, 0.1, 0.07, 0.36, 0.1, dark);
-      }
-    }
+    window.GosterMarket.forecourt({T:THREE,own,texture,shown,fuel,board,quad,scene,white,blue,red,metal,dark,curb,chromed,yellow});
     const market=window.GosterMarket.build({frame,quad,shown,own,texture,scene,THREE,metal,dark,cloth,blue,red,ink,chromed,teal,white,warm,curb,sign});
     // Its price sign, at prices nobody has seen since.
     const price = frame(18.2, 8.7, -2.0);
@@ -1096,7 +1392,7 @@
     const streaks = light ? 900 : 3400, fall = new Float32Array(streaks * 6), tip = new Float32Array(streaks * 2);
     for (let i = 0; i < streaks; i++) {
       let x, z;
-      do { x = -17 + random() * 43; z = -8 + Math.pow(random(), 1.25) * 34; } while ((x < 9.75 && z < 10.05) || (z > 24.89 && x < 22) || Math.abs(x-15.2)+Math.abs(z-14.47)<2.74 || (x>23.72&&z<9.05));
+      do { x = -17 + random() * 43; z = -8 + Math.pow(random(), 1.25) * 34; } while ((x < 9.75 && z < 10.05) || (z > 24.89 && x < 22) || Math.abs(x-15.2)+Math.abs(z-14.47)<2.74 || (x>23.62&&z<9.05));
       const y = random();
       fall.set([x, y, z, x, y, z], i * 6); tip[i * 2 + 1] = 1;
     }
@@ -1173,12 +1469,73 @@
 
     // --- The shop's own front, seen from the car park ---
     const face = frame(0, 8.22, 0);
-    face.box(0, 4.0, -0.15, 15.9, 1.4, 0.34, solid('#12346e', 0.5, { emissive: new THREE.Color('#0d2c66'), emissiveIntensity: 0.8 })); face.box(0, 3.33, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45, { emissive: new THREE.Color('#7a5408'), emissiveIntensity: 0.7 })); face.box(0, 4.71, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45));
-    // The big ticket stands proud of the fascia and above the roof line.
-    face.wall(-2.95, 3.12, 2.95, 5.09, 0.2, shown(texture(1536, 512, (ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h); window.GosterStoreLogo.paint(ctx, w / 2, h / 2, w * 0.98, { tilt: -0.03 });
-    }), 1.12, { transparent: true }));
-    for (const u of [-1.9, 1.9]) face.box(u, 4.1, 0.03, 0.12, 1.5, 0.3, dark);
+    const cobalt=made('metal','#12346e',.46,{emissive:new THREE.Color('#071e4d'),emissiveIntensity:.7},{rust:.04});
+    const goldRail=made('metal','#f2b91f',.39,{emissive:new THREE.Color('#694809'),emissiveIntensity:.55},{rust:.032});
+    face.box(0,4,-.15,15.9,1.4,.34,cobalt);
+    // Folded drip rails, cover strips and the return into the soffit.
+    for (const y of [3.33,4.71]) {
+      face.box(0,y,-.1,16,.09,.46,goldRail);
+      face.box(0,y-.05,.111,16,.016,.045,metal);
+      face.box(0,y-.062,.028,15.9,.012,.032,dark);
+    }
+    for(let i=-4;i<=4;i++){
+      const u=1.973*i;
+      face.box(u,4.01,.022,.022,1.27,.009,dark);
+      face.box(u+.016,4.01,.029,.018,1.27,.013,cobalt);
+      for(const y of [3.44,4.595])face.box(u+.019,y,.039,.014,.014,.009,metal);
+    }
+    for(const e of [-1,1]){
+      face.box(e*4.375,.165,-.039,6.85,.023,.089,metal);
+      face.box(e*4.375,.18,-.071,6.85,.013,.039,dark);
+      for(const y of [.82,2.93]){
+        face.box(e*4.38,y,-.089,6.76,.072,.019,dark);
+        face.box(e*4.38,y,-.063,6.76,.044,.013,metal);
+      }
+      for(const l of [2.58,5.15,7.72]){
+        face.box(e*l,1.568,-.087,.085,2.815,.02,dark);
+        face.box(e*l,1.568,-.063,.051,2.815,.024,metal);
+        for(const y of [.24,.758,.884,2.867])face.box(e*l,y,-.05,.013,.013,.01,alloy0);
+      }
+    }
+    // Extrude the same die line used to print the sign. Keep the serrations,
+    // ticket punch and bevel aligned even from the far end of the sidewalk.
+    const outline=window.GosterStoreLogo.outline;
+    const die=new THREE.Shape(outline.map(([x,y])=>new THREE.Vector2(x*5.9*.98,y*1.97*.98)));
+    const shell=own(new THREE.ExtrudeGeometry(die,{depth:.157,bevelEnabled:true,bevelThickness:.008,bevelSize:.032,bevelSegments:3}));
+    const casing=made('metal','#324359',.37,{metalness:.48,envMapIntensity:.85});
+    const housing=new THREE.Mesh(shell,casing);
+    housing.position.set(0,4.105,8.25);
+    housing.rotation.z=.03;
+    housing.receiveShadow=true;housing.castShadow=true;
+    scene.add(housing);
+    const acrylic=shown(texture(1536,512,(ctx,w,h)=>{
+      ctx.clearRect(0,0,w,h);
+      window.GosterStoreLogo.paint(ctx,w/2,h/2,w*.98,{tilt:-.03});
+      ctx.globalCompositeOperation='source-atop';
+      const dust=dice(828), wash=ctx.createLinearGradient(0,12,0,h);
+      wash.addColorStop(0,'rgba(3,12,18,.26)');wash.addColorStop(.22,'rgba(0,0,8,.01)');
+      wash.addColorStop(.77,'rgba(25,17,5,.02)');wash.addColorStop(1,'rgba(22,12,4,.33)');
+      ctx.fillStyle=wash;ctx.fillRect(0,0,w,h);
+      for(let i=0;i<380;i++){
+        const x=dust()*w;
+        ctx.fillStyle='rgba(37,25,13,'+(.02+.065*dust())+')';
+        ctx.fillRect(x,0,1+dust()*3,dust()**3*119+48-.03*(x-w/2));
+      }
+      for(let i=0;i<9900;i++){
+        ctx.fillStyle=dust()<.5?'#58351a27':'#fffce51a';
+        ctx.fillRect(dust()*w,dust()*h,1.6*dust(),1.6);
+      }
+      ctx.globalCompositeOperation='source-over';
+    }),1,{transparent:true,alphaTest:.28});
+    acrylic.onBeforeCompile=shader=>{
+      shader.uniforms.signDay=sun;
+      shader.fragmentShader='uniform float signDay;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        float tube=.5+.5*cos((vMapUv.y-.5-.047*(vMapUv.x-.5))*29.);
+        float ink=smoothstep(.34,.82,outgoingLight.r);
+        outgoingLight*=mix(.83+.13*tube+.54*ink,1.04+.04*tube,signDay);
+        #include <opaque_fragment>`);
+    };
+    face.wall(-2.95,3.12,2.95,5.09,.2,acrylic);
     for (const u of [-6.5, 6.5]) face.wall(u - 1.05, 3.62, u + 1.05, 4.4, 0.04, shown(texture(512, 190, (ctx, w, h) => {
       ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#fff3cf'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 100px Arial'; ctx.fillText(u < 0 ? 'VIDEO' : 'GAMES', w / 2, h * 0.36); ctx.font = '700 52px Arial'; ctx.fillText(u < 0 ? 'OPEN TILL MIDNIGHT' : '3 DAYS  2 NIGHTS', w / 2, h * 0.82, w - 20);
     }), 1.05, { transparent: true }));
@@ -1266,18 +1623,23 @@
     const card = own(new THREE.PlaneGeometry(1, 1));
     card.translate(0, 0.5, 0);
     const grove = (map, color) => ({ wide: map.image.width / map.image.height, list: [], tints: [], mat: own(new THREE.ShaderMaterial({
-      uniforms: { map: { value: map }, color: { value: new THREE.Color(color) }, haze, clock, sun }, side: THREE.DoubleSide, alphaToCoverage: true,
-      vertexShader: `attribute vec3 shade; uniform float clock; varying vec2 vSpot; varying vec3 vWorld, vShade;
+      uniforms: { map: { value: map }, color: { value: new THREE.Color(color) }, haze, clock, sun, showers }, side: THREE.DoubleSide, alphaToCoverage: true,
+      vertexShader: `attribute vec3 shade; uniform float clock,showers; varying vec2 vSpot; varying vec3 vWorld, vShade;
         void main() {
           vec3 foot = instanceMatrix[3].xyz;
           float wide = length(instanceMatrix[0].xyz), tall = instanceMatrix[1].y;
           vec2 way = normalize(cameraPosition.xz - foot.xz + vec2(1e-4));
-          float sway = sin(clock * 0.8 + foot.x * 1.7 + foot.z) * 0.006 * position.y * position.y * abs(tall);
-          vWorld = foot + vec3(way.y, 0.0, -way.x) * (position.x * wide + sway) + vec3(0.0, position.y * tall, 0.0);
+          float t=position.y;
+          float gust=.68+.32*sin(.34*clock+.17*foot.z+.11*foot.x);
+          float wind=sin(.91*clock+.71*foot.x+.32*foot.z)+.37*sin(1.72*clock+t*4.2+foot.x);
+          float sway=wind*(.0035+.004*showers)*t*t*abs(tall)*gust;
+          float curve=position.x*position.x*wide*.59*(1.-t*.57);
+          vec2 p=foot.xz+vec2(way.y,-way.x)*position.x*wide-way*curve+vec2(.96,.29)*sway;
+          vWorld=vec3(p.x,foot.y+t*tall,p.y);
           vSpot = vec2(shade.z > 0.0 ? uv.x : 1.0 - uv.x, uv.y); vShade = shade;
           gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
         }`,
-      fragmentShader: `uniform sampler2D map; uniform float sun; uniform vec3 color, haze; varying vec2 vSpot; varying vec3 vWorld, vShade;
+      fragmentShader: `uniform sampler2D map; uniform float sun,showers; uniform vec3 color, haze; varying vec2 vSpot; varying vec3 vWorld, vShade;
         void main() {
           vec4 leaf = texture2D(map, vSpot);
           // Keep the cover of fine needles at every distance, with a soft edge.
@@ -1295,7 +1657,11 @@
           }
           tone *= vec3(.55 + 3.2 * sun) + vec3(1.0, 0.68, 0.36) * warm * (1.7 - sun);
           float far = length(vWorld - cameraPosition);
-          gl_FragColor = vec4(mix(tone, haze, (1.0 - exp(-pow(far * 0.0125, 2.0))) * vShade.y), cover);
+          float footFade=smoothstep(.012,.145,vSpot.y);
+          float lower=1.-smoothstep(.55,6.2,abs(vWorld.y));
+          float air=.0125+.007*showers+.009*showers*lower;
+          tone*=mix(.43,1.,footFade)*mix(vec3(.91,.96,.99),vec3(1.04,1.,.91),smoothstep(.81,1.14,vShade.x));
+          gl_FragColor=vec4(mix(tone,haze,(1.-exp(-pow(far*air,2.)))*vShade.y),cover);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -1308,7 +1674,8 @@
       }
     };
     const settle = (beds) => beds.forEach(({ mat, list, tints }) => {
-      const shape = own(card.clone());
+      const shape=own(new THREE.PlaneGeometry(1,1,light?2:4,light?3:6));
+      shape.translate(0,.5,0);
       shape.setAttribute('shade', new THREE.InstancedBufferAttribute(new Float32Array(tints), 3));
       const mesh = own(new THREE.InstancedMesh(shape, mat, list.length));
       list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
@@ -1453,7 +1820,6 @@
       [7.45, 21.82, Math.PI / 2, 'sedan', '#31506b'], [-6.3, 21.91, Math.PI / 2, 'wagon', '#8d9296'], [23.9, 3.5, Math.PI / 2, 'pickup', '#c8c6bc'],
     ];
     // Full models live on this PC. The drawn cars stand in for them elsewhere.
-    const real = models?.has('car-volvo');
     for (const [x, z, angle, kind, color] of real ? [] : cars) {
       const k = kinds[kind], half = k.length / 2, axle = half - 0.88, c = Math.cos(angle), s = Math.sin(angle);
       const at = (u, y, d) => [x + c * u + s * d, y + GROUND, z - s * u + c * d];
@@ -1507,11 +1873,6 @@
     const consequence = window.GosterCedarProps?.build({ THREE, scene, own, texture, light });
     const river = window.GosterCedarRiver?.create({ THREE, scene, own, texture, light, air, warm, halo, spill,
       sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars:reflectors, pool, consequence, ground: GROUND });
-    const parked = [
-      [1.42, 12.95, Math.PI / 2, 'porsche'], [-4.12, 13.15, Math.PI / 2, 'volvo240', '#6b1a1c'], [6.9, 13.05, Math.PI / 2, 'bmw', '#39506e'], [-9.6, 13.3, -Math.PI / 2, 'pickup', '#35524a'],
-      [12.3, 1.38, 0, 'cruiser'], [12.4, -4.1, Math.PI, 'volvo240', '#c9bda2'], [4.62, 21.86, -Math.PI / 2, 'taxi'], [7.45, 21.82, Math.PI / 2, 'lexus', '#2c4a40'],
-      [-6.3, 21.91, Math.PI / 2, 'bmw', '#b9bdc2'], [10.19, 21.74, -Math.PI / 2, 'civic', '#8f979f'], [23.9, 3.5, Math.PI / 2, 'subaru'],
-    ].filter(() => real);
     // Cars drive in one kind at a time, after the room is open.
     async function park(ready, gone) {
       // Real lamp glass and number plates, shaped to each body.

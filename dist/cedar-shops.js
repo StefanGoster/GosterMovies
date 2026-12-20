@@ -153,8 +153,13 @@
         strip.end(l+e*.28,.183,.958,1.87,2.43,stone,1.5,e);
         const a=pin(l-.28,.183,2.15+e*.28),b=pin(l+.28,.183,2.15+e*.28);
         const c=pin(l+.28,.958,2.15+e*.28),d=pin(l-.28,.958,2.15+e*.28);
-        quad(e>0?[a,b,c,d]:[b,a,d,c],[[0,0],[.41,0],[.41,.56],[0,.56]],stone);
-        for(const y of [1.137,2.828])box(l+e*.064,y,2.313,.033,.029,.025,alloy0);
+        const u=l*.227+e*.21,v=l*.069;
+        quad(e>0?[a,b,c,d]:[b,a,d,c],[[u,v],[u+.41,v],[u+.41,v+.56],[u,v+.56]],stone);
+        for(const y of [1.137,2.828]){
+          const z=y<2?2.2775:2.3115;
+          box(l+e*.064,y,z+.003,.041,.042,.007,metal);
+          box(l+e*.064,y,z+.01,.024,.024,.017,alloy0);
+        }
       }
     }
     return window.GosterTenants?.build({...options,circuit});

@@ -211,9 +211,15 @@
       duskLight.value = rim;
       showers.value = wet;
       time.value = hour;
-      const blend = ease(7.6,11.8,pos.z);
+      const blend = Math.max(ease(7.6,11.8,pos.z),ease(7.79,10.7,Math.abs(pos.x)));
       if (daylight) {
-        daylight.intensity = .5 + blend*(day*1.23-.39);
+        // Use the same arc as the solar disc. Fade to the ceiling bounce
+        // inside, and keep the moon above the tree line after sunset.
+        const phase = (hour-6)*Math.PI/12;
+        const east = Math.cos(phase), high = .12 + Math.sin(phase)*.61;
+        const x = day*east-.37*(1-day), y = day*Math.max(.125,high)+.65*(1-day);
+        daylight.position.set(-2+blend*(10*x+2),3+blend*(10*y-3),10-blend*5.8);
+        daylight.intensity = .5 + blend*(day*1.095-.328);
         daylight.color.set('#ffc9a0').lerp(paintSky.set('#d5ebff'),blend * (1-rim*.8));
       }
       // Blur distant hills into the air, keeping the store clear through the glass.
@@ -715,7 +721,9 @@
         return ['Double shot','Steam clouds the service window. Someone drew a map in the condensation, a line from here to pump three.'];
       }
       if(id==='pump'||id==='pump4') {
-        sound?.knockOn();return ['Last sale  /  8.92 gallons','Twelve dollars and forty cents. No car in the bay. The paper trail leads to the counter inside Extra Mile.'];
+        sound?.knockOn();
+        if(id==='pump4')return ['Pump 04  /  No sale','The meter reads zero. Beneath the nozzle is a clean outline in the dust, the size of a photograph. Try the pump with the red handle.'];
+        return ['Last sale  /  8.992 gallons','Twelve dollars and forty cents. No car in the bay. The paper trail leads to the counter inside Extra Mile.'];
       }
       if(id==='roadSlip'){
         sound?.slide();return ['Extra Mile  /  Pump 03','A full tank for a car with twenty-seven miles on the odometer. Paid with the same number as your rental account. The cashier has drawn a little star over the cold drinks.'];
