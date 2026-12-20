@@ -115,3 +115,29 @@ test('the same last decision reads differently after different journeys, and eve
   }
   assert.equal(films.size,12);
 });
+
+test('wagon yields before contact, holds its wheels and accelerates away in both directions',()=>{
+  const {instruments,approachRate}=window.GosterCedarRiver;
+  for(const [start,sign] of [[3.44,-1],[56,1]])for(const hz of [12,30,60,120]){
+    let t=start, rate=1;
+    const stopX=journey(t+1.33).x;
+    const stop=p=>sign*(p.x-stopX)>=0;
+    for(let i=0;i<hz*4;i++){
+      const next=approachRate(t,rate,1/hz,stop);
+      assert.ok(next>=0&&next<=1&&Math.abs(rate-next)<1/hz);
+      t+=(rate+next)*.5/hz;
+      rate=next;
+      assert.ok(!stop(journey(t)));
+    }
+    assert.equal(rate,0);
+    for(let i=0;i<hz*3;i++){
+      const next=approachRate(t,rate,1/hz,()=>false);
+      assert.ok(next>=rate && next-rate<.55/hz);
+      t+=next/hz; rate=next;
+    }
+    assert.equal(rate,1);
+  }
+  assert.equal(instruments(20),0);
+  assert.ok(Math.abs(instruments(4)-10.35)<.05);
+  assert.ok(instruments(12)<instruments(10));
+});

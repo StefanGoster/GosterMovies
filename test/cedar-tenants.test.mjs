@@ -197,3 +197,25 @@ test('both gumball machines return the coin, handle reduced motion and clear on 
   }
   assert.equal(window.GosterCedarRiver.bounds(-15.4,26.7),false);
 });
+
+test('the tray can be emptied once and each turn depletes only one pellet',()=>{
+  for(const light of [false,true]){
+    const {get,machines}=dispensers(light);
+    machines.use('soda',1,false);
+    machines.update(1.4,false);assert.ok(!machines.take());
+    machines.update(2,false);
+    const eye=new THREE.Vector3(5.2,1.45,25.3), ray=new THREE.Ray(eye,get('can').position.clone().sub(eye).normalize());
+    assert.ok(machines.inTray(ray,3.7));assert.ok(machines.take());assert.ok(!machines.take());
+    assert.ok(!get('can').visible&&!machines.inTray(ray,3.7));
+    const pellets=get('reserve'), matrix=new THREE.Matrix4();
+    const count=()=>{let total=0;for(let i=0;i<pellets.count;i++){
+      pellets.getMatrixAt(i,matrix);if(matrix.elements[0]>0)total++;
+    }return total};
+    const full=count();
+    for(let turn=0;turn<16;turn++){
+      machines.use('gum',turn+1,turn%3===0,turn%2,turn%3);machines.update(turn+2,false);
+      assert.equal(count(),full-turn-1);
+    }
+    machines.reset();assert.equal(count(),full);
+  }
+});

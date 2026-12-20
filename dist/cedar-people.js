@@ -2,6 +2,8 @@
    Clothing colours, face detail and rain gear follow the individual walker. */
 (() => {
   'use strict';
+  const strides=[1.36,1.235,1.31,1.40];
+  const ease=t=>{const a=Math.max(0,Math.min(1,t));return a*a*(3-2*a);};
   // Cloth, trousers, cap, complexion, shoulder width, skull width and height.
   const looks = [
     ['#ae6431','#434c51','#37443c','#fff3e9',1.10,1.085,1.022],
@@ -216,6 +218,11 @@
         // Cloth bunches above the waist, towards each armpit, and at the
         // bent elbow. Displace the pocket and jacket together, in bind space.
         if(layer===7||layer===11) {
+          if(id===2&&layer===11) {
+            const hem=.181-.613*(y-1.032)-Math.abs(x);
+            const edge=ease((y-1.023)/.02)*ease((1.161-y)/.017);
+            z+=.0091*edge*Math.exp(-(((hem-.009)*89)**2));
+          }
           const a=Math.abs(x),fold=Math.min(1,Math.max(0,(1.47-y)*9))*Math.min(1,Math.max(0,(y-.96)*13));
           const waist=Math.max(0,1-Math.abs(y-1.163)*6.3);
           const tension=Math.max(0,1-Math.abs(a-.18)*12);
@@ -549,11 +556,19 @@
             } else if(part==5.) {
               float value=clamp(.21+dot(cloth,vec3(12.)),.22,1.43);
               float twill=dot(vMapUv,vec2(3120.,-2910.));
-              value*=1.+.095*cos(twill)*(1.-smoothstep(1.25,3.,fwidth(twill)));
-              diffuseColor.rgb=value*jeansDye*(.77+.29*nap);
+              float knee=(1.-smoothstep(.025,.124,abs(p.y-.525+(nap-.5)*.031)))*smoothstep(.012,.075,p.z);
+              float cuff=1.-smoothstep(.009,.038,abs(p.y-.112+.012*sin(72.*ax)+.007*(nap-.5)));
+              float wear=knee*.76+cuff*.53;
+              value*=1.+mix(.095,.031,wear)*cos(twill)*(1.-smoothstep(1.25,3.,fwidth(twill)));
+              value*=1.+.23*knee+cuff*(.17+.46*(nap-.48));
+              ridge+=cuff*.00063*(nap-.45);
+              diffuseColor.rgb=value*mix(jeansDye,vec3(.22,.212,.19),.103*wear)*(.77+.29*nap);
             } else if(part==10.) {
               vec3 ribDye=walker==1.?vec3(.44,.42,.35):walker==2.?vec3(.09,.088,.085):walker==3.?vec3(.31,.23,.16):vec3(.83,.72,.62);
-              diffuseColor.rgb*=ribDye*(.91+.085*cos(p.x*1150.));
+              float arc=atan(p.x,p.z+.025)*106.;
+              float rib=cos(arc)*(1.-smoothstep(1.3,3.12,fwidth(arc)));
+              diffuseColor.rgb*=ribDye*(.91+.085*rib);
+              ridge=.00021*rib;
             } else if(part>=7.) {
               vec2 old=abs(vMapUv-vec2(.1604,.1116));
               if(part==7.&&old.x<.036&&old.y<.015)
@@ -587,16 +602,38 @@
                   dye=mix(dye,vec3(.58,.56,.44),.65*stitch(level-1.29,.0014));
                 }
               } else if(walker==1.) {
-                float width=11.7*(sleeve?ax*.87+p.y*.49:p.x+.31*p.z);
+                // Resolve plaid in rest space. UV island boundaries cut
+                // across the deltoid, so use one continuous armhole instead.
+                float armhole=ax-.208-.25*(p.y-1.382)+.014*p.z;
+                float across=smoothstep(-.005,.016,armhole);
+                vec2 cutPanel=vec2(p.x+.31*p.z,p.y);
+                vec2 sleeveDelta=vec2(sign(p.x)*(.49*(p.y-1.382)-.13*(ax-.208)),
+                    -.49*armhole-.13*(p.y-1.382));
                 if(part!=9.) {
-                  dye*=checks(width)*checks(11.7*level);
-                  vec2 period=vec2(width,11.7*level);
+                  vec2 period=11.7*(cutPanel+sleeveDelta*across);
+                  dye*=checks(period.x)*checks(period.y);
                   vec2 threadWidth=clamp(fwidth(period),.002,.044);
                   vec2 threads=1.-smoothstep(.025-threadWidth,.025+threadWidth,abs(fract(period-.73)-.5));
                   float thread=max(threads.x,threads.y);
-                  dye=mix(dye,vec3(.52,.34,.20),.46*thread);
+                  float fine=1.-smoothstep(.073,.33,max(fwidth(period.x),fwidth(period.y)));
+                  dye=mix(dye,vec3(.52,.34,.20),.46*thread*fine);
+                  float seam=stitch(armhole,.0017);
+                  float dash=stitch(abs(armhole)-.004,.0006)*(.64+.36*sin((p.z+p.y)*1485.));
+                  dye*=1.-.38*seam+.34*dash;
+                  ridge+=.0007*dash-.0012*seam;
                 }
               } else if(walker==2.) {
+                if(part==11.) {
+                  float d=.181-.613*(p.y-1.032)-ax;
+                  float cut=smoothstep(1.022,1.045,p.y)*(1.-smoothstep(1.13,1.158,p.y));
+                  float fold=stitch(d-.011,.0075)*cut;
+                  float inner=stitch(d-.002,.0049)*cut;
+                  float dash=stitch(d-.017,.00092)*cut*(.69+.31*sin(p.y*1430.));
+                  float ends=stitch(abs(p.y-1.089)-.053,.0023)*stitch(d-.009,.011);
+                  dye*=1.+.18*fold-.71*inner;
+                  dye=mix(dye,vec3(.27,.092,.07),.42*dash+.65*ends);
+                  ridge+=.0014*fold-.0016*inner+.00063*(dash+ends);
+                }
                 if(sleeve) {
                   dye=mix(dye,vec3(.77,.69,.55),.78*stitch(level-1.237,.018));
                   dye=mix(dye,vec3(.77,.69,.55),.78*stitch(level-1.20,.006));
@@ -922,7 +959,7 @@
           }
           lineTube(frame,headphones,[[.112*sign,.116,.026],[.115*sign,.152,.026],[.107*sign,.197,.027]],.0061);
         }
-        lineTube(frame,headphones,[[.114,.091,.026],[.105,.036,.037],[.099,.009,.05],[.061,-.057,.031],[.042,-.088,.085]],.0015);
+        lineTube(frame,headphones,[[.114,.088,.026],[.114,.077,.026]],.00236);
         combine(frame,headphones);combine(frame,cushion);combine(frame,steel);
       }
       if(id===1) {
@@ -987,10 +1024,34 @@
       const frame=new T.Group(),dark=basic('#302923',.32,.57), brass=basic('#735331',.43,.42);
       const top=basic(id===1?'#86382e':'#29394b',.55);
       top.side=T.DoubleSide;
+      top.onBeforeCompile=shader=>{
+        shader.uniforms.water={value:pores};
+        shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 rainPanel;')
+          .replace('#include <begin_vertex>','#include <begin_vertex>\nrainPanel=position;');
+        shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 rainPanel;uniform sampler2D water;')
+          .replace('#include <map_fragment>',`
+            vec2 plane=rainPanel.xz;
+            float spoke=abs(sin(4.*atan(plane.y,plane.x)))*length(plane)*.25;
+            float edge=1.-smoothstep(.001,.004,spoke);
+            float hem=smoothstep(.226,.245,1.073-rainPanel.y-.022*sin(4.*atan(plane.y,plane.x))*sign(sin(4.*atan(plane.y,plane.x))));
+            float fibre=texture2D(water,plane*3.41).r;
+            float seam=(1.-smoothstep(.0005,.0016,abs(spoke-.004)))*(.5+.5*cos(length(plane)*1670.));
+            diffuseColor.rgb*=(.88+.24*fibre)*(1.-.32*hem-.35*edge+.42*seam);
+          `);
+      };
       const apex=1.073;
       const shaft=own(new T.CylinderGeometry(.0044,.0048,apex,10));
       mesh(frame,shaft,dark,0,apex/2,0);
-      lineTube(frame,brass,[[0,.060,0],[0,-.073,0],[0,-.108,-.018],[0,-.109,-.057],[0,-.079,-.073]],.012);
+      const hook=[[0,.066,0],[0,-.036,0],[0,-.068,0]];
+      for(let i=1;i<=16;i++) {
+        const a=i*Math.PI/16;
+        hook.push([0,-.068-.036*Math.sin(a),-.036+.036*Math.cos(a)]);
+      }
+      lineTube(frame,brass,hook,.012);
+      const roundEnd=own(new T.SphereGeometry(.012,12,8));
+      mesh(frame,roundEnd,brass,0,.066,0);
+      mesh(frame,roundEnd,brass,0,-.068,-.072);
+      combine(frame,brass);
       const arc=(r,u)=>{
         const panel=u*8,angle=u*Math.PI*2,fold=Math.sin(Math.PI*(panel-Math.floor(panel))),distance=r*.578*(1-.056*fold);
         return [distance*Math.cos(angle),apex-.245*r**1.65-.022*fold*r,distance*Math.sin(angle)];
@@ -1041,7 +1102,61 @@
         mesh(frame,curve,brass,0,-.006,.138).rotation.x=-.29;
       }
       combine(frame,brass);
+      // Bend the original braid together with its tip, preserving the
+      // eyelets and the near-rigid clamp along the last 17 mm.
+      if(id!==3){
+        const strands=[];
+        for(const part of frame.children) {
+          const attr=part.geometry.attributes.position;
+          attr.setUsage(T.DynamicDrawUsage);
+          for(let i=0;i<attr.count;i++) {
+            const x=attr.getX(i),y=attr.getY(i),z=attr.getZ(i),s=Math.sign(x);
+            if(Math.abs(x)<.021||y>.076)continue;
+            const w=ease((.076-y)/(.076+(id===2?.004:.034)-s*.012));
+            strands.push({i,attr,x,y,z,s,w});
+          }
+        }
+        let excursion=0,depth=0,angle=0;
+        frame.userData.lag=(phi,pace,t,dt)=>{
+          const f=1-Math.exp(-dt*8.9);
+          excursion+=f*(.009*pace*Math.sin(phi+.43)+.0016*Math.sin(t*1.89)-excursion);
+          depth+=f*(.0049*pace*Math.cos(phi*2-1.03)+.0028-depth);
+          angle+=f*(.0023*pace*Math.cos(phi-.54)-angle);
+          for(const v of strands) {
+            const dx=excursion+v.s*angle,dz=depth*(1+.13*v.s);
+            v.attr.setXYZ(v.i,v.x+v.w*dx,v.y+4.6*v.w*(dx*dx+dz*dz),v.z+v.w*dz);
+          }
+          for(const part of frame.children)part.geometry.attributes.position.needsUpdate=true;
+        };
+      }
       return frame;
+    }
+
+    function headphoneLead(bones,frame){
+      // A short rubber braid between the jack and collar. Blend the
+      // displacement along the cable, never the socket or the jacket.
+      const pts=[[.114,.24,.025],[.115,.204,.057],[.098,.159,.108],[.092,.11,.137],
+        [.088,.075,.144],[.070,.037,.147],[.058,.007,.119]];
+      const cable=lineTube(frame,basic('#251c17',.54),pts,.00163);
+      const attr=cable.geometry.attributes.position,initial=attr.array.slice();
+      attr.setUsage(T.DynamicDrawUsage);
+      const jack=new T.Vector3(),rest=new T.Vector3(...pts[0]);
+      return (phase,pace)=>{
+        jack.set(.114,.078,.026);
+        for(let joint=bones.head;joint!==bones.chest;joint=joint.parent){
+          joint.updateMatrix();
+          jack.applyMatrix4(joint.matrix);
+        }
+        jack.sub(rest);
+        const lag=.006*pace*Math.sin(phase-.63);
+        for(let i=0;i<attr.count;i++){
+          const u=Math.floor(i/7)/14;
+          const w=1-ease(u/.75),mid=4*u*(1-u);
+          attr.setXYZ(i,initial[i*3]+w*jack.x+mid*lag,
+            initial[i*3+1]+w*jack.y,initial[i*3+2]+w*jack.z+mid*(.002+.2*Math.abs(jack.x)));
+        }
+        attr.needsUpdate=true;
+      };
     }
     function make(id) {
       const [coatColor,denim,hat,tint,width,jaw,height] = looks[id];
@@ -1113,13 +1228,17 @@
       bones.head.scale.set(jaw/width,height,.973+.025*(id%3));
       const locks=details(id,bones.head);
       const trim=fastenings(id,bones.chest);
+      const lead=id===2?headphoneLead(bones,trim):null;
       for (const [name,b] of Object.entries(bones)) {
         const digit=/^(index|middle|ring|small|thumb)([1-3])([LR])$/.exec(name);
         if(digit)b.rotation.z=(digit[3]==='L'?-1:1)*(digit[1]==='thumb'?.08:.18);
       }
       scene.add(outer);
-      return {outer,bones,blink,gaze,width,full,reduced,figure,skull,walkingCoat,distantCoat,trim,locks};
+      return {outer,bones,blink,gaze,width,full,reduced,figure,skull,walkingCoat,distantCoat,trim,locks,lead};
     }
+    // Curl about the umbrella handle, from the knuckles towards the tips.
+    const gripAngles={index:[-.71,-1.25,-.47],middle:[-.40,-1.43,-.5],
+      ring:[-.18,-1.43,-.48],small:[-.54,-1.38,-.47],thumb:[.16,-.03,-.23]};
     // Left palm positions measured on the moving pull. Keys are seconds
     // from the start of the exit, played backwards when climbing back in.
     const pull=[
@@ -1129,14 +1248,58 @@
       [.28,.122,.118,.218,-1.652,-.297,-.703,1.129,.202,-.089],
       [.39,-.072,.01,-.515,-1.478,-.351,-.702,1.493,.234,.42]
     ];
-    function person(id,x,y,z,heading,dist,speed,rain,scale,seconds,drive=0,doorTime=-1) {
+    // The fitted hip, knee and ankle offsets are measured on the source rig.
+    // Roll the sole about a point in the contact patch, then solve the leg to
+    // that moving ankle. Cancel pelvis yaw and thigh roll on the planted foot.
+    const rotation=new T.Quaternion(),pitchAxis=new T.Vector3(1,0,0);
+    function footfall(b,side,sign,phase,length,weight) {
+      const swingT=Math.max(0,(phase-.56)/.44);
+      const flight=Math.sin(Math.PI*swingT);
+      const heel=-.142*(1-ease(phase/.112));
+      const toe=.407*ease((phase-.391)/.169);
+      const recovery=.407+.105*Math.sin(2*Math.PI*swingT)-.549*ease((swingT-.17)/.655);
+      const roll=(phase<.56?heel+toe:recovery)*weight;
+      const pivot=roll<0?-.033:.139, sn=Math.sin(roll),cs=Math.cos(roll);
+      const lift=.083*flight*flight*weight+.012*Math.max(0,roll);
+      const reach=length*(.247-phase+ease(swingT))*weight;
+      const ankleY=.1294*cs+pivot*sn+lift;
+      const ankleZ=.0055+reach+.1294*sn+pivot*(1-cs);
+      const hips=b.hips, c=Math.cos(hips.rotation.y),s=Math.sin(hips.rotation.y);
+      const dx=sign*(.17-.073*weight)-hips.position.x,dz=ankleZ-hips.position.z;
+      const lateral=c*dx-s*dz-sign*.094, forward=s*dx+c*dz;
+      const drop=hips.position.y+.020-ankleY;
+      const q=.0762*sign;
+      const vertical=Math.sqrt(Math.max(.01,drop*drop+lateral*lateral-q*q));
+      const a=.40744,bone=.38840,d2=vertical*vertical+forward*forward;
+      const knee=Math.acos(Math.min(.99996,(d2-a*a-bone*bone)/(2*a*bone)));
+      const thigh=.0262-Math.atan2(forward,vertical)-Math.atan2(bone*Math.sin(knee),a+bone*Math.cos(knee));
+      const tilt=Math.atan2(lateral,drop)-Math.atan2(q,vertical);
+      const upper=b['thigh'+side],shin=b['shin'+side],foot=b['foot'+side];
+      upper.rotation.set(thigh,0,tilt,'ZXY');
+      shin.rotation.x=knee-.00359;
+      rotation.copy(hips.quaternion).multiply(upper.quaternion).multiply(shin.quaternion).invert();
+      foot.quaternion.setFromAxisAngle(pitchAxis,roll).premultiply(rotation);
+      b['toe'+side].rotation.x=-.69*Math.max(0,roll);
+    }
+    function person(id,x,y,z,heading,dist,speed,rain,scale,seconds,drive=0,doorTime=-1,browse=0) {
       if (!looks[id]) return false;
       if (camera && (x-camera.position.x)**2+(z-camera.position.z)**2 > (light ? 13 : 23)**2) return false;
       if (!people.has(id)) people.set(id,make(id));
       const actor=people.get(id);
       const {outer,bones:b,blink,gaze,width,full,reduced,figure,skull,walkingCoat,distantCoat}=actor;
-      const near=!camera||(camera.position.x-x)**2+(camera.position.z-z)**2 < (light?3.5:6.2)**2;
-      const stride=dist/(1.34*scale), phi=stride*Math.PI*2;
+      const limit=(light?3.5:6.2)+(actor.near?.56:0);
+      const near=actor.near=!camera||(camera.position.x-x)**2+(camera.position.z-z)**2 < limit**2;
+      const length=strides[id],stride=dist/(length*scale), phi=stride*Math.PI*2;
+      const step=actor.previous===undefined?0:Math.max(0,Math.min(.15,seconds-actor.previous));
+      const cut=actor.previous===undefined||seconds<actor.previous||seconds-actor.previous>.45;
+      actor.previous=seconds;
+      const weight=ease(speed/.84);
+      const carryGoal=rain?1:0;
+      const grip=actor.grip=cut?carryGoal:actor.grip+Math.sign(carryGoal-actor.grip)*Math.min(Math.abs(carryGoal-actor.grip),step*1.62);
+      const carry=ease(grip);
+      const inspect=actor.inspect=(actor.inspect||0)+((browse>0?ease((browse-.34)/1.08)*(1-ease((browse-6.66)/1.04)):0)-(actor.inspect||0))*(1-Math.exp(-step*8));
+      const target=inspect*ease((browse-1.5)/1.13)*(1-ease((browse-4.74)/1.25));
+      const reach=actor.reach=cut?target:actor.reach+(target-actor.reach)*(1-Math.exp(-step*11));
       actor.trim.visible=near;
       if(actor.locks){
         actor.locks.part.geometry=near?actor.locks.close:actor.locks.far;
@@ -1151,12 +1314,14 @@
       outer.rotation.y=heading;
       outer.scale.set(width*scale,scale,scale);
       const sway=Math.sin(phi)*speed;
-      const dip=.067*Math.cos(phi)**2*speed;
+      const dip=(.008+(.061+.119*(length-1.34))*Math.cos(phi-.04)**2)*weight;
       b.hips.position.set(.021*sway,.9025-dip,-.014);
       b.hips.rotation.y=-.062*Math.cos(phi)*speed;
       b.spine.rotation.set(.045+.018*Math.sin(seconds*2.13+id),.075*Math.cos(phi)*speed,.037*sway);
       b.chest.rotation.y=.067*Math.cos(phi)*speed;
-      b.neck.rotation.x=rain?.121:.043;
+      b.neck.rotation.x=.043+.078*carry+.12*inspect;
+      b.spine.rotation.x+=.095*inspect;
+      b.chest.rotation.y+=inspect*(id===1?.109:-.131);
       // Eyes lead the neck during a short glance. Ignore anyone behind us,
       // and let the gaze drift back to the pavement after a few steps.
       let attention=0,turn=0,lift=0;
@@ -1169,14 +1334,14 @@
         const time=Math.sin(seconds*1.33+id);
         attention=side*Math.max(0,Math.min(1,(3.65-range)/1.3))*Math.max(0,Math.min(1,(time+.63)*1.3));
       }
-      const step=actor.previous===undefined?0:Math.max(0,Math.min(.15,seconds-actor.previous));
-      actor.previous=seconds;
+      attention*=1-inspect;
       const smooth=1-Math.exp(-step*6);
       actor.watch=(actor.watch||0)*(1-smooth)+smooth*attention;
       actor.turn=(actor.turn||0)*(1-smooth)+smooth*attention*turn;
       actor.lift=(actor.lift||0)*(1-smooth)+smooth*attention*Math.max(-.27,Math.min(.27,lift));
       b.head.rotation.set(-.05+.018*Math.sin(phi*2)*speed+actor.lift*.65,
-        .21*Math.sin(seconds*.79+id*2)*(1-actor.watch)+actor.turn*.59,.025*Math.sin(seconds*1.17));
+        .21*Math.sin(seconds*.79+id*2)*(1-actor.watch)*(1-inspect)+actor.turn*.59,.025*Math.sin(seconds*1.17));
+      b.head.rotation.x+=inspect*(.085+.041*Math.cos(seconds*1.65));
       const cycle=3.7+id*.18;
       const blinkPhase=(seconds+id*.736)%(cycle*3);
       const since=blinkPhase>cycle*1.84?blinkPhase-cycle*1.84:blinkPhase>cycle?blinkPhase-cycle:blinkPhase;
@@ -1184,9 +1349,17 @@
       blink.value=blinkT*blinkT*(3-2*blinkT);
       // Tiny changes of fixation lead the head. Don't lock both pupils to
       // a loop at the walking cadence or redraw the face on every frame.
-      const shift=Math.tanh(11*Math.sin(seconds*3.4+id))*.036;
-      gaze.value[0]=Math.sin(seconds*1.8+id)*.16*(1-actor.watch)+actor.turn*.47+shift;
-      gaze.value[1]=(rain?-.12:-.042)-actor.lift*.54+shift*.52;
+      // Alternate long and short holds. Small vertical corrections lag
+      // the horizontal saccade, independently of pace and the blink loop.
+      const focus=(t,spacing,k)=>{
+        const cursor=(t+id*.63)/spacing;
+        const cell=Math.floor(cursor),local=cursor-cell;
+        const threshold=.25+.195*Math.sin(cell*4.27+id+k);
+        const progress=ease((local-threshold)*spacing*17);
+        return Math.sin(cell*k+id)*(1-progress)+Math.sin((cell+1)*k+id)*progress;
+      };
+      gaze.value[0]=(.116*focus(seconds,.88+id*.043,2.39)+.048*focus(seconds,.49,1.34))*(1-actor.watch)+actor.turn*.47;
+      gaze.value[1]=-.042-.078*carry-actor.lift*.54+.042*focus(seconds-.036,1.02+id*.09,1.97)-.044*inspect;
       const mood=skull.morphTargetInfluences;
       if(mood?.length===4){
         const reaction=actor.watch*(.65+.35*Math.sin(seconds*2.27+id));
@@ -1198,28 +1371,27 @@
       for(const side of ['L','R']) {
         const sign=side==='L'?1:-1;
         const phase=(stride+(sign<0?.5:0))%1;
-        // Plant each foot for the first half-stride and solve the knee to a
-        // moving ankle on the return. Its floor speed cancels root travel.
-        const t=Math.max(0,phase*2-1);
-        const swing=Math.sin(Math.PI*t)*speed;
-        const reach=((phase<.5?.335-1.34*phase:-.335+.67*t*t*(3-2*t))-.0065*Math.cos(phi)*sign)*speed;
-        const height=.787-dip-.098*swing;
-        const knee=2*Math.acos(Math.min(.999,Math.hypot(height,reach)/.795));
-        const thigh=-Math.atan2(reach,height)-knee/2;
-        b['thigh'+side].rotation.set(thigh+.025,0,-sign*.083);
-        b['shin'+side].rotation.x=knee;
-        b['foot'+side].rotation.x=-thigh-knee-.025+.23*swing;
-        b['toe'+side].rotation.x=-.12*swing;
-        const carry=rain && sign===1;
+        footfall(b,side,sign,phase,length,weight);
+        const hold=sign===1?carry:0;
+        const handle=(id===1?sign===-1:sign===1)?reach:0;
         const armSwing=.32*speed*Math.cos(phi)*sign;
-        // Vary relaxed arm hang. Keep the hand close to the hip, fingers curled
-        // slightly towards the palm. A passer-by with an umbrella holds it higher.
-        b['arm'+side].rotation.set(carry?.29:armSwing+.136+id*.036,0,-sign*(.251+.015*Math.sin(phi+id)));
-        b['fore'+side].rotation.set(carry?-1.71:-.358-.052*id-.059*speed,carry?.06:.1*sign,-sign*(carry?.52:.18));
-        b['hand'+side].rotation.set(carry?.72:.047,0,-.06*sign);
-        if (sign===1) for(const digit of ['index','middle','ring','small']) {
-          const joint=b[digit+'2L'];
-          if (joint) joint.rotation.z=carry?-1.13:-.18;
+        const arm=armSwing+.136+id*.036;
+        const bend=-.358-.052*id-.059*speed;
+        const wrist=.047;
+        b['arm'+side].rotation.set(arm*(1-hold-handle)+.29*hold-(id===1?.175:.228)*handle,0,-sign*(.251+.015*Math.sin(phi+id)+.126*handle));
+        b['fore'+side].rotation.set(bend*(1-hold-handle)-1.71*hold-(1.389+.035*Math.sin(seconds*4.21))*handle,
+          .1*sign-.04*hold+.08*sign*handle,-sign*(.18+.34*hold+.194*handle));
+        b['hand'+side].rotation.set(wrist+.325*hold+handle*(.201+.064*Math.sin(seconds*3.9)),-.281*hold,-.06*sign+.021*hold);
+        if(sign===1)for(const digit in gripAngles) {
+          const goals=gripAngles[digit],open=digit==='thumb'?-.08:-.18;
+          for(let i=0;i<3;i++) {
+            const joint=b[digit+(i+1)+side];
+            if (joint) joint.rotation.z=open+(goals[i]-open)*hold;
+          }
+        }
+        if(id===1||id===2) for(const digit of ['index','middle','ring','small']){
+          const joint=b[digit+'2'+side];
+          if(joint) joint.rotation.z=-sign*(.18+(digit==='index'?-.14:.35)*handle);
         }
       }
       if(drive>0) {
@@ -1259,14 +1431,20 @@
           b[digit+'2R'].rotation.z=.18+drive*1.21;
         }
       }
-      if(rain) {
+      if(near){
+        actor.trim.userData.lag?.(phi,speed,seconds,cut?.25:step);
+        actor.lead?.(phi,speed);
+      }
+      if(grip>0) {
         if(!actor.umbrella) {
           actor.umbrella=rainGear(id);
           outer.add(actor.umbrella);
         }
         const canopy=actor.umbrella;
         canopy.visible=true;
-        canopy.position.set(.013,-.102,.078);
+        const opening=ease((grip-.42)/.58);
+        canopy.scale.set(.06+.94*opening,.22+.78*ease(grip/.72),.06+.94*opening);
+        canopy.position.set(.0218,-.1235,.0588);
         for(let pivot=b.handL;pivot!==outer;pivot=pivot.parent) {
           pivot.updateMatrix();
           canopy.position.applyMatrix4(pivot.matrix);
@@ -1277,5 +1455,5 @@
     }
     return {begin(){for(const p of people.values())p.outer.visible=false;},person,end(){}};
   }
-  window.GosterPeople={create};
+  window.GosterPeople={create,strides};
 })();

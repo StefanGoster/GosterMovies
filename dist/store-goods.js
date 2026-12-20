@@ -177,6 +177,7 @@
         const [, , , , , tall, depth] = GOODS[name] || [0, 0, 0, 0, 0, 10, 2], z = 3.146 + i * 0.172, high = tall < 10 && level === 3 || tall < 9.5 && level === 2 ? 2 : 1;
         const deep = Math.max(1, Math.min(5, Math.floor(0.3 / (depth / 100 + 0.012)))), gap = 0.3 / deep;
         for (let d = deep - 1; d >= 0; d--) for (let k = 0; k < high; k++) {
+          if(level===3&&i===2&&d<2)continue;
           // Somebody already took one here and there.
           if (d === 0 && k === high - 1 && random() > 0.86) continue;
           const bag = level === 1;
@@ -193,13 +194,14 @@
       for (const side of [-0.333, 0.333]) box(cx + side, y + 0.03, z, 0.006, 0.06, 0.12, blue);
       ['hersheys', 'snickers', 'twix', 'butterfinger', 'kitkat', 'starburst', 'juicy', 'hersheys'].slice(step * 4, step * 4 + 4).forEach((name, i) => {
         const [, , , , , tall] = GOODS[name] || [0, 0, 0, 0, 0, 5];
-        for (let k = 0; k < 3; k++) shelf.pack(name, cx - 0.249 + i * 0.166 + jitter(0.005), y + 0.014, z - 0.022 + k * 0.024, jitter(0.07), -0.3, (name === 'juicy' ? 0.8 : 0.94) * Math.min(1, 9 / tall));
+        if (!step && i===2) {box(cx+.083,y+.014,z,.153,.002,.102,rack);return;}
+        for (let k = 0; k < (step&&i===1?1:3); k++) shelf.pack(name, cx - 0.249 + i * 0.166 + jitter(0.005), y + 0.014, z - 0.022 + k * 0.024 + (step&&i===1?.047:0), jitter(0.07)+(step&&i===1?.12:0), -0.3, (name === 'juicy' ? 0.8 : 0.94) * Math.min(1, 9 / tall));
       });
     }
     sheet(cx, top + 0.022, cz + 0.1215, 0.65, 0.032, tags(['59¢', '59¢', '59¢', '65¢']));
     sheet(cx, top + 0.097, cz + 0.0065, 0.65, 0.032, tags(['55¢', '49¢', '35¢', '59¢']));
     // Tubs to share.
-    for (const [name, x, z, turn] of [['redvines', 6.6, 4.64, 0.1], ['jellyjar', 6.38, 4.68, -0.2], ['reesesjar', 6.2, 4.72, 0.15]]) shelf.pack(name, x, top, z, turn, 0, 1, true);
+    for (const [name, x, z, turn] of [['redvines', 6.727, 4.679, 0.1], ['jellyjar', 6.533, 4.709, -0.2], ['reesesjar', 6.526, 4.556, 0.15]]) shelf.pack(name, x, top, z, turn, 0, 1, true);
     const stock = shelf.mesh(own(new THREE.MeshStandardMaterial({ map: print, roughness: 0.36, envMapIntensity: 0.9 })), own);
     stock.castShadow = stock.receiveShadow = true;
     scene.add(stock);

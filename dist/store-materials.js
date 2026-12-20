@@ -96,7 +96,7 @@
       shader.uniforms.gmPaint = { value: paint };
       Object.assign(shader.uniforms,{
         gmTown:reflections?.map ?? {value:null}, gmLocal:reflections?.strength ?? {value:0},
-        gmRain:reflections?.showers ?? {value:1}, gmDay:reflections?.sun ?? {value:.2},
+        gmFlow:reflections?.flow??{value:0}, gmRain:reflections?.showers ?? {value:1}, gmDay:reflections?.sun ?? {value:.2},
         gmFinish:{value:finish},
         gmPane:{value:defrost?2:pane?1:0},
         gmMirrorBox:{value:new THREE.Vector4(...(made.userData.sideMirror || [0,0,0,0]))}
@@ -110,7 +110,7 @@
           uniform vec4 gmPaint;
           uniform vec4 gmMirrorBox;
           uniform samplerCube gmTown;
-          uniform float gmPane, gmLocal, gmRain, gmDay, gmFinish;
+          uniform float gmFlow, gmPane, gmLocal, gmRain, gmDay, gmFinish;
           uniform vec2 gmTone;
           uniform mat3 normalMatrix;
           varying vec3 vGm, vGmNormal;
@@ -154,6 +154,23 @@
             float gmFar = max(fwidth(gmSpot.x), fwidth(gmSpot.y));
             vec2 gmTilt = gmBead(gmSpot * 63.) * (1.-smoothstep(.05,.3,gmFar * 63.))
                         + gmBead(gmSpot * 137. + 3.7) * (1.-smoothstep(.05,.29,gmFar * 137.)) * .74;
+            // A sparse descending bead clears smaller drops in its wake.
+            // Project vertically even on sloped windscreens. Horizontal
+            // bodywork still carries the stationary clear-coat beads.
+            if((gmPane>.5 || gmFinish==3.) && gmRain>.28 && gmAxis.y<.94){
+              vec2 pane=vec2(gmAxis.x>gmAxis.z?vGm.z:vGm.x,vGm.y);
+              float col=floor(pane.x*9.);
+              float seed=fract(sin(col*57.213+4.2)*4121.32);
+              float t=gmFlow*(.078+seed*.079);
+              float y=fract(seed*8.-t)*1.32+.37;
+              float drift=.012*sin(pane.y*19.+col)*sin(pane.y*4.31);
+              vec2 lens=vec2((fract(pane.x*9.)-.5)/9.-drift,pane.y-y);
+              vec2 oval=lens*vec2(365.,167.);
+              float closeGlass=1.-smoothstep(.0014,.006,gmFar);
+              float strength=closeGlass*smoothstep(.28,.83,gmRain)*smoothstep(.4,.59,y)*(1.-smoothstep(1.49,1.66,y));
+              float clearPath=(1.-smoothstep(.001,.005,abs(lens.x)))*step(.0,lens.y)*(1.-smoothstep(.04,.22,lens.y));
+              gmTilt=gmTilt*(1.-.89*clearPath*strength)+oval*(1.-smoothstep(.51,1.1,length(oval)))*strength*1.5;
+            }
             gmTilt *= gmRain * gmTone.y * (1.-smoothstep(.25,.55,roughnessFactor)) * step(-0.2, vGmNormal.y);
             vec3 gmA=normalize(normalMatrix*gmAlong), gmB=normalize(normalMatrix*gmAcross);
             vec3 gmLean = gmA * gmTilt.x + gmB * gmTilt.y;

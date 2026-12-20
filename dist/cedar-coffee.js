@@ -225,6 +225,9 @@
     box(machine,1.348,-.504,.76,.122,.027,enamel);
     label(machine,1.352,-.489,.25,.065,[662,342,358,93]);
     box(machine,1.439,-.708,.804,.022,.405,dark);
+    const needles=[];
+    const pointer=own(new THREE.BoxGeometry(.0023,.025,.0016));
+    pointer.translate(0,.0095,0);
     for(const s of [-1,1]) {
       const u=machine+s*.168;
       box(machine+s*.381,1.223,-.716,.042,.366,.341,red);
@@ -238,7 +241,12 @@
       drum(knob,1.349,-.491,.043,.025,dark,'z');
       drum(knob,1.349,-.463,.035,.008,cream,'z');
       labelDial(knob,1.349,-.4545,.0343);
-      box(knob+.008,1.358,-.453,.002,.024,.003,ink);
+      const hand=new THREE.Mesh(pointer,ink);
+      hand.name=s<0?'Left pressure needle':'Right pressure needle';
+      hand.position.set(...at(knob,1.349,-.4524));
+      hand.rotation.set(0,angle,2.328);
+      scene.add(hand);needles.push(hand);
+      drum(knob,1.349,-.4515,.003,.002,metal,'z',10);
       box(knob,1.21,-.534,.011,.129,.012,chromed);
       drum(knob,1.185,-.534,.013,.039,ink);
     }
@@ -289,7 +297,14 @@
     cup(-.757,1.09,1.222);cup(-.625,1.09,1.214);
     drum(.021,1.09,1.193,.089,.025,ink);
     lathe(.021,1.114,1.193,[[.081,0],[.075,.03],[.062,.056],[.035,.072],[.003,.078]],brass);
-    drum(.021,1.18,1.193,.009,.036,chromed);drum(.021,1.216,1.193,.024,.008,brass);
+    const plunger=new THREE.Group();
+    plunger.name='Hatch bell plunger';
+    plunger.position.set(...at(.021,1.216,1.193));
+    for(const [radius,h,y,mat] of [[.007,.039,-.0195,chromed],[.024,.008,.004,brass],[.022,.002,.009,brass]]){
+      const part=new THREE.Mesh(own(new THREE.CylinderGeometry(radius,radius,h,20)),mat);
+      part.position.y=y;plunger.add(part);
+    }
+    scene.add(plunger);
     cup(.714,1.09,1.24,true);
     // Service-side stock and the painted floor lip around the open doorway.
     box(-1.256,.556,.111,.287,.883,1.223,enamel);
@@ -327,7 +342,9 @@
       mesh.rotation.y=angle+Math.PI;mesh.position.set(...at(paneU,1.61,d));scene.add(mesh);return mesh;
     };
     layer(glass,.936);
-    const fog=own(new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,map:texture(512,600,c=>{
+    // The writing was drawn on the inside face. Through the opposite
+    // pane, only a faint broad track is visible in the condensation.
+    const steamMap=inside=>texture(512,600,c=>{
       const g=c.createRadialGradient(248,284,50,257,298,380);
       g.addColorStop(0,'#e1e9ddd9');g.addColorStop(.75,'#dce6e0a0');g.addColorStop(1,'#dce6e039');
       c.fillStyle=g;c.fillRect(0,0,512,600);
@@ -347,17 +364,42 @@
         c.moveTo(78,143);c.lineTo(89,327);
         c.moveTo(310,120);c.bezierCurveTo(407,48,442,106,356,151);c.bezierCurveTo(462,144,396,260,313,213);c.stroke();
       };
-      c.strokeStyle='#1a282a9c';trace();c.translate(1,-3);
-      c.globalCompositeOperation='destination-out';c.strokeStyle='#000c';trace();c.restore();
-    })}));
-    const mist=layer(fog,.93);mist.visible=false;mist.renderOrder=3;
-    let age=30,last;
+      if(inside){
+        c.strokeStyle='#1a282a9c';trace();c.translate(1,-3);
+        c.globalCompositeOperation='destination-out';c.strokeStyle='#000c';trace();
+      }else{
+        c.strokeStyle='#ffffff39';c.lineWidth=27;
+        c.beginPath();c.moveTo(103,451);c.quadraticCurveTo(346,490,370,404);c.lineTo(359,301);c.stroke();
+      }
+      c.restore();
+    });
+    const mist=[true,false].map(inside=>{
+      const fog=own(new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,
+        side:inside?THREE.FrontSide:THREE.BackSide,map:steamMap(inside)}));
+      const mesh=layer(fog,inside?.93:.942);mesh.visible=false;mesh.renderOrder=3;
+      mesh.name=inside?'Map to pump 03':'Outer condensation';
+      return mesh;
+    });
+    let age=30,bellAge=1,last;
+    const ramp=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
     function update(now,still){
-      age+=Math.max(0,Math.min(.12,(now-(last??now))/1000));last=now;
-      mist.visible=age<22;
-      if(mist.visible)fog.opacity=still?.93:Math.min(.96,age*1.7,(22-age)*.25);
+      const dt=Math.max(0,Math.min(.12,(now-(last??now))/1000));last=now;
+      age=Math.min(30,age+dt);bellAge=Math.min(.42,bellAge+dt);
+      const opacity=still?.93:Math.min(.96,age*1.7,(22-age)*.25);
+      for(const [i,mesh] of mist.entries()){
+        mesh.visible=age<22;
+        if(mesh.visible)mesh.material.opacity=opacity*(i?.54:1);
+      }
+      for(let j=0;j<2;j++){
+        const t=Math.max(0,age-.1*j);
+        const pressure=still?Number(t<3.25):ramp(t/.58)*(1-ramp((t-2.85)/.76))*(1+.024*Math.sin(t*27+4*j));
+        needles[j].rotation.z=2.328*(1-pressure*(j?.91:1.02));
+      }
+      const strike=still?0:ramp(bellAge/.062)*(1-ramp((bellAge-.062)/.109));
+      const ring=bellAge>.171&&!still?Math.sin((bellAge-.171)*51)*Math.exp(-18*(bellAge-.171)):0;
+      plunger.position.y=1.216-.019*strike+.002*ring;
     }
-    return {allows,inside,update,steam(){age=0;}};
+    return {allows,inside,update,steam(){age=0;},ring(){bellAge=0;}};
   }
   window.GosterCoffee={build};
 })();

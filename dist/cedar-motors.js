@@ -60,6 +60,22 @@
       well.setAttribute('position',new T.Float32BufferAttribute(points,3));
       well.setIndex(tri);well.computeVertexNormals();
     }
+    // The lifted pickup has an asymmetric flared opening. Follow the
+    // high shell every 15 degrees and tuck the return behind the bumper.
+    const pickupWell=own(well.clone());
+    {
+      const p=pickupWell.attributes.position;
+      const profile=[.462,.448,.452,.47,.474,.452,.445,.441,.422,.404,.379,.366,.365];
+      for(let i=0;i<p.count;i++){
+        const a=Math.atan2(p.getY(i),p.getX(i)),u=a*12/Math.PI,j=Math.min(11,Math.floor(u));
+        const lip=profile[j]+(profile[j+1]-profile[j])*(u-j);
+        const r=Math.max(.371,lip)+[.037,-.012,-.021,-.021,-.012,.037][i%6];
+        const side=Math.sign(p.getZ(i));
+        const depth=.89-.078*Math.max(0,Math.cos(a))**12-.026*Math.max(0,-Math.cos(a))**10;
+        p.setXYZ(i,Math.cos(a)*r,Math.sin(a)*r,p.getZ(i)*(depth-(side<0?.013:0)));
+      }
+      pickupWell.computeVertexNormals();
+    }
     const grain=texture(256,256,(c,w,h)=>{
       let seed=41;
       for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -70,6 +86,7 @@
     });
     grain.wrapS=grain.wrapT=T.RepeatWrapping;grain.anisotropy=light?1:4;
     const disc=own(new T.CylinderGeometry(.5,.5,1,16));
+    const head=own(new T.CylinderGeometry(.408,.5,1,6));
     const mat=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.69,metalness:.035,envMapIntensity:.23}));
     const fabric=own(new T.MeshStandardMaterial({vertexColors:true,map:grain,roughness:.71,metalness:.026,
       envMapIntensity:.38,emissive:0x090906}));
@@ -77,8 +94,8 @@
     const make = (parent,name) => {
       const xyz=[],normals=[],faces=[],colors=[],uv=[];
       const lined=name==='Passenger compartment'||name==='Vinyl door card';
-      function put(primitive,color,x,y,z,w,h,d,rx=0,ry=0,rz=0) {
-        step.position.set(x,y,z); step.rotation.set(rx,ry,rz,'XYZ'); step.scale.set(w,h,d); step.updateMatrix();
+      function put(primitive,color,x,y,z,w,h,d,rx=0,ry=0,rz=0,order='XYZ') {
+        step.position.set(x,y,z); step.rotation.set(rx,ry,rz,order); step.scale.set(w,h,d); step.updateMatrix();
         nm.getNormalMatrix(step.matrix);
         tint.set(color);
         const {position:P,normal:N}=primitive.attributes, off=xyz.length/3;
@@ -108,7 +125,7 @@
         parent.add(mesh);
         return mesh;
       }
-      return {arch:put.bind(null,well),block:put.bind(null,cube),pad:put.bind(null,padded),oval:put.bind(null,ball),ring:put.bind(null,wheel),disc:put.bind(null,disc),finish};
+      return {flare:put.bind(null,pickupWell),bolt:put.bind(null,head),arch:put.bind(null,well),block:put.bind(null,cube),pad:put.bind(null,padded),oval:put.bind(null,ball),ring:put.bind(null,wheel),disc:put.bind(null,disc),finish};
     };
     make.grain=grain;
     return make;
@@ -162,7 +179,16 @@
       // wider return closes a slit straight through to the far headlamp.
       const flared=name==='volvo240'&&x===front;
       const liner=r+(flared?.044:.029);
-      c.arch(rubber,x,r,0,liner,liner,flared?.739:w);
+      if(name==='pickup'&&x===front){
+        c.flare(rubber,x,r,0,1,1,1);
+        c.block('#131415',1.737,.522,0,.565,.584,1.264);
+        // Back the upper rear quarter of the opening outside the sloped
+        // footwell. A solid piece across the cab would cut into the carpet.
+        for(const s of [-1,1])c.block(rubber,1.37,.522,.674*s,.23,.584,.034);
+        // Close the narrow join between the moulded flare and the sill
+        // without intruding into the imported footwell or door card.
+        for(const s of [-1,1])c.block(rubber,1.18,.533,.844*s,.126,.149,.027);
+      }else c.arch(rubber,x,r,0,liner,liner,flared?.739:w);
     }
     if(name==='volvo240'){
       // The bumper's upper edge is open below the turn signals.
@@ -302,6 +328,67 @@
     mesh.geometry=shape;
   }
 
+  // Measurements of the high-detail stock wheels in hub coordinates.
+  // The two front hubs of the pickup have different toe angles. Rotate all
+  // the fittings around those axes, including the locking selector.
+  function wheelHardware(make,model,name,light){
+    if(!['bmw','pickup','porsche'].includes(name))return;
+    const batch=make(model,'Wheel fittings'),dark='#353336',metal='#99938a';
+    function face(x,y,z,angle,side){
+      const cs=Math.cos(angle),sn=Math.sin(angle);
+      const place=(u,v,w)=>[x+u*cs+side*w*sn,y+v,z-u*sn+side*w*cs];
+      return {
+        round:(ink,u,v,w,d,h,bolt=false)=> (bolt?batch.bolt:batch.disc)(
+          ink,...place(u,v,w),d,h,d,side*Math.PI/2,angle,0,'YXZ'),
+        strip:(ink,u,v,w,a,b,c,tilt=0)=>batch.block(ink,...place(u,v,w),a,b,c,0,angle,tilt),
+      };
+    }
+    for(const side of [-1,1]){
+      if(name==='bmw'){
+        for(const x of [1.4107,-1.1732]){
+          const {round}=face(x,.3086,side>0?.8098:-.8163,0,side);
+          for(let i=0;i<6;i++){
+            const angle=i*Math.PI/3,u=.06575*Math.sin(angle),v=.06575*Math.cos(angle);
+            // Set each bolt just below the lip of its recessed bore.
+            if(!light)round(dark,u,v,-.011,.029,.005);
+            round(i===2?'#757982':'#8f96a1',u,v,-.005,.019,.011,true);
+          }
+        }
+      }else if(name==='pickup'){
+        const {round,strip}=side>0?face(1.5517,.3408,.92525,-.2893,side):face(1.6945,.3408,-.91535,-.2572,side);
+        round('#625c54',0,0,.002,.076,.01);
+        round('#b6aa99',0,0,.006,.069,.006);
+        round('#393737',0,0,.009,.053,.006);
+        round('#9b3c2a',0,0,.012,.041,.005);
+        strip('#57231b',0,0,.015,.04,.011,.006,.73);
+        strip('#d8cab6',.009,.008,.0184,.011,.002,.001,.73);
+        for(let j=0;j<6;j++){
+          const a=j*Math.PI/3;
+          round(dark,.031*Math.cos(a),.031*Math.sin(a),.009,.006,.003,true);
+        }
+      }else{
+        // The 911 caliper is part of the stationary gold casting behind
+        // the steered alloy. Keep the clip inside the spoke clearance.
+        for(const front of [true,false]){
+          const x=front?(side>0?1.15996:1.23358):-1.24468;
+          const z=front?(side>0?.74822:-.74047):.75095*side;
+          const {round,strip}=face(x,.325,z,front?-.337:0,side);
+          const u=front?.15:.128,d=front?.0306:.0298;
+          strip('#6d411b',u,0,d,.030,.078,.0025);
+          strip('#a36321',u,0,d+.001,.023,.071,.002);
+          strip('#3c2717',u-.005,0,d+.002,.0024,.072,.001);
+          for(const s of [-1,1]){
+            const r=front?.128:.107,v=(front?.087:.072)*s;
+            if(!light)round('#633e23',r,v,d,.019,.004);
+            round(metal,r,v,d+.002,.013,.004,true);
+            strip('#c1b092',u+.002,s*.017,d+.003,.0028,.035,.002,s*.32);
+          }
+        }
+      }
+    }
+    batch.finish();
+  }
+
   function medallion(c,k){
     c.fillStyle='#21232b';c.beginPath();c.arc(0,0,125,0,Math.PI*2);c.fill();
     c.strokeStyle='#b2b5b3';c.lineWidth=5;c.stroke();
@@ -396,6 +483,56 @@
         if(name==='taxi'){
           text('FARE   $  19.99',1840,173,44,'#ff8a44',354,'monospace');
           text('C E D A R   •   4 2 0',1840,232,24,'#f5e9c7',340);
+        }else if(name==='volvo240'){
+          // Shared heater strip. The controls sit over the unprinted
+          // centres. Their index tabs sweep from left to right.
+          rect(1650,126,380,142,'#17181a');
+          for(let dial=0;dial<3;dial++){
+            const x=1718+122*dial;
+            c.save();c.translate(x,198);
+            for(let i=0;i<=8;i++){
+              c.save();c.rotate((i-4)*.49);
+              if(!dial&&i%2===0){
+                text(String(i/2),0,-55,13,'#d0c7b8',10);
+              }else if(dial===1){
+                rect(-8,-58,16,6,i<4?'#6892ae':i===4?'#aaa193':'#c46349');
+              }else if(dial===2&&i%2===0){
+                // Vent positions. Screen defrost is the last stop.
+                c.strokeStyle='#d2c6b5';c.lineWidth=1.6;c.beginPath();
+                if(i===8){
+                  c.moveTo(-8,-59);c.lineTo(-6,-50);c.lineTo(6,-50);c.lineTo(8,-59);
+                  c.quadraticCurveTo(0,-62,-8,-59);c.stroke();
+                  for(const dx of [-3,0,3])rect(dx,-58,1,6,'#efe5d9');
+                }else{
+                  dot(3,-59,2.5,'#d3c9b8');
+                  c.moveTo(4,-56);c.lineTo(2,-52);c.lineTo(-3,-52);c.lineTo(-3,-48);c.stroke();
+                  for(const y of (i<2?[-57]:i>2?[-51]:[-57,-51])){
+                    rect(-11,y,6,1.8,'#efe5d9');rect(-7,y-1,2,4,'#efe5d9');
+                  }
+                }
+              }else rect(-1,-58,2,5,'#d9d3c7');
+              c.restore();
+            }
+            c.restore();
+          }
+        }else if(name==='pickup'){
+          for(const [j,x] of [1740,1928].entries()){
+            dot(x,196,66,'#847665');dot(x,196,61,'#362d25');
+            const ink='#d0bf9e';
+            if(!j){
+              text('1   3   5',x,167,17,ink,86,'monospace');
+              text('2   4   R',x,225,17,ink,86,'monospace');
+              for(const dx of [-34,0,34])rect(x+dx-1.5,179,3,35,ink);
+              rect(x-34,194,68,3,ink);
+            }else{
+              for(const [i,label] of ['2H','4H','N','4L'].entries()){
+                text(label,x+12,162+i*23,17,ink,24,'monospace');
+                rect(x-20,161+i*23,10,3,ink);
+              }
+              rect(x-20,161,3,70,ink);
+            }
+            for(let i=0;i<72;i++)rect(x-44+i*17%89,157+i*i*13%77,3,1.8,'#58463296');
+          }
         }else if(name==='bmw'||name==='lexus'){
           for(const [i,key] of [...'PRND32'].entries()){
             if(!i)rect(1663,130,38,21,'#8a301a');
@@ -479,7 +616,7 @@
           paintSheet.restore();atlas.needsUpdate=true;
         }
       }
-      function print(x,y,z,w,h,u,v,r,b,lean=0){
+      function print(x,y,z,w,h,u,v,r,b,lean=0,source=row){
         const first=pos.length/3;
         for(const [a,c] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
           pos.push(x+lean*c*h*.5,y+c*h*.5,z+a*w*.5);
@@ -491,7 +628,7 @@
             const range=Math.hypot(dx,dy,dz);
             coords.push(-2+(dy+.065*range)/(dx+range),(dz-.03*range)/(dx+range));
           }
-          else coords.push((a<0?u:r)/size,1-(row+(c<0?b:v))/height);
+          else coords.push((a<0?u:r)/size,1-(source+(c<0?b:v))/height);
         }
         idx.push(first,first+1,first+2,first,first+2,first+3);
       }
@@ -522,7 +659,46 @@
           if(k>=0)idx.push(first,first+1+k,first+1+(k+1)%32);
         }
       }
-      return {print,finish,top,dial};
+      // Conform the two worn shift diagrams to the original rounded
+      // lever tops. The cap faces the driver, like the rubber moulding.
+      function knob(x,y,z,R,column){
+        const first=pos.length/3;
+        for(let j=0;j<=3;j++)for(let i=0;i<20;i++){
+          const a=i*Math.PI/10,dx=j/3*Math.cos(a),dz=j/3*Math.sin(a);
+          const f=dx*.0178,h=Math.sqrt(R*R-(.0178*j/3)**2);
+          pos.push(x+.94*f-.341*h,y+.341*f+.94*h,z+.0178*dz);
+          coords.push((column+dz*66)/size,1-(row+196-66*dx)/height);
+          if(j){
+            const p=first+20*j+i,q=first+20*j+(i+1)%20;
+            idx.push(p-20,q-20,p,q-20,q,p);
+          }
+        }
+      }
+      // Leave real holes in the printed face where the two spindles sit.
+      function tape(x,y,z,angle,tile){
+        const cs=Math.cos(angle),sn=Math.sin(angle);
+        function point(u,v,lift=0){
+          const f=(122-v)*.067/244,r=(u-195)*.104/390;
+          pos.push(x+cs*f+sn*r,y+lift,z+cs*r-sn*f);
+          coords.push((tile+u)/size,1-(2036+v)/height);
+          return pos.length/3-1;
+        }
+        for(const [left,upper,right,lower] of [[1,1,389,82],[1,156,389,243],[1,82,45,156],[119,82,271,156],[345,82,389,156]]){
+          const a=point(left,upper),b=point(right,upper),c=point(right,lower),d=point(left,lower);
+          idx.push(a,b,c,a,c,d);
+        }
+        for(const u of [82,308]){
+          for(let i=0;i<=24;i++){
+            const a=i*Math.PI/12,dx=Math.sin(a),dy=Math.cos(a),r=37/Math.max(Math.abs(dx),Math.abs(dy));
+            const id=point(u+dx*r,119+dy*r);
+            point(u+dx*23,119+dy*23);
+            point(u+dx*23,119+dy*23,-.0021);
+            if(i)idx.push(id-3,id-2,id,id-2,id,id+1,id-2,id-1,id+1,id-1,id+1,id+2);
+          }
+        }
+      }
+      return {print,finish,top,dial,knob,tape,
+        climate:(x,y)=>print(x,y,0,.196,.071,1656,129,2024,263,0,names.indexOf('volvo240')*288)};
     };
   }
 
@@ -626,6 +802,52 @@
         pad(leather,middle+.035,belt-.172,face-side*.033,(seat-back)*.77,.126,.035);
         pad(trim,middle+.036,belt-.223,face-side*.056,.305,.04,.061);
       }
+      if(!travelling){
+        // Anchor each guide to the imported B-pillar. Return the webbing
+        // down the outboard side of the seat, past a free sliding tongue.
+        const [offset,outer]=({porsche:[-.122,.638],volvo240:[-.14,.664],bmw:[-.255,.625],
+          taxi:[-.099,.732],lexus:[-.246,.687],civic:[-.125,.643],pickup:[-.134,.687]})[name];
+        const a=seat+offset,b=top-.178,inner=side*(outer-.054);
+        pad('#282728',a,b+.011,side*(outer-.02),.065,.074,.052);
+        c.disc('#686765',a,b+.021,side*(outer-.047),.02,.004,.02,Math.PI/2);
+        block('#0e0f12',a,b-.006,inner,.067,.026,.016);
+        if(sports){
+          // A coupe's long doors put the pillar behind the seat. Route
+          // the belt through a leather keeper on the outside shoulder.
+          const path=[[a,b-.005,inner],[-.339,.906,side*.518],[-.308,.819,side*.518],[-.253,.518,side*.518]];
+          for(let i=1;i<path.length;i++){
+            const [x,y,z]=path[i-1],[X,Y,Z]=path[i];
+            const angle=Math.atan2(X-x,y-Y),rise=Math.atan2(z-Z,Math.hypot(x-X,y-Y));
+            const length=Math.hypot(x-X,y-Y,z-Z),twist=i===1?0:-side*.46;
+            block('#292831',(x+X)/2,(y+Y)/2,(z+Z)/2,.003,length+.003,.045,rise,twist,angle,'ZXY');
+            if(i>1&&!light)for(const edge of [-1,1]){
+              const dx=Math.sin(twist)*edge*.019+.0016;
+              block('#555251',(x+X)/2+dx*Math.cos(angle),(y+Y)/2+dx*Math.sin(angle),
+                (z+Z)/2+edge*.019*Math.cos(twist),.0008,length,.001,rise,twist,angle,'ZXY');
+            }
+          }
+          pad(trim,-.336,.893,side*.519,.048,.023,.061,0,-side*.39,.28);
+          block('#694e41',-.274,.508,side*.516,.072,.029,.055);
+          pad('#18191a',-.282,.704,side*.517,.019,.031,.061,0,-side*.46,.183);
+          block(chrome,-.266,.678,side*.512,.004,.041,.027,0,-side*.46,.183);
+          block('#252629',-.263,.673,side*.51,.003,.013,.013,0,-side*.46,.183);
+        }else{
+          const loop=(x,y,X,Y,tint,w,d,dz=0)=>{
+            block(tint,(x+X)/2,(y+Y)/2,inner+side*dz,w,Math.hypot(X-x,Y-y)+.0008,d,0,0,Math.atan2(x-X,Y-y));
+          };
+          const bx=seat+.036,by=base+.074;
+          loop(bx,by,a,b-.005,'#303036',.046,.003);
+          if(!light){
+            for(const s of [-1,1])loop(bx+s*.019,by,a+s*.019,b-.005,'#545457',.0013,.001,-.0017);
+          }
+          block(trim,bx,by,inner,.066,.038,.039);
+          const X=a*.65+bx*.35,Y=(b-.005)*.65+by*.35;
+          const tilt=Math.atan2(bx-a,b-.005-by);
+          pad('#1a1a20',X,Y,inner-side*.004,.064,.036,.014,0,0,tilt);
+          block(chrome,X+.008,Y-.027,inner-side*.013,.027,.034,.003,0,0,tilt);
+          block('#2f3236',X+.009,Y-.03,inner-side*.015,.012,.01,.001,0,0,tilt);
+        }
+      }
       if(name==='taxi'){
         // Cover the bright inner door top, below the glass bead.
         block('#272527',(back+dash)/2,belt-.021,side*(width*.5+.041),span,.057,.124);
@@ -639,9 +861,20 @@
       block(trim,(back+dash)/2,belt-.076,z,span,.082,.014);
       pad(leather,center,belt-.198,z-sign*.007,dash-seat,.164,.04);
       pad(trim,center-.062,belt-.215,z-sign*.049,.391,.063,.079);
-      block(soot,center-.062,belt-.175,z-sign*.049,.142,.018,.038);
-      block('#282931',center+.061,belt-.086,z-sign*.015,.142,.052,.042);
-      block(chrome,center+.056,belt-.084,z-sign*.038,.107,.015,.012);
+      // Recess the release against a dark pocket. The rocker hinges on
+      // its short transverse pin and leaves space for a gloved fingertip.
+      const key=center+.013;
+      pad(soot,center-.049,belt-.183,z-sign*.049,.183,.008,.049);
+      pad('#363636',center-.083,belt-.18,z-sign*.049,.095,.005,.031);
+      pad('#0d0e10',center-.083,belt-.178,z-sign*.049,.082,.004,.021);
+      c.disc('#737478',key,belt-.179,z-sign*.049,.009,.039,.009,Math.PI/2);
+      pad('#3b3c3b',key,belt-.176,z-sign*.049,.042,.008,.026,0,0,.116);
+      for(const side of [-1,1])block('#cccabe',key+.009,belt-.1706,z-sign*.049+side*.003,.001,.001,.009,0,side*.79,.116);
+      pad('#38393c',center+.061,belt-.086,z-sign*.015,.145,.054,.043);
+      pad('#101113',center+.061,belt-.086,z-sign*.03,.129,.042,.017);
+      block('#252326',center+.109,belt-.086,z-sign*.046,.021,.031,.028);
+      pad(chrome,center+.062,belt-.081,z-sign*.051,.103,.014,.012,0,-sign*.13);
+      block('#545459',center+.063,belt-.088,z-sign*.051,.096,.004,.012,0,-sign*.13);
       block(soot,center+.199,belt-.277,z-sign*.035,.119,.094,.018);
       for(let j=0;j<7;j++)block('#585753',center+.199,belt-.313+j*.012,z-sign*.046,.108,.003,.006);
       block('#242427',center,belt-.355,z-sign*.021,dash-seat,.17,.059);
@@ -678,23 +911,24 @@
       block(chrome,dash-.251,belt-.069,z,.008,.007,.024);
     }
     const hub=dash-(travelling?.251:sports?.374:.323),y=belt-(travelling?.105:.078),clockY=belt-.033;
-    const pod=sports?.451:.397;
+    const pod=sports?.379:.336;
     pad(skin,dash-.074,clockY-.012,-track,.279,.174,pod+.032);
     block(soot,dash-.202,clockY-.011,-track,.043,.138,pod);
     pad(skin,dash-.169,clockY+.064,-track,.171,.031,pod+.011);
-    const sizes=sports?[.064,.087,.107,.087,.064]:[.058,.085,.093,.063,.052];
-    if(name==='pickup'||name==='taxi')sizes[2]=.097;
+    // Place all five pivots inside the driver's sight cone between the
+    // steering rim and the upper spoke, with the two smaller gauges outboard.
+    const sizes=sports?[.04,.061,.078,.061,.04]:[.04,.061,.072,.048,.041];
     let edge=-track-(sizes.reduce((a,b)=>a+b,0)+.016)/2;
     for(let i=0;i<5;i++){
-      const s=sizes[i],z=edge+s/2,dy=clockY-.008*Math.abs(i-2);
+      const s=sizes[i],z=edge+s/2,dy=clockY-.004*Math.abs(i-2);
       c.disc('#343436',dash-.231,dy,z,s+.0015,.005,s+.0015,0,0,Math.PI/2);
       labels.dial(dash-.234,dy,z,s,i,0);
       edge+=s+.004;
     }
     c.disc('#28272a',hub+.091,y-.033,-track,.084,.19,.084,0,0,Math.PI/2-.326);
     for(const side of [-1,1]){
-      block(soot,hub+.058,y+.022,-track+side*.112,.016,.014,.133,.13*side);
-      block('#272526',hub+.058,y+.033,-track+side*.167,.023,.024,.063,.13*side);
+      block(soot,hub+.058,y-.016,-track+side*.112,.016,.014,.133,.13*side);
+      block('#272526',hub+.058,y-.005,-track+side*.167,.023,.024,.063,.13*side);
     }
     ring('#191819',hub,y,-track,1,1,1,0,0,-.305);
     for(const side of [-1,1]){
@@ -711,6 +945,7 @@
     labels.print(consoleX-.006,belt-.148,0,.152,.024,1411,14,2030,108);
     for(let i=0;i<6;i++)block('#18191a',consoleX-.009,belt-.177,(i-2.5)*.023,.011,.013,.018);
     for(const z of [-.092,.092])c.disc(soot,consoleX-.012,belt-.155,z,.029,.019,.029,0,0,Math.PI/2);
+    labels.climate(consoleX-.0006,belt-.238);
     for(let k=-1;k<2;k++){
       const z=.065*k;
       c.disc('#67625b',consoleX-.002,belt-.238,z,.051,.013,.051,0,0,Math.PI/2);
@@ -752,9 +987,30 @@
         block('#b1a795',x,h-.004,z,.084,.003,.144,0,angle);
         labels.top(x,h-.0021,z,.084,.144,1572,10,2025,274,angle);
       }else{
-        block('#161619',x,h+.001,z,.067,.013,.105,0,angle);
-        const u=sports?744:1151;
-        labels.top(x,h+.008,z,.067,.104,u+1,21,u+389,263,angle);
+        const place=(f,r)=>[x+Math.cos(angle)*f+Math.sin(angle)*r,z+Math.cos(angle)*r-Math.sin(angle)*f];
+        block('#514438',x,h-.0047,z,.069,.00075,.107,0,angle);
+        block('#151519',x,h+.0007,z,.062,.0103,.105,0,angle);
+        labels.tape(x,h+.008,z,angle,sports?744:1151);
+        for(const u of [82,308]){
+          const [X,Z]=place(.00082,(u-195)*.104/390);
+          c.disc('#aaa694',X,h+.006,Z,.01245,.001,.01245);
+          c.disc('#090a0d',X,h+.0066,Z,.009,.0005,.009);
+          if(!light)for(let j=0;j<6;j++){
+            const a=j*Math.PI/3;
+            block('#bdb9a3',X+Math.cos(a)*.004,h+.0069,Z-Math.sin(a)*.004,.002,.0006,.0014,0,a);
+          }
+        }
+        // The dark tape faces out between two end rollers.
+        for(const s of [-1,1]){
+          const [X,Z]=place(-.029,s*.044);
+          block('#262526',X,h+.0007,Z,.009,.013,.017,0,angle);
+        }
+        for(const Y of [-.0036,.0068]){
+          const [X,Z]=place(-.0315,0);
+          block('#2c2b2c',X,h+Y,Z,.005,.002,.077,0,angle);
+        }
+        const [X,Z]=place(-.0311,0);
+        block('#4b2c22',X,h+.001,Z,.0006,.0038,.068,0,angle);
       }
     }
     block('#151516',seat+.151,base+.144,-.055,.167,.027,.03,0,0,-.092);
@@ -1280,10 +1536,14 @@
         text('25¢   EACH  ADDITIONAL  ¼  MILE',768,291,'bold 32px Arial',390,ink);
         box(589,317,358,3,ink);
         text('CITY PERMIT   •   420',768,376,'bold 38px Arial',374,ink);
+        // Leave the two door crests untouched. This strip is sampled
+        // only by the deck lid and the rear quarters of the same material.
+        text('555-0199',179,494,'900 53px Arial',334,ink);
+        text('420',492,494,'900 58px Arial',132,ink);
         for(let i=0;i<810;i++)box((i*307)%1024,(i*123+i*i*59)%511,1+i%4,1,'#b6996330');
       });
       const compile=material.onBeforeCompile;
-      material.customProgramCacheKey=()=>'motors-cab-signs-v1';
+      material.customProgramCacheKey=()=>'motors-cab-signs-v2';
       material.onBeforeCompile=(s,r)=>{
         compile.call(material,s,r);
         s.uniforms.cabSigns={value:markings};
@@ -1298,13 +1558,31 @@
             vec2 center=old+vec2((right?1.:-1.)*(front?10.:7.),front?-6.:-37.);
             vec2 uvPrint=(sheet-center)/(front?vec2(92.,78.):vec2(94.,54.))+.5;
             vec4 printInk=texture2D(cabSigns,vec2((clamp(uvPrint.x,0.,1.)+(front?0.:1.))*.5,clamp(uvPrint.y,0.,1.)));
+            // The trunk lettering is inverted on both axes relative
+            // to the doors. Restore the yellow substrate locally before
+            // printing, without covering the surrounding weathering.
+            bool lid=vGm.x< -2.49 && abs(vGm.z)<.55;
+            vec2 label=lid ? (vec2(350.6,135.25)-sheet)/vec2(50.,8.1)
+                           : (sheet-(right?vec2(258.2,347.5):vec2(867.0,231.9)))/vec2(29.5,16.9);
+            vec2 atInk=vec2(lid?179.:492.,512.-474.)+label*vec2(lid?347.:139.,51.);
+            vec4 touchup=texture2D(cabSigns,atInk/vec2(1024.,512.));
+            vec3 substrate=texture2D(map,(sheet+(lid?vec2(-8.,-11.):vec2(0.,20.)))/1024.).rgb;
+            vec2 zone=abs(label);
+            if(lid)zone.y=abs(sheet.y-135.5-.035*(sheet.x-350.6))/8.1;
+            float cover=1.-smoothstep(.49,.61,max(zone.x,zone.y));
+            if(cover>0.){
+              float repair=cover*(1.-smoothstep(.70,.89,diffuseColor.r));
+              diffuseColor.rgb=mix(diffuseColor.rgb,substrate,repair);
+              if(max(abs(label.x),abs(label.y))<.5)
+                diffuseColor.rgb=mix(diffuseColor.rgb,touchup.rgb,touchup.a);
+            }
             if(abs(vGm.z)>.876){
               // Continue adjacent paint beneath the replacement print.
               vec2 span=abs(sheet-old);
               if(span.x<51. && span.y<(front?38.:27.))
                 diffuseColor.rgb=mix(texture2D(map,vec2(.377,.055)+.0006*span).rgb,
                   diffuseColor.rgb,smoothstep(.75,.89,diffuseColor.r));
-              if(max(abs(uvPrint.x-.5),abs(uvPrint.y-.5))<.499)
+              if(max(abs(uvPrint.x-.5),abs(uvPrint.y-.5))<.499 && uvPrint.y>.126)
                 diffuseColor.rgb=mix(diffuseColor.rgb,printInk.rgb,printInk.a);
             }
           `);
@@ -1429,6 +1707,7 @@
       }
       if(!glazed)return;
       if(name==='porsche' && !light) brakes(model);
+      if(!travelling)wheelHardware(make,model,name,light);
       const interior=!travelling && interiors.get(name);
       if(interior){
         const inner=make(model,'Wheel liners');
@@ -1444,6 +1723,8 @@
           for(const [offset,d,i] of [[-.131,.047,0],[-.074,.061,1],[.001,.08,2],[.073,.055,3],[.129,.048,4]])
             labels.dial(.987,1.094,-.35+offset,d,i,.562);
           labels.print(.935,.889,0,.123,.022,1411,14,2030,108,.185);
+          labels.knob(.73521,.94392,.02515,.0275,1740);
+          labels.knob(.86782,.8993,-.03411,.0263,1928);
         }
         labels.finish();
         inner.finish();

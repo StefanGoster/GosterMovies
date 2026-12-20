@@ -150,6 +150,21 @@
         `);
     };
     const shadow = own(new THREE.MeshBasicMaterial({ color: 0x080807, transparent: true, opacity: .53, depthWrite: false }));
+    // At the blade the shadow is still a thin contact line. As the
+    // corner peels up, widen the projected footprint and soften its edge.
+    shadow.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec2 slipUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        slipUV=uv;
+      `);
+      shader.fragmentShader='varying vec2 slipUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        float peel=pow(max((slipUV.y-.85)/.15,0.),2.)*pow(slipUV.x,3.);
+        vec2 edge=min(slipUV,1.-slipUV)*vec2(.128,.237);
+        float distanceToEdge=min(edge.x,edge.y);
+        diffuseColor.a*=smoothstep(0.,.00068+.01*peel,distanceToEdge)*(1.-.53*peel);
+      `);
+    };
     // The source car already has two blades. The tail of the receipt slips
     // under the driver's blade, with one creased upper corner lifting free.
     for (const shade of [true, false]) {
@@ -159,10 +174,10 @@
         const u = pos.getX(i), v = pos.getY(i) + .5;
         const tooth = v === 1 ? Math.sin(i * 1.7) * .0012 : 0;
         const tuck = light ? (.009 + .007 * u) * (1 - v) : 0;
-        const x = .759 - .237 * v - .038 * u - tuck + tooth + (shade ? .0025 : 0);
-        const z = -.416 - .128 * u + .074 * v + (shade ? .002 : 0);
         const fold = .0015 * Math.exp(-Math.abs(v - .605) * 42);
         const lift = .007 * Math.max(0, (v - .85) / .15) ** 2 * (u + .5) ** 3;
+        const x = .759 - .237 * v - .038 * u - tuck + tooth + (shade ? .0025 - 1.4 * lift : 0);
+        const z = -.416 - .128 * u + .074 * v + (shade ? .002 - 1.18 * lift : 0);
         const y = glass(x,z) + (shade ? .00035 : .0011 + fold + lift);
         pos.setXYZ(i, x, y, z);
       }

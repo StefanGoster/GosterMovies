@@ -92,10 +92,34 @@
       add(pane, look.out, 4).position.set(mid, middle, 0.008);
       const inner = add(pane, look.in, 4); inner.position.set(mid, middle, -0.008); inner.rotation.y = Math.PI;
       scene.add(leaf);
-      return { leaf, side };
+      // Fixed frame spindle, moving shoe and a two-piece folding link.
+      // Solve the elbow in plan from the actual hinge angle.
+      box(side*.444,2.234,AT-.083,.078,.068,.05,steel);
+      const pins=own(new THREE.CylinderGeometry(.017,.017,.054,10));
+      const knuckle=new THREE.Mesh(pins,steel);scene.add(knuckle);
+      const bars=[0,1].map(()=>{
+        const link=new THREE.Mesh(own(new THREE.BoxGeometry(.024,.014,.27)),black);
+        scene.add(link);return link;
+      });
+      const follow=angle=>{
+        const ax=side*.444,az=AT-.104;
+        const bx=side*(HALF-.012-.18*Math.cos(angle)-.083*Math.sin(angle));
+        const bz=AT+.18*Math.sin(angle)-.083*Math.cos(angle);
+        const dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);
+        const k=Math.sqrt(Math.max(.0001,.27*.27-len*len/4))/len;
+        const ex=(ax+bx)/2+side*dz*k,ez=(az+bz)/2-side*dx*k;
+        knuckle.position.set(ex,2.201,ez);
+        bars.forEach((link,i)=>{
+          const x=i?bx:ax,z=i?bz:az;
+          link.position.set((x+ex)*.5,2.214-i*.025,(z+ez)*.5);
+          link.rotation.y=Math.atan2(x-ex,z-ez);
+        });
+      };
+      follow(0);
+      return { leaf, side, follow };
     });
     let wide = 0;
-    return { get wide() { return wide; }, set wide(angle) { wide = angle; for (const { leaf, side } of leaves) leaf.rotation.y = side * angle; } };
+    return { get wide() { return wide; }, set wide(angle) { wide = angle; for (const { leaf, side, follow } of leaves) {leaf.rotation.y = side * angle; follow(angle);} } };
   }
   window.GosterStoreDoors = Object.freeze({ build, HALF, HIGH });
 })();

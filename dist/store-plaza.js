@@ -518,7 +518,7 @@
     // Look back at the actual storefronts. Capture one face per frame into a
     // spare cubemap and swap only when all six faces are ready. Never sample
     // a render target while writing to it. Keep the PMREM sky for broad light.
-    const reflections = { map: {value:null}, strength:{value:0}, sun, showers };
+    const reflections = { map: {value:null}, strength:{value:0}, sun, showers, flow:{value:0} };
     const reflectors = [];
     let probe, writing, ready, side=0, lastSun=-2, lastRim=-2, lastPass=-1;
     function reflect(renderer,eye) {
@@ -1111,9 +1111,11 @@
           lamp+=vec3(.49,.67,.79)*canopy*(1.07-sun*.61);
           vec2 path = vWorld.xz - traffic.xy;
           float ahead = dot(path,traffic.zw);
+          float curbScatter=1.-smoothstep(-.15,.035,beyond)*.928;
+          curbScatter*=1.-.88*smoothstep(.05,.91,beyond);
           float sideRay = dot(path,vec2(-traffic.w,traffic.z));
           vec2 beam = vec2((ahead - 4.2) * .24, (abs(sideRay) - .66) * .88);
-          lamp += vec3(1.,.86,.64) * exp(-dot(beam,beam)) * (1.95 - sun) * smoothstep(1.8,2.6,ahead)*step(.9,dot(traffic.zw,traffic.zw));
+          lamp += vec3(1.,.86,.64) * exp(-dot(beam,beam)) * curbScatter * (1.95 - sun) * smoothstep(1.8,2.6,ahead)*step(.9,dot(traffic.zw,traffic.zw));
           color+=(color*1.87+.009)*lamp+max(0.,drop)*(.015+lamp*.06);
           float scatter=clamp(.37+.95*pebbles+2.6*(grain.r-.09)+drop*.27,.06,1.);
           color+=highlights*(1.-sun*.95)*scatter*(.17+.83*slick)*(1.-earth);
@@ -1212,7 +1214,17 @@
       box(x, 1.16, 9.2, 0.14, 0.1, 0.2, dark); box(x, 0.02, 9.2, 0.34, 0.03, 0.34, dark); box(x, 0.525, 9.412, 0.16, 0.02, 0.03, alloy0);
     });
     // A slatted bench against the glass.
-    for (let k = 0; k < 5; k++) both(-4.1, 0.42, 8.5 + k * 0.085, 1.7, 0.03, 0.07, plain);
+    const slat=solid('#f2dcc0',.39,{map:texture(1024,128,(c,w,h)=>{
+      const rand=dice(124);
+      c.fillStyle='#834f28';c.fillRect(0,0,w,h);
+      for(let n=0;n<4500;n++){
+        c.fillStyle=n%3?'#391a0d19':'#e0a26724';c.fillRect(rand()*w,rand()*h,rand()*152,rand()*2);
+      }
+      const wear=c.createRadialGradient(510,64,0,510,64,357);
+      wear.addColorStop(0,'#e7b37465');wear.addColorStop(1,'#bc844500');c.fillStyle=wear;c.fillRect(0,0,w,h);
+      for(let j=0;j<280;j++){c.fillStyle='#d0a87880';c.fillRect(rand()*w,rand()**3*7,rand()*26,rand()*2);}
+    })});
+    for(let k=0;k<5;k++)both(-4.1,.42,8.5+k*.085,1.7,.03,.07,k===4?slat:plain);
     for (let k = 0; k < 3; k++) both(-4.1, 0.56 + k * 0.11, 8.455 - k * 0.018, 1.7, 0.08, 0.028, plain);
     for (const e of [-1, 0, 1]) {
       const x = -4.1 + e * 0.74;
@@ -1325,6 +1337,22 @@
         facing([strip.at(x,y0-.105,z0),strip.at(x,y1-.105,z1),strip.at(edge,y1-.105,z1),strip.at(edge,y0-.105,z0)],whole,beam,[0,-1,0]);
       };
       rake(2.45,3.26,.75,4.95);rake(.75,4.95,-.84,4.32);
+    }
+    // Open folded gutter. Drain into vertical leaders at the two end piers.
+    const channel=solid('#514e48',.47,{metalness:.42});
+    for(const side of [-1,1]){
+      const down=side*(reach-.085);
+      strip.box(down,1.525,2.28,.083,2.82,.079,channel);
+      strip.box(down,2.949,2.393,.083,.083,.298,channel);
+      strip.box(down,3.047,2.503,.084,.188,.083,channel);
+      strip.box(down,.107,2.363,.087,.088,.251,channel);
+      for(const y of [.21,.69,1.92,2.76])strip.box(down,y,2.28,.106,.031,.103,metal);
+      for(const u of [side*(reach+.192),side*(reach-6.2)])strip.box(u,3.203,2.491,.017,.111,.144,channel);
+      const centre=side*(reach-3.004);
+      strip.box(centre,3.154,2.491,6.393,.019,.143,channel);
+      for(const d of [2.422,2.56])strip.box(centre,3.202,d,6.393,.1,.015,channel);
+      strip.box(centre,3.254,2.564,6.4,.017,.021,metal);
+      for(let j=0;j<8;j++)strip.box(side*(reach-j*.85),3.223,2.47,.029,.022,.203,channel);
     }
     for(const u of [-9.45,9.45]){
       facing([strip.at(u-3.1,4.12,-1.49),strip.at(u+3.1,4.12,-1.49),
@@ -1449,7 +1477,7 @@
     // A pay phone, gumball machines and the ice chest.
     const phone = -reach + 4 * wide, gum = -reach + 3 * wide + 0.62, ice = reach - 1.0, steel = inner('#a9b1b6', 0.3, 0.12, { metalness: 0.5, envMapIntensity: 0.8 });
     strip.box(phone, 1.42, 0.12, 0.5, 0.95, 0.2, steel); strip.box(phone, 1.96, 0.26, 0.56, 0.16, 0.5, blue); for (const e of [-1, 1]) strip.box(phone + e * 0.27, 1.5, 0.26, 0.025, 0.8, 0.46, metal);
-    strip.box(phone, 1.46, 0.25, 0.28, 0.46, 0.1, chromed); strip.box(phone - 0.08, 1.5, 0.32, 0.06, 0.26, 0.05, ink); strip.box(phone - 0.08, 1.6, 0.33, 0.07, 0.07, 0.07, ink); strip.box(phone - 0.08, 1.39, 0.33, 0.07, 0.07, 0.07, ink); for (let k = 0; k < 12; k++) strip.box(phone + 0.035 + (k % 3) * 0.036, 1.54 - Math.floor(k / 3) * 0.036, 0.305, 0.024, 0.024, 0.012, white);
+    strip.box(phone, 1.46, 0.25, 0.28, 0.46, 0.1, chromed); for (let k = 0; k < 12; k++) strip.box(phone + 0.035 + (k % 3) * 0.036, 1.54 - Math.floor(k / 3) * 0.036, 0.305, 0.024, 0.024, 0.012, white);
     strip.box(phone, 1.06, 0.24, 0.42, 0.06, 0.24, ink);
     strip.wall(phone - 0.25, 1.89, phone + 0.25, 2.03, 0.514, shown(texture(256, 72, (ctx, w, h) => { ctx.fillStyle = '#1c4f9c'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#ffffff'; ctx.font = '900 46px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('PHONE', w / 2, h / 2 + 3); }), 1.15));
     const vending=window.GosterCedarProps.vending({
@@ -1541,7 +1569,16 @@
       pylon.box(0, 3.55, 0, 3.15, 3.67, 0.42, beam);
       pylon.box(0, 1.74, 0, 3.24, 0.095, 0.51, dark);
       pylon.box(0, 1.80, 0, 3.22, 0.035, 0.52, metal);
+      const address=shown(texture(896,128,(c,w,h)=>{
+        c.fillStyle='#243e4c';c.fillRect(0,0,w,h);c.strokeStyle='#ede7cd';c.lineWidth=4;c.strokeRect(7,7,w-14,h-14);
+        c.fillStyle='#eee7d4';c.font='900 91px Arial';c.textAlign='center';c.fillText('911  RIVER  RD',448,98,750);
+        const rand=dice(911);
+        for(let i=0;i<950;i++){c.fillStyle=i%3?'#2b23153b':'#d6c79829';c.fillRect(rand()*w,rand()*h,rand()*10,rand()*4);}
+      }),.62);
       for (const side of [pylon, other]) {
+        side.box(0,1.63,.231,1.33,.192,.043,metal);
+        side.wall(-.65,1.544,.65,1.717,.255,address);
+        for(const sign of [-1,1])side.box(.608*sign,1.633,.259,.021,.021,.007,alloy0);
         side.wall(-1.50, low, 1.50, high, 0.218, inserts);
         for (const n of [0, 215, 545, 740, 890, 1040, 1190, 1400]) {
           const y = high - n / 400;
@@ -2576,7 +2613,22 @@
     kerb(-20,36.95,.16,25.18);kerb(3.7,49.54,47.4,.16);kerb(27.4,41.87,.16,15.34);
     kerb(45.86,3.48,.16,15.52);kerb(40.68,11.24,10.36,.16);kerb(40.68,-4.28,10.36,.16);
     kerb(east,-12.24,.16,15.92);kerb(east,12.67,.16,2.86); kerb(east, (north + ROAD[0] + ROAD[1]) / 2, 0.16, north - ROAD[0] - ROAD[1]);
-    const amberReflector=lit('#ffad43',.88);
+    const amberReflector=lit('#ec9b38',.39);
+    amberReflector.customProgramCacheKey=()=>'river-retro-1';
+    amberReflector.onBeforeCompile=s=>{
+      s.uniforms.crBeam=traffic;s.uniforms.crSun=sun;
+      s.vertexShader='varying vec3 bollard;\n'+s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+        bollard=(vec4(mvPosition.xyz,1.)*viewMatrix).xyz+cameraPosition;`);
+      s.fragmentShader='varying vec3 bollard; uniform vec4 crBeam; uniform float crSun;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+        vec2 ray=bollard.xz-crBeam.xy;
+        float d=max(.01,length(ray));
+        float incidence=dot(ray/d,crBeam.zw);
+        vec3 eye=normalize(cameraPosition-bollard);
+        float alignment=max(dot(eye,normalize(vec3(-ray.x,.12,-ray.y))),0.);
+        float litPost=smoothstep(.82,.974,incidence)*step(.92,dot(crBeam.zw,crBeam.zw))*(1.-smoothstep(11.,30.,d));
+        outgoingLight*=.46+crSun*.9+litPost*(.54+14.*pow(alignment,26.));
+        #include <opaque_fragment>`);
+    };
     for(const e of [-1,1]){
       const offset=e*ROAD[1];
       kerb((east+highway.start)*.5,ROAD[0]+offset,highway.start-east,.16);
@@ -2968,7 +3020,7 @@
     flush();
     const consequence = window.GosterCedarProps?.build({ THREE, scene, own, texture, light });
     const river = window.GosterCedarRiver?.create({ THREE, scene, own, texture, light, air, warm, halo, spill,
-      sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars:reflectors, pool, consequence, vending, ground: GROUND });
+      sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars:reflectors, pool, consequence, vending, flow:reflections.flow, ground: GROUND });
     const cabins=[];
     // Pick the driver's or passenger's side glass at arm's length. The
     // windscreen, rear window and distant views retain the story actions.
@@ -2994,7 +3046,10 @@
       const lamp = glass && own(new THREE.MeshStandardMaterial({ map: glass.userData.looks[0].map, color: '#a9b3be', emissiveMap: glass.userData.looks[0].map, emissive: new THREE.Color('#ffffff').multiplyScalar(0.16), roughness: 0.07, envMapIntensity: 0.9 }));
       const burning = glass && own(new THREE.MeshStandardMaterial({ map: glass.userData.looks[1].map, emissiveMap: glass.userData.looks[1].map, emissive: new THREE.Color('#fff0da').multiplyScalar(4.2), color: '#3a3d42', roughness: 0.07, envMapIntensity: 0.6 }));
       if (glass) {
-        shiny.push(lamp, burning);
+        const parking=own(lamp.clone());
+        parking.color.set('#9b9592');parking.emissive.set('#e89147');
+        parking.userData.parking=true;glass.userData.parkLamp=parking;
+        shiny.push(lamp, burning, parking);
         // These two rectangular meshes sit over the Swedish plate blanks,
         // at different heights on the front valance and boot.
         for (const id of ['volvo240','volvo240-far']) glass.getObjectByName(id)?.traverse(part=>{
@@ -3107,7 +3162,7 @@
             const front = frontPlate;
             if (front) {
               const fitted = front.clone();
-              fitted.traverse((part) => { if (part.isMesh) part.material = LIT.includes(name) ? burning : lamp; });
+              fitted.traverse((part) => { if (part.isMesh) part.material = name==='taxi'?glass.userData.parkLamp:LIT.includes(name)?burning:lamp; });
               if (flip>0) motors?.plateFor(fitted,name,x,false);
               fitted.position.copy(copy.position); fitted.rotation.copy(copy.rotation); fitted.scale.copy(copy.scale);
               container.add(fitted);
@@ -3153,7 +3208,7 @@
   };
 
   // Somebody has just pulled in, and the taxi waits.
-  const LIT = ['taxi', 'lexus'];
+  const LIT = ['lexus'];
 
   // Scanned street furniture (Poly Haven, CC0), when this PC has it.
   const WALK = -0.009;

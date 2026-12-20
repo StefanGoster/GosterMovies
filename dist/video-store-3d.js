@@ -357,7 +357,7 @@
     almanac.append(element('small','','Cedar River  /  Oct 1999'),timeLabel);
     streetNote.setAttribute('role','status');
     almanac.hidden = streetNote.hidden = true;
-    let noteTimer, outsideDay, syncTime, terminal;
+    let noteTimer, outsideDay, syncTime, terminal, returnSlot, refreshDome;
     function caption([title,body,receipt],image) {
       streetNote.replaceChildren(element('strong','',title),document.createTextNode(body));
       streetNote.classList.toggle('has-print',Boolean(image));
@@ -1006,7 +1006,19 @@
       };
       window.GosterStoreCases.computer({ THREE, scene, own, texture, aged, screen: screenMap, x: 5.45, y: 1.183, z: 4.27, turn: tilt });
       window.GosterStoreCases.desk({ THREE, scene, own, texture, aged });
-      for (let i = 0; i < 9; i++) loose.add(6.23 + (i % 2) * 0.006, 1.2 + i * 0.0285, 4.38, { turn: 0.09 - i * 0.03 + (i % 3) * 0.05, flat: true });
+      // A shallow staff bin, with two returns tipped against its right wall.
+      box(6.27,1.189,4.32,.39,.012,.288,navy);
+      box(6.46,1.296,4.32,.011,.212,.288,navy);
+      for(let i=0;i<9;i++){
+        if(i>=7){
+          loose.add(6.361+(i-7)*.038,1.293,4.323,{turn:Math.PI/2,lean:-.20});
+          continue;
+        }
+        const y=1.209+i*.02845,x=6.193+.012*Math.sin(i*9);
+        loose.add(x,y,4.338,{turn:.02*Math.cos(i*3),flat:true});
+        box(x-.006,y,4.436,.052+.011*(i%4),i%2?.012:.018,.002,i===4?yellow:cream);
+        box(x-.016,y+.002,4.4375,.024+.006*(i%3),.002,.001,navy);
+      }
 
       // Directional sign, customer-facing tape return and movie-night candy.
       const angle = -1.02;
@@ -1015,7 +1027,22 @@
       for (const d of [-0.86, 0.86])
         box(4.3 + d * Math.cos(angle), 3.04, 4.35 - d * Math.sin(angle), 0.015, 0.52, 0.015, steel);
       box(2.975, 0.56, 4.39, 0.04, 0.96, 0.87, navy);
-      box(2.94, 0.68, 4.39, 0.05, 0.13, 0.68, black);
+      box(2.922, .68, 4.39, .012, .13, .68, black);
+      const hinge=new THREE.Group();
+      hinge.position.set(2.899,.741,4.39);scene.add(hinge);
+      const lid=new THREE.Mesh(own(new THREE.BoxGeometry(.012,.108,.654)),rack);
+      lid.position.y=-.054;hinge.add(lid);
+      const edge=new THREE.Mesh(own(new THREE.BoxGeometry(.014,.012,.65)),steel);
+      edge.position.y=-.105;hinge.add(edge);
+      let pushed=-1;
+      returnSlot=(now,hit=false)=>{
+        if(hit)pushed=now;
+        if(pushed<0)return;
+        const t=(now-pushed)/1000,u=Math.min(1,t/.18);
+        const bounce=Math.max(0,t-.18);
+        hinge.rotation.z=reducedMotion.matches?0:1.15*u*u*(3-2*u)*Math.exp(-6*bounce)*Math.abs(Math.cos(7*bounce));
+        if(t>.93||reducedMotion.matches){hinge.rotation.z=0;pushed=-1}
+      };
       box(2.91, 0.59, 4.39, 0.12, 0.033, 0.72, steel);
       plaque('RETURNS', 2.938, 0.87, 4.39, 0.77, 0.15, -Math.PI / 2);
       plaque('BE KIND. REWIND.', 2.938, 0.36, 4.39, 0.72, 0.15, -Math.PI / 2, true);
@@ -1216,6 +1243,7 @@
       // Wide mirrors watch the far corners.
       const mirror = own(new THREE.SphereGeometry(0.42, 28, 12, 0, Math.PI * 2, 0, 0.95));
       mirror.rotateX(Math.PI / 2);
+      const domes=[];
       const chrome = material('#ffffff', 0.03, { metalness: 1, envMapIntensity: 1.7 });
       for (const side of [-1, 1]) {
         const mesh = new THREE.Mesh(mirror, chrome);
@@ -1224,14 +1252,46 @@
         const band=new THREE.Mesh(own(new THREE.TorusGeometry(.341,.018,6,36)),black);
         band.position.copy(mesh.position);band.quaternion.copy(mesh.quaternion);
         band.translateZ(.245);scene.add(band);
+        domes.push({mesh,band,stamp:-Infinity});
         box(side*7.45,2.913,-7.64,.043,.042,.58,steel);
         box(side*7.45,2.813,-7.362,.043,.241,.043,steel);
         box(side*7.45,2.91,-7.886,.149,.189,.041,rack);
         scene.add(mesh);
       }
 
+      // Capture the aisles from each bracket when it first comes into
+      // reading range. The curved glass reflects this view as the eye moves.
+      refreshDome=now=>{
+        if(!walk.on||camera.position.z> -2)return;
+        for(const d of domes){
+          if(d.mesh.position.distanceToSquared(camera.position)>24 || now-d.stamp<18000)continue;
+          if(!d.target){
+            d.target=own(new THREE.WebGLCubeRenderTarget(coarsePointer.matches?64:128));
+            d.probe=new THREE.CubeCamera(.105,29,d.target);
+            d.probe.position.copy(d.mesh.position);
+            d.glass=own(new THREE.MeshBasicMaterial({color:'#100e0d',envMap:d.target.texture,
+              reflectivity:.83,combine:THREE.MixOperation}));
+          }
+          d.mesh.visible=d.band.visible=false;
+          try{d.probe.update(renderer,scene);d.stamp=now;d.mesh.material=d.glass;}
+          finally{d.mesh.visible=d.band.visible=true;}
+          break;
+        }
+      };
       // Exit sign over the doors, seen on the way out.
       box(0, 3.06, 7.98, 0.62, 0.26, 0.06, rack);
+      box(0,3.064,8.035,.603,.247,.082,cream);
+      for(const sign of [-1,1]){
+        box(sign*.302,3.06,7.967,.032,.251,.081,pale);
+        for(const y of [2.981,3.138])box(sign*.302,y,7.924,.009,.009,.006,steel);
+        box(sign*.209,3.249,8.031,.022,.14,.032,steel);
+      }
+      const scatter=texture(192,128,(c,w,h)=>{
+        const g=c.createRadialGradient(w/2,h/2,0,w/2,h/2,h/2);
+        g.addColorStop(0,'#ffbc64a6');g.addColorStop(1,'#ff935100');
+        c.fillStyle=g;c.fillRect(0,0,w,h);
+      });
+      sheet(0,3.313,7.753,1.83,.781,basic(scatter,{transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}),0,Math.PI/2);
       const exit = texture(256, 104, (ctx, w, h) => {
         ctx.fillStyle = '#f3efe4'; ctx.fillRect(0, 0, w, h);
         ctx.fillStyle = '#e02018'; ctx.font = '900 86px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1239,9 +1299,23 @@
       });
       sheet(0, 3.06, 7.945, 0.56, 0.21, own(new THREE.MeshBasicMaterial({ map: exit, color: new THREE.Color('#ffffff').multiplyScalar(1.15) })), Math.PI);
       // A rewinder on the counter and a stack of returned tapes.
-      box(5.95, 1.23, 4.62, 0.17, 0.1, 0.3, black, -0.4);
-      box(5.95, 1.283, 4.62, 0.12, 0.008, 0.22, red, -0.4);
-      box(5.95, 1.235, 4.765, 0.05, 0.02, 0.02, yellow, -0.4);
+      // In front of the returns on the clear strip right of the film rack.
+      const xw=6.294,zw=4.695;
+      box(xw,1.222,zw,.319,.074,.209,black);
+      box(xw,1.259,zw-.014,.287,.011,.156,rack);
+      box(xw,1.265,zw-.015,.243,.008,.115,navy);
+      const reel=own(new THREE.CylinderGeometry(.037,.037,.007,30));
+      for(const sign of [-1,1]){
+        const x=xw+.067*sign;
+        const spool=new THREE.Mesh(reel,cream);spool.position.set(x,1.271,zw-.017);scene.add(spool);
+        for(let i=0;i<6;i++)box(x+.023*Math.cos(i*1.047),1.275,zw-.017+.023*Math.sin(i*1.047),.009,.002,.012,black,-i*1.047);
+        box(x,1.275,zw-.017,.014,.003,.014,rack);
+        box(xw+.113*sign,1.267,zw-.089,.034,.013,.015,steel);
+      }
+      box(xw,1.28,zw-.015,.255,.007,.122,material('#536373',.19,{transparent:true,opacity:.46,depthWrite:false}));
+      box(xw+.053,1.245,zw+.109,.105,.019,.014,pale);
+      box(xw-.119,1.244,zw+.106,.012,.007,.006,red);
+      plaque('REWIND',xw-.045,1.225,zw+.106,.093,.024,0);
     }
 
     function poster(movie) {
@@ -1823,7 +1897,7 @@
         }
         endOpening(true);
       }
-      const walking = step(now) | swing(now) | focusZoom(now);
+      const walking = moveThroughDoor(now) | step(now) | swing(now) | focusZoom(now);
       const lively = liven(now) | rainfall(now);
       if (walk.on && !transition) {
         const met = speech.open ? '' : heroAt(0, 0, HERO.reach) ? 'hero' : thingAt(0, 0, 5.2);
@@ -1840,6 +1914,7 @@
       }
       if (atlasDirty && atlas) uploadCells(now);
       if (countdown) countdown.offset.x = (Math.floor(now / 1000) % 4) / 4;
+      refreshDome?.(now);returnSlot?.(now);
       const reflecting = outside?.reflect?.(renderer,camera.position);
       if (finish) finish.render(scene, camera, speech.open ? camera.position.distanceTo(heroSpot.set(HERO.x, 1.5, HERO.z)) : 0);
       else renderer.render(scene, camera);
@@ -1878,12 +1953,47 @@
       return far <= reach && !occluders.some((bounds) => raycaster.ray.intersectBox(bounds, hitPoint) && hitPoint.distanceTo(raycaster.ray.origin) < far - 0.02);
     }
     let noticed = '', cabinView = null;
+    // Let the near jamb cross the eye before handing control to the other
+    // camera. Sampling here keeps the cut under cover even on a slow frame.
+    const jamb=element('div','store-jamb');
+    jamb.style.cssText='position:absolute;inset:-18% -49%;z-index:8;pointer-events:none;background:linear-gradient(90deg,transparent 0%,#191b1fb3 5%,#353837 7%,#161819 9%,#090a0c 23%,#090a0c 77%,#181a1b 91%,#404242 93%,#191b1fb3 95%,transparent 100%)';
+    jamb.hidden=true;shell.append(jamb);
+    let transfer=null;
+    function passDoor(info){
+      if(transfer||!info)return;
+      const leaving=!!cabinView;
+      const act=()=>leaving?stepOut():inspectCabin(info);
+      const {x,z,angle}=info;
+      sound?.street?.('latch',.83,1,camera.position.x,camera.position.z);
+      if(reducedMotion.matches){act();return;}
+      stopInput();zoomTo(1,true);
+      const side=Math.sign((camera.position.x-x)*Math.sin(angle)+(camera.position.z-z)*Math.cos(angle))||1;
+      transfer={act,start:performance.now(),dir:leaving?1:side};
+      invalidate();
+    }
+    function moveThroughDoor(now){
+      if(!transfer)return false;
+      if(!walk.on||transition||opening?.running){jamb.hidden=true;transfer=null;return false;}
+      let t=Math.max(0,(now-transfer.start)/365);
+      if(transfer.act&&t>=.42){
+        t=.5;transfer.start=now-182.5;
+        const act=transfer.act;transfer.act=null;act();
+      }
+      if(t>=1){
+        jamb.hidden=true;transfer=null;
+        sound?.street?.('door',.43,1,camera.position.x,camera.position.z);
+        return false;
+      }
+      jamb.hidden=false;
+      jamb.style.transform='translateX('+((t-.5)*178*transfer.dir)+'%) skewX(-7deg)';
+      return true;
+    }
     function inspectCabin(info){
       if(!walk.on || !info || cabinView)return;
       stopInput();loosen();zoomTo(1,true);
       const {x,z,angle,seat,track,belt,top,ground}=info,eye=seat+.153;
       const yaw=angle-Math.PI/2;
-      cabinView={position:camera.position.clone(),rotation:camera.quaternion.clone(),yaw,near:camera.near};
+      cabinView={info,position:camera.position.clone(),rotation:camera.quaternion.clone(),yaw,near:camera.near};
       camera.near=.036;camera.updateProjectionMatrix();
       camera.position.set(x+Math.cos(angle)*eye-Math.sin(angle)*track,
         ground+Math.min(top-.115,belt+.18+(info.eyeLift||0)),z-Math.sin(angle)*eye-Math.cos(angle)*track);
@@ -1896,8 +2006,27 @@
     function stepOut(){
       if(!cabinView)return;
       stopInput();zoomTo(1,true);
+
+      const {position:at,info}=cabinView;
+      const {angle,x,z}=info,s=Math.sin(angle),c=Math.cos(angle);
+      const side=(at.x-x)*s+(at.z-z)*c;
+      const clear=(a,b)=>!outside.river?.blocked(a,b)&&!outside.river?.occupied(a,b)&&free(a,b);
+      // A parked view stays put for as long as the player likes. Recheck
+      // moving obstacles and the open driver door at the instant of exit.
+      if(!clear(at.x,at.z)){
+        let safe=false;
+        for(let radius=.075;radius<=3.31&&!safe;radius+=.075){
+          const steps=Math.ceil(radius*55)+8;
+          for(let j=0;j<steps;j++){
+            const a=at.x+radius*Math.cos(j*2*Math.PI/steps),b=at.z+radius*Math.sin(j*2*Math.PI/steps);
+            if(((a-x)*s+(b-z)*c)*Math.sign(side)<1.05||!clear(a,b))continue;
+            at.x=a;at.z=b;safe=true;break;
+          }
+        }
+        if(!safe){caption(['Door blocked','Give them a second to pass.']);return;}
+      }
       camera.near=cabinView.near;camera.updateProjectionMatrix();
-      camera.position.copy(cabinView.position);camera.quaternion.copy(cabinView.rotation);
+      camera.position.copy(at);camera.quaternion.copy(cabinView.rotation);
       cabinView=null;walk.place='';walk.near=null;
       readAngles();notice('');syncAction();invalidate();
     }
@@ -2124,8 +2253,8 @@
       return SETS.some((set) => raycaster.ray.intersectBox(set, heroSpot) && heroSpot.distanceTo(raycaster.ray.origin) < reach) ? 'set' : '';
     }
     function use(thing = noticed) {
-      if(thing==='step-out')return stepOut();
-      if(thing?.startsWith('cabin-'))return inspectCabin(outside.cabins[Number(thing.slice(6))]);
+      if(thing==='step-out')return passDoor(cabinView?.info);
+      if(thing?.startsWith('cabin-'))return passDoor(outside.cabins[Number(thing.slice(6))]);
       if (thing === 'hero') startTalk();
       else if (thing === 'set') story.news();
       else if (thing && outside?.river?.act) {
@@ -2133,6 +2262,8 @@
         if (thing==='record' && outside.river.recommended && !outside.river.trail.active) {
           pickUp({movie:outside.river.recommended});return;
         }
+        if (thing==='slot')returnSlot?.(performance.now(),true);
+        if (thing==='espresso')outside.cafe?.ring?.();
         if (thing==='steam') outside.cafe?.steam();
         if (thing==='car' && outside.river.read) outside.tenants?.rewind();
         if(thing==='register')terminal?.(performance.now(),thing);
@@ -2367,6 +2498,7 @@
     }
 
     function visitPlaza() {
+      if(transfer){transfer=null;jamb.hidden=true;}
       if(cabinView)stepOut();
       loosen();
       camera.position.set(4.05, EYE-.108, 16.75);
@@ -2381,6 +2513,7 @@
     }
 
     function visit(number) {
+      if(transfer){transfer=null;jamb.hidden=true;}
       if(cabinView)stepOut();
       zoomTo(1, true);
       stopInput();
@@ -2449,6 +2582,7 @@
     }
 
     function leaveWalk() {
+      if(transfer){transfer=null;jamb.hidden=true;}
       if(cabinView)stepOut();
       if (!walk.on) return;
       opening?.stop();
@@ -2488,7 +2622,7 @@
         : x > 2 ? ['CHECKOUT', 'Be kind. Rewind.'] : x < -2.6 ? ['BARGAINS', 'Ex-rental, 3 for $10'] : ['THE FRONT', 'Inside GOSTBUSTERS.'];
 
     function step(now) {
-      if (!walk.on || transition) { walk.last = now; return false; }
+      if (!walk.on || transition || transfer?.act) { walk.last = now; return false; }
       const dt = Math.min(0.05, Math.max(0, (now - (walk.last || now)) / 1000));
       walk.last = now;
       const held = (...names) => names.some((name) => keys.has(name));
@@ -2603,7 +2737,7 @@
       else if (event.code === 'Slash' && !event.shiftKey) { if (!event.repeat) { leaveWalk(); options.focusSearch?.(); } }
       else if (event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') { if (!event.repeat) pickUp(); }
       else if (event.code === 'Escape' || event.code === 'Backspace') {
-        if (!event.repeat) { if (zoom.target > 1) zoomTo(1); else if(cabinView)stepOut(); else leaveWalk(); }
+        if (!event.repeat) { if (zoom.target > 1) zoomTo(1); else if(cabinView)passDoor(cabinView.info); else leaveWalk(); }
       }
       else if (event.code === 'KeyM') { if (!event.repeat) switchSound(); }
       else return;
@@ -2792,7 +2926,7 @@
         if (opening?.running) {endOpening();return;}
         source('pad');
         if (action === 'select') { if (speech.open) answer(); else pickUp(); }
-        else if (action === 'back') { if (speech.open) endTalk(); else if (zoom.target > 1) zoomTo(1); else if(cabinView)stepOut(); else leaveWalk(); }
+        else if (action === 'back') { if (speech.open) endTalk(); else if (zoom.target > 1) zoomTo(1); else if(cabinView)passDoor(cabinView.info); else leaveWalk(); }
         else if (speech.open) return false;
         else if (action === 'search') configure();
         else if (action === 'bookmark') switchSound();
@@ -2850,6 +2984,7 @@
     }
 
     function move(direction) {
+      if(transfer){transfer=null;jamb.hidden=true;}
       if(cabinView)stepOut();
       if (destroyed || !contextAvailable) return;
       let next = typeof direction === 'number' ? direction : direction === 'overview' ? 0 :

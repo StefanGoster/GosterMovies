@@ -235,8 +235,13 @@
           geom.setAttribute('position',new T.Float32BufferAttribute(vertex,3));
           geom.setAttribute('color',new T.Float32BufferAttribute(colors,3));
           const load=new T.Mesh(geom,own(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})));
+          load.name='03 laundry';
           load.position.set(mid-x,y,worldZ(z));scene.add(load);
-          spinning.push(load);
+          // Keep one draw for the whole basket. Each folded piece has
+          // its own attachment angle and centre of mass in the wet load.
+          const positions=geom.getAttribute('position');
+          geom.boundingSphere=new T.Sphere(new T.Vector3(0,0,.17),.369);
+          spinning.push({positions,rest:positions.array.slice()});
         }
       }
       for(let k=0;k<10;k++){
@@ -281,6 +286,7 @@
         for(let k=0;k<40;k++){c.fillStyle=k%2?'#ffffff18':'#330e083b';c.fillRect(-30+2*k,-8,1,83);}
         c.restore();
       });
+      sock.name='03 red sock';
       // The overhead tubes and beads stay fixed to the window while the
       // contents rotate behind them.
       const sheen=own(new T.MeshBasicMaterial({map:texture(256,256,c=>{
@@ -308,15 +314,46 @@
         glass.position.set(mid+2.173,.76,27.4+z);glass.scale.setScalar(1.096);scene.add(glass);
       }
       let spin=0;
+      const smooth=x=>(x=Math.min(1,Math.max(0,x)),x*x*(3-2*x));
+      function tumble(t){
+        const rotation=-Math.PI*6*smooth(t);
+        // The camera faces +Z and the sock was painted facing -Z. Give
+        // it the drum's world rotation until its cuff sticks to the glass.
+        const snag=smooth((t-.84)/.091);
+        sock.rotation.order='ZXY';
+        sock.rotation.z=rotation*(1-snag)-6*Math.PI*snag;
+        sock.position.y=.767-.017*snag;
+        for(const {positions,rest} of spinning){
+          const size=positions.count/5;
+          for(let j=0;j<5;j++){
+            const pick=smooth((t-.025*j)/.29);
+            const fall=smooth((t-.713-.024*j)/.186);
+            const grip=pick*(1-fall);
+            const phi=rotation+grip*(.119*Math.sin(rotation*1.4-j)+.098*(j-2));
+            const cs=Math.cos(phi),sn=Math.sin(phi);
+            const drop=.159*(1-grip),offset=.009*Math.sin(2*phi+j)*grip;
+            for(let n=size*j;n<size*(j+1);n++){
+              const x=rest[n*3],y=rest[n*3+1];
+              // Gravity pulls the free layers toward the bottom. Keep
+              // seams inside the 236 mm basket even at the peak of a fold.
+              const u=(x*cs-y*sn)*(.56+.44*grip)+x*(.44-.44*grip)+offset;
+              const v=(x*sn+y*cs)*grip+y*(1-grip)-drop*grip;
+              const r2=u*u+v*v,s=r2>.049729?.223/Math.sqrt(r2):1;
+              positions.setXY(n,u*s,v*s);
+            }
+          }
+          positions.needsUpdate=true;
+        }
+      }
       animate((now,dt,still)=>{
         if(spin<=0)return;
         spin=still?0:Math.max(0,spin-dt);
-        const phase=Math.PI*6*(1-spin/3.95)**2*(1+2*spin/3.95);
-        sock.rotation.z=phase;
-        for(const load of spinning)load.rotation.z=-phase+.135*Math.sin(phase*2);
+        tumble(1-spin/3.95);
       });
       clue('cycle','Run the spin cycle',0,1.368,4.96,.217,'Machine 03  /  75¢','',(sound,still)=>{
-        spin=still?0:3.95;sound?.street?.('spin');
+        if(!spin||still){
+          spin=still?0:3.95;tumble(still?1:0);sound?.street?.('spin');
+        }
         return 'Three turns. A child’s sock catches on the glass. The number sewn into its cuff is the same one scratched on the phone.';
       });
       bay(2);
@@ -377,9 +414,6 @@
       for(const z of [5.612,8.338,14.644]){
         table(2.347,z,.926,2.033);
         b(2.836,1.064,z,.023,.122,2.051,metal);
-        if(z===5.612||z>14){
-          for(let j=0;j<5;j++)b(2.287,1.041+j*.058,z+.45,.498,.056,.55,j===4?teal:cloth);
-        }
       }
       for(const z of [6.426,14.251]){
         f(3.047,1.902,z,1.916,.736,notice(z>7?'PLEASE FOLD':'NO DYE','WATCH YOUR CLOTHES','NOT RESPONSIBLE FOR LOST ITEMS',navy),'left');
@@ -409,27 +443,33 @@
         }
       });
       towel.userData.shopFinish=[0,0,16,0];
-      for(let j=0;j<6;j++){
-        const x=1.631+.026*Math.cos(j*3.67),z=2.669+.022*Math.cos(j*1.19);
-        const w=.55-.012*j,v=j%3===0 ? .5 : 0,angle=Math.sin(j*5.6)*.105;
-        for(let layer=0;layer<2;layer++){
-          const y=1.012+j*.094+layer*.047;
-          const path=[[-.16,0],[-.18,.004],[-.19,.012],[-.195,.026],[-.19,.039],[-.17,.046],
-            [0,.051],[.158,.048],[.174,.039],[.18,.022],[.172,.007],[.16,0],[-.16,0]];
-          const p=(u,n)=>{
-            const [d,h]=path[n],a=(u-.5)*(w+(layer ? .003 : 0))+.009*layer;
-            const offset=.002*Math.sin(u*7+j)+.0016*Math.sin(u*11+j*.4);
-            return [x+a-d*angle,y+h+offset,z+d+a*angle+.005*Math.sin(u*8+j)+layer*.009];
-          };
-          for(let n=0;n<12;n++){
-            const map=(s,t)=>[.005+.99*s,v+.006+.488*t/12];
-            for(let a=0;a<8;a++){
-              const u=a/8,q=(a+1)/8;
-              quad([p(u,n),p(q,n),p(q,n+1),p(u,n+1)],[map(u,n),map(q,n),map(q,n+1),map(u,n+1)],towel);
-            }
-            for(const s of [0,1]){
-              const core=[x+(s-.5)*w+.009*layer,y+.022,z+(s-.5)*w*angle];
-              quad([p(s,n),p(s,n+1),core,core],[map(.14,n),map(.14,n+1),map(.87,5),map(.87,5)],towel);
+      for(const [cx,cz,count,k] of [[1.631,2.669,6,0],[2.198,5.925,4,1],[2.235,14.47,3,2]]){
+        for(let j=0;j<count;j++){
+          const x=cx+.026*Math.cos(j*3.67+k),z=cz+.022*Math.cos(j*1.19+3*k);
+          const w=.55-.012*j,v=(j+k)%3===0?.5:0,angle=Math.sin(j*5.6+k)*.105;
+          const draped=k>0&&j===count-1;
+          for(let layer=0;layer<2;layer++){
+            const y=1.012+j*.094+layer*.047;
+            const path=[[-.16,0],[-.18,.004],[-.19,.012],[-.195,.026],[-.19,.039],[-.17,.046],
+              [0,.051],[.158,.048],[.174,.039],[.18,.022],[.172,.007],[.16,0],[-.16,0]];
+            const p=(u,n)=>{
+              const [d,h]=path[n],a=(u-.5)*(w+(layer ? .003 : 0))+.009*layer;
+              const offset=.002*Math.sin(u*7+j)+.0016*Math.sin(u*11+j*.4);
+              const over=draped?Math.max(0,(.35-u)/.35):0;
+              const edge=.296*over**2.72;
+              return [x+a-d*angle-.202*Math.sin(1.57*over)-.014*layer*over,
+                y+h*(1-.68*over)+offset-edge*(k===2?.72:.99),z+d+a*angle+.005*Math.sin(u*8+j)+layer*.009];
+            };
+            for(let n=0;n<12;n++){
+              const map=(s,t)=>[.005+.99*s,v+.006+.488*t/12];
+              for(let a=0;a<8;a++){
+                const u=a/8,q=(a+1)/8;
+                quad([p(u,n),p(q,n),p(q,n+1),p(u,n+1)],[map(u,n),map(q,n),map(q,n+1),map(u,n+1)],towel);
+              }
+              for(const s of [0,1]){
+                const a=p(s,3),b=p(s,9),core=a.map((v,i)=>(v+b[i])*.5);
+                quad([p(s,n),p(s,n+1),core,core],[map(.14,n),map(.14,n+1),map(.87,5),map(.87,5)],towel);
+              }
             }
           }
         }

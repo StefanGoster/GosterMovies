@@ -135,7 +135,8 @@
         const dir=car.yaw, ahead=Math.cos(dir), left=Math.sin(dir), shake=.006*Math.sin(t*12)*(1-clamp((t-15)/2));
         const x=car.x-.28*left, z=car.z-.28*ahead;
         shot(62,x,1.129+shake,z,x+ahead*9,1.46,z-left*9);
-        cabin.update(t,Math.max(0,9-route*.67),-.49*clamp((t-14.16)*2)*clamp((16.6-t)*1.4));
+        const velocity=window.GosterCedarRiver.instruments(route);
+        cabin.update(t,velocity,-.49*clamp((t-14.16)*2)*clamp((16.6-t)*1.4),car);
       } else if(t<11.2) {
         shot(31,17.36,.63+(t-7.6)*.085,16.45,car.x,1.12,car.z);
       } else if(t<20.58) {

@@ -61,6 +61,28 @@
     return {x,z,yaw,steer,braking:t>8 && t<15 || t>49 && t<=51, reverse:backing && !out, parked:t>=stop && !backing, turn:bend && t<14};
   }
 
+  // Predict in path time, since both steering and wheel travel are keyed to
+  // that clock. Check each swept slice including the reverse manoeuvre.
+  function approachRate(t,rate,dt,obstacle) {
+    let target=1;
+    if(t<14 || t>=44.8&&t<64){
+      for(let i=1;i<=32;i++){
+        const ahead=i*.04,p=journey(t+ahead);
+        if(!p)break;
+        if(!obstacle(p))continue;
+        // Reserve the final 0.12 s of path time as a stand-off. The
+        // square-root approach keeps deceleration nearly constant.
+        target=Math.sqrt(Math.max(0,(ahead-.12)/1.16));
+        break;
+      }
+    }
+    return Math.max(0,rate+Math.max(-dt*.95,Math.min(dt*.54,target-rate)));
+  }
+  function instruments(t){
+    const a=Math.max(0,t-.035),b=Math.min(63.999,t+.035);
+    const p=journey(a),q=journey(b);
+    return Math.hypot(p.x-q.x,p.z-q.z)/(b-a);
+  }
   const stops = [
     ['bench','Wait for a different hour',-4.1,.67,8.7,.98],
     ['press','Read the late edition',-6.17,.86,9.22,.86],
@@ -98,7 +120,7 @@
     ['dj','Talk to Jules',0,0,0,.38],
     ['runner','Talk to Sam',0,0,0,.38],
   ];
-  const prompts = Object.fromEntries(stops.map(([id,label])=>[id,label]));
+  const prompts = { ...Object.fromEntries(stops.map(([id,label])=>[id,label])),takeCan:'Take the cold drink' };
   // Physical boundaries in metres. Keep the open path through both rows.
   const barriers = [
     [5.5,8.25,10.2,15.6],[-11,-8.24,10.4,16.1],[9.9,11.9,10.02,15.55],
@@ -146,7 +168,7 @@
     return !barriers.some(([a,b,c,d])=> x>a && x<b && z>c && z<d);
   }
 
-  function create({ THREE:T, scene, own, texture, light, air, warm, halo, spill, sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars, pool, consequence, vending, ground }) {
+  function create({ THREE:T, scene, own, texture, light, air, warm, halo, spill, sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars, pool, consequence, vending, flow, ground }) {
     const amber = warm.color.clone(), cold = new T.Color('#24344b'), blue = new T.Color('#abbcc9'), peach = new T.Color('#e1a682');
     const skyBlue = new T.Color(.079,.114,.196), skylight = new T.Color(1.54,1.66,1.68);
     // Keep the local cloud panorama. Scatter evening light through the low
@@ -206,9 +228,10 @@
       return p;
     };
     const shade = own(new T.MeshBasicMaterial({map:texture(128,64,(ctx,w,h)=>{
-      const g=ctx.createRadialGradient(64,32,2,64,32,62);
-      g.addColorStop(0,'#000e');g.addColorStop(.55,'#02050b88');g.addColorStop(1,'#0000');
-      ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+      ctx.save();ctx.scale(w,h);
+      const g=ctx.createRadialGradient(.5,.5,.012,.5,.5,.486);
+      g.addColorStop(0,'#000c');g.addColorStop(.48,'#02050b6a');g.addColorStop(.83,'#02050b19');g.addColorStop(1,'#0000');
+      ctx.fillStyle=g;ctx.fillRect(0,0,1,1);ctx.restore();
     }),transparent:true,depthWrite:false}));
     const plane=own(new T.PlaneGeometry(1,1));
     const under=mesh(plane,shade,road,0,.007,0);
@@ -282,6 +305,7 @@
       for (const [mat,original] of finishes) mat.color.copy(original).multiply(back);
       for (const mat of shiny) {
         if (!intensity.has(mat)) intensity.set(mat,mat.envMapIntensity);
+        if(mat.userData?.parking)mat.emissiveIntensity=.038+.5*(1-day);
         mat.envMapIntensity = intensity.get(mat)*(.49+day*.98+rim*.27);
       }
     }
@@ -293,6 +317,7 @@
       const a = x-p.x, b = z-p.z, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
       return Math.abs(c*a-s*b)<2.61+margin && Math.abs(s*a+c*b)<1.17+margin;
     };
+    let rate=1, yielding=false, brakeCue=false;
     let route = 0, car = null, delay = 0, nextNoise = 0;
     const doorSpace=(t,x,z)=>{
       if (!real || t<14.45 || t>44.15 || t>16.58 && t<42.02) return false;
@@ -308,21 +333,32 @@
       filmTime=t;interior=inside;
     }
     function drive(dt,pos,sound) {
-      const previousRoute=route, next = route+(loaded?dt:0);
-      const future = journey(next);
+      const previousRoute=route;
+      const occupiedAhead=p=>overlaps(p,pos.x,pos.z,.15);
+      const nextRate=filmTime!==null||!loaded?1:approachRate(route,rate,dt,occupiedAhead);
+      const next=route+(loaded?dt*(rate+nextRate)*.5:0);
+      const held=overlaps(journey(next),pos.x,pos.z,.09)||doorSpace(next,pos.x,pos.z)||meetingDriver(next,pos);
       if (filmTime!==null) route=filmTime;
-      else if (!overlaps(future,pos.x,pos.z,.09) && !doorSpace(next,pos.x,pos.z) && !meetingDriver(next,pos)) {
-        route = next;
+      else if (!held) {
+        route=next;
         if (route>=64 && !delay) delay=weather(hour).open ? 17+seconds%27 : 175+seconds%86;
         if (delay && route>=64+delay) { route=0;delay=0; }
       }
+      const intent=filmTime===null&&held?0:nextRate;
+      const slowing=intent<rate-.0001;
+      if(slowing&&!yielding)nextNoise=seconds;
+      yielding=slowing||intent<.025;
+      if(!yielding)brakeCue=false;
+      rate=intent;
       const before = car;
       car = loaded ? journey(route) : null;
       road.visible = Boolean(car) && !interior;
       if (reflection) reflection.visible = road.visible;
       traffic.value.set(100,100,1,0);
       if (!car) return;
-      const {x,z,yaw,braking,reverse,parked,turn}=car;
+      const {x,z,yaw,reverse,parked,turn}=car;
+      const braking=car.braking=car.braking||(!parked&&yielding);
+      car.rate=rate;
       if (before) {
         const delta = Math.hypot(x-before.x,z-before.z);
         if (delta<2) travel += delta * (reverse?-1:1);
@@ -348,7 +384,12 @@
         const d = Math.hypot(x-pos.x,z-pos.z);
         if (d<15) {
           const gain = Math.max(0,1-d/15)*(.17+.83*ease(4.5,9.3,pos.z));
-          if (!parked) sound?.street?.(braking?'brake':'engine',gain,route<11?1.3-route*.05:reverse?.93:.76+Math.max(0,route-51)*.09,x,z);
+          if(!parked){
+            const squeal=braking&&!brakeCue&&rate>.09;
+            const rev=.69+Math.min(.72,instruments(route)*.058)*rate;
+            sound?.street?.(squeal?'brake':'engine',gain*(.49+.51*rate),rev,x,z);
+            brakeCue=braking;
+          }
           if (shutDoor) sound?.street?.('door',gain,1,x,z);
           nextNoise=seconds+.84;
         }
@@ -364,6 +405,8 @@
         expose(pos,daylight);
         prevLight=hour;
       }
+      if(flow)flow.value=seconds;
+      consequence?.tick?.(seconds,still);
       vending?.update(seconds,still);
       drive(dt,pos,sound);
       people(dt,still,pos);
@@ -421,9 +464,10 @@
       ['#2c3543','#272632','#241f1d','#a9795a','#c19e6b'],
     ];
     // Local forward is +Z. Sizes on round parts are radii.
-    function person(id,x,y,z,heading,dist,speed,rain,scale=1,seated=0,doorTime=-1) {
+    function person(id,x,y,z,heading,dist,speed,rain,scale=1,seated=0,doorTime=-1,browse=0) {
       const [jacket,denim,hair,skin,cap] = locals[id], s=Math.sin(heading),c=Math.cos(heading);
-      const stride = dist / (1.34*scale), phase = stride*Math.PI*2;
+      const length=window.GosterPeople?.strides?.[id]??1.34;
+      const stride = dist / (length*scale), phase = stride*Math.PI*2;
       const breath = .006*Math.sin(seconds*2.73+id), rise = (.016-.016*Math.cos(phase*2))*speed;
       function add(g,col,l,h,f,w,t,d,pitch=0,roll=0) {
         const list=populations.get(g), index=list.count++;
@@ -437,12 +481,23 @@
         const len=Math.hypot(h2-h1,f2-f1);
         add(sphere,col,l,(h1+h2)/2,(f1+f2)/2,width,len/2+.052,width,Math.atan2(f2-f1,h2-h1));
       }
-      add(plane,'#fff',0,.008,0,1.3,.79,1,-Math.PI/2);
-      if (cast?.person(id,x,y,z,heading,dist,speed,rain,scale,seconds,seated,doorTime)) return;
+      if(seated<.3){
+        add(plane,'#fff',0,.006,0,1.3,.89,1,-Math.PI/2);
+        const weight=ease(0,.84,speed);
+        for(const sign of [-1,1]){
+          const t=(stride+(sign<0?.5:0))%1;
+          const flight=clamp((t-.56)/.44);
+          const planted=1-.92*weight*Math.pow(Math.sin(Math.PI*flight),2);
+          const where=length*(.247-t+ease(0,1,flight))*weight;
+          add(plane,'#fff',sign*(.17-.073*weight),.009,.064+where+.033*weight*ease(.39,.56,t),
+            .213*planted,.411*planted,1,-Math.PI/2);
+        }
+      }
+      if (cast?.person(id,x,y,z,heading,dist,speed,rain,scale,seconds,seated,doorTime,browse)) return;
       for (const side of [-1,1]) {
         const a = (stride+(side===1?.5:0))%1;
         const swing = Math.max(0,Math.sin((a-.5)*2*Math.PI))*speed;
-        const reach = (a<.5?.335-1.34*a:-.335+.67*ease(.5,1,a))*speed;
+        const reach = (a<.5?length*(.25-a):length*(.5*ease(.5,1,a)-.25))*speed;
         const knee = reach*.48+.175*swing+.065;
         const l = side*.093;
         limb(denim,l,.88+rise,0,.493+swing*.067,knee,.095);
@@ -483,10 +538,10 @@
     // Round trips share door and curb locations with the geometry. These
     // people have a destination even if the player never speaks to them.
     const towns=[
-      {name:'mill',v:1.08,id:1,next:0,route:[[-17.5,25.81],[-13.06,25.83],[-9.51,25.94],[-6.49,25.86],[-3.32,25.815],[-1.29,26.07],[.22,26.14],[.61,26.51],[.61,28.95],[.65,30.75],[.3,31.43]]},
+      {name:'mill',v:1.08,id:1,next:0,route:[[-17.5,25.81],[-13.06,25.83],[-9.51,25.94],[-6.49,25.86],[-3.32,25.815],[-1.29,26.07],[.22,26.14],[.61,26.51],[.61,28.95],[.765,30.96],[1.49,31.37]]},
       // Step down at the sidewalk sign and around the column. The gap
       // between the two is narrower than a shoulder, even on the return.
-      {name:'dj',v:1.18,id:2,next:2,route:[[23.5,25.94],[19.46,25.96],[18.58,25.78],[17.73,25.15],[16.83,24.88],[16.22,24.34],[15.02,24.32],[14.4,24.89],[13.85,25.73],[13.29,25.94],[10.5,25.87],[8.12,25.9],[7.21,26.01],[6.913,26.41],[6.913,28.6],[7.39,29.34],[7.995,29.42]]},
+      {name:'dj',v:1.18,id:2,next:2,route:[[23.5,25.94],[19.46,25.96],[18.58,25.78],[17.73,25.15],[16.83,24.88],[16.22,24.34],[15.02,24.32],[14.4,24.89],[13.85,25.73],[13.29,25.94],[10.5,25.87],[8.12,25.9],[7.21,26.01],[6.913,26.41],[6.913,28.6],[6.615,29.18],[5.21,29.42]]},
       {name:'runner',v:1.31,id:3,next:16,route:[[-17.65,25.81],[-15.8,25.83],[-12.7,25.82],[-10.96,25.85],[-9.66,25.97],[-7.5,25.91],[-5.68,26.02],[-4.11,26.06],[-3.3,26.46]]},
     ];
     // Round each turn once, keeping the straight sections. Slow for the
@@ -582,7 +637,11 @@
       }
       if(talking||waiting)desired=0;
       else desired=Math.min(desired,Math.sqrt(4.4*Math.max(0,gap-.06)));
-      const facing=gap<.08||talking ? Math.atan2(dx,dz):waiting ? [0,0,1.57,0][n.id] : Math.atan2(x-n.x,z-n.z);
+      // Face the dryer controls, front record sleeve or payphone throughout
+      // the inspection. The exit waypoint is behind the visitor by now.
+      const facing=talking ? Math.atan2(dx,dz):waiting ?
+        n.id===1?Math.atan2(2.04-n.x,31.37-n.z):n.id===2?Math.atan2(5.32-n.x,30.13-n.z):0 :
+        gap<.08?Math.atan2(dx,dz):Math.atan2(x-n.x,z-n.z);
       const delta=facing-n.heading;
       const angle=Math.atan2(Math.sin(delta),Math.cos(delta));
       n.heading+=angle*(1-Math.exp(-dt*8));
@@ -601,12 +660,13 @@
         }else if(n.goal===0){
           n.next=seconds+39+n.id*9+7*Math.sin(seconds);return;
         }else if(n.goal===n.route.length-1){
-          n.direction=-1;n.goal--;n.wait=seconds+(n.id===3?7.4:10+n.id*2);n.speed=0;break;
+          n.direction=-1;n.goal--;n.arrived=seconds;n.wait=seconds+(n.id===3?7.4:10+n.id*2);n.speed=0;break;
         }else n.goal+=n.direction;
       }
       const curb=Math.min(n.x+16.2,22.2-n.x,n.z-24.65);
       const y=crossing(n.x,n.z)??ground+(.105-ground)*ease(-.17,.17,curb);
-      person(n.id,n.x,y,n.z,n.heading,n.travel,still?0:clamp(n.speed/n.v),showers.value>.62&&n.id===3,.91+n.id*.041);
+      person(n.id,n.x,y,n.z,n.heading,n.travel,still?0:clamp(n.speed/n.v),showers.value>.62&&n.id===3,.91+n.id*.041,0,-1,
+        waiting&&!talking&&!still&&n.id!==3?seconds-n.arrived:0);
     }
     function riderAt(t){
       const foot=clamp((t-1.53)/3.06),path=clamp((t-4.48)/2.35);
@@ -658,6 +718,7 @@
     const look = new T.Vector3(), point = new T.Vector3();
     let gumBay=0;
     function hit(ray,reach) {
+      if(ray.origin.z<26.8&&vending?.inTray?.(ray,reach))return 'takeCan';
       let best=Infinity, found='';
       for (const [id,,x,y,z,r] of stops) {
         if ((ray.origin.z<8.3 && ray.origin.z> -7.97 && Math.abs(ray.origin.x)<7.95)!==['register','slot','dial','tapes'].includes(id)) continue;
@@ -768,6 +829,12 @@
       consequence?.(id);
     }
     function act(id,still,sound,shelved) {
+      if(id==='takeCan'){
+        const name=vending?.drink;
+        if(!vending?.take?.())return ['Sold out','The tray is empty.'];
+        sound?.slide();return [name+'  /  Ice cold','Your thumb lifts the tab. Scratched beneath it, in tiny letters, is the word “CALL.”'];
+      }
+      consequence?.act?.(id,seconds,still);
       if (id==='car' && journeyLog.read) {
         journeyLog=window.GosterCedarStory.visit();
         knows=call=found=false;glowUntil=-1;evidence=null;lastCall=-100;
@@ -918,5 +985,5 @@
       get recommended() {return journeyLog.read?journeyLog.receipt(false)?.film:null;},
       get state() { return {hour, label:label(), trail:returns.progress, seconds, route, loaded, open:weather(hour).open, car:car&&{...car}, pedestrians:towns.filter(p=>p.next<0).length+(rider?1:0)}; }};
   }
-  window.GosterCedarRiver = {create, weather, journey, bounds, prompts, road, crossing, phoneHours};
+  window.GosterCedarRiver = {create, weather, journey, instruments, approachRate, bounds, prompts, road, crossing, phoneHours};
 })();

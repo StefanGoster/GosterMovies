@@ -476,6 +476,12 @@
           knock(422,1.16,.093,{after:.19,q:4});knock(2670,.22,.041,{after:1.22});
         } else if (kind==='breaker') {
           knock(370,.15,.27);knock(2350,.082,.12,{after:.045});bell(59,1.03,.029,.07);
+        } else if(kind==='latch'){
+          carPosition(x,z);
+          const to=audio.car;
+          knock(2370,.045,.137*level,{to});
+          knock(680,.094,.32*level,{after:.034,to});
+          knock(174,.16,.35*level,{after:.076,type:'lowpass',to});
         } else if (kind==='door') {
           carPosition(x,z);
           const to=audio.car;

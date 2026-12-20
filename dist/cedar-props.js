@@ -66,6 +66,7 @@
       grad(0,0,w,h,['#0004','#fff2','#fff0','#0004']);
       type(papers[i],250,58,free?53:56,456,free?shade:'#fffae8');
       rect(16,110,468,548,'#171a1b'); rect(26,120,448,527,'#716658');
+      c.save();if(!i){c.translate(250,140);c.rotate(.026);c.translate(-250,-140);}
       rect(37,128,426,511,free?'#dfc99d':'#e0dcca');
       type(['The Seattle Times','AUTO TRADER','WEEKLY'][i],250,177,free?89:63,399,i===1?'#a62917':shade,i?'Arial':'Georgia');
       rect(48,216,404,3,shade);
@@ -92,6 +93,13 @@
       else type(['Trooper sees red coupe cross at midnight • B6','One owner. Call after dark. Ask for Gost.','Ten records to play when the rain sets in'][i],250,497,19,397,shade,'Georgia');
       for(let col=0;col<3;col++) for(let row=0;row<15;row++)
         rect(52+col*134,519+row*7,127-rng()*(row===14?96:16),3.7,'#38342fbd');
+      c.restore();
+      if(!i){
+        c.save();c.translate(148,140);c.rotate(-.11);
+        rect(-54,-18,114,37,'#bca56b70');rect(-53,14,112,3,'#7256246c');
+        for(let j=0;j<31;j++)rect(-46+91*rng(),-15+rng()*29,2,6,'#fff9c82c');
+        c.restore();
+      }
       grad(27,120,446,527,['#171517aa','#0000','#fff1','#0000','#0b0e1377']);
       c.save(); c.beginPath(); c.rect(27,120,446,527); c.clip();
       c.transform(1,0,-.42,1,0,0); rect(373,120,74,528,'#cedffd28'); rect(456,120,14,528,'#cedffd1d'); c.restore();
@@ -201,7 +209,7 @@
       }
       geometry.setIndex(idx.slice()); idx.length=0;
       const mesh=new THREE.Mesh(geometry,material);
-      mesh.name=name; mesh.rotation.y=angle; mesh.position.set(x,0,z); scene.add(mesh);
+      mesh.name=name; mesh.rotation.y=angle; mesh.position.set(x,0,z); scene.add(mesh);return mesh;
     }
 
     // Handset, cradle and coin chute project from the original chrome cabinet.
@@ -224,6 +232,8 @@
     }
     box(-.08,1.562,.326,.111,.015,.046,'#798282');
     for(const sign of [-1,1]) box(-.08+sign*.048,1.572,.356,.014,.036,.033,'#919a9f');
+    flush('Cedar River • payphone cabinet',-3.3,27.4,Math.PI);
+    box(-.08,1.49,.338,.041,.194,.034,'#191c21');
     // Radiused rubber shells around both of the blockout earpieces.
     const tau=2*Math.PI;
     function shell(x,y,rings,n) {
@@ -249,6 +259,9 @@
       quad([point(i,1.42),point(i+1,1.42),point(i+1,1.57),point(i,1.57)],white,'#363e45',.28+.74*Math.pow(Math.sin(i*.48),6));
     }
 
+    box(-.08,1.343,.36,.021,.026,.026,'#34373b');
+    const receiver=flush('Cedar River • handset',-3.3,27.4,Math.PI);
+    receiver.geometry.translate(.08,-1.343,-.36);
     // An actual helical cord winds around the hanging cable path. Keep its
     // lowest turn forward of the book ledge. Bake the tube into this batch.
     const v=(...p)=>new THREE.Vector3(...p);
@@ -271,7 +284,25 @@
     for(const j of tube.index.array) idx.push(base+j);
     tube.dispose();
     box(-.17,1.296,.237,.032,.034,.026,'#4b5050');
-    box(-.08,1.343,.36,.021,.026,.026,'#34373b');
+    const coil=flush('Cedar River • cable',-3.3,27.4,Math.PI);
+    const wire=coil.geometry.attributes.position,rest=wire.array.slice();
+    let phoneAt=-100,spreadAt=-100,raised=-1;
+    function lift(k){
+      if(k===raised)return;
+      raised=k;
+      const dx=-.081*k,dy=.117*k,dz=.288*k;
+      receiver.position.set(-3.22-dx,1.343+dy,27.04-dz);
+      receiver.rotation.set(-.17*k,Math.PI-.47*k,-.29*k,'YXZ');
+      for(let i=0;i<attr.position.count;i++){
+        const t=Math.floor(i/((light?3:5)+1))/steps;
+        const weight=1-t,belly=4*weight*t;
+        wire.setXYZ(i+base,rest[3*(i+base)]+dx*weight,
+          rest[3*(i+base)+1]+dy*weight+.047*k*belly,
+          rest[3*(i+base)+2]+dz*weight+.023*k*belly);
+      }
+      wire.needsUpdate=true;
+    }
+    lift(0);
 
     // Dog-eared notice. The free lower edge and tape stand clear of the steel.
     quad([[.124,1.719,.229],[.243,1.712,.229],[.236,1.862,.229],[.117,1.869,.229]],[1524,0,508,556],'#ebe0c6');
@@ -318,6 +349,27 @@
     }
     flush('Cedar River • late editions',-6.14,9.2,0);
 
+    const spread=new THREE.Group();scene.add(spread);
+    spread.position.set(-6.695,1.115,9.508);
+    const pages=[];
+    for(const half of [0,1]){
+      const art=texture(512,624,(c,w,h)=>{
+        c.fillStyle='#dfd7c4';c.fillRect(0,0,w,h);
+        c.fillStyle='#252427';c.font='bold 27px Georgia';
+        c.fillText(half?'B7     •    LOCAL':'B5     •    LOCAL',31,45);
+        c.fillRect(30,62,450,4);
+        c.font='bold 45px Georgia';c.fillText(half?'A light on Route 9':'The missing mile',28,124,450);
+        c.font='italic 23px Georgia';c.fillText(half?'From B6   /   just past the bridge':'Continued on B6',33,167,445);
+        for(let i=0;i<35;i++)for(let k=0;k<2;k++){
+          c.fillStyle='#473f35ba';c.fillRect(32+229*k,197+i*11,190+19*Math.sin(i*3+k),4.7);
+        }
+        const grad=c.createLinearGradient(0,0,w,0);
+        grad.addColorStop(half?0:1,'#483e2a99');grad.addColorStop(half?.11:.89,'#49371800');c.fillStyle=grad;c.fillRect(0,0,w,h);
+      });
+      const page=new THREE.Mesh(own(new THREE.PlaneGeometry(.277,.327).translate(half?.1385:-.1385,.1635,0)),own(new THREE.MeshBasicMaterial({map:art,side:THREE.DoubleSide,color:'#d7ccb2'})));
+      spread.add(page);pages.push(page);
+    }
+    spread.visible=false;
     // Two takeaways left on the cedar slats. The sleeves face the car park.
     const cups=new THREE.Group();
     cups.name='Cedar River • coffee for two';
@@ -385,7 +437,7 @@
     glow.position.set(-3.3-.071,1.486,27.4-.3195);glow.rotation.y=Math.PI;
     glow.visible=false;scene.add(glow);
     let warned=false;
-    return ending=>{
+    const changeEnding=ending=>{
       cups.visible=ending==='stay';
       glow.visible=ending==='send';
       if(warned===(ending==='warn')) return;
@@ -394,6 +446,22 @@
       print(map.image.getContext('2d'),warned,true);
       map.needsUpdate=true;
     };
+    const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+    changeEnding.tick=(now,still)=>{
+      const t=now-phoneAt,u=now-spreadAt;
+      lift(still?0:smooth(t/.39)*(1-smooth((t-4.36)/.57)));
+      spread.visible=u>=0&&u<7;
+      if(spread.visible){
+        const a=still?1:smooth(u/.5)*(1-smooth((u-6.58)/.42));
+        spread.rotation.x=-.22-(1-a)*1.22;pages[1].rotation.y=-.09-2.82*(1-a);
+      }
+    };
+    changeEnding.act=(id,now,still)=>{
+      if(id==='press'&&!warned)spreadAt=now;
+      if(id==='phone')phoneAt=now;
+      changeEnding.tick(now,still);
+    };
+    return changeEnding;
   }
 
   // Paint once, from the very same local cuts as the shop fascias. Each
@@ -721,7 +789,7 @@
           const n=.982+.017*random();
           const tint=new T.Color(gumColors[Math.floor(gumColors.length*random())]);
           tint.multiplyScalar((.62+.42*random()+1.77*b)*(.44+Math.min(.7,Math.hypot(a,c)*5.6)));
-          batch.push([at(u+a,height+b,center+c),n*radius,tint]);
+          batch.push([at(u+a,height+b,center+c),n*radius,tint,j,k]);
         }
       }
       // Recessed coin slide, a crank, chute, and the little coin return.
@@ -757,7 +825,49 @@
       candy.setMatrixAt(i,shape.makeScale(r,r,r).setPosition(...p));
       candy.setColorAt(i,c);
     });
-    scene.add(candy);
+    candy.name='Vending • reserve';scene.add(candy);
+    const missing=new Set(),moving=[null,null];
+    const put=(i,p,scale=batch[i][1])=>{
+      candy.setMatrixAt(i,shape.makeScale(scale,scale,scale).setPosition(...p));
+      candy.instanceMatrix.needsUpdate=true;
+    };
+    function settle(bay,t){
+      const chain=moving[bay];
+      if(!chain)return;
+      const u=ease((t-.34)/.36);
+      if(u===0)return;
+      for(let k=0;k<chain.length;k++){
+        const i=chain[k],p=batch[i][0];
+        if(!k){put(i,p,0);continue;}
+        const target=batch[chain[k-1]][0],progress=ease(u*1.54-k*.054);
+        const loc=p.map((v,axis)=>v+(target[axis]-v)*progress*progress);
+        // Replace the departing lower pellet, keeping the pile packed.
+        if(u===1)candy.setColorAt(chain[k-1],batch[i][2]);
+        put(i,loc);
+      }
+      if(u===1){
+        const top=chain[chain.length-1];
+        missing.add(top);
+        for(const i of chain)put(i,batch[i][0],i===top?0:batch[i][1]);
+        candy.instanceColor.needsUpdate=true;moving[bay]=null;
+      }
+    }
+    function release(bay){
+      settle(bay,2);
+      const column=[];
+      let x=at(gum+bay*.42,0,0)[0]+(random()-.5)*.062,z=at(0,0,.42)[2];
+      for(let row=0;row<11;row++){
+        let atIndex=-1,best=Infinity;
+        for(const [i,[p,,,j,k]] of batch.entries()){
+          if(j!==bay||k!==row||missing.has(i))continue;
+          const d=(p[0]-x)**2+(p[2]-z)**2;
+          if(d<best){atIndex=i;best=d}
+        }
+        if(atIndex<0||row&&best>.003)break;
+        column.push(atIndex);x=batch[atIndex][0][0];z=batch[atIndex][0][2];
+      }
+      moving[bay]=column.length?column:null;
+    }
     const ease=t=>Math.min(1,Math.max(0,t));
     const start=[null,null,null];
     function update(time,still) {
@@ -765,6 +875,7 @@
         if(start[i]===null)continue;
         const t=still?2:Math.max(0,time-start[i]);
         if(i<2){
+          settle(i,t);
           const turn=ease(t/.58),drop=ease((t-.45)/.18);
           dials[i].rotation.z=Math.PI/2+Math.PI*2*turn*turn*(3-2*turn);
           served[i].visible=t>.45;
@@ -787,10 +898,16 @@
     }
     return {
       select,
+      inTray(ray,reach){
+        if(!can.visible||start[2]!==null||can.position.distanceTo(ray.origin)>reach)return false;
+        return ray.distanceSqToPoint(can.position)<.026;
+      },
+      take(){if(!can.visible||start[2]!==null)return false;can.visible=false;return true;},
       get drink(){return drinks[selection][0];},
       use(id,time,still,bay,flavour){
         start[id==='gum'?bay:2]=time;
         if(id==='gum'){
+          release(bay);
           const mat=served[bay].material;
           mat.color.set(gumColors[flavour]);mat.emissive.copy(mat.color).multiplyScalar(.11);
         }else{
@@ -803,6 +920,9 @@
       },
       update,
       reset(){
+        missing.clear();moving.fill(null);
+        batch.forEach(([p,r,c],i)=>{put(i,p,r);candy.setColorAt(i,c)});
+        candy.instanceColor.needsUpdate=true;
         start.fill(null);can.visible=indicator.visible=false;
         for(let i=0;i<2;i++){
           dials[i].rotation.z=Math.PI/2;

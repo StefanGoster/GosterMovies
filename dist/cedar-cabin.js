@@ -184,18 +184,27 @@
     const rear=texture(768,192,(c,w,h)=>{
       gradient(c,w,h,'#191d2b','#545666','#131321','#37394a');
       c.fillStyle='#0b0c12';c.fillRect(0,0,w,17);
-      for(let j=0;j<48;j++) {
-        const x=rnd()*w,y=80+rnd()*40,r=3+rnd()*15;
+    });
+    const lamps=texture(768,192,(c,w,h)=>{
+      for(let j=0;j<28;j++){
+        const x=rnd()*w,y=78+rnd()*25,r=5+rnd()*17;
         const g=c.createRadialGradient(x,y,0,x,y,r);
-        g.addColorStop(0,j%2?'#ffc887bb':'#9ddcffb9');g.addColorStop(1,'#ffe9db00');
+        g.addColorStop(0,j%3?'#ffbd67d1':'#c4e6ffb9');g.addColorStop(1,'#ffe9db00');
         c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);
       }
+    });
+    lamps.wrapS=T.RepeatWrapping;
+    const demister=texture(768,192,(c,w,h)=>{
       c.fillStyle='#131621a0';for(let i=30;i<179;i+=22)c.fillRect(0,i,w,2);
       c.fillStyle='#0d0f17';c.fillRect(0,162,w,31);
       for(const x of [56,518]){c.beginPath();c.roundRect(x,99,194,88,23);c.fill();}
       grain(c,w,h,4600);
     });
     face(mirror,paint('#fff',rear),0,0,.0108,.248,.069);
+    for(const [i,tex] of [lamps,demister].entries()){
+      const mat=paint('#fff',tex);mat.depthWrite=false;mat.transparent=true;
+      face(mirror,mat,0,0,.011+i*.0001,.247,.0688).renderOrder=7+i;
+    }
     // Rain beads share the angled glass plane with the two articulated blades.
     const glass=node(group,0,-.165,-.846);
     glass.rotation.x=.54;
@@ -242,7 +251,11 @@
       box(p,ink,-.355,.006,.012,.047,.014,.01);
       return p;
     });
-    function update(seconds,speed=0,steer=0) {
+    function update(seconds,speed=0,steer=0,pose) {
+      if(pose){
+        lamps.offset.x=(pose.x*.0036+pose.z*.0017+Math.sin(pose.yaw)*.23)%1;
+        lamps.offset.y=.013*Math.sin(pose.x*.32);
+      }
       const velocity=Math.abs(speed),motion=Math.min(1,velocity*.15);
       wheel.rotation.z=steer*4.7+Math.sin(seconds*2.7)*motion*.012;
       mph(velocity*2.237);rpm(.84+velocity*.122+.026*Math.sin(seconds*8.1));

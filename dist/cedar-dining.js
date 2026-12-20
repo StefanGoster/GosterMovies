@@ -2,7 +2,7 @@
    metres from each storefront. Prints are created once, alongside the shell. */
 (() => {
   'use strict';
-  function build({i,bay,box:b,face:f,round:r,block,clue,materials,print,quad,animate}) {
+  function build({i,bay,box:b,face:f,round:r,block,clue,materials,print,quad,animate,scene,mid,worldZ,own,T,texture}) {
     const {metal,dark,alloy0,warm,beam,timber,ink,cloth,chromed,oak,redSeat:red,mustard:gold,plaster,teal}=materials;
     const taco=i===1, music=i===2, seat=taco?teal:red, trim=taco?gold:oak;
     const paper='#ffefcc', black='#1c191c', yellow='#ffd039', wine='#a6221c', pine='#005743';
@@ -71,14 +71,16 @@
         }
       }
     }
-    function walls() {
+    function walls(j) {
+      const left=j?0:.085,right=j<2?6:5.917;
       for(const s of both) {
-        b(3.012*s,.63,2.98,.045,1.03,5.79,music?ink:taco?teal:beam);
-        for(const y of [.2,1.11,2.75])b(2.982*s,y,2.98,.063,.071,5.8,music?gold:trim);
+        b(3.012*s,.63,(left+right)/2,.045,1.03,right-left,music?ink:taco?teal:beam);
+        for(const y of [.2,1.11,2.75])b(2.982*s,y,(left+right)/2,.063,.071,right-left,music?gold:trim);
+        if(j)b(2.98*s,.653,0,.049,.841,.043,music?gold:trim);
         if(!music)for(let k=0;k<28;k++)b(2.987*s,.655,.24+k*.2,.017,.83,.023,taco?'#0b5c54':timber);
       }
     }
-    for(let j=0;j<3;j++){bay(j);walls();}
+    for(let j=0;j<3;j++){bay(j);walls(j);}
     bay(0);
     // A continuous central aisle divides the table groups. The right
     // side at the middle crossing belongs to the arcade or soda fountain.
@@ -96,6 +98,40 @@
       c.fillStyle=g;c.fillRect(0,0,w,h);
     },[0,0,0,0]);
     const shade=(x,z,w,d=w,y=.884)=>f(x,y,z,w,d,contact,'top');
+    let lidAge=20;
+    // Upholstered seats have a large rolled sitting edge and a narrow
+    // welt on the outside. Reuse the vinyl finish for the cushion field.
+    function cushion(x,y,z,w,h,d,back){
+      const roll=back?.016:.033;
+      const radius=back?.049:.076;
+      const welt=back?.036:.052;
+      const section=(inset,dy)=>{
+        const ring=[];
+        for(let j=0;j<4;j++)for(let n=0;n<=3;n++){
+          const t=(j+n/3)*Math.PI*.5;
+          const px=(j===0||j===3?1:-1)*(w*.5-radius)+Math.cos(t)*(radius-inset);
+          const pz=(j<2?1:-1)*(d*.5-radius)+Math.sin(t)*(radius-inset);
+          ring.push([x+px,y+dy,z+pz]);
+        }
+        return ring;
+      };
+      const edge=h/2;
+      const levels=[[roll,-edge,.61],[.005,-edge+.011,.71],[0,-edge+.022,.87],
+        [0,edge-welt-.006,.9],[-.003,edge-welt,1.1],[0,edge-welt+.004,.85],
+        [0,edge-roll,1],[roll*.25,edge-.009,1.13],[roll,edge,1.25]];
+      const top=[x,y+edge-(back?0:.006),z];
+      let prev;
+      for(const [j,[inset,dy,shade]] of levels.entries()){
+        const ring=section(inset,dy);
+        for(const [k,p] of ring.entries()){
+          const next=(k+1)%ring.length;
+          if(prev)quad([prev[k],prev[next],ring[next],p],uv,j===4?'#cd6d5a':seat,shade);
+          if(!j)quad([p,ring[next],[x,y-edge,z],[x,y-edge,z]],uv,seat,.62);
+          if(j===levels.length-1)quad([p,ring[next],top,top],uv,seat,1.17);
+        }
+        prev=ring;
+      }
+    }
     if(!music) {
       contact.transparent=true;contact.depthWrite=false;
       const menu=art(1536,320,taco?pine:wine,({c,rect,type,dot,poly})=>{
@@ -158,11 +194,41 @@
       block(-.56,5.55,4.64,.68);
       // 86 cm of clear prep space, with a separate passage to receiving.
       counter(-.47,4,4.81,taco?teal:beam);
+      const smoked=!taco&&art(512,288,'#17192837',({c,rect})=>{
+        const g=c.createLinearGradient(72,0,453,280);
+        for(const [a,col] of [[0,'#ffefdc30'],[.31,'#cac6bb0d'],[.32,'#fff7c52b'],[.59,'#c0c1be22'],[.61,'#120c1831'],[1,'#1306095e']])g.addColorStop(a,col);
+        rect(0,0,512,288,g);
+        for(let y=3;y<288;y+=5)rect(0,y,512,1,'#341c1473');
+        for(let x=3;x<512;x+=5)rect(x,0,1,288,'#39141555');
+        for(let i=0;i<530;i++)rect(rand()*512,288-rand()**3*288,rand()*5,rand()*4,'#69341299');
+      });
+      if(smoked){smoked.transparent=true;smoked.depthWrite=false;smoked.userData.shopFinish=[0,0,165,0];}
       for(let j=0;j<(taco?2:4);j++) {
         const x=-2.55+j*.594;
-        b(x,1.36,5.59,.556,.46,.47,alloy0);
-        b(x,1.364,5.343,.502,.309,.026,ink);
-        b(x,1.349,5.327,.49,.013,.012,warm);
+        if(taco){
+          b(x,1.36,5.59,.556,.46,.47,alloy0);
+          b(x,1.364,5.343,.502,.309,.026,ink);
+          b(x,1.349,5.327,.49,.013,.012,warm);
+        }else{
+          const active=j===1;
+          b(x,1.36,5.799,.556,.46,.052,metal);
+          b(x,1.364,5.761,.486,.269,.02,active?'#a84b1a':dark);
+          for(const side of both){
+            b(x+side*.254,1.36,5.556,.048,.46,.405,alloy0);
+            b(x,1.364+side*.172,5.553,.49,side<0?.124:.108,.402,metal);
+            b(x+side*.242,1.364,5.342,.025,.309,.028,ink);
+            b(x,1.364+side*.142,5.342,.472,.025,.028,ink);
+            for(const y of [1.292,1.411])b(x+side*.219,y,5.552,.025,.012,.362,chromed);
+          }
+          for(let k=0;k<9;k++)b(x,1.299,5.381+.041*k,.445,.006,.007,active?'#e5ae64':metal);
+          if(active){
+            b(x,1.463,5.556,.412,.012,.056,warm);
+            r(x,1.302,5.556,.147,.172,.035,'#703214',24);
+            r(x,1.337,5.556,.174,.174,.006,'#e8a450',24);
+            r(x,1.342,5.556,.163,.139,.014,'#f2b659',24);
+          }
+          f(x,1.364,5.347,.462,.268,smoked);
+        }
         b(x,1.532,5.284,.387,.035,.062,chromed);
         b(x,1.183,5.336,.523,.071,.024,metal);
         for(const u of [-.173,-.075,.026]){
@@ -174,7 +240,16 @@
       }
       if(!taco)for(let j=0;j<6;j++){
         const x=.65+.53*(j%2),y=1.166+Math.floor(j/2)*.071,z=4.01;
-        b(x,y,z,.477,.069,.448,plaster);b(x,y+.022,z,.486,.015,.452,seat);
+        if(j===4){
+          b(x,y-.032,z,.477,.006,.448,plaster);
+          b(x,y-.028,z,.466,.003,.438,'#bb8c66');
+          for(const side of both){
+            b(x+side*.235,y-.004,z,.007,.056,.448,plaster);
+            b(x,y-.004,z+side*.221,.468,.056,.006,plaster);
+          }
+        }else{
+          b(x,y,z,.477,.069,.448,plaster);b(x,y+.022,z,.486,.015,.452,seat);
+        }
       }
       bay(0);
       for(const {s,x,w,z,row} of tables) {
@@ -199,9 +274,9 @@
             }
           }else{
             b(x,.299,q,w-.08,.37,.424,beam);
-            b(x,.52,q,w,.13,.468,seat);
-            b(x,.863,q+a*.165,w,.77,.126,seat);
-            b(x,1.25,q+a*.165,w+.015,.04,.143,trim);
+            cushion(x,.52,q-a*.051,w,.13,.36,false);
+            cushion(x,.861,q+a*.165,w,.752,.126,true);
+            b(x,1.244,q+a*.165,w-.044,.019,.119,trim);
           }
         }
         const nx=x+s*(w/2-.2);
@@ -252,7 +327,9 @@
           sound?.street?.('tune');return line;
         });
         bay(2);
-        clue('piebox','Lift the top box',.66,1.33,3.87,.45,'A delivery upstairs','A note has left an imprint on the lid. “Upstairs at the theater. Knock twice after the picture starts.”');
+        clue('piebox','Lift the top box',.66,1.33,3.87,.45,'A delivery upstairs','A note has left an imprint on the lid. “Upstairs at the theater. Knock twice after the picture starts.”',()=>{
+          lidAge=0;
+        });
       }
       bay(0);
       restaurant();
@@ -593,8 +670,47 @@
             }
           }
           bay(2);
+          // Top box opens away from the customer. The original art moves
+          // with the board, and the handwriting lives on the inner face.
+          const hinge=new T.Group();
+          hinge.name='Delivery box lid';
+          hinge.position.set(mid-.65,1.338,worldZ(4.234));
+          const board=own(new T.MeshBasicMaterial({color:'#9e2c1e'}));
+          const lid=new T.Mesh(own(new T.BoxGeometry(.483,.009,.451)),board);
+          lid.position.z=-.224;hinge.add(lid);
+          const note=texture(512,480,(c,w,h)=>{
+            c.fillStyle='#d6ad80';c.fillRect(0,0,w,h);
+            for(let i=0;i<3900;i++){
+              c.fillStyle=i%2?'#74421930':'#fff9dd33';c.fillRect(i*67.91%512,i*i*.743%480,i%5+.3,1.2);
+            }
+            c.fillStyle='#976434';for(const y of [19,455])c.fillRect(8,y,496,3);
+            c.translate(252,213);c.rotate(-.077);c.textAlign='center';
+            c.font='bold 43px "Segoe Print", cursive';c.fillStyle='#372221';
+            ['Upstairs at','the theater.','Knock twice after','the picture starts.'].forEach((line,k)=>c.fillText(line,0,65*k-59,434));
+            c.fillRect(-181,30,191,3);
+          });
+          for(const outside of [true,false]){
+            const g=own(new T.PlaneGeometry(.467,.438));
+            const coords=g.getAttribute('uv');
+            for(let n=0;n<coords.count;n++){
+              const u=1-coords.getX(n),v=1-coords.getY(n);
+              coords.setXY(n,outside?(533+489*u)/1024:u,outside?1-(442-440*v)/1024:v);
+            }
+            const mat=own(new T.MeshBasicMaterial({map:outside?sheet.map:note,color:'#f3d8c2'}));
+            const side=new T.Mesh(g,mat);
+            side.rotation.x=outside?-Math.PI/2:Math.PI/2;
+            side.position.set(0,outside?.005:-.005,-.224);hinge.add(side);
+          }
+          scene.add(hinge);
+          const prints=hinge.children.slice(1);
+          const ease=t=>(t=Math.max(0,Math.min(1,t)),t*t*(3-2*t));
+          animate((ms,dt,still,lit)=>{
+            lidAge=Math.min(6,lidAge+dt);
+            hinge.rotation.x=1.759*(still?Number(lidAge<5.4):ease(lidAge/.53)*(1-ease((lidAge-5.28)/.72)));
+            for(const side of prints)side.material.color.setRGB(.94,.81,.73).multiplyScalar(.38+.62*lit);
+          });
           for(const x of [.65,1.18]){
-            label(x,1.349,4.01,.45,.426,'top',531,0,493,444);
+            if(x>.7)label(x,1.349,4.01,.45,.426,'top',531,0,493,444);
             for(let j=0;j<3;j++)label(x,1.156+j*.071,3.782,.19,.039,'front',502,789,520,230);
           }
           bay(0);
@@ -1195,7 +1311,10 @@
       for(const [t,v] of [[0,'#131f1e'],[.3,'#2e4140'],[.32,'#1a2525'],[1,'#091417']])g.addColorStop(t,v);
       rect(0,0,512,146,g);
       type('AMOUNT        TAX    CHANGE',238,28,20,411,'#b6c0aa');
-      const price=i===5?'0.99':'0.00';
+      const [item,amount,cash]=[
+        ['PAN PIZZA',299,500],['TACO SALAD',329,500],['CD',1199,2000],null,['PASSPORTS',795,1000],['KEY CUT',99,100]
+      ][i];
+      const money=cents=>(cents/100).toFixed(2),price=money(amount);
       type('$',61,106,61,48,'#8ceca8');
       c.shadowColor='#67f3aa';c.shadowBlur=11;
       type(price,362,114,92,243,'#a4ffcb');c.shadowBlur=0;
@@ -1216,7 +1335,9 @@
       for(let j=0;j<57;j++)rect(10+j*5.4,436,1+(j*19)%4,42,'#23201e');
       type('S/N  94-0'+(i+3)+'4519',164,503,22,275,'#191614');
       rect(332,146,180,366,'#fff8dc');type(owner,422,182,22,158,'#30312e');
-      const lines=['CEDAR RIVER, WA','10/31/99   21:16','REG 0'+(i+1)+'   CL 07','---------------',i===5?'KEY CUT    0.99':'BALANCE    0.00','---------------','CASH       '+price,'CHANGE     0.00','','THANK YOU'];
+      const entry=(title,value)=>title.padEnd(10)+value.padStart(5);
+      const lines=['911 RIVER RD','CEDAR RIVER, WA','10/31/99   21:16','REG 0'+(i+1)+'   CL 07','---------------',
+        entry(item,price),entry('CASH',money(cash)),entry('CHANGE',money(cash-amount)),'','THANK YOU'];
       lines.forEach((s,k)=>type(s,422,213+30*k,17,153,'#3c3b39'));
       for(let j=0;j<1500;j++)rect(j*127.8%512,j*j*.917%512,2,1,'#683d2b30');
     },[0,0,119,0]);

@@ -277,6 +277,20 @@
       blend(c,0,362,1024,146,['#606972','#3c454c','#151d26'],true);
       for(let i=0;i<7;i++)for(let k=0;k<4;k++)r(k*256+4,368+i*20,248,12,'#071018');
     });
+    // Same SKU and unit on every facing, even at the split shelf runs.
+    const tags=label(1024,400,(r,t,c)=>{
+      const prices=['79¢','79¢','79¢','79¢','79¢','99¢','99¢','99¢',
+        '89¢','89¢','$1.29','$1.49','$1.29','$1.29','99¢','$1.69'];
+      drinks.forEach(([name],k)=>{
+        const x=k%4*256,y=(k>>2)*100;
+        const size=k<5||k===14?'12 OZ':k===10||k===11?'1 QT':k===15?'9.5 OZ':'20 OZ';
+        r(x,y,256,100,'#525557');r(x+3,y+3,250,94,k<5?'#f5d46c':paper);
+        t(name.toUpperCase()+'  /  '+size,x+128,y+22,220,22,navy);
+        r(x+12,y+36,232,2,navy);
+        for(let n=0;n<21;n++)r(x+13+n*3.7,y+46,1.25+(n*7+k)%3*.9,41,navy);
+        t(prices[k],x+166,y+66,136,53,'#7b1723');
+      });
+    });
     const cabinet=label(512,512,(r,t,c)=>{
       blend(c,0,0,512,512,['#4f6971','#112337','#151e25','#0e1a25','#0b1221','#2f474c']);
       for(let i=0;i<21;i++)for(let k=0;k<23;k++)r(12+i*24,8+k*22,7,3,'#0108148a');
@@ -333,24 +347,26 @@
         [[0,.87],[.055,1],[.63,1],[.798,.88],[.87,.409],[1,.41]];
       const point=(a,v,radius)=>at(x+R*radius*Math.sin(a),y+v*H,d-R*radius*Math.cos(a));
       const turn=(rnd()-.5)*.15;
-      // Cooler stock is seen through one face. Counter cans have a
-      // complete rolled rim and two uninterrupted sides around the axis.
-      for(let j=0;j<parts*(full?2:1);j++){
-        const a=(j/parts-.5)*Math.PI,b=a+Math.PI/parts,u=j%parts;
+      // Keep both arcs closed at oblique angles through the doors.
+      // Use fewer slices on the obscured side of the chiller stock.
+      const rear=full?parts:back?3:4;
+      for(let j=0;j<parts+rear;j++){
+        const u=j<parts?j:j-parts,n=j<parts?parts:rear;
+        const a=(u/n+(j<parts?-.5:.5))*Math.PI,b=a+Math.PI/n;
         const st=(u,v)=>[(k%4+.012+.976*Math.min(1,Math.max(0,u+turn)))/4,(3-Math.floor(k/4)+.008+.984*v)/4];
         for(let i=1;i<rings.length;i++){
           const [v,p]=rings[i-1],[w,q]=rings[i];
           quad([point(a,v,p),point(b,v,p),point(b,w,q),point(a,w,q)],
-            [st(u/parts,v),st((u+1)/parts,v),st((u+1)/parts,w),st(u/parts,w)],stock,false);
+            [st(u/n,v),st((u+1)/n,v),st((u+1)/n,w),st(u/n,w)],stock,false);
         }
-        if(!back){
-          const radius=can?.895:.41;
+        {
+          const radius=can?(back?.93:.895):.41;
           if(full){
             const inset=(t,r,lift)=>at(x+R*r*Math.sin(t),y+H+lift,d-R*r*Math.cos(t));
             quad([point(a,1,radius),point(b,1,radius),inset(b,.823,.0018),inset(a,.823,.0018)],uv,chromed,false);
             quad([inset(a,.823,.0018),inset(b,.823,.0018),inset(b,.79,-.002),inset(a,.79,-.002)],uv,metal,false);
             quad([inset(a,.79,-.002),inset(b,.79,-.002),at(x,y+H-.002,d),at(x,y+H-.002,d)],uv,chromed,false);
-          }else quad([point(a,1,radius),point(b,1,radius),at(x,y+H,d),at(x,y+H,d)],uv,chromed,false);
+          }else quad([point(a,1,radius),point(b,1,radius),at(x,y+H,d),at(x,y+H,d)],uv,can?chromed:k===8||k===10||k===11?blue:cloth,false);
         }
       }
       if(full){
@@ -389,9 +405,10 @@
           const k=types[j][(row+(s>0?2:0))%6];
           const can=k<5||k===14,n=can?7:6,step=.805/n;
           const variation=.984+.028*rnd();
+          const last=row%2?types[j][(row+3)%6]:k,split=last===k?n:n-2;
           for(let col=0;col<n;col++){
             const u=center+(col-(n-1)/2)*step+(rnd()-.5)*.006;
-            const kind=col>=n-2&&row%2?types[j][(row+3)%6]:k;
+            const kind=col>=split?last:k;
             // A substitution is an actual different product, not just
             // another label painted onto the previous bottle or can.
             const soda=kind<5||kind===14, dairy=kind===10||kind===11;
@@ -401,9 +418,11 @@
             if(!sold||rnd()>.56)drink(u,y,extension+(sold?3.326:3.146+rnd()*.058),R,H*(.981+rnd()*.028),kind,false);
             if(!sold&&col%2===0)drink(u,y,extension+3.37,R,H,kind,true);
           }
-          for(const a of [-1,1]){
-            const code=(row+j+(a===1?1:0))%4;
-            face(center+a*.213+(rnd()-.5)*.086,y-.023,extension+3.029,.122,.054,rails,crop(12+code*254,139,231,100,1024,512));
+          for(const [kind,start,end] of [[k,0,split],[last,split,n]]){
+            const nudge=(rnd()-.5)*.013;
+            if(start===end)continue;
+            const u=center+((start+end-n)*.5)*step+nudge;
+            face(u,y-.024,extension+3.029,.164,.064,tags,crop(256*(kind%4)+1,100*(kind>>2)+1,254,98,1024,400));
           }
         }
       }
@@ -452,6 +471,26 @@
       }
     });
     snacks.side=T.DoubleSide;
+    const bagBack=label(384,432,(r,t,c)=>{
+      r(0,0,384,432,'#cfbd96');
+      r(14,48,151,282,'#eee8cf');r(24,86,131,8,navy);
+      t('Nutrition Facts',89,68,131,22,navy);
+      ['Serving size  1 oz','Calories      150','Total Fat      8g','Sodium      160mg','Carbohydrate  16g','Protein        2g'].forEach((v,i)=>{
+        t(v,89,111+i*32,126,14,navy,'Courier New');
+        r(24,124+i*32,131,i===1?6:1,navy);
+      });
+      t('CEDAR',292,70,127,32,'#733322','Georgia');
+      t('CEDAR RIVER • WA',292,97,134,12,navy);
+      for(let j=0;j<20;j++)r(232,125+j*7,95+(j*31%41),3,navy);
+      r(222,281,147,98,paper);
+      for(let j=0;j<31;j++)r(230+j*4.2,289,1+(j*13%7)*.42,58,navy);
+      t('0  91023  10405  2',295,359,136,12,navy,'Courier New');
+      for(let j=0;j<22;j++)r(j*18,12,8+(j*37%9),408,j%3?'#24130b17':'#fffffe15');
+      blend(c,168,0,46,432,['#4a372f50','#2c221ab4','#eee9c7','#927d68','#f4e7b7','#ad9a76']);
+      for(const y of [4,409])for(let j=0;j<96;j++)r(j*4,y,2,19,'#2019116b');
+      blend(c,0,0,384,432,['#280f04a6','#0000000f','#ffefd405','#ffe9c116','#301d128e']);
+    });
+    bagBack.side=T.DoubleSide;
     function bag(x,y,d,h,w,k,s){
       top(x,y+.0006,d,1.35*w,.14,patch);
       const skew=rnd()*.019-.0095,tilt=rnd()*.039-.022;
@@ -468,7 +507,7 @@
           [st(m,j),st(m+1,j),st(m+1,j+1),st(m,j+1)],snacks,false);
       }
       const back=(a,j)=>at(x-s*cols[a]*w*.49+skew*rows[j],y+h*rows[j],d-s*(.033-tilt*rows[j]));
-      quad([back(4,0),back(0,0),back(0,4),back(4,4)],[st(0,0),st(4,0),st(4,4),st(0,4)],snacks,false);
+      quad([back(4,0),back(0,0),back(0,4),back(4,4)],uv,bagBack,false);
       for(const m of [0,4])for(let j=0;j<4;j++)quad([back(m,j),points[j][m],points[j+1][m],back(m,j+1)],
         [st(m,j),st(m===0?1:3,j),st(m===0?1:3,j+1),st(m,j+1)],snacks,false);
       quad([back(0,4),back(4,4),points[4][4],points[4][0]],[st(0,4),st(4,4),st(4,3),st(0,3)],snacks,false);
@@ -674,16 +713,25 @@
         const x=-3.66+j*.099;
         drink(x,1.002,offset+.672,.034,.125,j,false,true);
       }
-      box(-1.94,1.124,.481,.294,.248,.133,teal);
-      back(-1.94,1.124,.552,.287,.242,promo);
-      for(let j=0;j<9;j++){
-        const x=-2.067+j*.032;
-        box(x,1.254,.478,.021,.03+rnd()*.04,.104,j%2?red:cloth);
+      // Open carton with a die-cut lip. Keep a hand-width of counter
+      // between this display and the customer's receipt.
+      const cx=-1.941;
+      top(cx,1.002,offset+.487,.565,.516,patch);
+      box(cx,1.016,.48,.418,.028,.354,teal);
+      box(cx,1.152,.307,.419,.264,.012,teal);
+      for(const s of [-1,1]){
+        box(cx+.204*s,1.096,.478,.012,.164,.352,teal);
+        box(cx+.204*s,1.23,.37,.012,.105,.139,teal);
+        box(cx+s*.169,1.10,.655,.082,.152,.014,teal);
       }
+      box(cx,1.055,.655,.421,.091,.014,teal);
+      back(cx,1.056,.663,.247,.082,promo,crop(22,134,404,285,448,640));
+      for(const [j,k] of [3,1,2,0].entries())
+        bag(cx+(j%2?1:-1)*.091,1.030,offset+(j<2?.37:.527),.249+.013*(j%3),.153,k,1);
       const receipt=label(320,416,(r,t)=>{
         r(0,0,320,416,paper);t('EXTRA MILE',160,47,273,43,navy);
-        for(const [k,l] of ['10/31/99   11:58 PM','PUMP 03   8.992 GAL','FUEL         $12.40','CARD      .... 0911','CHANGE         0.00','ODOMETER    000027','KEEP THIS RECEIPT'].entries())
-          t(l,160,101+k*44,281,25,navy,'Courier New');
+        for(const [k,l] of ['911 RIVER RD','10/31/99   11:58 PM','PUMP 03   8.992 GAL','FUEL         $12.40','CARD      .... 0911','CHANGE         0.00','ODOMETER    000027','KEEP THIS RECEIPT'].entries())
+          t(l,160,96+k*40,281,25,navy,'Courier New');
       });
       // The last inch of the thermal paper still holds the curve of the roll.
       top(-2.47,1.002,offset+.726,.169,.273,patch);
@@ -823,6 +871,31 @@
       c.fillStyle='#181924';c.font='bold 29px Arial';
       ['STOP ENGINE','NO SMOKING','PREPAY AFTER DARK'].forEach((s,i)=>c.fillText(s,192,129+48*i,344));
     }),.91);
+    // Dust left around a missing 4x6 print. Only the fourth cradle
+    // carries this evidence. The rubbed paint shows inside the rectangle.
+    const ghost=shown(texture(288,256,c=>{
+      let seed=1916;
+      const r=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+      c.clearRect(0,0,288,256);
+      // The cobalt panel protected by the picture keeps its original
+      // paint. Only the dusty strip around the edges and tape residue
+      // sit above the enamel, so the middle still catches the same light.
+      c.fillStyle='#d0aa7387';c.shadowColor='#cdad77bf';c.shadowBlur=16;
+      c.fillRect(25,52,232,157);c.shadowBlur=0;
+      c.clearRect(30,57,222,147);
+      c.fillStyle='#154c9c63';c.fillRect(30,57,222,147);
+      for(let k=0;k<9000;k++){
+        const x=r()*288,y=r()*256,d=Math.max(Math.abs(x-141)-111,Math.abs(y-131)-74);
+        if(d< -2||r()*36>34-d)continue;
+        c.fillStyle=k%3?'#46382e79':'#f2dfb9a6';c.fillRect(x,y,1+r()*3,1+r()*2);
+      }
+      for(const [x,y] of [[95,46],[117,193]]){
+        c.fillStyle='#ddbf837c';c.fillRect(x,y,61,19);
+        for(let k=0;k<450;k++){
+          c.fillStyle=k%2?'#eece9b55':'#271d1241';c.fillRect(x+r()*61,y+r()*19,r()*6,.83);
+        }
+      }
+    }),.84,{transparent:true,depthWrite:false});
     box(0,4.75,0,11,.75,7.4,white);
     box(0,4.62,0,11.06,.16,7.46,red);box(0,4.98,0,11.06,.12,7.46,blue);
     box(0,5.151,0,11.12,.058,7.54,metal);
@@ -882,6 +955,7 @@
           for(let k=0;k<5;k++)box(x+s*.357,1.307-k*.027,0,.022,.013,.317,metal);
         }
         const cradle=x-e*.393;
+        if(i===3)panel(x-.235,.558,.2706,.192,.170,ghost);
         box(cradle,1.021,.032,.104,.415,.259,dark);
         box(cradle,1.063,.208,.069,.23,.08,metal);
         box(cradle,.948,.247,.086,.215,.065,i===2?red:dark);

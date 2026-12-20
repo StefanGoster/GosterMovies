@@ -417,19 +417,51 @@
     const home = { x: group.position.x, z: group.position.z, turn: group.rotation.y };
     let pose = 'rest', poseEnds = 0, blink = 2, glance = 0, glanceEnds = 0, lively = 1, turned = home.turn, lookX = 0, lookY = 0;
     let started = 0, wasEngaged = false, glanceTarget = 0;
+    // Small changes belong to the ribs and neck. A larger change
+    // loads the supporting leg before the opposite shoe turns.
+    let pivot = null, twist = 0;
+    const smooth = t => { const f = Math.max(0, Math.min(t, 1)); return f * f * (3 - 2 * f); };
+    const stance = [0, 0], steps = [0, 0];
     const eye = new THREE.Vector3();
     const set = (name, value) => { for (const mesh of faces) { const i = mesh.morphTargetDictionary[name]; if (i !== undefined) mesh.morphTargetInfluences[i] = value; } };
 
     function update(time, dt, { viewer, engaged, letter = '', still = false }) {
       const k = (speed) => 1 - Math.exp(-dt * speed);
       if (pose !== 'rest' && time > poseEnds && !letter) pose = 'rest';
-      // Turn the feet a little and leave the rest to the neck and the eyes.
       const dx = viewer.x - home.x, dz = viewer.z - home.z, far = Math.hypot(dx, dz);
       const facing = Math.atan2(dx, dz), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
       const interested = engaged || far < 4.6;
-      const body = interested ? home.turn + Math.max(-0.75, Math.min(0.75, wrap(facing - home.turn) * 0.7)) : home.turn;
-      turned += wrap(body - turned) * k(still ? 60 : 2.4);
+      const direction = interested && far > .08 ? wrap(facing - home.turn) : 0;
+      const relative = turned - home.turn;
+      let shift = 0;
+      if (still) {
+        pivot = null;
+        steps.fill(0);
+        stance.fill(relative);
+      } else {
+        const offset = direction - relative;
+        if (!pivot && (Math.abs(offset) > .69 || (!interested && Math.abs(relative) > .08))) {
+          const target = Math.max(-.71, Math.min(.71, direction * .63));
+          if (Math.abs(target - relative) > .18) {
+            pivot = { from: relative, to: target, elapsed: 0, side: offset > 0 ? 1 : -1 };
+          }
+        }
+        if (pivot) {
+          pivot.elapsed += Math.min(.08, dt);
+          const { from, to, elapsed: t, side } = pivot;
+          shift = side * (smooth(t / .19) - 2 * smooth((t - .4) / .23) + smooth((t - .84) / .19));
+          for (let i = 0; i < 2; i++) {
+            const first = (i === 0) === (side === 1);
+            const turn = smooth((t - (first ? .16 : .59)) / .29);
+            stance[i] = from + (to - from) * turn;
+            steps[i] = Math.sin(Math.PI * turn);
+          }
+          turned = home.turn + (stance[0] + stance[1]) / 2;
+          if (t >= 1.03) pivot = null;
+        }
+      }
       group.rotation.y = turned;
+      twist += (Math.max(-.29, Math.min(.29, wrap(direction - (turned - home.turn)) * .42)) - twist) * k(still ? 60 : 8);
       if (engaged && !wasEngaged) {
         glance = glanceTarget = 0;
         glanceEnds = time + 0.78;
@@ -439,7 +471,7 @@
       }
       wasEngaged = !!engaged;
       glance += (glanceTarget - glance) * k(18);
-      const aimX = interested ? Math.max(-0.95, Math.min(0.95, wrap(facing - turned))) + (engaged ? glance : 0) : glance;
+      const aimX = interested ? Math.max(-0.95, Math.min(0.95, wrap(facing - turned) - twist)) + (engaged ? glance : 0) : glance;
       const aimY = interested ? Math.max(-0.35, Math.min(0.35, Math.atan2(1.66 - viewer.y, Math.max(0.6, far)))) : 0.06;
       lookX += (aimX - lookX) * k(5); lookY += (aimY - lookY) * k(5);
       const live = still ? 0 : 1, breath = Math.sin(time * 1.45) * live, drift = Math.sin(time * 0.43) * live, sway = Math.sin(time * 0.61 + 1.3) * live;
@@ -451,6 +483,10 @@
       }
       const beat = !still && /[\p{L}\p{N}]/u.test(letter) ? Math.sin(age * 5.1) * 0.5 + Math.sin(age * 3.3 + 1) * 0.5 : 0;
       want.spine[2] += sway * 0.012; want.spine2[0] = breath * 0.006; want.spine3[0] = breath * 0.008; want.chest[2] -= sway * 0.014; want.chest[0] -= breath * 0.008;
+      want.spine[2] += shift * .072;
+      want.spine2[1] += twist * .24;
+      want.spine3[1] += twist * .35;
+      want.chest[1] += twist * .41;
       want.neck[0] += lookY * 0.35; want.neck[1] += lookX * 0.32; want.head[0] += lookY * 0.5 + beat * 0.022 - breath * 0.004; want.head[1] += lookX * 0.55 + drift * 0.03; want.head[2] += drift * 0.015 - beat * 0.012;
       want.clavicleL[2] += breath * 0.01; want.clavicleR[2] -= breath * 0.01;
       if (action === 'rest') {
@@ -479,6 +515,23 @@
         const blend = !still && action === 'wave' && name === 'handR' ? k(15) : ease;
         for (let i = 0; i < 3; i++) value[i] += (goal[i] - value[i]) * blend;
         bones[name].rotation.set(value[0], value[1], value[2]);
+      }
+      if (bones.footL && bones.shinL && bones.thighL) {
+        for (let i = 0; i < 2; i++) {
+          const side = i === 0 ? 'L' : 'R', sign = i === 0 ? 1 : -1;
+          const thigh = bones['thigh' + side], shin = bones['shin' + side], foot = bones['foot' + side];
+          if (!thigh || !shin || !foot) continue;
+          const delta = stance[i] - (turned - home.turn);
+          const lift = .229 * steps[i];
+          // Keep the planted ankle at its prior world point while the
+          // pelvis turns between the two shoes. Arc the free shoe forward.
+          const roll = .214 * sign * (Math.cos(delta) - 1);
+          const advance = -.214 * sign * Math.sin(delta) + .032 * steps[i];
+          thigh.rotation.set(-lift - advance, 0, roll, 'ZXY');
+          shin.rotation.x = lift * 2;
+          foot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert();
+          foot.rotateY(delta);
+        }
       }
       // Face
       const [jaw, round, smile, press, tuck] = letter ? mouth(letter) : [0, 0, engaged ? 0.12 : 0.04, 0, 0];
