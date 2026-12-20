@@ -2,7 +2,7 @@
 
 A personal movie and television library with an Apple TV-inspired layout, subtle crimson accents, and a focused experience for a large screen.
 
-The starting catalog contains **367 titles: 333 films and 34 series**, with story reminders, cast, recognition cues, and source links. The catalog interface runs as plain HTML, CSS, and JavaScript. The Windows PC host adds playback, episodes, a private library, real resume progress, and an offline mode with saved films, a survival guide and a small cabin game. Covers and backdrops load from remote URLs; image assets are not bundled into the repository.
+The starting catalog contains **367 titles: 333 films and 34 series**, with story reminders, cast, recognition cues, and source links. The catalog interface runs as plain HTML, CSS, and JavaScript. The Windows PC host adds playback, episodes, a private library, real resume progress, and an offline mode with saved films and a survival guide. Covers and backdrops load from remote URLs; image assets are not bundled into the repository.
 
 ## Features
 
