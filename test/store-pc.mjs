@@ -455,8 +455,8 @@ async function talking() {
   console.log('Talking: keys, simulated controller and touch passed');
 }
 
-// The news on a hanging set, the offer, the walk to the car and the drive.
-async function story() {
+// The local news on a hanging set, and the front door to the car park.
+async function news() {
   const page = await open();
   await enter(page);
   const spot = await page.waitForFunction(() => gmStoreWalk.setOnScreen).then((handle) => handle.jsonValue());
@@ -467,41 +467,31 @@ async function story() {
   assert.match(await page.locator('#storeNews').innerText(), /Not a real alert/);
   await page.getByRole('button', { name: 'Turn it off' }).click();
   await page.waitForFunction(() => !document.querySelector('#storeNews'));
-  assert.equal(await page.evaluate(() => gmStoreWalk.story), 'calm', 'turning it off early starts nothing');
   await page.mouse.click(...spot);
-  // One press for each line, and one more on the lost picture.
-  const bulletin = await page.evaluate(() => GosterStoreNews.LINES.length + 1);
-  for (let i = 0; i < bulletin; i++) await page.locator('.news-next').click();
-  await page.waitForFunction(() => gmStoreWalk.story === 'warned' && gmStoreWalk.hero.open);
-  const answer = async (name) => {
-    const choice = page.locator('.store-talk-choice', { hasText: name });
-    // E finishes the line, then the number picks the answer.
-    await page.waitForFunction(() => document.querySelector('.store-talk:not([hidden])'));
-    if (!(await choice.count())) await page.keyboard.press('KeyE');
-    await choice.waitFor();
-    await page.keyboard.press('Digit1');
-  };
-  await answer('Let’s go');
-  await answer('Right behind you');
-  await page.waitForFunction(() => gmStoreWalk.story === 'leaving');
-  assert.equal(await page.evaluate(() => scrollY), 0, 'the store stays in place');
-  await page.waitForTimeout(700);
+  // One press for each line, and the last one leads back to the same spot.
+  const lines = await page.evaluate(() => GosterStoreNews.LINES.length), before = await at(page);
+  for (let i = 0; i < lines; i++) await page.locator('.news-next').click();
+  await page.waitForFunction(() => !document.querySelector('#storeNews'));
+  assert.deepEqual(await at(page), before);
+  assert.equal(await page.evaluate(() => gmStoreWalk.hero.open), false, 'the news starts nothing else');
+  // The door opens for whoever walks up to it, lets them out and back in.
+  await page.evaluate(() => document.querySelector('.store-walk').click());
+  await page.waitForSelector('.store-scene.is-walking');
+  await page.keyboard.press('Digit1');
+  await page.waitForTimeout(1700);
+  for (let i = 0; i < 40 && Math.abs(Math.sin((await at(page))[2])) > 0.06 || Math.cos((await at(page))[2]) > 0; i++) await hold(page, 'ArrowLeft', 60);
+  await page.waitForFunction(() => gmStoreWalk.door > 1.3);
+  for (let i = 0; i < 16 && Math.abs((await at(page))[0]) > 0.16; i++) await hold(page, (await at(page))[0] > 0 ? 'KeyD' : 'KeyA', 40);
   await page.keyboard.down('KeyW');
-  await page.waitForFunction(() => gmStoreWalk.thing === 'car');
+  await page.waitForFunction(() => gmStoreWalk.at[1] > 9.2);
   await page.keyboard.up('KeyW');
-  assert.ok((await page.evaluate(() => gmStoreWalk.at))[1] > 8.4, 'the doors let you out');
-  await page.keyboard.press('KeyE');
-  // The game starts outside the shop, and leaving it leads back into the store.
-  await page.waitForFunction(() => window.GosterGame?.now?.playing, null, { timeout: 40000 });
-  assert.equal(await page.locator('#valleyGame[open]').count(), 1);
-  assert.equal(await page.evaluate(() => GosterGame.now.task.id), 'roof');
-  await page.waitForTimeout(400);
-  await page.keyboard.press('Escape');
-  await page.locator('#valleyLeave').click();
-  await page.waitForFunction(() => !document.querySelector('#valleyGame') && document.querySelector('.store-scene-stage'));
+  await page.keyboard.down('KeyS');
+  await page.waitForFunction(() => gmStoreWalk.at[1] < 5.4);
+  await page.keyboard.up('KeyS');
+  await page.waitForFunction(() => gmStoreWalk.door < 0.1);
   assert.deepEqual(page.errors, []);
   await page.close();
-  console.log('The news, the offer, the walk out and the drive passed');
+  console.log('The local news, and out of the front door and back passed');
 }
 
 async function plain() {
@@ -539,7 +529,7 @@ try {
   host = await startHost({ directory, port: 0, config: { sources: [] }, testing: { catalogSearch: async () => ({}) } });
   browser = await chromium.launch({ channel: 'chrome', headless: true, args: gpu });
   const only = process.argv[2];
-  for (const check of [desktop, sections, sounds, controller, talking, story, phone, plain, calm]) if (!only || check.name === only) await check();
+  for (const check of [desktop, sections, sounds, controller, talking, news, phone, plain, calm]) if (!only || check.name === only) await check();
 } finally {
   await browser?.close();
   await host?.close();

@@ -1,6 +1,6 @@
 /* Run with node test/offline-pc.mjs on the Windows player host.
    A temporary library saves one generated film, then every page has to work
-   with all other addresses blocked: Play, the guide, the store and the game. */
+   with all other addresses blocked: Play, the guide and the store. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -96,26 +96,17 @@ try {
   await page.emulateMedia({ media: 'screen' });
   console.log('guide works and prints');
 
-  // The store and the game both start from this PC's own 3D library.
+  // The store starts from this PC's own 3D library.
   await page.evaluate(() => document.querySelector('[data-shelf=store]').click());
   await page.waitForSelector('.is-three-ready', { timeout: 40000 });
   await page.waitForFunction(() => window.gmStoreWalk?.on);
-  await page.evaluate(() => { gmStoreWalk.act('back'); GosterMoviesNavigation.offline('game'); });
-  await page.click('#gameStart');
-  await page.waitForFunction(() => window.GosterGame?.now?.ready, null, { timeout: 40000 });
-  await page.click('#valleyPlay');
-  await page.waitForFunction(() => GosterGame.now.playing && GosterGame.now.task && !GosterGame.now.pending && !GosterGame.now.busy);
-  await page.waitForTimeout(400);
-  await page.keyboard.press('Escape');
-  await page.click('#valleyLeave');
-  await page.waitForFunction(() => !document.querySelector('#valleyGame') && document.activeElement?.id === 'gameStart');
-  console.log('store and game open offline');
+  console.log('store opens offline');
   await page.close();
 
   // A phone has no sideways scroll and can reach every tab.
   page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.waitForSelector('body.offline-view');
-  for (const tab of ['guide', 'game', 'films']) {
+  for (const tab of ['guide', 'films']) {
     await page.tap('[data-offline-tab=' + tab + ']');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), tab + ' scrolls sideways on a phone');
   }

@@ -59,18 +59,9 @@
     },
     empty: { say: [['Same guy. Every time. I put a note in it last week. He rented the note.', 'shrug']], next: 'again' },
     candy: { say: [['Skittles, Twizzlers, Junior Mints, M&M’s. All on the rack there. Coke’s in the cooler.', 'point'], ['Junior Mints go with everything. That’s not an opinion.', 'nod']], next: 'again' },
-    lot: { say: [['Pizza Hut’s open late, Tower has the new CDs, and there’s an espresso hut if you’re driving home.', 'point'], ['Mountain’s behind those clouds. Comes out about twice a year.', 'think']], next: 'again' },
-    // The bulletin, the offer and the car. 'news', 'out' and 'drive' are acts of the room.
+    lot: { say: [['Pizza Hut’s open late, Tower has the new CDs, and there’s an espresso hut if you’re driving home.', 'point'], ['Mountain’s behind those clouds. Comes out about twice a year.', 'think'], ['Door’s open if you want some air. There’s some nice metal parked out there tonight.', 'open']], next: 'again' },
+    // 'news' turns up the set on the wall.
     tv: { say: [['It’s been on all night with the sound down. Turn it up if you want.', 'point']], ask: [['Turn it up', 'news'], ['Pick me something good', 'mood'], ['I’m good. Thanks', 'bye']] },
-    warned: {
-      say: [['Okay. That was tomorrow’s news. And that was me in it. The relay’s on the water tower, and it’s nine fourteen. You coming?', 'think']],
-      ask: [['Let’s go', 'leave'], ['What about the store?', 'lockup'], ['You’re on the news?', 'bad'], ['Not tonight', 'stay']],
-    },
-    lockup: { say: [['It’s a video store in a blackout. Nobody’s stealing the drama section.', 'shrug']], ask: [['Let’s go', 'leave'], ['You’re on the news?', 'bad'], ['Not tonight', 'stay']] },
-    bad: { say: [['Apparently I fix it. I’d like to know how before it happens.', 'open']], ask: [['Let’s go', 'leave'], ['What about the store?', 'lockup'], ['Not tonight', 'stay']] },
-    leave: { say: [['Good. Meet me out front by the red Porsche. Bring your knees. There’s climbing.', 'point']], ask: [['Right behind you', 'out'], ['Start right away', 'drive']] },
-    ready: { say: [['Roofs first. The car’s for later.', 'wave'], ['You’re getting rained on. Ready?', 'open']], ask: [['Let’s do this', 'drive'], ['One second', 'stay']] },
-    stay: { say: [['Suit yourself. The offer stands.', 'nod']], close: true },
     place: {
       say: [['Same carpet since ninety-one. Eight aisles of it, A to Z. New stuff on the back wall, staff picks on the ends.', 'point'], ['People come in for one film and leave with three. That’s the whole business.', 'open']],
       ask: [['Where do I find horror?', 'where'], ['Is that Galaga any good?', 'arcade'], ['What’s on your hoodie?', 'hoodie'], ['Pick me something good', 'mood']],

@@ -182,11 +182,11 @@ test('private scenery and covers are served by exact name only, and 3D needs no 
   t.after(() => host.close());
   const page = await (await fetch(host.origin)).text(), cookie = (await fetch(host.origin)).headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
   const get = (path) => fetch(host.origin + path, { headers: { cookie } });
-  assert.match(page, /valley-door\.js/);
+  assert.match(page, /store-news\.js/);
   assert.deepEqual(await (await get('/lot/')).json(), ['road.webp']);
   assert.equal((await get('/lot/road.webp')).status, 200);
   for (const path of ['/lot/notes.txt', '/lot/..%2Fconfig.json', '/lot/missing.webp', '/covers/tt0278504', '/covers/..%2F..%2Fconfig.json']) assert.equal((await get(path)).status, 404, path);
-  for (const path of ['/vendor/three.module.js', '/vendor/three.core.min.js', '/valley-door.js', '/valley.js', '/valley.css', '/valley-view.js', '/survival.js', '/store-news.js', '/offline.js', '/offline.css', '/store-models.js']) assert.equal((await get(path)).status, 200, path);
+  for (const path of ['/vendor/three.module.js', '/vendor/three.core.min.js', '/survival.js', '/store-news.js', '/store-doors.js', '/offline.js', '/offline.css', '/store-models.js']) assert.equal((await get(path)).status, 200, path);
 });
 
 test('the news on the shop television says it is a story', () => {

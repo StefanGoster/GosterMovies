@@ -899,8 +899,6 @@
       var list = pads(); updatePadStatus(list);
       var usable = list.filter(function (pad) { return pad.mapping === 'standard'; });
       var pad = usable.find(function (item) { return item.index === padIndex; }) || usable[0];
-      // The game reads the controller itself, menus included.
-      if (pad && topDialog()?.hasAttribute('data-game')) { priming = true; repeater.reset(); frame = requestAnimationFrame(poll); return; }
       if (!pad) { stopPolling(); return; }
       if (pad.index !== padIndex) { padIndex = pad.index; priming = true; repeater.reset(); }
       var input = standardInput(pad);
@@ -941,7 +939,6 @@
       var target = event.target;
       if (!target.matches || !target.matches(selector)) return;
       var dialog = target.closest('dialog[open]');
-      if (dialog?.hasAttribute('data-game')) return;
       if (dialog && (!lastFocus || lastFocus.dialog !== dialog) && !dialogReturns.has(dialog)) dialogReturns.set(dialog, lastFocus);
       lastFocus = describe(target);
       if (ring && ring !== target) ring.classList.remove('tv-focus');

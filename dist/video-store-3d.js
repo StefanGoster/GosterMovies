@@ -119,7 +119,7 @@
     let highlighted = null;
     let pendingPointer = null;
     let pointerDown = null;
-    let countdown = null, setPicture = null, exit = null;
+    let countdown = null, setPicture = null, doors = null;
     let shelved = {};
     let clearance = 130;
     let resizeObserver = null;
@@ -641,6 +641,7 @@
       const navy = aged('#12305f', 0.62, {}, { scuff: 0.5, grunge: 0.5 });
       const yellow = aged('#f7bd1e', 0.5, {}, { scuff: 0.16 });
       const steel = aged('#b9bec1', 0.36, { metalness: 0.72 }, { scuff: 0.3 });
+      const frame = aged('#b4babd', 0.36, { metalness: 0.5 }, { scuff: 0.2 });
       const rack = aged('#d5d3c8', 0.46, { metalness: 0.05 }, { scuff: 0.36, broad: 0.18 });
       const black = material('#1b1d20', 0.42);
       const pale = aged('#c9c5b4', 0.58, {}, { scuff: 0.2 });
@@ -975,25 +976,14 @@
 
       // Glass front, aluminum mullions and the center-entry double doors.
       box(0, 3.15, 8.13, 15.65, 0.32, 0.18, cream, 0, true);
-      // The right door is a piece of its own, so it can stand open.
-      for (const [x, w] of [[-3.9, 7.85], [4.34, 6.98]]) box(x, 0.08, 8.13, w, 0.16, 0.18, pale);
-      for (const x of [-7.72, -5.15, -2.58, -0.85, 0.85, 2.58, 5.15, 7.72]) {
-        box(x, 1.56, 8.10, 0.062, 3.12, 0.095, steel);
+      for (const side of [-1, 1]) {
+        box(side * 4.385, 0.08, 8.13, 6.87, 0.16, 0.18, pale);
+        box(side * 4.385, 0.82, 8.1, 6.75, 0.045, 0.095, frame);
+        box(side * 4.385, 2.93, 8.1, 6.75, 0.06, 0.095, frame);
+        sheet(side * 4.35, 1.53, 8.12, 6.7, 2.93, glass, Math.PI);
       }
-      box(0, 2.93, 8.1, 15.5, 0.06, 0.095, steel);
-      for (const [x, w] of [[-3.87, 7.76], [4.3, 6.9]]) box(x, 0.82, 8.1, w, 0.045, 0.095, steel);
-      exit = new THREE.Group();
-      exit.position.set(0.82, 0, 8.1);
-      for (const [x, y, w, h, d, look] of [[-0.4, 0.08, 0.78, 0.15, 0.06, steel], [-0.4, 0.82, 0.78, 0.045, 0.06, steel], [-0.4, 2.86, 0.78, 0.06, 0.06, steel], [-0.025, 1.47, 0.045, 2.8, 0.06, steel], [-0.775, 1.47, 0.045, 2.8, 0.06, steel], [-0.69, 1.1, 0.032, 0.38, 0.22, steel]]) {
-        const part = new THREE.Mesh(cube, look);
-        part.position.set(x, y, 0);
-        part.scale.set(w, h, d);
-        exit.add(part);
-      }
-      scene.add(exit);
-      sheet(0, 1.53, 8.12, 15.4, 2.93, glass, Math.PI);
-      box(-0.13, 1.1, 8.02, 0.032, 0.38, 0.07, steel);
-      box(0, 1.52, 8.1, 0.04, 2.98, 0.09, steel);
+      for (const x of [-7.72, -5.15, -2.58, 2.58, 5.15, 7.72]) box(x, 1.56, 8.10, 0.062, 3.12, 0.095, frame);
+      doors = window.GosterStoreDoors?.build({ THREE, scene, own, box, sheet, texture, glass, mats: { frame, black, steel } }) || null;
       const tubes = texture(512, 224, (ctx, w, h) => {
         ctx.clearRect(0, 0, w, h);
         ctx.lineJoin = ctx.lineCap = 'round';
@@ -1014,8 +1004,9 @@
         shineOutside();
         const drops = own(new THREE.MeshBasicMaterial({ map: texture(2048, 1024, weather.rain), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
         drops.map.wrapS = THREE.RepeatWrapping;
-        drops.map.repeat.set(3, 1);
-        sheet(0, 1.9, 8.135, 15.4, 2.1, drops, Math.PI).renderOrder = 4;
+        drops.map.repeat.set(1.35, 1);
+        // Nothing runs down the doorway: the drops stop at its frame.
+        for (const side of [-1, 1]) sheet(side * 4.36, 1.9, 8.135, 6.68, 2.1, drops, Math.PI).renderOrder = 4;
         const beside = sheet(7.835, 1.75, 5.92, 4.3, 2.1, drops, -Math.PI / 2);
         beside.renderOrder = 4;
       }
@@ -1648,7 +1639,7 @@
         camera.lookAt(target);
         if (progress === 1) { transition = null; readAngles(); }
       }
-      const walking = step(now);
+      const walking = step(now) | swing(now);
       const lively = liven(now) | rainfall(now);
       if (walk.on && !transition) {
         const met = speech.open ? '' : heroAt(0, 0, HERO.reach) ? 'hero' : thingAt(0, 0, 5.2);
@@ -1697,7 +1688,7 @@
       return far <= reach && !occluders.some((bounds) => raycaster.ray.intersectBox(bounds, hitPoint) && hitPoint.distanceTo(raycaster.ray.origin) < far - 0.02);
     }
     let noticed = '';
-    const invites = { hero: 'Talk to ' + window.GosterStoreHero?.NAME, set: 'Turn up the news', car: 'Get in the Porsche' };
+    const invites = { hero: 'Talk to ' + window.GosterStoreHero?.NAME, set: 'Turn up the news' };
     function notice(value) {
       if (value === noticed) return;
       noticed = value;
@@ -1757,7 +1748,7 @@
       say(speech.node.text, speech.node.pose, speech.node.ask, speech.node.movie);
     }
     function startTalk() {
-      if (!script || speech.open || (!hero && story.state !== 'warned')) return;
+      if (!script || speech.open || !hero) return;
       keys.clear();
       walk.vx = walk.vz = 0;
       speech.open = true;
@@ -1770,7 +1761,7 @@
       }
       talkBox.classList.remove('is-aside');
       shell.classList.add('is-talking');
-      speak(story.state === 'leaving' ? 'ready' : story.state === 'warned' ? 'warned' : 'hello');
+      speak('hello');
     }
     function endTalk(resume = true) {
       clearTimeout(speech.ends);
@@ -1789,32 +1780,14 @@
       const choice = speech.ask[i];
       if (!choice) { if (speech.node?.close) endTalk(); return; }
       sound?.knockOn?.();
-      if (story[choice[1]]) { const act = story[choice[1]]; endTalk(choice[1] !== 'drive'); act(); }
+      if (story[choice[1]]) { const act = story[choice[1]]; endTalk(); act(); }
       else if (choice[1] === 'show') { const movie = speech.node.movie; endTalk(false); pickUp({ movie }); }
       else speak(choice[1]);
     }
-    // --- The night the networks went down ---------------------------------
-    // The news on any set, an offer from the counter and the red Porsche out
-    // front. The game is a page of its own.
+    // --- The sets and the front door -----------------------------------------
+    // Any set can be turned up for the local news.
     const SETS = [[0, 2.79, 2.32], [0, 2.79, 1.66], [-6.85, 2.79, 5.3]].map(([x, y, z]) => new THREE.Box3(new THREE.Vector3(x - 0.44, y - 0.36, z - 0.4), new THREE.Vector3(x + 0.44, y + 0.34, z + 0.4)));
-    const CAR = { x: 1.42, z: 12.75 }, BEHIND = { ...HERO };
-    const fade = element('div', 'store-fade');
-    fade.setAttribute('aria-hidden', 'true');
-    shell.append(fade);
-    const dim = (then) => {
-      fade.classList.add('is-dark');
-      setTimeout(() => { if (destroyed) return; then(); invalidate(); setTimeout(() => fade.classList.remove('is-dark'), 160); }, reducedMotion.matches ? 60 : 480);
-    };
-    function stand({ x, z, turn }, y = 0) {
-      Object.assign(HERO, { x, z, turn });
-      heroBox.min.set(x - 0.36, y + 0.2, z - 0.36); heroBox.max.set(x + 0.36, y + 1.88, z + 0.36);
-      if (!clerk || !hero) return;
-      clerk.position.set(x, y, z);
-      Object.assign(hero.position, { x, z, turn });
-      counterLamp.position.set(...(y ? [x - 0.9, 2.5, z - 1.6] : [3.75, 2.4, 3.95]));
-    }
     const story = {
-      state: 'calm',
       async news() {
         if (!window.GosterStoreNews || story.playing) return;
         story.playing = true;
@@ -1827,60 +1800,26 @@
         story.playing = false;
         if (destroyed) return;
         sound?.soften(false);
-        if (seen !== 'seen') { if (walk.on && walk.quiet) lockPointer(); return; }
-        if (setPicture) {
-          countdown = null;
-          setPicture.map = texture(512, 384, (ctx, w, h) => {
-            ctx.fillStyle = '#0d1a33'; ctx.fillRect(0, 0, w, h);
-            for (let i = 0; i < 2600; i++) { ctx.fillStyle = i % 2 ? '#ffffff22' : '#00000044'; ctx.fillRect((i * 97) % w, (i * 57) % h, 5, 2); }
-            ctx.fillStyle = '#e02a28'; ctx.fillRect(0, h * 0.36, w, h * 0.28); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 58px Arial'; ctx.fillText('SIGNAL LOST', w / 2, h / 2);
-          });
-        }
-        story.state = 'warned';
-        dim(() => {
-          // Face to face at the counter, wherever the set was.
-          if (!walk.on) enterWalk(false);
-          camera.position.set(2.52, EYE, 4.6);
-          walk.yaw = -0.82; walk.pitch = 0;
-          turn(0, 0);
-          startTalk();
-        });
-      },
-      out() {
-        dim(() => {
-          story.state = 'leaving';
-          window.GosterGame?.warm().catch(() => {});
-          stand({ x: 3.05, z: 11.7, turn: -2.45 }, -0.108);
-          if (exit) exit.rotation.y = 1.4;
-          if (!walk.on) enterWalk(false);
-          camera.position.set(0.5, EYE, 7.1);
-          walk.yaw = Math.PI; walk.pitch = -0.04;
-          turn(0, 0);
-          sound?.door();
-          status.textContent = 'Walk out of the doors to the red Porsche.';
-        });
-      },
-      drive() {
-        sound?.door();
-        dim(() => {
-          story.state = 'calm';
-          stand(BEHIND);
-          if (exit) exit.rotation.y = 0;
-          camera.position.set(0.55, EYE, 6.2);
-          leaveWalk();
-          // The room is put away while the valley has the graphics card.
-          window.GosterMoviesNavigation?.offline?.('game');
-          const back = () => document.querySelector('[data-shelf=store]')?.click();
-          window.GosterGame?.start({ begin: !window.GosterGame.saved() }).then((how) => { if (how !== 'open') back(); }, () => {});
-        });
+        if (seen && walk.on && walk.quiet) lockPointer();
       },
     };
+    // The doors swing while somebody is near them, on either side.
+    let doorLast = 0, doorWide = false, doorAway = false;
+    function swing(now) {
+      const dt = Math.min(0.05, (now - doorLast) / 1000); doorLast = now;
+      if (!doors) return false;
+      const { x, z } = camera.position, near = walk.on && Math.abs(x) < 2.1 && z > 6 && z < 10.6, want = near ? 1.45 : 0;
+      // Coming in has its own bell, so this one waits until somebody has been further in.
+      if (near && !doorWide && doorAway) sound?.door();
+      if (walk.on && !near) doorAway = true;
+      doorWide = near;
+      const left = want - doors.wide;
+      if (Math.abs(left) < 0.004) { if (left) doors.wide = want; return false; }
+      doors.wide = reducedMotion.matches ? want : doors.wide + left * (1 - Math.exp(-dt * 4.5));
+      return true;
+    }
     function thingAt(x, y, reach) {
-      if (story.state === 'leaving' && walk.on && Math.hypot(camera.position.x - CAR.x, camera.position.z - CAR.z) < 3.6) {
-        camera.getWorldDirection(heroSpot);
-        if (heroSpot.x * (CAR.x - camera.position.x) + heroSpot.z * (CAR.z - camera.position.z) > 0.6) return 'car';
-      }
-      if (story.state !== 'calm' || !window.GosterStoreNews) return '';
+      if (!window.GosterStoreNews) return '';
       pointer.set(x, y);
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer, camera);
@@ -1889,7 +1828,6 @@
     function use(thing = noticed) {
       if (thing === 'hero') startTalk();
       else if (thing === 'set') story.news();
-      else if (thing === 'car') story.drive();
     }
     // A short remark from the counter. It never interrupts and asks nothing.
     function remark(place) {
@@ -1971,10 +1909,10 @@
       ...(window.GosterStoreProps?.blocks || []),
       [-1.19, -1.05, 6.68, 7.32], [1.05, 1.19, 6.68, 7.32], [-2.6, -2.1, 7.0, 7.6],
     ].map(([a, b, c, d]) => [a - REACH, b + REACH, c - REACH, d + REACH]);
-    // On the way to the car the doors stand open and the first row of the
-    // car park can be walked.
-    const parkedCars = [[0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0], ...(window.GosterStorePlaza?.blocks || [])];
-    const outdoors = (x, z) => story.state === 'leaving' && ((z > 7.4 && z < 8.9 && x > 0.2 && x < 0.72) ||
+    // The doors open by themselves, and the first row of the car park can be
+    // walked.
+    const parkedCars = [[-1.2, -0.66, 8.2, 9.2], [0.66, 1.2, 8.2, 9.2], [0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0], ...(window.GosterStorePlaza?.blocks || [])];
+    const outdoors = (x, z) => ((z > 7.4 && z < 9.2 && Math.abs(x) < 0.62) ||
       (z > 8.38 && z < 18 && x > -5.6 && x < 5.5 && !parkedCars.some(([a, b, c, d]) => x > a && x < b && z > c && z < d)));
     const free = (x, z) => Math.abs(x) < (z < 4.3 ? 6.78 : 7.4) && z > -6.78 && z < 7.72 &&
       !blocks.some(([a, b, c, d]) => x > a && x < b && z > c && z < d) || outdoors(x, z);
@@ -2086,7 +2024,7 @@
       choose(hit.movie);
     }
 
-    const placeAt = (x, z) => z > 8.3 ? ['THE CAR PARK', 'Red Porsche, out front'] : z < -4.6 ? ['THE BACK WALL', 'New releases']
+    const placeAt = (x, z) => z > 8.3 ? ['THE CAR PARK', 'Cedar River Plaza'] : z < -4.6 ? ['THE BACK WALL', 'New releases']
       : z < 2.1 ? (Math.abs(x) < 1.6 ? ['CENTER AISLE', 'Comedy & family'] : x < -5.1 ? ['LEFT WALL', 'Drama & the ’90s']
         : x > 5.1 ? ['RIGHT WALL', 'Horror & the 2000s'] : x < 0 ? ['AISLE 1', 'Action, sci-fi & fantasy'] : ['AISLE 2', 'Crime & suspense'])
         : x > 2 ? ['CHECKOUT', 'Be kind. Rewind.'] : x < -2.6 ? ['BARGAINS', 'Ex-rental, 3 for $10'] : ['THE FRONT', 'Inside GOSTBUSTERS.'];
@@ -2217,7 +2155,7 @@
         const rect = canvas.getBoundingClientRect();
         return hero && Math.abs(heroSpot.x) < 1 && Math.abs(heroSpot.y) < 1 ? [rect.left + (heroSpot.x + 1) * rect.width / 2, rect.top + (1 - heroSpot.y) * rect.height / 2] : null;
       },
-      get story() { return story.state; },
+      get door() { return doors ? doors.wide : 0; },
       // Where a set that can be turned up is on screen, for the tests.
       get setOnScreen() {
         const rect = canvas.getBoundingClientRect();

@@ -32,7 +32,6 @@
     "test:discovery": "node test/discovery-pc.mjs",
     "test:store": "node test/store-pc.mjs",
     "test:offline": "node test/offline-pc.mjs",
-    "test:game": "node test/game-pc.mjs",
     "test:sync": "node test/sync.mjs"
   },
   "dependencies": {
