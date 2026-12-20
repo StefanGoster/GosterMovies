@@ -2,7 +2,7 @@
    metres from each storefront. Prints are created once, alongside the shell. */
 (() => {
   'use strict';
-  function build({i,box:b,face:f,round:r,block,clue,materials,print,quad,animate}) {
+  function build({i,bay,box:b,face:f,round:r,block,clue,materials,print,quad,animate}) {
     const {metal,dark,alloy0,warm,beam,timber,ink,cloth,chromed,oak,redSeat:red,mustard:gold,plaster,teal}=materials;
     const taco=i===1, music=i===2, seat=taco?teal:red, trim=taco?gold:oak;
     const paper='#ffefcc', black='#1c191c', yellow='#ffd039', wine='#a6221c', pine='#005743';
@@ -63,7 +63,16 @@
         if(!music)for(let k=0;k<28;k++)b(2.987*s,.655,.24+k*.2,.017,.83,.023,taco?'#0b5c54':timber);
       }
     }
-    walls();
+    for(let j=0;j<3;j++){bay(j);walls();}
+    bay(0);
+    // A continuous central aisle divides the table groups. The right
+    // side at the middle crossing belongs to the arcade or soda fountain.
+    const tables=[];
+    if(!music)for(const s of both)for(const row of [0,1,2,3,4]){
+      if(s>0&&row===3)continue;
+      const x=s<0?-2.285:taco?1.48:2.045,w=s<0?1.305:1.65;
+      tables.push({s,x,z:(s<0?1.395:1.18)+row*3,w,row});
+    }
     // Shakers and straws are smaller than the shared shadow grid. A single
     // feathered decal batch keeps them grounded on the table.
     const contact=!music&&print(96,96,(c,w,h)=>{
@@ -105,6 +114,7 @@
         });
       });
       menu.userData.shopFinish=[0,0,87,117];
+      bay(2);
       const signX=taco?-.615:.063,signW=taco?4.35:5.39,signH=signW*.194;
       b(signX,2.226,5.36,signW+.071,signH+.071,.55,ink);
       f(signX,2.226,5.078,signW,signH,menu);
@@ -124,8 +134,8 @@
         const x=.65+.53*(j%2),y=1.166+Math.floor(j/2)*.071,z=4.42;
         b(x,y,z,.477,.069,.448,plaster);b(x,y+.022,z,.486,.015,.452,seat);
       }
-      for(const s of both) {
-        const x=s<0?-2.285:taco?1.48:2.045,z=s<0?1.395:1.18,w=s<0?1.305:1.65;
+      bay(0);
+      for(const {s,x,w,z,row} of tables) {
         block(x,z,w,1.85);
         b(x,.141,z,.63,.059,.54,ink);r(x,.162,z,.061,.061,.65,metal);
         b(x,.816,z,w-.06,.07,.858,oak);
@@ -167,7 +177,7 @@
           shade(nx-s*(.148+.086*j),z+.076,.164);
           r(nx-s*(.148+.086*j),.881,z+.076,.038,.029,.112,j?seat:plaster);
           r(nx-s*(.148+.086*j),.993,z+.076,.032,.022,.026,chromed);
-          for(let k=0;k<5;k++)
+          if(!row)for(let k=0;k<5;k++)
             r(nx-s*(.148+.086*j)+.013*Math.sin(k*tau/5),1.019,z+.076+.013*Math.cos(k*tau/5),.002,.002,.001,ink,5);
         }
         r(x,2.217,z,.011,.011,.65,ink,6);
@@ -182,18 +192,25 @@
         }
       }
       if(taco) {
+        bay(2);
         clue('order27','Unfold the order slip',-.92,1.31,4.07,.39,'No. 27  /  Keep warm','“Hold for the little boy in the yellow coat.” Inside is a pencil rubbing of a key marked SIDE B.');
+        bay(0);
         clue('crayon','Check the paper placemat',-2.10,.9,1.39,.41,'The long way home','A child has drawn a route through the trees. A red crayon line stops at the road sign, then goes the long way round.');
       } else {
         const line='KIT and DAD keep trading first place. The newest score reads YOU. Two quarters sit on a folded ticket.';
+        bay(1);
         clue('arcade','Check the high scores',2.37,1.49,3.17,.5,'One more game',line,sound=>{
           sound?.street?.('tune');return line;
         });
+        bay(2);
         clue('piebox','Lift the top box',.66,1.33,4.28,.45,'A delivery upstairs','A note has left an imprint on the lid. “Upstairs at the theater. Knock twice after the picture starts.”');
       }
+      bay(0);
       restaurant();
     } else {
+      bay(1);
       clue('acetate','Read the test pressing',.683,1.37,1.64,.42,'One copy  /  Do not sell','The needle keeps falling into the same groove. Side B has a fingerprint in the soft black lacquer. It fits your thumb.');
+      bay(0);
       clue('wallshow','Read the show bill',2.91,2.18,4.26,.52,'All ages  /  October 31','Under the band names someone has written “Dad, you can bring your work. There’s a projector here.”');
       records();
     }
@@ -224,8 +241,15 @@
       });
       linen.userData.shopFinish=[0,0,151,0];
       if(pane)pane.userData.shopFinish=[0,0,109,169];
-      for(const s of both){
-        const x=s<0?-2.285:taco?1.48:2.045,z=s<0?1.395:1.18,w=s<0?1.305:1.65;
+      for(const {s,x,w,z,row} of tables){
+        if(row>0&&((row+(s>0?1:0))%3===1)){
+          b(x,.886,z,.502,.006,.346,plaster);
+          b(x,.891,z,.495,.005,.337,seat);
+          for(let j=0;j<3;j++)b(x-.143,.896,z-.064+j*.029,.119,.006,.012,cloth);
+          r(x+.108,.893,z+.054,.057,.071,.154,cloth);
+          r(x+.108,1.047,z+.054,.073,.072,.006,seat);
+          r(x+.108,1.053,z+.054,.005,.005,.103,red,6);
+        }
         f(x,.883,z,w-.069,.844,linen,'top');
         if(!taco)for(let j=0;j<16;j++) {
           const at=(k,h)=>[x+Math.sin(tau*k/16)*(h?.097:.318),h?2.243:2.011,z-Math.cos(tau*k/16)*(h?.097:.318)];
@@ -267,14 +291,43 @@
       const offer=feature();
       for(const s of both) {
         const side=s===1?'left':'right';
-        for(const z of [1.51,4.34]) {
+        for(const z of [1.51,4.34,13.45]) {
           b(s*2.974,1.961,z,.081,.967,2.453,beam);
           b(s*2.928,1.961,z,.018,.897,2.38,plaster);
-          if(z<2)f(2.915*s,1.961,z,2.29,.838,mural,side);
+          if(z<2||z>12)f(2.915*s,1.961,z,2.29,.838,mural,side);
           else f(2.915*s,1.961,z,2.29,.838,offer,side,uv.map(([u,v])=>[u,(v+(s<0?1:0))*.5]));
         }
       }
+      for(const s of both){
+        for(const j of [6.04,11.43,14.85]){
+          b(2.942*s,1.411,j,.131,2.648,.094,trim);
+          b(2.842*s,1.747,j,.099,.355,.047,metal);
+          b(2.765*s,1.747,j,.089,.302,.112,warm);
+        }
+      }
+      // A local team wall in the pizza dining room, a landscape triptych
+      // at the taco shop. Both leave daylight between frames.
+      const scenes=art(1024,480,'#bba575',({rect,dot,poly,type})=>{
+        for(let k=0;k<3;k++){
+          const x=342*k;
+          rect(x+5,6,326,465,paper);
+          rect(x+22,26,292,353,['#534244','#7e4f36','#516863'][k]);
+          dot(x+201,143,56,taco?'#eebb5c':'#a57b51');
+          poly('#baa078',x+22,225,x+98,128,x+173,228,x+201,205,x+314,262,x+314,378,x+22,378);
+          poly('#51382d',x+22,291,x+95,297,x+227,249,x+314,302,x+314,378,x+22,378);
+          if(!taco)for(let q=0;q<6;q++){
+            const xx=x+55+q*45;dot(xx,284,15,'#cb966d');rect(xx-15,302,32,40,k===1?wine:'#ddd0ad');rect(xx-18,261,36,16,wine);rect(xx-18,340,36,12,wine);
+          }
+          type(taco?['SONORA','BAJA','PUEBLA'][k]:'CEDAR   •   '+(1997+k),x+166,425,34,265,wine,'bold','Georgia');
+        }
+      });
+      for(let j=0;j<3;j++){
+        const z=7+j*1.29;b(-2.927,1.881,z,.046,1.245,.897,beam);
+        f(-2.897,1.881,z,.82,1.17,scenes,'right',uv.map(([u,v])=>[(j+u)/3,v]));
+      }
+      bay(2);
       fixtures();
+      bay(0);
       if(taco) cups();else pizza();
       function fixtures() {
         // Keep vinyl, wall tiles, printed packaging and the pickup lightbox
@@ -345,7 +398,9 @@
         }
         if(taco) {
           for(let j=0;j<5;j++)label(-2.35+j*.94,.634,4.112,.94,.742,'front',0,0,522,444);
+          bay(1);
           for(let j=0;j<2;j++)label(2.144,.641,2.741+j*.737,.736,.919,'left',0,0,522,444);
+          bay(2);
           // The folded top and gusset of each sack are visible from the aisle.
           for(let j=0;j<3;j++){
             const x=.613+j*.345,z=4.378+(j%2)*.069,H=.313+j*.043;
@@ -366,6 +421,7 @@
           }
           b(2.205,2.227,5.34,1.095,.423,.492,teal);
           label(2.205,2.228,5.09,1.03,.38,'front',650,455,373,148);
+          bay(1);
           label(2.193,1.94,3.181,1.134,.129,'left',650,455,373,148);
           for(let j=0;j<6;j++){
             const z=2.71+j*.184;
@@ -378,8 +434,8 @@
           // top and bottom edges into the seams by the welt cord.
           sheet.userData.shopFinish=[0,0,159,0];
           const profile=[[-.5,0],[-.448,.028],[-.31,.043],[0,.049],[.31,.043],[.448,.028],[.5,0]];
-          for(const s of both) {
-            const w=s<0?1.305:1.65,x=s<0?-2.285:2.045,z=s<0?1.395:1.18;
+          bay(0);
+          for(const {s,w,x,z} of tables) {
             for(const a of both){
               for(let k=0;k<5;k++){
                 const cx=x+w*(k-2)*.197;
@@ -396,11 +452,14 @@
               b(x,1.206,z+a*.782,w,.009,.023,'#cb8371');
             }
           }
+          bay(2);
           for(const x of [.65,1.18]){
             label(x,1.349,4.42,.45,.426,'top',531,0,493,444);
             for(let j=0;j<3;j++)label(x,1.156+j*.071,4.192,.19,.039,'front',502,789,520,230);
           }
+          bay(0);
           label(1.484,.895,1.081,.193,.169,'top',0,788,490,230);
+          bay(2);
           // Cut station, rack of pans, service tickets.
           for(const x of [.274,1.561]){
             for(const z of [5.275,5.674])b(x,1.408,z,.035,.57,.035,chromed);
@@ -422,6 +481,7 @@
             for(let k=0;k<4;k++)b(x,y+.031-k*.023,5.161,.033+rand()*.066,.005,.004,ink);
           }
         }
+        bay(2);
         const signX=taco ? .984 : -1.983;
         for(const t of both)b(signX+t*.39,2.731,3.59,.009,.26,.009,metal);
         b(signX,2.503,3.59,1.105,.283,.056,ink);
@@ -507,6 +567,7 @@
           r(x+.022,1.036,1.45,.004,.004,.095,cloth,6);
           r(x+.022,1.13,1.45,.0041,.0041,.001,ink,6);
         }
+        bay(1);
         arcade();
       }
       function arcade() {
@@ -596,6 +657,7 @@
           type('27',96,121,102,163,wine,'bold','Courier New');
           type('10 / 31 / 99',96,206,21,160,black,'bold','Courier New');
         });
+        bay(2);
         b(-.92,1.269,4.092,.199,.266,.015,plaster);f(-.92,1.27,4.081,.199,.263,order);
         b(-.92,1.146,4.086,.225,.029,.059,ink);
         const map=art(512,300,'#fff4d8',({type,dot,poly,rect})=>{
@@ -607,8 +669,10 @@
           }
           for(let j=0;j<461;j++)dot(21+j,166+62*Math.sin(j/62)+rand()*3,3,wine);
         });
+        bay(0);
         f(-2.1,.89,1.394,.54,.329,map,'top');
         b(-1.788,.894,1.414,.017,.018,.147,red);
+        bay(1);
         // Postmix soda dispenser and tray return.
         block(2.568,3.11,.841,1.48);b(2.568,.613,3.11,.841,.99,1.48,teal);
         b(2.568,1.122,3.11,.872,.051,1.519,alloy0);
@@ -766,6 +830,12 @@
           b(a,1.02,z-.429,.317,.118,.038,ink);
         }
       };
+      // A loop of low bins with cross aisles, then listening stations,
+      // then a clear service area at the rear. Keep the test pressing unique.
+      for(const [x,z,n,k] of [[1.31,3.08,4,2],[-.214,5.293,6,0],[-.38,11.799,6,4],[.72,14.066,5,3]]){
+        bin(x,z,n,k);block(x,z,.317*n+.058,.967);
+      }
+      bay(1);
       block(.683,2.49,1.677,2.044);
       bin(.683,1.982,5,1);bin(.683,2.996,5,5);
       for(const s of both){
@@ -775,6 +845,7 @@
       b(.683,2.245,1.947,1.697,.321,.064,ink);
       tag(.683,2.245,1.911,1.657,.291,1);
       f(.683,2.245,1.982,1.66,.263,sign,'back');
+      bay(2);
       b(0,2.44,5.722,4.29,.646,.228,ink);
       f(0,2.44,5.601,4.22,.585,sign);
       b(0,1.193,5.741,5.852,1.765,.223,ink);
@@ -831,6 +902,7 @@
         b(x,1.267,4.669,.295,.301,.079,metal);
         sleeve(x,1.279,4.62,.293,12+j);
       }
+      bay(0);
       // The radio in the window sits on a stack of separates.
       block(-2.30,.44,1.079,.565);
       b(-2.30,.51,.44,1.031,.796,.514,ink);
@@ -844,9 +916,9 @@
           for(let k=0;k<21;k++)f(-2.531+k*.022,y,z+(side==='front'?-.003:.003),.01,.007+(j===2 ? (.007*k)%.066 : .006),k>17?gold:'#66bba2',side);
         }
       }
-      bin(1.816,4.83,4,3);block(1.816,4.83,1.326,.932);
+      bin(1.558,15.939,4,3);block(1.558,15.939,1.326,.932);
       for(const s of both){
-        const z=s===1?2.994:4.305,n=s===1?14:7,w=n*.338;
+        const z=s===1?7.864:8.86,n=s===1?43:34,w=n*.338;
         block(s*2.783,z,.456,w+.103);
         b(2.83*s,.897,z,.295,1.523,w+.061,dark);
         b(2.76*s,.343,z,.394,.44,w+.088,ink);
@@ -859,6 +931,10 @@
             sleeve(2.603*s,y,d,.314,(k+9*j+11+s*2)%24,-s,.043);
           }
           b(s*2.548,y-.128,z,.019,.047,w+.104,gold);
+        }
+        for(let k=0;k<3;k++){
+          b(2.918*s,2.272,6.39+3.2*k,.112,.439,2.225,ink);
+          f(2.855*s,2.272,6.39+3.2*k,2.12,.376,tags,s===1?'left':'right',uv.map(([u,v])=>[(u+(s>0?1:0))/2,1-(k+1-v)/3]));
         }
         for(let j=0;j<(s===1?6:3);j++){
           const d=s===1?.564+j*.741:3.57+j*.742;

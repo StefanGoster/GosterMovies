@@ -1853,14 +1853,39 @@
       const far = heroSpot.distanceTo(raycaster.ray.origin);
       return far <= reach && !occluders.some((bounds) => raycaster.ray.intersectBox(bounds, hitPoint) && hitPoint.distanceTo(raycaster.ray.origin) < far - 0.02);
     }
-    let noticed = '';
+    let noticed = '', cabinView = null;
+    function inspectCabin(info){
+      if(!walk.on || !info || cabinView)return;
+      stopInput();loosen();zoomTo(1,true);
+      const {x,z,angle,seat,track,belt,top,ground}=info,eye=seat+.153;
+      const yaw=angle-Math.PI/2;
+      cabinView={position:camera.position.clone(),rotation:camera.quaternion.clone(),yaw,near:camera.near};
+      camera.near=.036;camera.updateProjectionMatrix();
+      camera.position.set(x+Math.cos(angle)*eye-Math.sin(angle)*track,
+        ground+Math.min(top-.115,belt+.18),z-Math.sin(angle)*eye-Math.cos(angle)*track);
+      walk.yaw=yaw;walk.pitch=0;
+      turn(-.116,-.378);
+      heading.firstElementChild.textContent=info.title;
+      heading.lastElementChild.textContent='Driver’s seat';
+      notice('step-out');syncAction();invalidate();
+    }
+    function stepOut(){
+      if(!cabinView)return;
+      stopInput();zoomTo(1,true);
+      camera.near=cabinView.near;camera.updateProjectionMatrix();
+      camera.position.copy(cabinView.position);camera.quaternion.copy(cabinView.rotation);
+      cabinView=null;walk.place='';walk.near=null;
+      readAngles();notice('');syncAction();invalidate();
+    }
     const invites = { ...window.GosterCedarRiver?.prompts, hero: 'Talk to ' + window.GosterStoreHero?.NAME, set: 'Turn up the news' };
     function notice(value) {
       if (value === noticed && value!=='car' && value!=='record' && value!=='tower' && value!=='soda') return;
       noticed = value;
       if (value) {
         const world=outside?.river;
-        const message = value==='soda' && world?.drink ? 'Select '+world.drink+'  /  $1.00' :
+        const message = value==='step-out' ? 'Step outside' :
+          value.startsWith('cabin-') ? 'Look inside  /  '+outside.cabins[Number(value.slice(6))].title :
+          value==='soda' && world?.drink ? 'Select '+world.drink+'  /  $1.00' :
           value==='record' && world?.recommended ? 'Pick up '+world.recommended.title :
           value==='car' && world?.read ? 'Rewind the first night' :
           value==='car' && world?.ending ? 'Collect Gost’s staff pick' :
@@ -2057,17 +2082,23 @@
       return true;
     }
     function thingAt(x, y, reach) {
+      if(cabinView)return 'step-out';
       pointer.set(x, y);
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer, camera);
       if (camera.position.z>=27.4 && outside?.tenants) return outside.river?.hit(raycaster.ray,2.48) || outside.tenants.hit(raycaster.ray,reach);
-      if (camera.position.z > 8.3 && outside?.river?.hit) return outside.river.hit(raycaster.ray, Math.min(reach,3.7));
+      if ((camera.position.z > 8.3 || camera.position.x>19.45) && outside?.river?.hit) {
+        const windowTarget=walk.on && outside.windowAt?.(raycaster.ray);
+        return windowTarget || outside.river.hit(raycaster.ray, Math.min(reach,3.7));
+      }
       const fixture=outside?.river?.hit?.(raycaster.ray,Math.min(3.7,reach));
       if (fixture) return fixture;
       if (!window.GosterStoreNews) return '';
       return SETS.some((set) => raycaster.ray.intersectBox(set, heroSpot) && heroSpot.distanceTo(raycaster.ray.origin) < reach) ? 'set' : '';
     }
     function use(thing = noticed) {
+      if(thing==='step-out')return stepOut();
+      if(thing?.startsWith('cabin-'))return inspectCabin(outside.cabins[Number(thing.slice(6))]);
       if (thing === 'hero') startTalk();
       else if (thing === 'set') story.news();
       else if (thing && outside?.river?.act) {
@@ -2215,6 +2246,10 @@
     function turn(yaw, pitch) {
       walk.yaw += yaw;
       walk.pitch = THREE.MathUtils.clamp(walk.pitch + pitch, -1.15, 1.05);
+      if(cabinView){
+        walk.yaw=THREE.MathUtils.clamp(walk.yaw,cabinView.yaw-1.87,cabinView.yaw+.94);
+        walk.pitch=THREE.MathUtils.clamp(walk.pitch,-.94,.21);
+      }
       camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
     }
 
@@ -2302,6 +2337,7 @@
     }
 
     function visitPlaza() {
+      if(cabinView)stepOut();
       loosen();
       camera.position.set(4.05, EYE-.108, 16.75);
       camera.lookAt(0,2.05,8);
@@ -2315,6 +2351,7 @@
     }
 
     function visit(number) {
+      if(cabinView)stepOut();
       zoomTo(1, true);
       stopInput();
       if (number === 6) playOpening(false);
@@ -2382,6 +2419,7 @@
     }
 
     function leaveWalk() {
+      if(cabinView)stepOut();
       if (!walk.on) return;
       opening?.stop();
       zoomTo(1, true);
@@ -2438,6 +2476,7 @@
         const rate = preferences.speed / camera.zoom;
         turn((spin * dt * 2.1 + nudge * THREE.MathUtils.degToRad(40)) * rate, tilt * dt * rate * (preferences.invert ? -1.5 : 1.5));
       }
+      if(cabinView)return Boolean(spin || tilt || arrow || walk.nudge);
       const hurry = held('ShiftLeft', 'ShiftRight') || pad.hurry || thumb.hurry;
       const speed = (zoom.target > 1 ? .66 : hurry ? 3.5 : 2.1) / Math.max(1, Math.hypot(ahead, side));
       const sin = Math.sin(walk.yaw), cos = Math.cos(walk.yaw), ease = 1 - Math.exp(-dt * 9);
@@ -2530,7 +2569,7 @@
       else if (event.code === 'Slash' && !event.shiftKey) { if (!event.repeat) { leaveWalk(); options.focusSearch?.(); } }
       else if (event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') { if (!event.repeat) pickUp(); }
       else if (event.code === 'Escape' || event.code === 'Backspace') {
-        if (!event.repeat) { if (zoom.target > 1) zoomTo(1); else leaveWalk(); }
+        if (!event.repeat) { if (zoom.target > 1) zoomTo(1); else if(cabinView)stepOut(); else leaveWalk(); }
       }
       else if (event.code === 'KeyM') { if (!event.repeat) switchSound(); }
       else return;
@@ -2719,7 +2758,7 @@
         if (opening?.running) {endOpening();return;}
         source('pad');
         if (action === 'select') { if (speech.open) answer(); else pickUp(); }
-        else if (action === 'back') { if (speech.open) endTalk(); else if (zoom.target > 1) zoomTo(1); else leaveWalk(); }
+        else if (action === 'back') { if (speech.open) endTalk(); else if (zoom.target > 1) zoomTo(1); else if(cabinView)stepOut(); else leaveWalk(); }
         else if (speech.open) return false;
         else if (action === 'search') configure();
         else if (action === 'bookmark') switchSound();
@@ -2777,6 +2816,7 @@
     }
 
     function move(direction) {
+      if(cabinView)stepOut();
       if (destroyed || !contextAvailable) return;
       let next = typeof direction === 'number' ? direction : direction === 'overview' ? 0 :
         viewIndex + (direction === 'left' ? -1 : 1);

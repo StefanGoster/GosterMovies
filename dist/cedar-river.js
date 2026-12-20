@@ -51,7 +51,7 @@
     ['pump','Check the last fill',27.25,1.16,5.8,.57],
     ['pump4','Read the gauge',27.25,1.16,7.8,.57],
     ['roadSlip','Read the fuel receipt',32.37,1.03,1.02,.42],
-    ['freezer','Check the cooler',34.61,1.26,3.5,.88],
+    ['freezer','Check the cooler',window.GosterMarket?.cooler??41.81,1.26,3.5,.88],
     ['espresso','Ring the service bell',14.36,1.47,13.7,1.43],
     ['car','Check the radio',1.42,1.0,12.95,1.42],
     ['record','Listen at Tower Records',6.15,1.7,27.35,1.65],
@@ -428,60 +428,130 @@
     // Round trips share door and curb locations with the geometry. These
     // people have a destination even if the player never speaks to them.
     const towns=[
-      {name:'mill',v:1.01,id:1,next:0,route:[[-17.5,25.63],[-12.7,25.87],[-9.5,25.99],[-5,25.96],[-2,26.03],[.32,26.07],[.61,26.52],[.61,28.95],[.65,30.75],[.3,31.43]]},
-      {name:'dj',v:1.18,id:2,next:2,route:[[23.5,25.97],[19.46,25.99],[18.61,25.78],[17.72,25.17],[16.42,25.16],[15.95,25.74],[15.12,25.94],[10.5,25.86],[8.12,26.01],[7.21,26.06],[6.913,26.41],[6.913,28.6],[7.39,29.34],[7.995,29.42]]},
-      {name:'runner',v:1.06,id:3,next:21,route:[[-17.65,25.81],[-15.8,25.93],[-12.7,25.82],[-10.96,25.79],[-9.66,26.01],[-7.5,25.91],[-5.68,26.02],[-4.11,26.02],[-3.4,26.18]]},
+      {name:'mill',v:1.08,id:1,next:0,route:[[-17.5,25.81],[-13.06,25.83],[-9.51,25.94],[-6.49,25.86],[-3.32,25.815],[-1.29,26.07],[.22,26.14],[.61,26.51],[.61,28.95],[.65,30.75],[.3,31.43]]},
+      // Step down at the sidewalk sign and around the column. The gap
+      // between the two is narrower than a shoulder, even on the return.
+      {name:'dj',v:1.18,id:2,next:2,route:[[23.5,25.94],[19.46,25.96],[18.58,25.78],[17.73,25.15],[16.83,24.88],[16.22,24.34],[15.02,24.32],[14.4,24.89],[13.85,25.73],[13.29,25.94],[10.5,25.87],[8.12,25.9],[7.21,26.01],[6.913,26.41],[6.913,28.6],[7.39,29.34],[7.995,29.42]]},
+      {name:'runner',v:1.31,id:3,next:16,route:[[-17.65,25.81],[-15.8,25.83],[-12.7,25.82],[-10.96,25.85],[-9.66,25.97],[-7.5,25.91],[-5.68,26.02],[-4.11,26.06],[-3.3,26.46]]},
     ];
-    // If a pedestrian stops in a doorway there must still be room to
-    // squeeze past. Never refuse a step that increases separation.
+    // Round each turn once, keeping the straight sections. Slow for the
+    // actual destination or a hazard, never for every sample of a curve.
+    for(const n of towns){
+      const way=n.route, path=[way[0]];
+      for(let i=1;i<way.length-1;i++){
+        const [x,z]=way[i];
+        const inset=([a,b])=>{
+          const f=Math.min(.42,.48/Math.hypot(a-x,b-z));
+          return [(a-x)*f,(b-z)*f];
+        };
+        const [a,b]=inset(way[i-1]), [c,d]=inset(way[i+1]);
+        for(let j=0;j<=4;j++){
+          const t=j/4, m=(1-t)*(1-t);
+          path.push([x+a*m+c*t*t,z+b*m+d*t*t]);
+        }
+      }
+      path.push(way[way.length-1]);
+      n.route=path;
+    }
+    // Let a visitor slip past in the doorway, or back out when blocked.
     const occupied=(x,z,from)=>towns.some(n=>{
       if(n.next>=0)return false;
-      const margin=n.z>26.32&&n.z<28.5?.335:.43;
+      const margin=n.z>26.32&&n.z<28.5?.335:.49;
       const dist=Math.hypot(x-n.x,z-n.z);
       return dist<margin&&(!from||dist<Math.hypot(from.x-n.x,from.z-n.z));
     });
-    function advance(n,dt,pos,still) {
-      if(n.next>seconds)return;
-      if(n.next>=0) {
-        if(!weather(hour).open||light&&n.id===3)return;
-        Object.assign(n,{next:-1,x:n.route[0][0],z:n.route[0][1],direction:1,goal:1,wait:0,speed:0,
-          heading:n.id===2?-1.57:1.57,travel:0,chat:0,aside:null});
-      }
-      const dx=pos.x-n.x,dz=pos.z-n.z,nearest=Math.hypot(dx,dz);
-      const [tx,tz]=n.route[n.goal],talking=seconds<n.chat&&nearest<3.4;
-      // At face-to-face encounters make a short side step, then let the
-      // other person pass. Keep both feet clear of posts and the glass.
-      const ahead=dx*(tx-n.x)+dz*(tz-n.z)>0;
-      if(!n.aside&&!talking&&nearest<.91&&n.z<28.54&&(ahead||nearest<.59)){
-        const sign=dx>0?-1:1;
-        const jamb=n.z>26.42 && n.z<27.8;
-        const door=n.id===2?6.9125:.6125;
-        const points=jamb?[[door+sign*.372,n.z],[door-sign*.372,n.z]]:
-          [[n.x+sign*.62,n.z],[n.x-sign*.62,n.z],[n.x,n.z-.62],[n.x,n.z+.62]];
-        n.aside=points.find(([a,b])=>Math.hypot(a-n.x,b-n.z)>.15 &&
-          Math.hypot(pos.x-a,pos.z-b)>Math.max(.52,nearest+.04)&&
-          (jamb || (b<=26.9?bounds(a,b):b>27.82&&Math.abs(a-door)<.74&&b<28.65)))||null;
-      }
-      const [x,z]=n.aside||[tx,tz], d=Math.hypot(x-n.x,z-n.z);
-      const yieldToPlayer=!n.aside&&ahead&&nearest<1.16 && Math.abs(dx*(z-n.z)-dz*(x-n.x))<.54*d;
-      const pause=talking||yieldToPlayer||(!n.aside&&seconds<n.wait);
-      const desired=pause ? 0 : Math.min(n.v,Math.sqrt(3*(d+.02)));
-      n.speed+=Math.max(-dt*3.1,Math.min(dt*2.3,desired-n.speed));
-      const step=Math.min(n.speed*dt,d);
-      const destination=talking||yieldToPlayer ? Math.atan2(dx,dz):seconds<n.wait ? [0,0,1.57,0][n.id] : Math.atan2(x-n.x,z-n.z);
-      const angle=destination-n.heading;
-      n.heading+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*6.5));
-      if(d>.0001) {n.x+=step*(x-n.x)/d;n.z+=step*(z-n.z)/d;}
-      n.travel+=step;
-      if(!pause && d-step<.017){
-        if(n.aside){n.aside=null;n.wait=seconds+.65;}
-        else if(n.goal===0){n.next=seconds+42+n.id*9;return;}
-        else {
-          if(n.goal===n.route.length-1){n.direction=-1;n.wait=seconds+8+2*n.id;}
-          n.goal+=n.direction;
+    function passPlayer(n,pos){
+      if(n.z>26.24 || n.z<25.65 || Math.abs(n.x-pos.x)<.62)return null;
+      const direction=Math.sign(pos.x-n.x);
+      const clear=(ax,az,bx,bz)=>{
+        const count=Math.ceil(Math.hypot(ax-bx,az-bz)/.036);
+        for(let i=1;i<=count;i++){
+          const x=ax+(bx-ax)*i/count,z=az+(bz-az)*i/count;
+          if(z<24.91||z>26.8||Math.hypot(x-pos.x,z-pos.z)<.54)return false;
+          for(const a of [-.02,.02])for(const b of [-.02,.02])if(!bounds(x+a,z+b))return false;
+        }
+        return true;
+      };
+      for(const dz of [-.76,.76,-.6,.6]){
+        const z=pos.z+dz, a=pos.x-direction*.37,b=pos.x+direction*.37;
+        if(!clear(n.x,n.z,a,z)||!clear(a,z,b,z))continue;
+        for(let i=n.goal;i>=0&&i<n.route.length;i+=n.direction){
+          const [x,r]=n.route[i];
+          if((x-b)*direction<.18)continue;
+          if(r>26.66||r<25.55||!clear(b,z,x,r))break;
+          return {points:[[a,z],[b,z]],goal:i};
         }
       }
-      person(n.id,n.x,.105,n.z,n.heading,n.travel,still?0:n.speed/n.v,showers.value>.62&&n.id===3,.91+n.id*.041);
+      return null;
+    }
+    function advance(n,dt,pos,still){
+      if(n.next>seconds)return;
+      if(n.next>=0){
+        if(!weather(hour).open||light&&n.id===3)return;
+        // Avoid spawning into the umbrella on the western approach.
+        if(n.id!==2&&towns.some(m=>m!==n&&m.id!==2&&m.next<0&&m.z<27.4))return;
+        Object.assign(n,{next:-1,x:n.route[0][0],z:n.route[0][1],direction:1,goal:1,wait:0,speed:0,
+          heading:n.id===2?-1.57:1.57,travel:0,chat:0,aside:null,blocked:0});
+      }
+      const dx=pos.x-n.x,dz=pos.z-n.z,nearest=Math.hypot(dx,dz);
+      const talking=seconds<n.chat&&nearest<3.4, waiting=seconds<n.wait;
+      const [tx,tz]=n.route[n.goal],mag=Math.hypot(tx-n.x,tz-n.z)||1;
+      const projected=(dx*(tx-n.x)+dz*(tz-n.z))/mag;
+      if(!n.aside&&!talking&&!waiting&&nearest<1.8&&projected>.76&&nearest*nearest-projected*projected<.34){
+        n.aside=passPlayer(n,pos);
+      }
+      const [x,z]=n.aside?.points[0]||[tx,tz], d=Math.hypot(x-n.x,z-n.z)||.000001;
+      let pace=1+.036*Math.sin(.81*seconds+n.id)+.028*Math.sin(n.travel*2.11);
+      if(n.z>26.4||n.x>14&&n.x<16.85)pace*=.83;
+      let desired=n.v*pace;
+      const end=n.route[n.direction>0?n.route.length-1:0];
+      desired=Math.min(desired,Math.sqrt(3.4*Math.hypot(n.x-end[0],n.z-end[1])));
+      let gap=Infinity;
+      const yieldTo=(a,b,r)=>{
+        const rx=a-n.x, rz=b-n.z;
+        const along=(rx*(x-n.x)+rz*(z-n.z))/d;
+        if(along<=0||along>2)return;
+        const side=(rx*(z-n.z)-rz*(x-n.x))/d;
+        if(Math.abs(side)<r)gap=Math.min(gap,Math.max(0,along-Math.sqrt(r*r-side*side)));
+      };
+      yieldTo(pos.x,pos.z,.52);
+      for(const other of towns)if(other!==n&&other.next<0)yieldTo(other.x,other.z,.61);
+      // A blocked outward trip is abandoned after a short wait. An
+      // indoor customer waits for the player to release the doorway.
+      n.blocked=gap<.1&&!talking&&!waiting?n.blocked+dt:0;
+      if(n.blocked>4.5&&n.direction===1&&n.z<27.75){
+        n.direction=-1;
+        n.goal=Math.max(0,n.goal-1);
+        n.aside=null;
+        n.blocked=0;
+      }
+      if(talking||waiting)desired=0;
+      else desired=Math.min(desired,Math.sqrt(4.4*Math.max(0,gap-.06)));
+      const facing=gap<.08||talking ? Math.atan2(dx,dz):waiting ? [0,0,1.57,0][n.id] : Math.atan2(x-n.x,z-n.z);
+      const delta=facing-n.heading;
+      const angle=Math.atan2(Math.sin(delta),Math.cos(delta));
+      n.heading+=angle*(1-Math.exp(-dt*8));
+      if(Math.abs(angle)>.93)desired*=Math.max(0,Math.cos(angle));
+      n.speed+=Math.max(-dt*3.4,Math.min(dt*2.25,desired-n.speed));
+      let remaining=Math.min(n.speed*dt,gap);
+      while(remaining>0){
+        const [a,b]=n.aside?.points[0]||n.route[n.goal], dist=Math.hypot(a-n.x,b-n.z);
+        const step=Math.min(dist,remaining);
+        if(dist>0){n.x+=(a-n.x)*step/dist;n.z+=(b-n.z)*step/dist;}
+        n.travel+=step;remaining-=step;
+        if(step<dist)break;
+        if(n.aside){
+          n.aside.points.shift();
+          if(!n.aside.points.length){n.goal=n.aside.goal;n.aside=null;}
+        }else if(n.goal===0){
+          n.next=seconds+39+n.id*9+7*Math.sin(seconds);return;
+        }else if(n.goal===n.route.length-1){
+          n.direction=-1;n.goal--;n.wait=seconds+(n.id===3?7.4:10+n.id*2);n.speed=0;break;
+        }else n.goal+=n.direction;
+      }
+      const curb=Math.min(n.x+16.2,22.2-n.x,n.z-24.65);
+      const y=ground+(.105-ground)*ease(-.17,.17,curb);
+      person(n.id,n.x,y,n.z,n.heading,n.travel,still?0:clamp(n.speed/n.v),showers.value>.62&&n.id===3,.91+n.id*.041);
     }
     function riderAt(t){
       const foot=clamp((t-1.53)/3.06),path=clamp((t-4.48)/2.35);

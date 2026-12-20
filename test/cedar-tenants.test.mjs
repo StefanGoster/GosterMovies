@@ -25,7 +25,7 @@ test('all six storefronts open from both sides at night and stop at the jambs',(
     shops.update(80,{x,z:30},true);
     assert.equal(shops.current,names[i]);
     assert.ok(!shops.allows(x,27.32));
-    assert.ok(!shops.allows(x,33.28));
+    assert.ok(!shops.allows(x,45.28));
     shops.update(100,{x,z:28.4},true);
     assert.ok(shops.allows(x,27.32));
   }
@@ -44,12 +44,32 @@ test('a real-time door cannot be entered before the leaf clears, and customers o
   assert.ok(shops.allows(x,27.19));
 });
 
+// A clear spot near a clue is not sufficient if a new fixture closes its
+// aisle. Start at the open door, stepping 10 cm without cutting corners.
+function connectedToDoor(shops,i,from){
+  const middle=centre(i);
+  shops.update(100+i,{x:middle+.7625,z:27.31},true);
+  const todo=[[8,0]],seen=new Set();
+  for(let k=0;k<todo.length;k++){
+    const [a,b]=todo[k];
+    if(Math.abs(a)>31||b<0||b>180)continue;
+    const cell=b*64+a;
+    if(seen.has(cell))continue;
+    seen.add(cell);
+    const x=middle+a/10,z=27.4+b/10;
+    if(!shops.allows(x,z))continue;
+    if(Math.hypot(from.x-x,from.z-z)<.08)return true;
+    todo.push([a-1,b],[a+1,b],[a,b-1],[a,b+1]);
+  }
+  return false;
+}
+
 test('each circuit is reachable from the floor, repeat finds count once and the first shop matters',()=>{
   const shops=fixture();
   const stops=[
-    [2,'acetate',.683,1.37,1.64,-.715,1.3],[0,'arcade',2.37,1.49,3.17,.82,3.17],
-    [1,'order27',-.92,1.31,4.07,-.84,3],[3,'cycle',0,1.368,4.96,0,3.55],
-    [4,'minilab',1.64,1.471,4.858,1.29,2.98],[5,'fuse',-.382,1.543,5.597,-.381,4.4]
+    [2,'acetate',.683,1.37,7.64,-.715,7.3],[0,'arcade',2.37,1.49,9.17,.82,9.17],
+    [1,'order27',-.92,1.31,16.07,-.84,15],[3,'cycle',0,1.368,10.96,0,9.55],
+    [4,'minilab',1.64,1.471,16.858,1.29,14.98],[5,'fuse',-.382,1.543,17.597,-.381,16.4]
   ];
   let result;
   for(const [i,id,x,y,z,fromX,fromZ] of stops){
@@ -57,6 +77,7 @@ test('each circuit is reachable from the floor, repeat finds count once and the 
     const target=new THREE.Vector3(centre(i)-x,y,27.4+z);
     const ray=new THREE.Ray(from,target.sub(from).normalize());
     assert.ok(shops.allows(from.x,from.z),id);
+    assert.ok(connectedToDoor(shops,i,from),names[i]+' aisle to '+id);
     assert.equal(shops.hit(ray,.2),'');
     assert.equal(shops.hit(ray,2.62),id);
     result=shops.inspect(id,null,true);
@@ -82,8 +103,11 @@ test('the forecourt reaches the cooler without crossing a pump or passing throug
   for(let x=18.36;x<19.45;x+=.025)assert.ok(window.GosterCedarRiver.bounds(x,11));
   for(let x=19.46;x<29.6;x+=.025)assert.ok(allows(x,11));
   for(let z=11;z>3.5;z-=.025)assert.ok(allows(29.6,z));
-  for(let x=29.6;x<34.25;x+=.025)assert.ok(allows(x,3.5));
-  for(const [x,z] of [[27.3,5.8],[27.3,7.8],[23.6,3.4],[31.65,5.6],[34.5,3.5],[33.1,6.1]])assert.ok(!allows(x,z));
+  for(let x=29.6;x<41.35;x+=.025)assert.ok(allows(x,3.5));
+  // Walk the perimeter, both cross aisles and the full length of the shop.
+  for(const z of [-.51,3.5,7.52])for(let x=33.1;x<=41.31;x+=.05)assert.ok(allows(x,z));
+  for(const x of [33.21,36.82,40.96])for(let z=-.5;z<7.52;z+=.05)assert.ok(allows(x,z));
+  for(const [x,z] of [[27.3,5.8],[27.3,7.8],[23.6,3.4],[31.65,5.6],[41.61,3.5],[34.92,6.1],[35.25,1.22],[38.48,1.24],[38.48,5.79]])assert.ok(!allows(x,z));
 });
 
 // Use the actual dispenser geometry and interaction clock without requiring

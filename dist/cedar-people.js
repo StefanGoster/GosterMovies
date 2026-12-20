@@ -92,6 +92,24 @@
     const { body, head, bones:original } = group.userData;
     if (!original?.thighL || !original.head || !body?.skeleton || !head || body.geometry.index.count < 300) return null;
     const people = new Map(), atlas=printSheet(T,own);
+    // Two scales of pigment and pore variation, filtered down as the
+    // pedestrian recedes. Sample in rest space, never in screen space.
+    const pores=(()=>{
+      const pixels=new Uint8Array(256*256*4);
+      let seed=1701;
+      const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+      for(let i=0;i<pixels.length;i+=4){
+        pixels[i]=rand()*255;
+        pixels[i+1]=rand()*255;
+        pixels[i+2]=rand()*255;
+        pixels[i+3]=255;
+      }
+      const map=own(new T.DataTexture(pixels,256,256));
+      map.wrapS=map.wrapT=T.RepeatWrapping;
+      map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
+      map.generateMipmaps=true;map.needsUpdate=true;
+      return map;
+    })();
     const basic = (color,roughness=.9,metalness=0)=>own(new T.MeshStandardMaterial({color,roughness,metalness}));
     const mesh=(parent,geometry,material,x=0,y=0,z=0)=>{
       const part=new T.Mesh(geometry,material);
@@ -145,7 +163,17 @@
       const g=own(new T.BufferGeometry());
       for(const [name,attr] of Object.entries(source.attributes))g.setAttribute(name,attr);
       g.setAttribute('position',position);
-      if(head)g.setAttribute('faceRest',source.attributes.position);
+      if(head){
+        g.setAttribute('faceRest',source.attributes.position);
+        // Reuse the rig's relative deltas, keeping the mouth closed.
+        // Both detail levels accept the same controls and order.
+        const expressions=['blink','brows','corners','cheeks'].map(
+          name=>source.morphAttributes.position?.find(attr=>attr.name===name));
+        if(expressions.every(Boolean)){
+          g.morphAttributes.position=expressions;
+          g.morphTargetsRelative=true;
+        }
+      }
       else g.setAttribute('wardrobe',layerAttr);
       g.setIndex(index);g.boundingSphere=localSphere;
       return g;
@@ -239,8 +267,9 @@
           // are in millimetres in the unmodified mesh.
           const h=eyes[i+1],rim= Math.min(lids[i]-h,h-lids[i+1]);
           const dome=bump(eyes[i],9)*bump(h,6), weight=lids[i+2];
-          x[i+2]+=weight*(.00127*dome+.00046*bump(rim+.67,1.03));
-          x[i+1]+=weight*([.05,.12,.05,.12][id]*h*bump(h,7))* .001;
+          x[i+2]+=weight*(.00127*dome+.00046*bump(rim+.67,1.03)
+            +.0018*bump(h+16,6)*bump(eyes[i],16));
+          x[i+1]+=weight*([.105,.24,.19,.22][id]*h*bump(h,7))* .001;
         }
         x[i]+=weight*(x[i]*(chin*[.19,-.097,-.095,.046][id]+nose*[.152,-.19,-.13,.295][id]+upperLip*[.07,.09,.10,.118][id])
           + side*(eye*[.0018,.0012,-.0018,-.0004][id]+cheek*[.001,.005,-.001,.003][id]
@@ -290,16 +319,16 @@
     function complexion(id,tint,blink,gaze) {
       const skin=own(head.material.clone());
       // Compensate warm street light on the original skin, preserve pore detail.
-      skin.color.multiply(new T.Color(tint)).multiply(new T.Color(1.03,1.23,1.44));
-      skin.roughness=.565;
+      skin.color.multiply(new T.Color(tint)).multiply(new T.Color(.99,1.265,1.56));
+      skin.roughness=.527;
       skin.onBeforeCompile=shader=>{
         head.material.onBeforeCompile(shader);
-        Object.assign(shader.uniforms,{eyeBlink:blink,eyeGaze:gaze,portraitSheet:{value:atlas},walker:{value:id}});
+        Object.assign(shader.uniforms,{eyeBlink:blink,eyeGaze:gaze,portraitSheet:{value:atlas},walker:{value:id},skinGrain:{value:pores}});
         shader.vertexShader=shader.vertexShader
           .replace('#include <common>','#include <common>\nattribute vec3 faceRest; varying vec3 facePoint;')
           .replace('#include <begin_vertex>','#include <begin_vertex>\nfacePoint=faceRest;');
         shader.fragmentShader=shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform sampler2D portraitSheet; uniform float walker; varying vec3 facePoint;')
+          .replace('#include <common>', '#include <common>\nuniform sampler2D portraitSheet,skinGrain; uniform float walker; varying vec3 facePoint;')
           .replace('#include <map_fragment>', `#include <map_fragment>
           {
             vec3 p=facePoint;
@@ -307,14 +336,14 @@
             vec4 grain=texture2D(portraitSheet,clamp(q,vec2(.01,.252),vec2(.99,.998)));
             float front=smoothstep(.012,.05,p.z)*smoothstep(1.558,1.584,p.y);
             float hair=step(.57,q.y)*front;
-            float tear=length(vec2((abs(p.x)-.033)*41.,(p.y-1.686)*90.));
+            float tear=length(vec2((abs(p.x)-.033)*35.,(p.y-1.684)*69.));
             // Soften the painted-in orbital shadow; leave the occlusion
             // under the actual lid, nose and eyebrows intact.
             vec3 skinBase=diffuse*vec3(.408,.186,.115);
             float bag=(1.-smoothstep(.38,1.29,tear))*front;
-            diffuseColor.rgb=mix(diffuseColor.rgb,skinBase,.58*bag*(walker==.0?.62:1.));
-            diffuseColor.rgb*=1.+(walker==1.?.57:walker==2.?.68:.51)*bag;
-            diffuseColor.rgb+=bag*vec3(.024,.017,.016);
+            diffuseColor.rgb=mix(diffuseColor.rgb,skinBase,.76*bag*(walker==.0?.65:1.));
+            diffuseColor.rgb*=1.+(walker==1.?.23:walker==2.?.32:.26)*bag;
+            diffuseColor.rgb+=bag*vec3(.015,.011,.011);
             if(walker==3.)diffuseColor.rgb*=vec3(.84,1.13,1.31);
             if(walker==1.||walker==2.) {
               float mouth=length(vec2(p.x*31.,(p.y-1.627)*75.));
@@ -322,8 +351,13 @@
               float cover=walker==1.?.64:.31;
               diffuseColor.rgb=mix(diffuseColor.rgb,skinBase*.85,smoothJaw*cover);
             }
-            diffuseColor.rgb*=1.-.14*front*smoothstep(1.709,1.731,p.y);
-            if(walker==2.||walker==1.||walker==.0) {
+            // Ambient occlusion in the nasal opening. The source photo has
+            // a light baked into both nostrils, even underneath the brim.
+            vec3 ala=vec3((abs(p.x)-.009)*163.,(p.y-1.6571)*252.,(p.z-.105)*119.);
+            float opening=1.-smoothstep(.39,1.14,length(ala));
+            diffuseColor.rgb*=1.-opening*.83;
+            diffuseColor.rgb*=1.-.19*front*smoothstep(1.709,1.731,p.y);
+            {
               float lateral=1.-smoothstep(.036,.09,p.z);
               float back=1.-smoothstep(-.043,.004,p.z);
               float strand=cos(1050.*(p.x+.12*p.y+.48*p.z))*.001;
@@ -332,8 +366,15 @@
               if (walker!=2.)root*=lateral;
               float ear=length(vec2((p.z+.009)*32.,(p.y-1.677)*28.));
               root*=smoothstep(.72,1.03,ear);
+              if(walker==3.)root*=smoothstep(1.664,1.723,p.y)*.89;
               vec3 base=walker==1.?vec3(.073,.034,.014):vec3(.025,.014,.010);
               diffuseColor.rgb=mix(diffuseColor.rgb,base*(1.+strand*132.),root);
+              if(walker==.0){
+                float temple=smoothstep(.058,.071,abs(p.x))*smoothstep(.004,.021,p.z)
+                  *(1.-smoothstep(.036,.05,p.z))*smoothstep(1.627,1.679,p.y);
+                float hairs=texture2D(skinGrain,vec2(p.z*16.+p.y*3.8,p.y*1.9)).r;
+                diffuseColor.rgb=mix(diffuseColor.rgb,base,temple*(.53+.47*hairs));
+              }
             }
             vec2 arc=vec2((abs(p.x)-.007)/.058,(1.720-p.y+sign(p.x)*.0007)/.013);
             if(min(arc.x,arc.y)>.0&&max(arc.x,arc.y)<1.&&p.z>.048) {
@@ -344,7 +385,12 @@
             float age=smoothstep(1.717,1.73,p.y)*(1.-smoothstep(1.742,1.754,p.y));
             if(walker==.0) {
 
-              diffuseColor.rgb=mix(diffuseColor.rgb,grain.rgb,grain.a*hair);
+              vec2 whisker=vec2(abs(p.x),p.y-1.64);
+              float beard=smoothstep(.008,.024,whisker.x)*smoothstep(.023,.037,whisker.x)
+                *smoothstep(.0,.018,.019-whisker.y);
+              float stubble=texture2D(skinGrain,p.xy*13.+p.z*5.).x;
+              diffuseColor.rgb*=1.-front*beard*(.22+.31*stubble);
+              diffuseColor.rgb=mix(diffuseColor.rgb,grain.rgb,grain.a*hair*.87);
               diffuseColor.rgb*=1.-.15*pow(max(.0,cos(920.*(p.y+p.x*p.x))),14.)*age;
               diffuseColor.rgb*=1.-.2*smoothstep(1.7,1.726,p.y)*front;
             } else if (walker==1.) {
@@ -357,7 +403,15 @@
               float whiskers=(1.-smoothstep(.003,.006,abs(p.y-1.641+abs(p.x)*.53)))*front;
               diffuseColor.rgb=mix(diffuseColor.rgb,grain.rgb,grain.a*whiskers*(1.-smoothstep(.024,.031,abs(p.x))));
             }
+            vec2 skinUv=vec2(p.x-.54*sign(p.x)*p.z*min(1.,abs(p.x)*23.),p.y+.12*p.z)+walker*.53;
+            vec3 pore=texture2D(skinGrain,skinUv*11.7).rgb-.5;
+            vec3 pigment=texture2D(skinGrain,skinUv*1.9).rgb-.5;
+            diffuseColor.rgb*=1.+pore.x*.14+pigment.y*.068+vec3(.038,.063,.081)*pigment.x;
           }`)
+          .replace('#include <opaque_fragment>',`
+            vec3 nasal=vec3((abs(facePoint.x)-.009)*163.,(facePoint.y-1.6571)*252.,(facePoint.z-.105)*119.);
+            outgoingLight*=mix(vec3(.21,.135,.112),vec3(1.),smoothstep(.46,1.06,length(nasal)));
+            #include <opaque_fragment>`)
           .replace('vEyeAt.y - 1.42', 'vEyeAt.y + .36')
           .replace('vEyeAt.x - eyeGaze.x * 4.4','vEyeAt.x - eyeGaze.x * 5.8 + sign(facePoint.x)*.18')
           .replace('eyeGaze.y * 2.4','eyeGaze.y * 4.7')
@@ -373,6 +427,14 @@
           lid=mix(lid,vec3(.018,.007,.004),.88*lashes);
           lid+=vec3(.059,.027,.024)*rim*aperture*(1.-smoothstep(7.,14.,abs(vEyeAt.x)));
           float iris=smoothstep(.101,.118,length(spot-.5));
+          // Fibres around the pupil and a darker limbal rim.
+          vec2 radial=spot-.5;
+          float irisR=length(radial)*9.;
+          float spoke=atan(radial.y,radial.x+.00001)*.159155;
+          float fleck=texture2D(skinGrain,vec2(spoke,irisR*.012)).r;
+          float ring=smoothstep(.28,.55,irisR)*(1.-smoothstep(.83,1.,irisR));
+          ball*=1.+ring*(fleck-.16)*1.74;
+          ball*=1.-.25*(1.-smoothstep(.03,.15,abs(irisR-.925)));
           float falloff=1.-smoothstep(6.,15.,abs(vEyeAt.x));
           float lightLeak=smoothstep(.1,4.,under)*smoothstep(-.7,1.8,over);
           vec3 white=mix(vec3(.56,.35,.34),vec3(.88,.85,.82),falloff);
@@ -386,11 +448,11 @@
           vec3 dye=walker==1.?vec3(.83,1.14,1.22):walker==2.?vec3(.81,1.14,1.46):walker==3.?vec3(.51,.34,.24):vec3(.91,.63,.49);
           diffuseColor.rgb*=mix(vec3(1.),dye,eyeWet*(1.-iris));
           float skyStrip=(1.-smoothstep(.0,.033,abs(spot.y-.54)))*(1.-smoothstep(.043,.11,abs(spot.x-.50)));
-          diffuseColor.rgb+=eyeWet*vec3(.71,.83,.92)*((1.-smoothstep(.0,.02,length(glint)))+.053*skyStrip);
+          diffuseColor.rgb+=eyeWet*vec3(.83,.89,.97)*((1.-smoothstep(.003,.017,length(glint)))+.07*skyStrip);
           diffuseColor.rgb+=eyeWet*vec3(.034,.031,.028)*(1.-smoothstep(.1,.66,over));
           `)
           .replace('mix(normal, nonPerturbedNormal, eyeWet)', `mix(normal, nonPerturbedNormal,
-          max(eyeWet,(1.-smoothstep(.35,1.1,length(vec2((abs(facePoint.x)-.033)*38.,(facePoint.y-1.681)*72.))))*.69))`);
+          max(eyeWet,(1.-smoothstep(.35,1.1,length(vec2((abs(facePoint.x)-.033)*36.,(facePoint.y-1.682)*65.))))*.91))`);
       };
       skin.customProgramCacheKey=()=>'Cedar street portraits';
       return skin;
@@ -633,11 +695,11 @@
       let seed=911+id*91;
       const r=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
       const base=new T.Color(['#382b24','#65442c','#412c26'][id]);
-      const grain=[];
+      const grain=[],direction=[];
       const addLock=(start,turn,end,wide,vary,finish)=>{
         const startIndex=vertices.length/3;
         const distant=(lockIndex++%2)===0;
-        const length=light?6:8;
+        const length=light?6:10;
         const tone=base.clone().multiplyScalar((.56+r()*.92)*vary);
         const path=finish ? new T.CubicBezierCurve3(new T.Vector3(...start),new T.Vector3(...turn),new T.Vector3(...finish),new T.Vector3(...end))
           :new T.QuadraticBezierCurve3(new T.Vector3(...start),new T.Vector3(...turn),new T.Vector3(...end));
@@ -650,14 +712,15 @@
           n.set(pos.x,pos.y-.157,pos.z-.017).normalize();
           u.crossVectors(n,axis).normalize();
           v.crossVectors(axis,u).normalize();
-          const width=wide*(.035+.965*Math.pow(1-t*t,.82));
-          const ripple=Math.sin(t*Math.PI)*Math.sin(startIndex+t*6.5)*(id===1?.0035:.0016);
+          const width=wide*(.021+.979*Math.pow(1-t*t,.94));
+          const ripple=Math.sin(t*Math.PI)*Math.sin(start[2]*46+start[0]*117+t*7.2+1.13*Math.cos(startIndex))*(id===1?.0034:.0024);
           pos.x+=u.x*ripple;pos.y+=u.y*ripple;pos.z+=u.z*ripple;
           for(let k=0;k<3;k++) {
             const q=k-1,d=k===1?.32:0;
             vertices.push(pos.x+(u.x*q+v.x*d)*width,pos.y+(u.y*q+v.y*d)*width,pos.z+(u.z*q+v.z*d)*width);
-            const light=(k===1?1.22:.70)*(.49+.56*Math.sin(t*2.85));
-            grain.push(q,t);
+            const light=(k===1?1.06:.81)*(.44+.64*Math.sin(t*2.62));
+            grain.push(q*.091+startIndex*.028%1,t);
+            direction.push(axis.x,axis.y,axis.z);
             colors.push(tone.r*light,tone.g*light,tone.b*light);
             const a=startIndex+j*3+k;
             if(k&&j)indices.push(a-4,a-1,a,a-4,a,a-3);
@@ -666,16 +729,23 @@
         }
       };
       // Thick hair at the nape and two narrower sweeps over the ears.
-      const count=id===0?128:id===1?326:105;
+      const count=id===0?151:id===1?389:133;
       for(let j=0;j<count;j++) {
-        const t=(j+r())/count,angle=(t-.5)*4.1;
+        const t=(j+r())/count,angle=(t-.5)*(id===0?2.48:id===2?2.91:3.64);
         const x=Math.sin(angle),z=-Math.cos(angle);
         const temple=Math.abs(t-.5)>.35;
-        const length=(id===1?.147:id===2?.086:.054)*(.71+r()*.48);
-        const endY=.157-length+(temple?.027:0)+(id===1?.012*Math.sin(15*t):0)+(id===0?.021*Math.exp(-Math.pow(z*4.8,2)):0);
-        const w=id===0?.0016:id===1?.0029:.0032;
-        addLock([.066*x,.192,.014+.089*z],[(id===0?.088:.102)*x,.127,.016+.119*z],
-          [((id===0?.071:.074)+r()*.014)*x+.009*Math.sin(17*t),endY,.009+(.092+r()*.017)*z],w*(.5+r()*.96),1);
+        const length=(id===1?.147:id===2?.076:.046)*(.87+r()*.22+.072*Math.sin(31*t));
+        const endY=.157-length+(temple?.015:0)+(id===1?.012*Math.sin(15*t):0);
+        const w=id===0?.0019:id===1?.0039:.0034;
+        const curl=id===1?.014*Math.sin(25*t+.32*r()):.002*Math.cos(25*t);
+        if(id!==1) {
+          addLock([.053*x,.184,.013+.078*z],[.082*x,.148,.023+.102*z],
+            [(.061+r()*.009)*x,endY,.015+(.08+r()*.013)*z],w*(.6+r()*.75),.85);
+        }else{
+          addLock([.066*x,.192,.014+.089*z],[.1*x,.127,.016+.118*z],
+            [(.074+r()*.009)*x+.007*Math.sin(17*t)+curl,endY,.009+(.086+r()*.012)*z],
+            w*(.6+r()*.83),1,[.092*x-.44*curl,.085,.008+.108*z+curl]);
+        }
       }
       if(id===2) {
         // Swept hair follows the dome of the head. The part is above the
@@ -685,48 +755,70 @@
           const x=Math.sin(a),z=Math.cos(a),side=Math.tanh(10*(x+.34));
           const fringe=Math.max(0,Math.min(1,(z-.40)/.40));
           const back=Math.max(0,-z);
-          const width=.00088+.00322*r();
-          const length=.103+.045*fringe-.05*back+.028*r()+.007*Math.cos(a*16);
+          const width=.00105+.00334*r();
+          const length=.108+.046*fringe-.036*back+.022*r()+.006*Math.cos(a*16);
           const part=Math.exp(-Math.pow((x+.32)*3.9,2))*fringe;
-          const radius=.984+.027*r()+.013*Math.cos(21*a);
-          const drift=(.011*side+.009)*fringe;
+          const radius=.962+.033*r()+.021*Math.cos(21*a);
+          const drift=(.017*side+.019)*fringe;
           const yaw=a+drift*6.9;
           const reach=Math.cos(yaw),span=Math.sin(yaw);
           addLock([-.022+.005*x,.226+.009*r(),.018+z*.042],
-            [.109*x-.028*fringe,.265+.014*r()+.004*fringe,.012+z*.112],
-            [span*(.083-.005*back),length+.017*part,.012+reach*(reach>0?.118:.087)],
-            width,1.03,[.098*span*radius+.013*side, .166+.043*fringe-.033*back,.013+reach*(reach>0?.139:.123)*radius]);
+            [.109*x-.028*fringe,.274+.015*r()+.001*fringe,.012+z*.106],
+            [span*(.082-.005*back),length+.017*part,.012+reach*(reach>0?.113:.098)],
+            width,1.03,[.098*span*radius+.013*side, .166+.043*fringe-.026*back,.013+reach*(reach>0?.131:.123)*radius]);
         }
         // Smaller interleaved groups soften the line of the fringe without
         // transparent polygons or a second layer over the eyes.
-        for(let i=0;i<108;i++) {
-          const t=i/108,x=.122*(t-.5),s=Math.tanh((x+.022)*140),depth=.130-5.24*x*x;
-          const tip=.149+.019*r()+.007*Math.cos(t*31)+.014*(1-Math.abs(s));
-          addLock([-.028+.017*r(),.222,.042],[x-.026,.244,depth-.003],
-            [x+.011*s,tip,depth+.002*r()],.00034+.00154*r(),1.2,
-            [x+.005*s,.212,depth+.003]);
+        for(let i=0;i<140;i++) {
+          const t=i/140,x=.122*(t-.5),s=Math.tanh((x+.022)*140),depth=.122-4.9*x*x;
+          const tip=.156+.017*r()+.007*Math.cos(t*31)+.013*(1-Math.abs(s));
+          addLock([-.024+.012*r(),.221,.030],[x-.021,.244,depth-.008],
+            [x+.015*s,tip,depth+.002*r()],.00048+.00224*r(),1.19,
+            [x+.002*s,.205,depth+.007]);
         }
       } else if(id===1) {
         // Soft wisps folded around the glasses and the top of the ear.
-        for(const s of [-1,1]) for(let j=0;j<55;j++) {
-          const t=j/55,z=-.024+.091*t;
-          addLock([s*.047,.179,z*.61],[s*.098,.135,z*.86],
-            [s*(.067+.014*r()),.004+.052*r(),z+.016*Math.sin(14*t)],
-            .0008+r()*.0024,1.09,[s*(.084+.008*r()),.091,z+.012]);
+        for(const s of [-1,1]) for(let j=0;j<112;j++) {
+          const t=j/112,z=-.027+.097*t;
+          const curl=.007*Math.cos(22*t+.45*r());
+          addLock([s*.047,.179,z*.61],[s*.105,.135,z*.86],
+            [s*(.083+.011*r()+curl),.003+.035*r()+.016*t,z-.007+.009*Math.sin(11*t)],
+            .00068+r()*.0033,1.09,[s*(.096+.007*r()),.066,z+.013-.61*curl]);
         }
       }
       const g=own(new T.BufferGeometry());
       g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
       g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
       g.setAttribute('uv',new T.Float32BufferAttribute(grain,2));
-      const mat=basic('#ffffff',.60);
+      g.setAttribute('fibre',new T.Float32BufferAttribute(direction,3));
+      const mat=basic('#ffffff',.65);
+      const wind={value:new T.Vector2()};
+      mat.onBeforeCompile=shader=>{
+        shader.uniforms.airflow=wind;
+        shader.vertexShader=shader.vertexShader
+          .replace('#include <common>','#include <common>\nattribute vec3 fibre; uniform vec2 airflow; varying vec3 vFibre;')
+          .replace('#include <begin_vertex>',`#include <begin_vertex>
+            vFibre=normalMatrix*fibre;
+            float freeEnd=uv.y*uv.y*(1.-smoothstep(.03,.165,position.y));
+            transformed.xz+=airflow*freeEnd*(.8+.2*cos(position.z*90.));`);
+        shader.fragmentShader=shader.fragmentShader
+          .replace('#include <common>','#include <common>\nvarying vec3 vFibre;')
+          .replace('#include <opaque_fragment>',`
+            // An elongated skylight glints along each lock as it turns.
+            vec3 toward=normalize(vViewPosition);
+            vec3 sky=mat3(viewMatrix)*vec3(-.28,.91,.3);
+            float tilt=dot(normalize(vFibre),normalize(toward+sky));
+            float sheen=exp(-37.*(tilt-.055)*(tilt-.055))+.31*exp(-14.*(tilt+.26)*(tilt+.26));
+            outgoingLight+=sqrt(max(outgoingLight,vec3(0.)))*vec3(.082,.082,.096)*sheen;
+            #include <opaque_fragment>`);
+      };
       // Mip-filtered pigment streaks stay on the curves as the head turns.
       mat.map=hairDye();
       mat.vertexColors=true;mat.side=T.DoubleSide;
       const far=own(new T.BufferGeometry());
       for(const [name,attribute] of Object.entries(g.attributes))far.setAttribute(name,attribute);
       far.setIndex(sparse);
-      return {part:mesh(bone,g,mat),close:g,far};
+      return {part:mesh(bone,g,mat),close:g,far,wind};
     }
 
     function details(id,bone) {
@@ -752,12 +844,34 @@
         const headphones=basic('#282325',.43,.25),cushion=basic('#963b1e'),steel=basic('#8d9293',.35,.68);
         lineTube(frame,steel,[[-.097,.137,.029],[-.105,.216,.027],[-.071,.238,.021],[0,.248,.017],
           [.071,.238,.021],[.105,.216,.027],[.097,.137,.029]],.0036);
-        const foam=own(new T.CylinderGeometry(.038,.04,.025,28)),casePart=own(new T.CylinderGeometry(.029,.032,.015,24));
+        // Turned foam with a compressed rim, driver shell and the two
+        // retaining screws. Keep each material in one draw for both ears.
+        const lathe=profile=>own(new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r*.001,y*.001)),36));
+        const foam=lathe([[0,-11],[28,-12],[35,-11],[39,-8],[40,-5],[40,3],[39,7],[36,10],[29,12],[0,12]]);
+        const casePart=lathe([[0,-8],[26,-8],[29,-7],[31,-5],[32,2],[34,5],[33,8],[0,8]]);
+        cushion.onBeforeCompile=shader=>{
+          shader.uniforms.sponge={value:pores};
+          shader.vertexShader=shader.vertexShader
+            .replace('#include <common>','#include <common>\nvarying vec3 vCushion;')
+            .replace('#include <begin_vertex>','#include <begin_vertex>\nvCushion=position;');
+          shader.fragmentShader=shader.fragmentShader
+            .replace('#include <common>','#include <common>\nvarying vec3 vCushion;uniform sampler2D sponge;')
+            .replace('#include <map_fragment>',`
+              vec3 grit=texture2D(sponge,vec2(vCushion.x+vCushion.z,vCushion.y-vCushion.z)*9.).rgb;
+              float wear=smoothstep(.029,.041,length(vCushion.yz-vec2(.118,.026)));
+              diffuseColor.rgb*=(.38+grit.x*1.17)*(1.+.17*wear);`);
+        };
+        const fixing=own(new T.CylinderGeometry(.00135,.00165,.0013,12));
         for(const sign of [-1,1]) {
           mesh(frame,foam,cushion,.089*sign,.118,.026).rotation.z=sign*Math.PI/2;
           mesh(frame,casePart,headphones,.108*sign,.118,.026).rotation.z=sign*Math.PI/2;
           mesh(frame,own(new T.TorusGeometry(.0238,.0011,5,28)),steel,.1158*sign,.118,.026).rotation.y=Math.PI/2;
           mesh(frame,own(new T.CylinderGeometry(.008,.008,.003,14)),steel,.116*sign,.118,.026).rotation.z=Math.PI/2;
+          for(const y of [.102,.134])mesh(frame,fixing,steel,.1164*sign,y,.026).rotation.z=Math.PI/2;
+          for(let j=-2;j<=2;j++){
+            const z=.026+j*.004;
+            lineTube(frame,headphones,[[.116*sign,.100,z],[.116*sign,.106,z]],.0007);
+          }
           lineTube(frame,headphones,[[.112*sign,.116,.026],[.115*sign,.152,.026],[.107*sign,.197,.027]],.0061);
         }
         lineTube(frame,headphones,[[.114,.091,.026],[.105,.036,.037],[.099,.009,.05],[.061,-.057,.031],[.042,-.088,.085]],.0015);
@@ -766,15 +880,25 @@
       if(id===1) {
         const frame=basic('#3d312a',.34,.26);
         const glasses=new T.Group();bone.add(glasses);glasses.position.set(0,.005,-.015);
-        const lens=own(new T.MeshPhysicalMaterial({transparent:true,opacity:.021,color:'#c3e4eb',roughness:.1,depthWrite:false}));
+        const lens=own(new T.MeshPhysicalMaterial({transparent:true,opacity:.044,color:'#adc9da',roughness:.073,depthWrite:false}));
         lens.side=T.DoubleSide;
+        lens.onBeforeCompile=shader=>{
+          shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+            float grazing=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+            diffuseColor.a+=.29*grazing;
+            #include <opaque_fragment>`);
+        };
+        const hinge=own(new T.BoxGeometry(.006,.0048,.008));
+        const pad=own(new T.SphereGeometry(.0028,10,8));
         for (const s of [-1,1]) {
           const outline=t=>[s*(.035+.027*Math.cos(t)),.126+.019*Math.sin(t),.135-.008*Math.cos(t)];
           lineTube(glasses,frame,Array.from({length:24},(_,i)=>outline(i*Math.PI/12)),.00195,true);
           lineTube(glasses,frame,[[s*.061,.13,.127],[s*.069,.131,.119],[s*.078,.13,.078],[s*.081,.13,.026],[s*.078,.111,.013]],.0018);
-          mesh(glasses,surface(1,26,(r,t)=>{
+          mesh(glasses,hinge,frame,s*.062,.127,.126);
+          mesh(glasses,pad,frame,s*.009,.121,.14).scale.set(1,1.9,1.33);
+          mesh(glasses,surface(5,32,(r,t)=>{
             const [x,y,z]=outline(t*Math.PI*2);
-            return [.035*s*(1-r)+x*r,.126*(1-r)+y*r,.136*(1-r)+z*r];
+            return [.035*s*(1-r)+x*r,.126*(1-r)+y*r,.135*(1-r)+z*r+.002*(1-r*r)];
           }),lens);
         }
         lineTube(glasses,frame,[[-.009,.128,.144],[0,.13,.15],[.009,.128,.144]],.00165);
@@ -895,8 +1019,8 @@
       for(let i=0;i<pos.count;i++) {
         const y=pos.getY(i);
         if(y<1.670||y>1.692||pos.getZ(i)<.053)continue;
-        const dx=(Math.abs(pos.getX(i))-.032)/.024,dy=(y-1.684)/.012;
-        const weight=Math.max(0,1-dx*dx-dy*dy)*[.41,.84,.71,.63][id];
+        const dx=(Math.abs(pos.getX(i))-.032)/.030,dy=(y-1.684)/.016;
+        const weight=Math.max(0,1-dx*dx-dy*dy)*[.61,1,.95,.87][id];
         const x=sculpted.getX(i),z=sculpted.getZ(i),h=sculpted.getY(i)*(1-weight);
         const inv=1/Math.max(.001,Math.hypot(x,h,z));
         sculpted.setXYZ(i,x*inv,h*inv,z*inv);
@@ -931,15 +1055,20 @@
       const actor=people.get(id);
       const {outer,bones:b,blink,gaze,width,full,reduced,figure,skull,walkingCoat,distantCoat}=actor;
       const near=!camera||(camera.position.x-x)**2+(camera.position.z-z)**2 < (light?3.5:6.2)**2;
+      const stride=dist/(1.34*scale), phi=stride*Math.PI*2;
       actor.trim.visible=near;
-      if(actor.locks)actor.locks.part.geometry=near?actor.locks.close:actor.locks.far;
+      if(actor.locks){
+        actor.locks.part.geometry=near?actor.locks.close:actor.locks.far;
+        const amplitude=id===1?.006:.002;
+        actor.locks.wind.value.set(amplitude*(.32*Math.sin(seconds*2.75)+.68*Math.sin(phi-.9)*speed),
+          amplitude*(.3*Math.cos(seconds*2.3)-.59*speed));
+      }
       skull.geometry=near?full:reduced;
       figure.geometry=near?walkingCoat:distantCoat;
       outer.visible=true;
       outer.position.set(x,y,z);
       outer.rotation.y=heading;
       outer.scale.set(width*scale,scale,scale);
-      const stride=dist/(1.34*scale), phi=stride*Math.PI*2;
       const sway=Math.sin(phi)*speed;
       const dip=.067*Math.cos(phi)**2*speed;
       b.hips.position.set(.021*sway,.9025-dip,-.014);
@@ -967,10 +1096,24 @@
       actor.lift=(actor.lift||0)*(1-smooth)+smooth*attention*Math.max(-.27,Math.min(.27,lift));
       b.head.rotation.set(-.05+.018*Math.sin(phi*2)*speed+actor.lift*.65,
         .21*Math.sin(seconds*.79+id*2)*(1-actor.watch)+actor.turn*.59,.025*Math.sin(seconds*1.17));
-      const blinkPhase=(seconds+id*.736)%(3.7+id*.18);
-      blink.value=blinkPhase<.17 ? Math.sin(Math.PI*blinkPhase/.17) : 0;
-      gaze.value[0]=Math.sin(seconds*1.8+id)*.19*(1-actor.watch)+actor.turn*.47;
-      gaze.value[1]=(rain?-.12:-.032)-actor.lift*.54;
+      const cycle=3.7+id*.18;
+      const blinkPhase=(seconds+id*.736)%(cycle*3);
+      const since=blinkPhase>cycle*1.84?blinkPhase-cycle*1.84:blinkPhase>cycle?blinkPhase-cycle:blinkPhase;
+      const blinkT=Math.min(1,since<.07?since/.07:Math.max(0,(.223-since)/.132));
+      blink.value=blinkT*blinkT*(3-2*blinkT);
+      // Tiny changes of fixation lead the head. Don't lock both pupils to
+      // a loop at the walking cadence or redraw the face on every frame.
+      const shift=Math.tanh(11*Math.sin(seconds*3.4+id))*.036;
+      gaze.value[0]=Math.sin(seconds*1.8+id)*.16*(1-actor.watch)+actor.turn*.47+shift;
+      gaze.value[1]=(rain?-.12:-.042)-actor.lift*.54+shift*.52;
+      const mood=skull.morphTargetInfluences;
+      if(mood?.length===4){
+        const reaction=actor.watch*(.65+.35*Math.sin(seconds*2.27+id));
+        mood[0]=blink.value*.85;
+        mood[1]=reaction*(id===2?-.14:.23)+.054*Math.sin(seconds*.93+id);
+        mood[2]=reaction*(id===0?-.14:id===1?.39:.23)+.063*Math.cos(seconds*1.13+id);
+        mood[3]=mood[2]*.68+blink.value*.21;
+      }
       for(const side of ['L','R']) {
         const sign=side==='L'?1:-1;
         const phase=(stride+(sign<0?.5:0))%1;

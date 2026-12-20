@@ -131,15 +131,28 @@
       box(1.45,(bottom+top)/2,(back+front)/2,.104,top-bottom,front-back,oak);
       hut.end(1.505,bottom,top,back,front,plank,1.58,1);
     }
+    box(0,3.546,0,3.553,.076,.106,dark);
     for(const side of [-1,1]) {
       const gable=[at(side*1.45,2.6,1.20),at(side*1.45,2.6,-1.20),at(side*1.45,3.53,-.001),at(side*1.45,3.53,.001)];
       facing(gable,[[0,0],[1.4,0],[.7,.55],[.7,.55]],plank,along.map(v=>v*side));
       hut.slope(-1.75,1.75,2.48,side*1.45,3.55,0,roof,1.7);
-      box(0,2.475,side*1.45,3.52,.092,.085,green);
+      // Finish the overhang underneath and carry the fascia up both rakes.
+      facing([at(-1.75,2.415,side*1.45),at(1.75,2.415,side*1.45),
+        at(1.75,3.485,0),at(-1.75,3.485,0)],plain,timber,[0,-1,0]);
+      for(const e of [-1,1]){
+        const pt=(y,d)=>at(e*1.75,y,side*d);
+        facing([pt(2.391,1.48),pt(2.482,1.48),pt(3.567,0),pt(3.476,0)],plain,green,along.map(v=>v*e));
+      }
+      box(0,2.448,side*1.45,3.52,.108,.085,green);
+      box(0,2.494,side*1.482,3.55,.026,.046,metal);
+      for(let i=-2;i<=2;i++)box(i*.693,2.426,side*1.45,.022,.093,.099,dark);
       box(side*1.45,1.347,1.01,.126,2.54,.127,timber);
       box(side*.947,1.62,1.012,.071,1.12,.09,green);
       box(1.475,1.155,side*.596,.132,2.148,.073,timber);
     }
+    box(-1.341,1.284,-1.079,.076,2.39,.081,metal);
+    box(-1.341,2.403,-1.256,.078,.082,.441,metal);
+    for(const h of [.35,1.4,2.25])box(-1.341,h,-1.083,.113,.032,.101,dark);
     box(0,2.59,0,2.9,.094,2.12,timber);
     for(let i=0;i<11;i++)box(-1.20+i*.24,2.496,0,.053,.087,1.878,timber);
     // Warm white subway tile returns around the prep wall. The wood rails

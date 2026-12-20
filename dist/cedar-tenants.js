@@ -2,18 +2,18 @@
    objects all share the same local metres. The player faces +Z at the door. */
 (() => {
   'use strict';
-  const FRONT=27.4, BAY=6.3, OFFSET=-.7625, names=['Pizza Hut','Taco Time','Tower Records','Maytag Laundry','Kodak 1 Hour Photo','Ace Hardware'];
+  const FRONT=27.4, DEPTH=17.96, BAY=6.3, OFFSET=-.7625, names=['Pizza Hut','Taco Time','Tower Records','Maytag Laundry','Kodak 1 Hour Photo','Ace Hardware'];
   const hours=[[11,23],[10,22],[9,24],[0,24],[9,20],[8,19]];
   const centre=i=>18.75-i*BAY;
   const index=x=>Math.floor((21.9-x)/BAY);
-  const here=(x,z)=>z>=FRONT && z<33.36 && x>-15.9 && x<21.9 ? index(x):-1;
+  const here=(x,z)=>z>=FRONT && z<FRONT+DEPTH && x>-15.9 && x<21.9 ? index(x):-1;
   const clamp=n=>Math.max(0,Math.min(1,n));
   const smooth=n=>clamp(n)**2*(3-2*clamp(n));
   const whole=[[0,0],[1,0],[1,1],[0,1]];
   // A jamb can never be stepped through diagonally. Use the edge of the
   // sliding panel as the clearance, including on a very slow frame.
   function free(room,x,z) {
-    if (!room||z>5.68||Math.abs(x)>2.79) return false;
+    if (!room||z>DEPTH-.28||Math.abs(x)>2.79) return false;
     if (z<.33 && (Math.abs(x-OFFSET)>.405 || x>OFFSET-.94+smooth(room.travel)*1.415)) return false;
     return !room.solids.some(([a,b,c,d])=>Math.hypot(Math.max(0,a-x,x-b),Math.max(0,c-z,z-d))<.247);
   }
@@ -31,16 +31,16 @@
     grain.anisotropy=light?1:4;
     // Occupancy mip levels cast soft contact shadows at three physical scales.
     function occluders(){
-      const n=light?64:112,h=n/2;
-      const data=new Uint8Array(n*n*h);
-      const map=own(new T.Data3DTexture(data,n,h,n));
+      const n=light?56:96,h=n/2,long=light?144:256;
+      const data=new Uint8Array(n*long*h);
+      const map=own(new T.Data3DTexture(data,n,h,long));
       map.format=T.RedFormat;
       map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
       map.generateMipmaps=true;map.needsUpdate=true;
       const write=(x,y,z,w,t,d)=>{
         if(y>2.69 || w*t*d<.000085)return;
         const dim=(v,r,scale,max)=>[Math.max(0,Math.round((v-r*.5)*scale)),Math.min(max,Math.max(Math.round((v-r*.5)*scale)+1,Math.round((v+r*.5)*scale)))];
-        const [x0,x1]=dim(x+3.1,w,n/6.2,n),[y0,y1]=dim(y,t,h/3,h),[z0,z1]=dim(z,d,n/6,n);
+        const [x0,x1]=dim(x+3.1,w,n/6.2,n),[y0,y1]=dim(y,t,h/3,h),[z0,z1]=dim(z,d,long/18,long);
         for(let j=z0;j<z1;j++)for(let k=y0;k<y1;k++){
           const a=(j*h+k)*n;data.fill(255,a+x0,a+x1);
         }
@@ -91,7 +91,15 @@
     for (let i=0;i<6;i++) {
       const room={i,name:names[i],travel:0,solids:[],items:[],lit:{value:1}},mid=centre(i);
       rooms.push(room);slide(room,i);
+      room.interior=new T.Group();
+      room.interior.name='Inside '+names[i];
+      scene.add(room.interior);
       const batches=new Map(),volume=occluders();
+      // Keep every point on a fixture in the same six-metre bay:
+      // surfaces, contact field, collision and its interaction target.
+      let offset=0;
+      const bay=n=>{offset=n*6;};
+      const worldZ=z=>FRONT+offset+z;
       let seed=7249+i;
       const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
       function shade(mat,mode='paint') {
@@ -108,7 +116,7 @@
           });
           const pass='varying vec3 roomP; varying vec4 edgeM, surface;\n';
           shader.vertexShader=pass+'attribute vec4 roomEdge, roomSurface;\n'+shader.vertexShader.replace(
-            '#include <begin_vertex>','#include <begin_vertex>\nroomP=position;edgeM=roomEdge*.0001;surface=roomSurface;');
+            '#include <begin_vertex>','#include <begin_vertex>\nroomP=position;edgeM=roomEdge*.00025;surface=roomSurface;');
           shader.fragmentShader=pass+`
             uniform highp sampler3D shadowField;
             uniform sampler2D roomGrain;
@@ -152,9 +160,9 @@
             outgoingLight+=worn*(.016+.044*metalness+.021*wood);
             // Measure contact, shelter under the counter and occlusion
             // towards the closest overhead tube using one volume per shop.
-            vec3 invScale=1./vec3(6.2,3.,6.);
+            vec3 invScale=1./vec3(6.2,3.,18.);
             vec3 uvw=vec3(p.x+3.1,p.y,p.z)*invScale;
-            vec2 centreLamp=vec2(p.x<0.?-1.47:1.47,clamp(floor((p.z+.04)*.5)*2.+.96,.96,4.96));
+            vec2 centreLamp=vec2(p.x<0.?-1.47:1.47,clamp(floor((p.z+.04)*.5)*2.+.96,.96,16.96));
             vec3 toLamp=vec3(centreLamp.x-p.x,2.757-p.y,centreLamp.y-p.z);
             vec3 lampDir=normalize(toLamp);
             float tight=textureLod(shadowField,uvw+invScale*N*${light?'.108':'.057'},.64).r;
@@ -163,7 +171,7 @@
             ${light?'':'overhead+=.52*textureLod(shadowField,uvw+invScale*(N*.097+lampDir*.565),2.77).r;'}
             float ao=clamp(1.-tight*.57-soft*.78,.24,1.);
             float shelter=max(.15,1.-overhead*.86);
-            float rim=smoothstep(0.,.37,3.08-abs(p.x))*smoothstep(0.,.48,6.-p.z);
+            float rim=smoothstep(0.,.37,3.08-abs(p.x))*smoothstep(0.,.48,18.-p.z);
             ao*=mix(.77,1.,rim)*mix(.72,1.,smoothstep(.08,.34,p.y));
             // Broad wrap from the opposite row and the long diffuse falloff
             // of the fixture nearest this fragment. No glint between panels.
@@ -180,7 +188,8 @@
             // The two dining booths have their own low suspended shades.
             if(shopIndex<1.5) {
               vec2 centreShade=p.x<0.?vec2(-2.285,1.395):vec2(shopIndex<.5?2.045:1.48,1.18);
-              vec3 delta=vec3(centreShade.x-p.x,2.03-p.y,centreShade.y-p.z);
+              float row=clamp(floor((p.z-centreShade.y)/3.+.5),0.,4.);
+              vec3 delta=vec3(centreShade.x-p.x,2.03-p.y,centreShade.y+row*3.-p.z);
               float pool=1./(1.+3.3*dot(delta.xz,delta.xz)+.44*delta.y*delta.y);
               diffuseLamp+=vec3(1.,.653,.337)*pool*(.39+.51*max(dot(normalize(delta),normalShop),0.))*smoothstep(-.14,.27,delta.y);
             }
@@ -198,7 +207,7 @@
             float blur=.037+(1.-gloss)*(1.-gloss)*.917+pixel;
             vec2 reflected=vec2(abs(cap.x)-1.47,mod(cap.y+.04,2.)-1.);
             float lampSpec=fixtureMask(reflected,vec2(.535,.176),blur)*smoothstep(.04,.19,ray.y);
-            lampSpec*=smoothstep(.02,.3,cap.y)*smoothstep(.02,.3,5.96-cap.y);
+            lampSpec*=smoothstep(.02,.3,cap.y)*smoothstep(.02,.3,17.96-cap.y);
             vec2 through=p.xy+ray.xy*(p.z/max(.06,-ray.z));
             float skySpec=fixtureMask(through-vec2(0.,1.596),vec2(2.949,.922),1.67*blur);
             float bar=abs(mod(through.x+.7625,1.525)-.7625);
@@ -231,7 +240,7 @@
         oak:new T.Color('#955734'),timber:new T.Color('#5a3521'),metal:new T.Color('#69675e'),
         chromed:new T.Color('#bcc2c5'),ink:new T.Color('#232324'),dark:new T.Color('#17191c'),plank:new T.Color('#71402a')});
       const ink=new T.Color();
-      // Store edge coordinates in tenths of a millimetre, finishes in
+      // Store edge coordinates in quarters of a millimetre, finishes in
       // bytes. The batch count stays independent of the number of props.
       const finishes=new Map();
       const setSurface=(types,metal,wood,gloss,emit=0)=>{
@@ -254,7 +263,7 @@
         const finish=solid?(finishes.get(mat)||matte):(mat.userData.shopFinish||printFinish);
         if(solid)ink.set(mat||'#b6b1a2').multiplyScalar(f);
         for(let j=0;j<4;j++){
-          const [x,y,z]=points[j];b.pos.push(mid-x,y,FRONT+z);b.uv.push(...uv[j]);
+          const [x,y,z]=points[j];b.pos.push(mid-x,y,worldZ(z));b.uv.push(...uv[j]);
           if(solid)b.colors.push(ink.r,ink.g,ink.b);
           b.finish.push(...finish);
           if(edges) {
@@ -267,7 +276,7 @@
       // The artwork must read left to right from the intended side.
       function face(x,y,z,w,h,mat,side='front',uv=whole,easeEdge=false) {
         const W=w/2,H=h/2;
-        const a=Math.round(W*10000),b=Math.round(H*10000);
+        const a=Math.round(W*4000),b=Math.round(H*4000);
         const edges=easeEdge?[(side==='left'||side==='back')?-a:a,side==='bottom'?-b:b,a,b]:null;
         const point=(u,v)=>side==='top'?[x+u,y,z+v]:side==='bottom'?[x+u,y,z-v]:
           side==='left'?[x,y+v,z-u]:side==='right'?[x,y+v,z+u]:[x+(side==='back'?-u:u),y+v,z];
@@ -275,32 +284,33 @@
           ({front:.98,back:.91,left:.91,right:.94,top:1.04,bottom:.73})[side],edges);
       }
       function box(x,y,z,w,h,d,m) {
-        volume.write(x,y,z,w,h,d);
+        volume.write(x,y,z+offset,w,h,d);
         const roll=Math.min(w,h,d)>.013;
         face(x,y,z-d/2,w,h,m,'front',whole,roll);face(x,y,z+d/2,w,h,m,'back',whole,roll);
         face(x-w/2,y,z,d,h,m,'left',whole,roll);face(x+w/2,y,z,d,h,m,'right',whole,roll);
         face(x,y+h/2,z,w,d,m,'top',whole,roll);if(y-h/2>.115)face(x,y-h/2,z,w,d,m,'bottom',whole,roll);
       }
       function round(x,y,z,r0,r1,h,m,n=12){
-        volume.write(x,y+h/2,z,(r0+r1)*.79,h,(r0+r1)*.79);
+        volume.write(x,y+h/2,z+offset,(r0+r1)*.79,h,(r0+r1)*.79);
         const at=(k,a)=>[x+Math.cos(k*2*Math.PI/n)*(a?r1:r0),y+h*a,z+Math.sin(k*2*Math.PI/n)*(a?r1:r0)];
         for(let k=0;k<n;k++){
           quad([at(k,0),at(k+1,0),at(k+1,1),at(k,1)],whole,m,.74+.22*Math.sin((k+.5)*6.283/n));
           quad([at(k,1),at(k+1,1),[x,y+h,z],[x,y+h,z]],whole,m,1.08);
         }
       }
-      function block(x,z,w,d){room.solids.push([x-w/2,x+w/2,z-d/2,z+d/2]);}
+      function block(x,z,w,d){room.solids.push([x-w/2,x+w/2,z+offset-d/2,z+offset+d/2]);}
       function clue(id,label,x,y,z,radius,title,body,action) {
-        room.items.push({id,x:mid-x,y,z:z+FRONT,radius});
+        room.items.push({id,x:mid-x,y,z:worldZ(z),radius});
         if (!title)return;
         prompts[id]=label; actions.set(id,{title,body,i,action});
       }
-      const ctx={i,box,face,round,block,clue,materials:paints,print,quad,own,texture,T,mid,scene,
+      const ctx={i,bay,worldZ,light,box,face,round,block,clue,materials:paints,print,quad,own,texture,T,mid,scene:room.interior,
         circuit:fn=>{panel=fn;},animate:fn=>activities.push({room,fn})};
       if(i<3)window.GosterDining?.build(ctx);
       else window.GosterWorkshops?.build(ctx);
+      bay(0);
       const [id,x,y,z,r]=[['pizza',1.92,.99,1.18,.52],['taco',1.24,.98,1.14,.44],['record',-2.57,1.61,2.03,.46],
-        ['laundry',0,.79,4.96,.31],['photo',1.81,1.33,3.68,.52],['hardware',1.83,1.59,5.74,.56]][i];
+        ['laundry',0,.79,10.96,.31],['photo',1.81,1.33,15.68,.52],['hardware',1.83,1.59,17.74,.56]][i];
       clue(id,'',x,y,z,r);
       decorate(ctx,room,rand);
       for(const [mat,b] of batches) {
@@ -312,7 +322,7 @@
         if(b.colors.length)geometry.setAttribute('color',new T.Float32BufferAttribute(b.colors,3));
         geometry.setIndex(b.indices);
         const mesh=new T.Mesh(geometry,mat);
-        scene.add(mesh);
+        room.interior.add(mesh);
       }
     }
 
@@ -379,6 +389,9 @@
       player=inside;
       for(const room of rooms) {
         const i=room.i,dx=p.x-centre(i)+OFFSET,dz=p.z-FRONT;
+        // Once inside, the continuous party walls hide the other five
+        // rooms. The glass frontage and automatic doors remain visible.
+        room.interior.visible=inside<0||inside===i||dz<.06;
         const [a,b]=hours[i],open=i===3?1:smooth((h-a+.04)*25)*smooth((b-h)*25);
         const approach=Math.abs(dx)<.99 && Math.abs(dz)<1.77 ||
           customers.some(n=>n.next<0&&Math.abs(n.x-centre(i)+OFFSET)<.89&&n.z>26.24&&n.z<28.74);
@@ -401,10 +414,12 @@
       get collected(){return visits.size;},
       get travel(){return rooms.map(r=>r.travel);}};
   }
-  function decorate({i,face,box,print,materials:m},room,rand) {
+  function decorate({i,face,box,print,materials:m,light},room,rand) {
     const palette=[['#b58460','#613222','#993628'],['#dec498','#b68c64','#235942'],['#43424b','#383a44','#732629'],
       ['#b7b8b1','#afada0','#27577d'],['#bcad8f','#af9e7d','#b4381b'],['#a19b8c','#867e71','#8c211f']][i];
-    const floor=print(1024,1024,(c,w,h)=>{
+    const floor=print(light?512:768,light?1536:2304,(c,width,height)=>{
+      const w=1024,h=3072;
+      c.scale(width/w,height/h);
       c.fillStyle='#54483c';c.fillRect(0,0,w,h);
       const size=i===5?128:64;
       for(let y=0;y<h;y+=size)for(let x=0;x<w;x+=size){
@@ -412,19 +427,20 @@
         c.fillStyle='rgba(255,255,255,'+(rand()*.052)+')';c.fillRect(x,y,size-2,size-2);
         c.fillStyle='#fff6c824';c.fillRect(x,y,size-1,1);
       }
-      for(let k=0;k<28000;k++) {c.fillStyle=k%3?'#20130014':'#efead416';c.fillRect(rand()*w,rand()*h,rand()*4,rand()*3);}
-      for(let k=0;k<108;k++) {const x=rand()*w,y=rand()*h;c.strokeStyle='#32231820';c.beginPath();c.moveTo(x,y);c.lineTo(x+rand()*41,y-12-rand()*29);c.stroke();}
+      for(let k=0;k<41000;k++) {c.fillStyle=k%3?'#20130014':'#efead416';c.fillRect(rand()*w,rand()*h,rand()*4,rand()*3);}
+      for(let k=0;k<250;k++) {const x=rand()*w,y=rand()*h;c.strokeStyle='#32231820';c.beginPath();c.moveTo(x,y);c.lineTo(x+rand()*41,y-12-rand()*29);c.stroke();}
       // Contact shadows derive from the same footprints used by collision.
       for (const [l,r,a,b] of room.solids){
-        const x=(l+3.07)/6.14*w,y=(1-b/5.94)*h;
+        const x=(l+3.07)/6.14*w,y=(1-b/17.94)*h;
         for(let f=20;f>=0;f-=4){
           c.fillStyle='rgba(14,8,5,'+(.03+(.10-f*.005))+')';
-          c.fillRect(x-f,y-f,(r-l)/6.14*w+2*f,(b-a)/5.94*h+2*f);
+          c.fillRect(x-f,y-f,(r-l)/6.14*w+2*f,(b-a)/17.94*h+2*f);
         }
       }
       for (const x of [0,w]) {
         const g=c.createLinearGradient(x,0,x?x-70:70,0);g.addColorStop(0,'#31190068');g.addColorStop(1,'#31190000');c.fillStyle=g;c.fillRect(0,0,w,h);
       }
+      c.translate(0,h-1024);
       c.fillStyle='#242527';c.fillRect(277,850,225,171);
       c.fillStyle='#736b5f';c.fillRect(281,854,217,163);
       for(let k=0;k<51;k++){c.fillStyle=k%3?'#3f392e':'#26231e';c.fillRect(284,858+3*k,211,2);}
@@ -441,7 +457,7 @@
       }
     });
     floor.userData.shopFinish=[0,0,i===2?32:i===5?66:146,0];
-    face(0,.112,2.953,6.14,5.994,floor,'top');
+    face(0,.112,8.953,6.14,17.994,floor,'top');
     const wall=print(1024,512,(c,w,h)=>{
       c.fillStyle=['#be9968','#dec294','#b3a990','#adc7c5','#e3d3b4','#b7a78c'][i];c.fillRect(0,0,w,h);
       c.fillStyle=palette[2];c.fillRect(0,35,w,26);c.fillRect(0,68,w,4);
@@ -450,26 +466,21 @@
       for(let x=0;x<w;x+=32) { c.fillStyle='#35290f49';c.fillRect(x,347,1.8,165);if(i<3)for(let k=0;k<6;k++){c.fillStyle='#c8874216';c.fillRect(x+rand()*30,347,rand()*4,rand()*160);}}
       if (i===3)for(let y=347;y<h;y+=32)c.fillRect(0,y,w,1.8);
       c.fillStyle='#281f18';c.fillRect(0,341,w,7);c.fillRect(0,490,w,22);
-      for(const x of [0,w]){
-        const edge=c.createLinearGradient(x,0,x?x-55:55,0);
-        edge.addColorStop(0,'#140e0bb3');edge.addColorStop(.32,'#1a0c072f');edge.addColorStop(1,'#1a0c0700');
-        c.fillStyle=edge;c.fillRect(0,0,w,h);
-      }
     });
     wall.userData.shopFinish=[0,0,29,0];
-    face(0,1.49,5.941,6.14,2.77,wall);
+    face(0,1.49,17.941,6.14,2.77,wall);
     // Overlap the return behind the back wall. A six millimetre gap
     // was enough for the white sky to shine through behind the cutter.
     for(const s of [-1,1]){
-      face(s*3.066,1.49,2.969,5.972,2.77,wall,s===1?'left':'right');
-      box(s*3.057,1.486,5.933,.022,2.735,.024,i<3?m.timber:m.metal);
+      for(let j=0;j<3;j++)face(s*3.066,1.49,2.975+5.99*j,5.991,2.77,wall,s===1?'left':'right');
+      box(s*3.057,1.486,17.933,.022,2.735,.024,i<3?m.timber:m.metal);
     }
     // Rubber cove base, cap rail and the narrow L-trim that takes the
     // weight of the suspended ceiling along the perimeter.
     for(const [y,t,d,moulding] of [[.167,.112,.019,m.dark],[1.015,.031,.015,i<3?m.timber:m.metal],
       [2.844,.048,.021,m.metal],[2.822,.009,.044,m.plaster]]) {
-      box(0,y,5.941-d*.5,6.13,t,d,moulding);
-      if(i>=3||y>2.8)for(const s of [-1,1])box(s*(3.066-d*.5),y,2.966,d,t,5.925-d,moulding);
+      box(0,y,17.941-d*.5,6.13,t,d,moulding);
+      if(i>=3||y>2.8)for(const s of [-1,1])for(let j=0;j<3;j++)box(s*(3.066-d*.5),y,2.99+5.976*j,d,t,5.976,moulding);
     }
     const ceiling=print(1024,1024,(c,w,h)=>{
       c.fillStyle='#b0ab98';c.fillRect(0,0,w,h);
@@ -486,9 +497,9 @@
       for(let k=0;k<31600;k++){c.fillStyle=k%5?'#322a2538':'#fffdeb71';c.fillRect(rand()*w,rand()*h,.72+rand()*2,.9);}
     });
     ceiling.userData.shopFinish=[0,0,7,0];
-    face(0,2.866,2.964,6.14,5.96,ceiling,'bottom');
-    for(const s of [-1,1]){
-      const x=2.44*s,z=2.67;
+    for(let j=0;j<3;j++)face(0,2.866,2.982+5.99*j,6.14,5.99,ceiling,'bottom');
+    for(const s of [-1,1])for(const z of [2.67,8.67,14.67]){
+      const x=2.44*s;
       box(x,2.85,z,.589,.027,.573,m.cloth);
       box(x,2.831,z,.532,.015,.523,m.dark);
       for(let j=-6;j<=6;j++)box(x,2.814,z+j*.039,.508,.019,.023,m.alloy0);
@@ -510,7 +521,7 @@
       }
       for(let n=0;n<50;n++){c.fillStyle='#3b250e7a';c.fillRect(rand()*w,h-rand()**3*h,rand()*3,rand()*2);}
     },[0,0,11,233]);
-    for(const x of [-1.47,1.47])for(const z of [.96,2.96,4.96]) {
+    for(const x of [-1.47,1.47])for(const z of [.96,2.96,4.96,6.96,8.96,10.96,12.96,14.96,16.96]) {
       box(x,2.834,z,1.22,.056,.485,m.alloy0);
       box(x,2.796,z,1.193,.022,.46,m.metal);
       box(x,2.773,z,1.161,.028,.434,'#fffdf2');
@@ -526,5 +537,5 @@
     box(OFFSET,2.417,.104,.573,.244,.147,m.dark);
     face(OFFSET,2.417,.182,.539,.212,exit,'back');
   }
-  window.GosterTenants=Object.freeze({build,centre,free,here,names});
+  window.GosterTenants=Object.freeze({build,centre,free,here,names,depth:DEPTH});
 })();

@@ -333,7 +333,7 @@ body.store-view .main-content:is(*, .main-content) { padding: 0; }
 .is-walking .store-walk-hud { display: block; }
 .store-walking { overflow: hidden; }
 .store-walking :is(.topbar, .store-front, .tv-control-help) { visibility: hidden; opacity: 0; pointer-events: none; }
-.is-walking .store-scene-canvas { cursor: crosshair; touch-action: none; }
+.is-walking .store-scene-canvas { cursor: crosshair; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .store-scene.is-walking .store-scene-hud { top: 1.4rem; }
 .store-sight {
   position: absolute; z-index: 3; top: 50%; left: 50%; width: 7px; height: 7px; margin: -4px; border-radius: 50%;
