@@ -445,10 +445,14 @@
 
     function texture(w, h, draw, dynamic = false) {
       const source = document.createElement('canvas');
-      source.width = w;
-      source.height = h;
+      // A phone blanks new pictures once a page holds too many, and shows them
+      // black. Paint the large ones at half size there, a quarter of the memory.
+      const part = !dynamic && coarsePointer.matches && w * h > 262144 ? 0.5 : 1;
+      source.width = Math.round(w * part);
+      source.height = Math.round(h * part);
       const context = source.getContext('2d');
       if (!context) throw new Error('The room texture could not be prepared.');
+      if (part < 1) context.scale(part, part);
       draw(context, w, h);
       const result = own(new THREE.CanvasTexture(source), dynamic);
       result.colorSpace = THREE.SRGBColorSpace;
@@ -533,40 +537,15 @@
       return geometry;
     }
 
+    // The shop's own sign: a torn ticket cut from board.
     function ticket(x, y, z, w, h, ry = 0) {
-      const shape = new THREE.Shape();
-      shape.moveTo(-0.5, -0.5);
-      shape.lineTo(0.5, -0.5);
-      shape.lineTo(0.5, -0.2);
-      shape.quadraticCurveTo(0.35, 0, 0.5, 0.2);
-      shape.lineTo(0.5, 0.5);
-      shape.lineTo(-0.5, 0.5);
-      shape.lineTo(-0.5, 0.2);
-      shape.quadraticCurveTo(-0.35, 0, -0.5, -0.2);
+      const logo = window.GosterStoreLogo, shape = new THREE.Shape();
+      logo.outline.forEach(([px, py], i) => (i ? shape.lineTo(px, py) : shape.moveTo(px, py)));
       shape.closePath();
-      const geometry = own(new THREE.ShapeGeometry(shape, 8));
-      const map = texture(1536, 384, (ctx, cw, ch) => {
-        // The border follows the notched ends, so it never breaks off there.
-        // Widths are in wall units, or the stretched sign would thicken them.
-        const tall = cw * h / w, outline = () => {
-          ctx.beginPath();
-          ctx.moveTo(0, tall); ctx.lineTo(cw, tall); ctx.lineTo(cw, tall * 0.7);
-          ctx.quadraticCurveTo(cw * 0.85, tall * 0.5, cw, tall * 0.3);
-          ctx.lineTo(cw, 0); ctx.lineTo(0, 0); ctx.lineTo(0, tall * 0.3);
-          ctx.quadraticCurveTo(cw * 0.15, tall * 0.5, 0, tall * 0.7); ctx.closePath();
-        };
-        ctx.fillStyle = '#123d7c'; ctx.fillRect(0, 0, cw, ch);
-        ctx.save(); ctx.scale(1, ch / tall); ctx.lineJoin = 'miter';
-        for (const [color, width] of [['#ffd346', 78], ['#123d7c', 60], ['#ffd346', 52]]) {
-          outline(); ctx.strokeStyle = color; ctx.lineWidth = width * Math.min(1, tall / 290); ctx.stroke();
-        }
-        ctx.restore();
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#ffdc4d';
-        ctx.font = '900 160px Arial, sans-serif';
-        ctx.fillText('GOSTBUSTERS', cw / 2, ch * 0.43, cw * 0.74);
-        ctx.font = '700 43px Arial, sans-serif';
-        ctx.fillText('V I D E O   C L U B', cw / 2, ch * 0.735, cw * 0.59);
+      const geometry = own(new THREE.ShapeGeometry(shape, 1));
+      const map = texture(1536, 512, (ctx, cw, ch) => {
+        ctx.fillStyle = '#1547a0'; ctx.fillRect(0, 0, cw, ch);
+        logo.paint(ctx, cw / 2, ch / 2, cw);
       });
       const mesh = new THREE.Mesh(geometry, basic(map, { side: THREE.DoubleSide }));
       // ShapeGeometry UVs are local xy; normalize to the ticket's texture.
@@ -728,7 +707,7 @@
       plaque('NEW RELEASES', 4.8, 2.58, -7.615, 4.1, 0.28);
       plaque('TOP RENTALS OF THE ’90s', -7.615, 2.58, -1.6, 10.0, 0.28, Math.PI / 2);
       plaque('TOP RENTALS OF THE 2000s', 7.615, 2.58, -1.6, 10.0, 0.28, -Math.PI / 2);
-      ticket(0, 2.91, -7.56, 3.7, 0.70);
+      ticket(0, 2.87, -7.54, 2.75, 0.92);
 
       // Six rear bays, four rows. At the sides the same
       // slat-and-wire construction continues around the perimeter.
@@ -1010,7 +989,12 @@
         const beside = sheet(7.835, 1.75, 5.92, 4.3, 2.1, drops, -Math.PI / 2);
         beside.renderOrder = 4;
       }
-      const matMap = label('GOSTBUSTERS', 1024, 256, '#173963', '#d6b64e', 'MAKE IT A MOVIE NIGHT');
+      const matMap = texture(1024, 484, (ctx, w, h) => {
+        ctx.fillStyle = '#173963'; ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#d6b64e'; ctx.lineWidth = 9; ctx.strokeRect(22, 22, w - 44, h - 44);
+        window.GosterStoreLogo.paint(ctx, w / 2, h * 0.43, w * 0.8, { flat: true, ink: '#d6b64e', club: false });
+        ctx.fillStyle = '#d6b64e'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '700 44px Arial'; ctx.fillText('MAKE IT A MOVIE NIGHT', w / 2, h * 0.82, w * 0.7);
+      });
       sheet(0, 0.009, 7.12, 2.75, 1.3, basic(matMap), 0, -Math.PI / 2);
 
       buildFittings({ cream, wall, slat, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial });
@@ -1285,7 +1269,22 @@
     function uploadCells(now) {
       const batch = pendingCells.splice(0, 8);
       const stored = renderer.properties.get(atlas).__webglTexture;
-      if (stored && !atlas.needsUpdate) {
+      if (stored && !atlas.needsUpdate && coarsePointer.matches) {
+        const gl = renderer.getContext();
+        renderer.state.activeTexture(gl.TEXTURE0);
+        renderer.state.bindTexture(gl.TEXTURE_2D, stored);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        for (const [x, y, w, h] of batch) {
+          cellCanvas.width = w; cellCanvas.height = h;
+          cellCanvas.getContext('2d', { willReadFrequently: true }).drawImage(atlas.image, x, y, w, h, 0, 0, w, h);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, x, atlas.image.height - y - h, gl.RGBA, gl.UNSIGNED_BYTE, cellCanvas);
+          smallerDue = true;
+        }
+        if (smallerDue && now - smallerAt > 900) { gl.generateMipmap(gl.TEXTURE_2D); smallerAt = now; smallerDue = false; }
+      } else if (stored && !atlas.needsUpdate) {
         const gl = renderer.getContext();
         renderer.state.activeTexture(gl.TEXTURE0);
         if (batch.length) {
@@ -1352,7 +1351,7 @@
 
       // Desktop graphics get sharper covers for close browsing.
       const limit = renderer.capabilities.maxTextureSize, sharp = !coarsePointer.matches && limit >= 4096;
-      const cellW = sharp ? 252 : Math.min(252, Math.floor(limit / 72) * 6), cellH = cellW * 1.5;
+      const cellW = sharp ? 252 : coarsePointer.matches ? 180 : Math.min(252, Math.floor(limit / 72) * 6), cellH = cellW * 1.5;
       const across = sharp ? 12 : 6, atlasWidth = cellW * across;
       const smallW = sharp ? 144 : cellW / 3, smallH = smallW * 1.5, columns = atlasWidth / smallW;
       const large = BANK + FRAMES, largeH = Math.ceil(large / across) * cellH;
@@ -2156,6 +2155,8 @@
         return hero && Math.abs(heroSpot.x) < 1 && Math.abs(heroSpot.y) < 1 ? [rect.left + (heroSpot.x + 1) * rect.width / 2, rect.top + (1 - heroSpot.y) * rect.height / 2] : null;
       },
       get door() { return doors ? doors.wide : 0; },
+      // Picture points on the sheet of covers.
+      get sheet() { return atlas ? atlas.image.width * atlas.image.height : 0; },
       // Where a set that can be turned up is on screen, for the tests.
       get setOnScreen() {
         const rect = canvas.getBoundingClientRect();

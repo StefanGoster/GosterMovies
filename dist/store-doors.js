@@ -45,9 +45,7 @@
     const drawn = (paint) => own(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, color: '#d9d5ca', map: texture(512, 1180, (ctx, w, h) => { ctx.clearRect(0, 0, w, h); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; paint(ctx, w, h); }) }));
     const ticket = (ctx, w, y) => {
       ctx.save(); ctx.translate(w / 2, y); ctx.rotate(-0.045);
-      ctx.fillStyle = '#123a82'; ctx.beginPath(); ctx.roundRect(-226, -78, 452, 156, 16); ctx.fill();
-      ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 7; ctx.beginPath(); ctx.roundRect(-212, -64, 424, 128, 10); ctx.stroke();
-      word(ctx, 'GOSTBUSTERS', 0, -10, 'italic 900 62px "Arial Black",Arial', '#ffd23e', 386); word(ctx, 'VIDEO CLUB', 0, 40, '800 27px Arial', '#fff', 300); ctx.restore();
+      window.GosterStoreLogo.paint(ctx, 0, 0, 486); ctx.restore();
     };
     const tag = (ctx, w, y, text) => { ctx.fillStyle = '#123a82'; ctx.fillRect(w / 2 - 92, y - 34, 184, 68); word(ctx, text, w / 2, y + 2, '900 46px Arial', '#fff', 160); };
     const hours = (ctx, w, y) => {

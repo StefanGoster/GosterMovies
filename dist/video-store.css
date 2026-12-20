@@ -430,3 +430,44 @@ body.tv-mode .is-walking .store-scene-hover.is-person { top: 70%; }
 }
 @media (prefers-reduced-motion: reduce) { .store-walk-hint { animation: none; } }
 
+/* A phone keeps the room in view: one slim row of aisles on top, one of spots
+   below. Search opens in place of the aisles. */
+.store-search-toggle { display: none; }
+@media (max-width: 760px), (max-height: 500px) {
+  body.store-view { background: #0a1a36; }
+  body:not(.tv-mode) .store-front { --sign-top: calc(var(--header-height) + 2px); left: 8px; right: 8px; }
+  body:not(.tv-mode) .store-header { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  body:not(.tv-mode) .store-sign { flex-wrap: nowrap; gap: .3rem; padding: 2px 4px; border-bottom-width: 3px; }
+  body:not(.tv-mode) .store-search-toggle {
+    display: grid; place-items: center; flex: none; order: 0; width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 3px; background: #0d3270; color: #ffe17a;
+  }
+  body:not(.tv-mode) .store-search-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  body:not(.tv-mode) .store-filter-board { order: 1; flex: 1 1 0; min-width: 0; -webkit-mask-image: linear-gradient(90deg,#000 calc(100% - 22px),transparent); mask-image: linear-gradient(90deg,#000 calc(100% - 22px),transparent); }
+  body:not(.tv-mode) .store-sign .store-counter, body:not(.tv-mode) .store-sign .store-counter:has(.lucky-draw) { order: 2; flex: none; }
+  body:not(.tv-mode) .store-sign .store-controls, body:not(.tv-mode) .store-sign .store-counter:has(.lucky-draw) .store-controls { display: none; }
+  body:not(.tv-mode) .video-store :is(.store-aisle, .store-year, .store-search, .store-search-button) { min-height: 40px; }
+  body:not(.tv-mode) .store-aisle { padding: .3rem .6rem; font-size: .76rem; }
+  body:not(.tv-mode) .store-sign .store-counter .lucky-draw { min-height: 36px; padding: .3rem .6rem; border-width: 1.5px; font-size: .72rem; }
+  body:not(.tv-mode) .store-sign.is-searching .store-filter-board, body:not(.tv-mode) .store-sign.is-searching .lucky-draw { display: none; }
+  body:not(.tv-mode) .store-sign.is-searching .store-counter, body:not(.tv-mode) .store-sign.is-searching .store-counter:has(.lucky-draw) { flex: 1 1 0; min-width: 0; }
+  body:not(.tv-mode) .store-sign.is-searching .store-controls, body:not(.tv-mode) .store-sign.is-searching .store-counter:has(.lucky-draw) .store-controls { display: flex; flex: 1 1 0; min-width: 0; max-width: none; }
+  body:not(.tv-mode) .store-floor-header { display: none; }
+  body:not(.tv-mode) .store-scene-kicker { display: none; }
+  body:not(.tv-mode) .store-scene-heading { padding: .22rem .5rem; }
+  body:not(.tv-mode) .store-scene-heading strong { font-size: .82rem; }
+  body:not(.tv-mode) .store-scene-controls { left: 4px; right: 4px; bottom: max(4px, env(safe-area-inset-bottom)); gap: .25rem; padding: 3px; }
+  body:not(.tv-mode) .video-store .store-camera-button { min-height: 40px; padding: .3rem .6rem; background: #f0eee1d9; font-size: .72rem; }
+  body:not(.tv-mode) .video-store .store-camera-button[aria-pressed=true] { background: #f8d32ae6; }
+  body:not(.tv-mode) .video-store .store-camera-button.store-browse-cases { background: #103c77e0; }
+  body:not(.tv-mode) .store-scene-hover { bottom: 3.6rem; }
+}
+@media (max-height: 500px) {
+  body:not(.tv-mode) .store-scene-stage { height: 100vh; height: 100dvh; min-height: 16rem; }
+  body:not(.tv-mode) .store-scene-heading { display: none; }
+  body:not(.tv-mode) .is-walking .store-walk-stop { top: .6rem; }
+  body:not(.tv-mode) .is-walking .store-walk-hint { top: .7rem; }
+  body:not(.tv-mode) .is-walking .store-stick { width: 6.6rem; height: 6.6rem; bottom: max(.9rem, env(safe-area-inset-bottom)); }
+  body:not(.tv-mode) .store-talk { bottom: .6rem; padding: .8rem .9rem .7rem; }
+  body:not(.tv-mode) .store-talk-choices { grid-template-columns: 1fr 1fr; gap: .3rem; margin-top: .45rem; min-height: 0; }
+  body:not(.tv-mode) .store-talk-text { min-height: 0; font-size: .95rem; }
+}

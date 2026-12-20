@@ -873,6 +873,9 @@
       if (active) node.setAttribute('aria-current', 'page');
       else node.removeAttribute('aria-current');
     }
+    // On a narrow screen the menu scrolls sideways. Keep the open page in sight.
+    const here = $('shelfNav').querySelector('.primary-shelves .active'), row = here?.parentElement;
+    if (row && row.scrollWidth > row.clientWidth + 1) row.scrollLeft = here.offsetLeft - row.offsetLeft - (row.clientWidth - here.offsetWidth) / 2;
     const copy = shelfCopy[view.shelf];
     $('pageEyebrow').textContent = copy[0];
     $('pageTitle').textContent = copy[1];

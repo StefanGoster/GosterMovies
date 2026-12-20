@@ -305,10 +305,37 @@ async function phone() {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   const stage = await page.locator('.store-scene-stage').boundingBox();
   assert.equal(Math.round(stage.height), 844);
-  for (const selector of ['#storeSearch', '#storeSearchButton', '.lucky-draw']) {
+  const fits = async (selector, tall, wide = 390) => {
     const box = await page.locator(selector).boundingBox();
-    assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.height >= 40, selector);
-  }
+    assert.ok(box && box.x >= 0 && box.x + box.width <= wide && box.height >= tall, selector);
+  };
+  // Search waits behind a button and opens in place of the aisles.
+  await fits('.store-search-toggle', 40); await fits('.lucky-draw', 36);
+  assert.equal(await page.locator('#storeSearch').isVisible(), false);
+  await page.locator('.store-search-toggle').tap();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'storeSearch');
+  await fits('#storeSearch', 40); await fits('#storeSearchButton', 40);
+  await page.locator('.store-search-toggle').tap();
+  assert.equal(await page.locator('#storeSearch').isVisible(), false);
+  // Upright or on its side, the bars leave most of the room in view.
+  const free = () => page.evaluate(() => {
+    const box = (s) => document.querySelector(s).getBoundingClientRect(), bar = box('.topbar');
+    const parts = [...document.querySelectorAll('.topbar :is(.brand,.app-navigation,.search-box,.top-actions)')].map((e) => e.getBoundingClientRect());
+    const over = parts.some((a, i) => parts.slice(i + 1).some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
+    const open = box('.primary-shelves .active'), row = box('.primary-shelves');
+    return { over, header: bar.bottom, room: (box('.store-scene-controls').top - box('.store-sign').bottom) / innerHeight, seen: open.left >= row.left - 1 && open.right <= row.right + 1, wide: document.documentElement.scrollWidth - innerWidth };
+  });
+  const upright = await free();
+  assert.ok(!upright.over && upright.seen && upright.wide === 0 && upright.header <= 100 && upright.room > 0.7, JSON.stringify(upright));
+  await page.setViewportSize({ width: 844, height: 340 });
+  await page.waitForTimeout(400);
+  const side = await free();
+  assert.ok(!side.over && side.seen && side.wide === 0 && side.header <= 50 && side.room > 0.5, JSON.stringify(side));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(400);
+  // Safari stops drawing when a page holds too many picture points.
+  const points = await page.evaluate(() => window.gmStoreWalk?.sheet ?? 0);
+  assert.ok(points > 0 && points < 16e6, 'The cover sheet stays inside the limit of a phone: ' + points);
   await page.locator('.store-walk').tap();
   await page.waitForSelector('.store-scene.is-walking');
   const start = await at(page);

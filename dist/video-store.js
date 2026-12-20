@@ -278,7 +278,22 @@
     // The room fills the window. Search and aisles sit on it as a shop sign.
     const front = el('div', 'store-front');
     const sign = el('div', 'store-sign');
-    sign.append(header, counter, filters);
+    // On a phone the search field waits behind this button.
+    const finder = el('button', 'store-search-toggle'); finder.type = 'button';
+    finder.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>';
+    const openSearch = (open) => {
+      sign.classList.toggle('is-searching', open);
+      finder.setAttribute('aria-expanded', String(open));
+      finder.setAttribute('aria-label', open ? 'Back to the aisles' : 'Search the video store');
+      if (open) input.focus();
+    };
+    openSearch(false);
+    finder.addEventListener('click', () => openSearch(!sign.classList.contains('is-searching')));
+    sign.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !sign.classList.contains('is-searching') || !finder.offsetParent) return;
+      event.stopPropagation(); openSearch(false); finder.focus();
+    });
+    sign.append(finder, header, counter, filters);
     front.append(sign, shelfInfo);
     root.append(front, room, footer); container.append(root);
 
@@ -585,7 +600,7 @@
         else rows = sorted(rows);
         render(); if (selected && dialog.open) paintDetail(selected);
       },
-      focusSearch() { input.focus(); },
+      focusSearch() { if (finder.offsetParent) openSearch(true); else input.focus(); },
       destroy() {
         destroyed = true; ++browseVersion; ++detailVersion;
         if (browseController) browseController.abort(); if (detailController) detailController.abort();

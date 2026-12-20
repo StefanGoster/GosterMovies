@@ -91,6 +91,20 @@
     }
   }
 
+  // His pictures are made for a computer. A phone draws them black when they do
+  // not fit its memory, so there each one is reduced as soon as it is decoded.
+  function reduced(image, most) {
+    const scale = most / Math.max(image.width, image.height);
+    if (scale >= 1) return image;
+    const small = document.createElement('canvas');
+    small.width = Math.round(image.width * scale); small.height = Math.round(image.height * scale);
+    const context = small.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, 0, 0, small.width, small.height);
+    image.close?.();
+    return small;
+  }
+
   // The film's eyes are drawn on the face: lids, whites and iris follow the
   // blink and gaze controls. This is the same drawing for the room.
   function drawEyes(material, iris) {
@@ -138,7 +152,9 @@
     const used = [];
     const dispose = () => { for (const item of used.splice(0)) { item.dispose?.(); item.close?.(); } };
     try {
-      const images = await Promise.all(data.blobs.map(decode));
+      const images = [];
+      if (window.matchMedia('(pointer: coarse)').matches) for (const [i, blob] of data.blobs.entries()) images.push(reduced(await decode(blob), i % 2 ? 512 : 1024));
+      else images.push(...await Promise.all(data.blobs.map(decode)));
       used.push(...images);
       check(images.every((image) => image.width <= 4096 && image.height <= 4096));
       const map = (image, space) => {

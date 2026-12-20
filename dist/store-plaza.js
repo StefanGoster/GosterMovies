@@ -775,7 +775,7 @@
     pylon.wall(-1.45, 2.25, 1.45, 5.25, 0.19, shown(texture(512, 530, (ctx, w, h) => {
       ctx.fillStyle = '#2b2019'; ctx.fillRect(0, 0, w, h);
       const row = (y, tall, back, ink, text, style) => { ctx.fillStyle = back; ctx.fillRect(12, y, w - 24, tall); ctx.fillStyle = ink; ctx.font = style; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, w / 2, y + tall / 2 + 2, w - 56); };
-      row(12, 78, '#e9dfc4', '#2f4a39', 'CEDAR RIVER PLAZA', '900 44px Georgia'); row(102, 116, '#174a96', '#ffd23e', 'GOSTBUSTERS', 'italic 900 68px Arial');
+      row(12, 78, '#e9dfc4', '#2f4a39', 'CEDAR RIVER PLAZA', '900 44px Georgia'); row(102, 116, '#174a96', '#ffd23e', '', '900 68px Arial'); window.GosterStoreLogo.paint(ctx, w / 2, 160, 400, { flat: true, club: false });
       [['PIZZA HUT', '#c22a1c'], ['TACO TIME', '#2d6a4d'], ['TOWER RECORDS', '#c81f1f'], ['MAYTAG LAUNDRY', '#1c4684'], ['ACE HARDWARE', '#c8232c']].forEach(([t, c], k) => row(230 + k * 59, 51, '#f1ead6', c, t, '900 33px Arial'));
     }), 1.08));
     pylon.slope(-1.8, 1.8, 5.33, 0.5, 5.95, 0, roof, 1.7);
@@ -890,12 +890,11 @@
     // --- The shop's own front, seen from the car park ---
     const face = frame(0, 8.22, 0);
     face.box(0, 4.0, -0.15, 15.9, 1.4, 0.34, solid('#12346e', 0.5, { emissive: new THREE.Color('#0d2c66'), emissiveIntensity: 0.8 })); face.box(0, 3.33, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45, { emissive: new THREE.Color('#7a5408'), emissiveIntensity: 0.7 })); face.box(0, 4.71, -0.1, 16, 0.09, 0.46, solid('#f2b91f', 0.45));
-    face.wall(-5.2, 3.45, 5.2, 4.6, 0.04, shown(texture(2048, 226, (ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#ffd23e'; ctx.beginPath();
-      ctx.moveTo(40, 12); ctx.lineTo(w - 40, 12); ctx.lineTo(w - 16, h / 2); ctx.lineTo(w - 40, h - 12); ctx.lineTo(40, h - 12); ctx.lineTo(16, h / 2); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#12346e'; ctx.lineWidth = 7; ctx.stroke();
-      ctx.fillStyle = '#12346e'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '900 168px Arial Black, Arial'; ctx.fillText('GOSTBUSTERS', w / 2, h / 2 + 10, w - 190);
+    // The big ticket stands proud of the fascia and above the roof line.
+    face.wall(-2.95, 3.12, 2.95, 5.09, 0.2, shown(texture(1536, 512, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h); window.GosterStoreLogo.paint(ctx, w / 2, h / 2, w * 0.98, { tilt: -0.03 });
     }), 1.12, { transparent: true }));
+    for (const u of [-1.9, 1.9]) face.box(u, 4.1, 0.03, 0.12, 1.5, 0.3, dark);
     for (const u of [-6.5, 6.5]) face.wall(u - 1.05, 3.62, u + 1.05, 4.4, 0.04, shown(texture(512, 190, (ctx, w, h) => {
       ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#fff3cf'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 100px Arial'; ctx.fillText(u < 0 ? 'VIDEO' : 'GAMES', w / 2, h * 0.36); ctx.font = '700 52px Arial'; ctx.fillText(u < 0 ? 'OPEN TILL MIDNIGHT' : '3 DAYS  2 NIGHTS', w / 2, h * 0.82, w - 20);
     }), 1.05, { transparent: true }));
@@ -945,12 +944,12 @@
       ctx.fillStyle = '#a8231c'; ctx.textAlign = 'center'; ctx.font = '900 50px Arial'; ctx.fillText('STAFF ONLY', w / 2, 70, w - 50); ctx.fillStyle = '#23262b'; ctx.font = '700 30px Arial'; ctx.fillText('Deliveries ring bell', w / 2, 114, w - 50);
     }), 0.5));
     yard.box(5.75, 1.45, 0.09, 0.4, 0.55, 0.16, metal); yard.box(5.75, 1.52, 0.18, 0.2, 0.2, 0.04, dark); yard.box(5.75, 0.55, 0.06, 0.05, 1.3, 0.05, metal); yard.box(5.75, 2.5, 0.06, 0.05, 1.6, 0.05, metal);
-    const banner = (title, under) => texture(1024, 300, (ctx, w, h) => {
+    const banner = (under) => texture(1024, 300, (ctx, w, h) => {
       ctx.fillStyle = '#12346e'; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 12; ctx.strokeRect(16, 16, w - 32, h - 32);
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd23e'; ctx.font = 'italic 900 128px Arial Black, Arial'; ctx.fillText(title, w / 2, h * 0.4, w - 90);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; window.GosterStoreLogo.paint(ctx, w / 2, h * 0.4, 690, { flat: true, club: false });
       ctx.fillStyle = '#fff3cf'; ctx.font = '800 54px Arial'; ctx.fillText(under, w / 2, h * 0.76, w - 110);
     });
-    yard.wall(-0.6, 1.5, 2.9, 2.5, 0.05, shown(banner('GOSTBUSTERS', 'NEW MOVIES EVERY TUESDAY'), 0.62)); sides[1].wall(1.2, 1.4, 5.4, 2.6, 0.05, shown(banner('GOSTBUSTERS', 'BE KIND. REWIND.'), 0.62));
+    yard.wall(-0.6, 1.5, 2.9, 2.5, 0.05, shown(banner('NEW MOVIES EVERY TUESDAY'), 0.62)); sides[1].wall(1.2, 1.4, 5.4, 2.6, 0.05, shown(banner('BE KIND. REWIND.'), 0.62));
     // On the roof: cooling units and vents.
     for (const [x, z, w, d] of [[-3.2, -1.5, 2.3, 1.7], [3.6, -3.4, 2.0, 1.5]]) {
       both(x, 3.95, z, w, 1.05, d, metal); both(x, 4.5, z, w + 0.1, 0.06, d + 0.1, dark);
@@ -960,6 +959,7 @@
     // Lamps on arms wash the sign.
     for (let k = 0; k < 7; k++) {
       const u = -6.6 + k * 2.2;
+      if (Math.abs(u) < 3.1) continue; // the ticket has its own light
       face.box(u, 4.95, 0.22, 0.035, 0.035, 0.7, dark); face.box(u, 4.86, -0.1, 0.035, 0.22, 0.035, dark); face.box(u, 4.9, 0.56, 0.26, 0.11, 0.2, dark); face.box(u, 4.84, 0.55, 0.2, 0.02, 0.14, warm);
       face.wall(u - 1.25, 3.36, u + 1.25, 4.72, 0.06, pool);
     }
@@ -968,7 +968,7 @@
       const map = texture(384, 560, (ctx, w, h) => {
         ctx.fillStyle = '#f3ead2'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = color; ctx.fillRect(18, 18, w - 36, h * 0.66); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillStyle = '#ffd84a'; words.forEach((word, i) => { ctx.font = 'italic 900 104px Arial Black, Arial'; ctx.fillText(word, w / 2, 130 + i * 128, w - 66); });
-        ctx.fillStyle = color; ctx.font = '900 62px Arial'; ctx.fillText('GOSTBUSTERS', w / 2, h * 0.79, w - 50); ctx.fillStyle = '#23262b'; ctx.font = '700 36px Arial'; ctx.fillText(under, w / 2, h * 0.9, w - 60);
+        window.GosterStoreLogo.paint(ctx, w / 2, h * 0.79, w - 70, { flat: true, club: false, ink: color }); ctx.textAlign = 'center'; ctx.fillStyle = '#23262b'; ctx.font = '700 36px Arial'; ctx.fillText(under, w / 2, h * 0.9, w - 60);
         ctx.fillStyle = '#e8e0c490'; for (const at of [0, w - 64]) ctx.fillRect(at, 0, 64, 26);
       });
       for (const [z, strength, e] of [[8.112, 0.85, 1], [8.108, 0.5, -1]]) facing([[x - 0.31, y - 0.45, z], [x + 0.31, y - 0.45, z], [x + 0.31, y + 0.45, z], [x - 0.31, y + 0.45, z]], whole, shown(map, strength), [0, 0, e], false);

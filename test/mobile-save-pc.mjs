@@ -42,6 +42,7 @@ try {
   }
   const page = await launch(true);
   await page.locator('[data-shelf=store]').first().evaluate(el => el.click());
+  await page.tap('.store-search-toggle');
   await page.fill('#storeSearch', title.name);
   await page.tap('#storeSearchButton');
   await page.locator('.store-case').filter({hasText:title.name}).first().tap();
