@@ -1451,7 +1451,10 @@
         rebufferingGoal: 2,
         // Evicting inside the active GOP can remove up to its next keyframe.
         // Keep two long keyframe intervals behind the playhead on the bridge.
-        bufferBehind: session.transport === 'bridge' ? 24 : 8,
+        // A computer's browser frees old video by itself and never cuts into
+        // the interval on screen. After one full buffer Shaka would shorten
+        // this for the rest of the film and delete pictures about to be shown.
+        bufferBehind: !state.mobile ? 3600 : session.transport === 'bridge' ? 24 : 8,
         processSrcEqualMetadata: false,
         retryParameters,
       },
@@ -1465,6 +1468,7 @@
         }),
       },
     });
+    if (session.split) measurePieces(state, player, shaka);
     await player.attach(video, false);
     check();
     track(state);
@@ -1521,6 +1525,66 @@
       return;
     }
     await toggle();
+  }
+
+  // Chrome refuses video past about 150 MB. Stay below that by size: busy
+  // scenes of a heavy film hold several times the data of quiet ones.
+  const PIECE = 2, ROOM = 130e6, KEPT = 10, AHEAD = 16;
+  function measurePieces(state, player, shaka) {
+    const { signal } = state.controller;
+    const sizes = new Map();
+    const net = player.getNetworkingEngine();
+    const { SEGMENT } = shaka.net.NetworkingEngine.RequestType;
+    const number = (uri) => Number(/\/(\d+)\.ts(?:\?|$)/.exec(uri)?.[1] ?? NaN);
+    let goal = AHEAD;
+    const fit = () => {
+      if (signal.aborted || state !== current) return;
+      const from = video.currentTime - KEPT;
+      let held = 0, recent = 0;
+      for (const [n, size] of sizes) {
+        if ((n + 1) * PIECE < from) sizes.delete(n);
+        else held += size;
+        recent = size;
+      }
+      const next = held + recent > ROOM ? PIECE : AHEAD;
+      if (next !== goal) player.configure('streaming.bufferingGoal', (goal = next));
+    };
+    const spans = (time, before = 0, after = 0) => {
+      for (let i = 0; i < video.buffered.length; i++)
+        if (time >= video.buffered.start(i) - before && time <= video.buffered.end(i) + after) return true;
+      return false;
+    };
+    // A piece continues the one before it. After a jump out of the buffer
+    // Shaka starts empty, and the PC has to begin at a keyframe again. Never
+    // ask for that while the piece before is still on its way in: sending the
+    // interval on screen twice freezes the picture until the next one.
+    let latest = null, empty = true;
+    video.addEventListener('seeking', () => {
+      if (!spans(video.currentTime)) empty = true;
+    }, { signal });
+    net.registerRequestFilter(async (type, request) => {
+      const n = number(request.uris[0]);
+      if (type !== SEGMENT || !Number.isFinite(n)) return;
+      const follows = n === latest || n === latest + 1;
+      const arrived = () => spans(n * PIECE, 0, 1.5);
+      if (empty && latest != null && n === latest + 1)
+        for (let i = 0; i < 6 && !arrived(); i++) await new Promise((done) => setTimeout(done, 50));
+      const fresh = latest == null || (empty ? !arrived() : !follows && !arrived());
+      latest = n;
+      empty = false;
+      if (!fresh) return;
+      sizes.clear();
+      request.uris = request.uris.map((uri) => uri.split('?')[0] + '?fresh=1');
+    });
+    net.registerResponseFilter((type, response) => {
+      const n = number(response.uri);
+      if (type !== SEGMENT || !Number.isFinite(n)) return;
+      sizes.delete(n);
+      sizes.set(n, response.data.byteLength);
+      fit();
+    });
+    const timer = setInterval(fit, 500);
+    signal.addEventListener('abort', () => clearInterval(timer), { once: true });
   }
 
   async function start(request, { manual, ...choice } = {}) {
@@ -1600,6 +1664,7 @@
       state.capabilities = caps;
       state.avc = caps.h264;
       const body = { ...request, capabilities: caps, request: state.id };
+      if (!state.mobile) body.split = true;
       if (request.type === 'series' && request.season > 0 && !request.preparing)
         body.prefetch = prefetch.checked;
       state.opening = true;

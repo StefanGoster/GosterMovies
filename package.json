@@ -22,6 +22,7 @@
     "test:pc": "node test/pc.mjs",
     "test:pause": "node test/pause-pc.mjs",
     "test:timing": "node test/timing-pc.mjs",
+    "test:buffer": "node test/buffer-pc.mjs",
     "test:torrent-timing": "node test/torrent-timing-pc.mjs",
     "test:hdr": "node test/hdr-pc.mjs",
     "test:notifications": "node test/notifications-pc.mjs",

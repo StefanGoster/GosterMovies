@@ -10,7 +10,15 @@ import { fault } from './health.mjs';
 
 const MiB = 1024 ** 2;
 const SEG = 6;
+// Chrome holds about 150 MB of video and frees it one whole keyframe interval
+// at a time. A heavy 4K film can need 90 MB for a single ten-second interval,
+// so two of them never fit. Such a film is cut by time instead: each short
+// piece continues the interval before it, and the browser needs room only for
+// the interval on screen and a few seconds more.
+const SPLIT = 2;
+const SPLIT_FROM = 15e6;
 const limit = 96 * MiB;
+const span = (s) => (s.split ? SPLIT : SEG);
 export const input = [
   '-v',
   'error',
@@ -449,6 +457,9 @@ function rebuilt(session, seek, index) {
     '-nostdin', ...input, ...seek, '-bsf:' + index, 'dts2pts', '-i', session.input,
     '-map', '0:' + index, '-c', 'copy', '-frames:v', String(PACKETS), '-f', 'framecrc', '-',
   ];
+  return packets(session, args);
+}
+function packets(session, args) {
   const child = run('ffmpeg', args, session);
   const parts = [];
   child.stdout.on('data', (piece) => parts.push(piece));
@@ -466,6 +477,14 @@ function rebuilt(session, seek, index) {
   });
   rows.catch(() => {});
   return { child, rows };
+}
+// Where a copy from this seek really starts: at the keyframe before it.
+function firstPacket(session, seek, index) {
+  const args = [
+    '-nostdin', ...input, ...seek, '-i', session.input,
+    '-map', '0:' + index, '-c', 'copy', '-frames:v', '1', '-f', 'framecrc', '-',
+  ];
+  return packets(session, args);
 }
 // Move the rebuilt times back so that the earliest picture is shown as soon
 // as it is decoded. A start at the beginning and a start after a seek then
@@ -623,16 +642,16 @@ export async function cues(s, index, start, signal) {
   store.set(key, rows);
   return rows;
 }
-function playlist(duration) {
+function playlist(duration, length = SEG) {
   const lines = [
     '#EXTM3U',
     '#EXT-X-VERSION:3',
     '#EXT-X-PLAYLIST-TYPE:VOD',
-    '#EXT-X-TARGETDURATION:' + SEG,
+    '#EXT-X-TARGETDURATION:' + length,
     '#EXT-X-MEDIA-SEQUENCE:0',
   ];
-  for (let i = 0; i * SEG < duration; i++)
-    lines.push('#EXTINF:' + Math.min(SEG, duration - i * SEG).toFixed(4) + ',', i + '.ts');
+  for (let i = 0; i * length < duration; i++)
+    lines.push('#EXTINF:' + Math.min(length, duration - i * length).toFixed(4) + ',', i + '.ts');
   return lines.concat('#EXT-X-ENDLIST', '').join('\n');
 }
 
@@ -669,6 +688,17 @@ function repairOutput(s, request) {
 }
 
 function bridgeVideo(s, n) {
+  // A piece that starts between keyframes is parsed on its own as well.
+  if (s.split)
+    return [
+      '-c:v', 'copy',
+      '-bsf:v',
+      [
+        s.videoCodec + '_mp4toannexb',
+        ...(s.stripDV ? ['dovi_rpu=strip=1'] : []),
+        'dump_extra=freq=all',
+      ].join(','),
+    ];
   if (!s.repair)
     return [
       '-c:v', 'copy',
@@ -692,6 +722,8 @@ class Segments {
   constructor(session) {
     this.s = session;
     this.incoming = new Map();
+    this.early = 0;
+    this.head = [];
   }
   reset() {
     this.child?.kill();
@@ -700,6 +732,8 @@ class Segments {
     this.incoming.clear();
     this.serial = null;
     this.last = null;
+    this.early = 0;
+    this.head = [];
     this.pending?.reject(Error('Read interrupted'));
     this.pending = null;
   }
@@ -715,24 +749,29 @@ class Segments {
     const seek = [
       ...(s.repair ? [] : ['-noaccurate_seek']),
       '-ss',
-      String(n * SEG),
+      String(n * span(s)),
       '-copyts',
       '-start_at_zero',
     ];
-    if (!s.rebuildPts) return this.convert(n, serial, seek, []);
+    const whole = s.split && n > 0;
+    if (!s.rebuildPts && !whole) return this.convert(n, serial, seek, []);
     // Measure this exact starting point first. The short worker holds the
     // child slot so a repeated request waits instead of starting another.
-    const measure = rebuilt(s, seek, s.videoIndex);
+    const measure = s.rebuildPts ? rebuilt(s, seek, s.videoIndex) : firstPacket(s, seek, s.videoIndex);
     this.child = measure.child;
     measure.rows.then(
       (rows) => {
-        if (this.child === measure.child)
-          this.convert(n, serial, seek, timestampFilter(s.videoIndex, rows));
+        if (this.child !== measure.child) return;
+        // The copy starts at the keyframe before the requested time. Count the
+        // pieces from there, and hand them over together as the first one.
+        if (whole && rows.length)
+          this.early = Math.min(n, Math.max(0, Math.floor(n - rows[0].pts / SPLIT + 0.05)));
+        this.convert(n, serial, seek, s.rebuildPts ? timestampFilter(s.videoIndex, rows) : []);
       },
       () => {
         if (this.child !== measure.child) return;
         this.child = null;
-        if (!this.incoming.has(this.next)) this.pending?.reject(Error('Conversion failed'));
+        this.ended();
       },
     );
   }
@@ -760,30 +799,47 @@ class Segments {
       '-segment_format_options',
       'mpegts_copyts=1',
       '-segment_start_number',
-      String(n),
+      String(n - this.early),
       '-segment_time',
-      String(SEG),
+      String(span(s)),
+      ...(s.split ? ['-break_non_keyframes', '1'] : []),
       s.input + '/' + serial + '/%d.ts',
     ];
     const child = (this.child = run('ffmpeg', args, s));
     child.once('close', () => {
       if (this.child === child) {
         this.child = null;
-        if (!this.incoming.has(this.next)) this.pending?.reject(Error('Conversion failed'));
+        this.ended();
       }
     });
+  }
+  // The converter is gone. Hand over what was collected for the requested piece.
+  ended() {
+    if (this.child || this.incoming.has(this.next - this.early)) return;
+    if (this.head.length && this.pending) this.deliver(this.next, [], this.pending);
+    else this.pending?.reject(Error('Conversion failed'));
+  }
+  deliver(n, parts, pending) {
+    const all = [...this.head, ...parts];
+    this.last = { n, parts: all, size: all.reduce((sum, part) => sum + part.length, 0) };
+    this.early = 0;
+    this.head = [];
+    this.pending = null;
+    this.next = n + 1;
+    pending.resolve(this.last);
   }
   async receive(req, res, serial, n) {
     // A short POST can fit entirely in the socket buffer. FFmpeg can then
     // open another segment before Chrome requests the first one. Keep the
     // sockets paused until requested, bounded independently of file size.
-    if (this.serial !== serial || n < this.next || n > this.next + 6 || this.incoming.has(n))
+    const due = this.next - this.early;
+    if (this.serial !== serial || n < due || n > due + 6 || this.incoming.has(n))
       return req.destroy();
     this.incoming.set(n, { req, res });
     this.consume();
   }
   consume() {
-    const n = this.next;
+    const n = this.next - this.early;
     const item = this.incoming.get(n);
     const pending = this.pending;
     if (!item || !pending || item.reading) return;
@@ -801,16 +857,26 @@ class Segments {
       parts.push(chunk);
     }
     if (this.pending !== pending) return;
-    this.last = { n, parts, size };
     this.incoming.delete(n);
-    this.pending = null;
-    this.next++;
+    // The last piece takes whatever is left of the film.
+    const last = this.s.split && (this.next + 1) * SPLIT >= this.s.duration;
+    if (this.early > 0 || (last && (this.child || this.incoming.has(n + 1)))) {
+      this.head.push(...parts);
+      if (this.head.reduce((sum, part) => sum + part.length, 0) > 2 * limit) throw Error('Segment too large');
+      this.early--;
+      res.end();
+      if (this.child || this.incoming.has(n + 1)) this.consume();
+      else this.ended();
+      return;
+    }
     res.end();
-    pending.resolve(this.last);
+    this.deliver(n, parts, pending);
   }
-  get(n) {
+  // A browser with nothing buffered before this piece needs its keyframe too.
+  get(n, fresh = false) {
+    if (fresh && this.s.split) this.start(n);
     if (this.last?.n === n) return Promise.resolve(this.last);
-    if (this.next !== n || (!this.child && !this.incoming.has(n))) this.start(n);
+    if (this.next !== n || (!this.child && !this.incoming.has(n - this.early))) this.start(n);
     if (this.pending) return this.pending.promise;
     this.last = null;
     const pending = (this.pending = Promise.withResolvers());
@@ -903,6 +969,7 @@ export async function chooseTransport(s, request) {
   Object.assign(s, analyze(s.probe, request.capabilities || {}, request.quality, request));
   s.stage?.('transport');
   repairOutput(s, request);
+  s.split = request.split === true && !s.repair && !s.direct && s.rate * 8 >= SPLIT_FROM;
   if (s.repair) {
     s.segments = new Segments(s);
     return;
@@ -923,6 +990,7 @@ export async function chooseTransport(s, request) {
         Math.abs(hls.duration - s.duration) < 1
       ) {
         s.native = hls;
+        s.split = false;
         return;
       }
     } catch {
@@ -947,11 +1015,11 @@ export async function output(s, name, req, res) {
     return copyBytes(s.source, req, res, s.signal, s.rate, undefined, s.webm);
   if (name === 'index.m3u8' && s.segments) {
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-    return res.end(playlist(s.duration));
+    return res.end(playlist(s.duration, span(s)));
   }
   const part = /^(\d+)\.ts$/.exec(name);
-  if (part && s.segments && +part[1] * SEG < s.duration) {
-    const { parts, size } = await s.segments.get(+part[1]);
+  if (part && s.segments && +part[1] * span(s) < s.duration) {
+    const { parts, size } = await s.segments.get(+part[1], /[?&]fresh=1(?:&|$)/.test(req.url || ''));
     res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': size });
     for (const chunk of parts) res.write(chunk);
     return res.end();

@@ -83,6 +83,7 @@ function view(s, sources, position, revision) {
     videoCodec,
     dynamicRange: s.range,
     repair: s.repair,
+    split: s.split || undefined,
     audioOutput: s.dolbyAudio && (s.direct ? s.dolbyAudio : s.native ? undefined : 'AAC stereo'),
     audio,
     selectedAudio,
