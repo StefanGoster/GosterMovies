@@ -189,7 +189,7 @@
     copy.append(el('strong', '', label(item)));
     const left = item.eta > 0 ? ', about ' + (item.eta < 90 ? 'a minute' : Math.round(item.eta / 60) + ' min') + ' left' : '';
     copy.append(el('span', '', [movie?.year, item.complete ? (item.quality || 'Saved') + ', ' + size(item.total) + ', ready' :
-      item.total ? Math.floor(share * 100) + '% of ' + size(item.total) + (item.active ? left : ', waiting') : item.active ? 'Finding a source' : item.waiting ? 'No room yet' : state.paused ? 'Paused' : 'Waiting its turn', item.auto ? 'Picked for you' : ''].filter(Boolean).join(' · ')));
+      item.total ? Math.floor(share * 100) + '% of ' + size(item.total) + (item.active ? left : ', waiting') : item.active ? 'Finding a source' : item.waiting ? 'No room yet' : state.paused ? 'Paused' : 'Waiting its turn', item.auto ? 'Old free film' : ''].filter(Boolean).join(' · ')));
     if (!item.complete) { const bar = el('span', 'offline-bar'); bar.style.setProperty('--share', share); copy.append(bar); }
     open.append(copy);
     open.setAttribute('aria-label', label(item) + '. Open');
@@ -207,18 +207,54 @@
     node.append(change);
     return node;
   }
+  // Films for this library's own taste: saved for later first, then what fits best.
+  // Nothing is fetched until somebody presses Save.
+  function taste(holder, all) {
+    const taken = new Set([...all.filter((item) => !item.auto), ...(state.other || [])].map((item) => item.id));
+    const list = (context?.suggest?.() || []).filter((entry) => !taken.has(entry.id)).slice(0, 12);
+    if (list.length) {
+      holder.append(el('h2', '', 'Picked for your taste'), el('p', 'offline-note', 'From your saved list, then the films that fit what you liked. Press Save and the PC fetches it at 1080p. Nothing is saved until you choose it.'));
+      const rows = el('ul', 'offline-list offline-taste');
+      for (const entry of list) {
+        const movie = find(entry.id), name = movie?.title || entry.id, node = el('li', 'offline-row is-pick'), open = el('button', 'offline-open'), copy = el('span', 'offline-copy');
+        copy.append(el('strong', '', name), el('span', '', [movie?.year, entry.why].filter(Boolean).join(', ')));
+        open.append(poster(entry.id), copy);
+        open.setAttribute('aria-label', name + '. Open');
+        open.onclick = () => context?.open?.(entry.id);
+        const save = el('button', 'button secondary offline-save', 'Save');
+        save.setAttribute('aria-label', 'Save ' + name);
+        save.onclick = async () => { save.disabled = true; if (await send({ action: 'add', id: entry.id })) toast(name + ' is on the list.'); else save.disabled = false; };
+        node.append(open, save);
+        rows.append(node);
+      }
+      holder.append(rows);
+    }
+    const picks = all.filter((item) => item.auto);
+    const free = el('div', 'offline-tools offline-free');
+    const pack = el('button', 'button secondary', state.filling ? 'Stop adding old free films' : 'Fill spare room with old free films');
+    pack.id = 'offlineFill';
+    pack.setAttribute('aria-pressed', String(Boolean(state.filling)));
+    pack.onclick = () => send({ action: 'fill', on: !state.filling }).then((done) => { if (done) toast(state.filling ? 'The PC fills the free space with public-domain classics.' : 'The PC stops picking films. Saved ones stay.'); });
+    free.append(pack);
+    if (picks.length) {
+      const away = el('button', 'button secondary', 'Delete the ' + picks.length + ' old free films');
+      away.id = 'offlineClear';
+      // A second press confirms, so one slip deletes nothing.
+      away.onclick = () => {
+        if (!clearing) { clearing = setTimeout(() => { clearing = 0; paint(true); }, 6000); away.textContent = 'Press again to delete them'; return; }
+        clearTimeout(clearing); clearing = 0;
+        send({ action: 'clear-picks' }).then((done) => { if (done) toast('The old free films are gone. Your own stay.'); });
+      };
+      free.append(away);
+    }
+    holder.append(free);
+  }
+  let clearing = 0;
   function films(holder) {
     const ready = state?.items.filter((item) => item.complete) || [], all = state?.items || [];
     const bar = el('div', 'offline-tools');
     const summary = el('p', 'offline-sum', !state ? 'Asking the PC…' : all.length ? ready.length + ' of ' + all.length + ' ready to watch. ' + gigabytes(state.space.used) + ' of ' + gigabytes(state.space.quota) + ' GB used.' : 'Nothing is on the list yet.');
     bar.append(summary);
-    if (state) {
-      const pack = el('button', 'button secondary', 'Keep it filled');
-      pack.id = 'offlineFill';
-      pack.setAttribute('aria-pressed', String(Boolean(state.filling)));
-      pack.onclick = () => send({ action: 'fill', on: !state.filling }).then((done) => { if (done) toast(state.filling ? 'The PC fills the free space with a mix of free films.' : 'The PC stops picking films. Saved ones stay.'); });
-      bar.append(pack);
-    }
     if (all.some((item) => !item.complete)) {
       const pause = el('button', 'button secondary', state.paused ? 'Resume saving' : 'Pause saving');
       pause.onclick = () => send({ action: state.paused ? 'resume' : 'pause' });
@@ -231,13 +267,14 @@
     const list = el('ul', 'offline-list');
     list.append(...[...all].sort((a, b) => Number(b.complete) - Number(a.complete) || Number(b.active) - Number(a.active) || a.added - b.added).map((item) => row(item, true)));
     holder.append(list);
+    if (state) taste(holder, all);
     if (state?.other?.length) {
       holder.append(el('h2', '', 'Also complete on this PC'), el('p', 'offline-note', 'These play offline today. Press Keep to stop them being cleared when space runs low.'));
       const more = el('ul', 'offline-list');
       more.append(...state.other.map((item) => row(item, false)));
       holder.append(more);
     }
-    holder.append(el('p', 'offline-note', 'Open any title and press Save for offline. The PC fetches one title at a time at 1080p while nothing is playing, up to about 4 GB a film. Your own choices come first: films the PC picked make room for them. Episodes are cleared an hour after you finish them. A phone or iPad needs to reach this PC over your home network.'));
+    holder.append(el('p', 'offline-note', 'Open any title and press Save for offline. The PC fetches one title at a time at 1080p while nothing is playing, up to about 4 GB a film. Your own choices come first, and old free films make room for them. Episodes are cleared an hour after you finish them. A phone or iPad needs to reach this PC over your home network.'));
   }
   let drawn = '';
   function paint(force = false) {
@@ -249,8 +286,8 @@
     parts.lamp.classList.toggle('is-lit', on);
     for (const [name, control] of parts.tabs) control.setAttribute('aria-selected', String(name === tab));
     if (tab !== 'films') return;
-    const next = JSON.stringify([state, on]);
-    if (!force && next === drawn) return;
+    const next = JSON.stringify([state, on, context?.suggest?.().map((entry) => entry.id)]);
+    if (!force && (next === drawn || clearing)) return;
     drawn = next;
     // Keep the place of somebody working through the list.
     const held = parts.body.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') || document.activeElement.textContent : null;

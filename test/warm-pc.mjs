@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startHost } from '../server/main.mjs';
 import { Health } from '../server/health.mjs';
 import { sample } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const clip = await sample({ duration: 45, tracks: ['eng'] });
 let slow = 0;
@@ -48,11 +49,11 @@ try {
     },
     testing: { fixtures: new Map() },
   });
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
-  });
+  }));
   const context = await browser.newContext({ viewport: { width: 1500, height: 920 } });
   const page = await context.newPage();
   await page.route('**/*', (r) => (r.request().url().startsWith(host.origin + '/') ? r.continue() : r.abort()));

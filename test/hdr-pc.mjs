@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { startHost } from '../server/main.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 function pattern(transfer, codec) {
   const meta =
@@ -98,12 +99,12 @@ const config = {
 let browser, host;
 try {
   host = await startHost({ port: 0, directory, config, testing: {} });
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: false,
     ignoreDefaultArgs: ['--force-color-profile=srgb'],
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--window-size=800,550'],
-  });
+  }));
   const page = await browser.newPage({ viewport: null });
   await page.route('**/*', (r) =>
     r

@@ -16,6 +16,8 @@ let host, browser;
 
 async function open(options = {}, graphics = true) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, ...options });
+  // He greets night owls differently, so the checks always run in the evening.
+  await page.addInitScript(() => { Date.prototype.getHours = () => 20; });
   page.setDefaultTimeout(15000);
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
@@ -128,6 +130,21 @@ async function desktop() {
   assert.ok(await page.locator('.store-sign').isVisible());
   assert.ok(await page.locator('.store-walk').evaluate((el) => el === document.activeElement));
 
+  // Walking goes on after a pause, from the same place: with a key, or a click in the room.
+  const paused = await at(page);
+  await hold(page, 'KeyS', 500);
+  assert.ok(await page.locator('.store-scene.is-walking').count(), 'A walking key carries on after a pause');
+  assert.ok(Math.hypot((await at(page))[0] - paused[0], (await at(page))[1] - paused[1]) < 1.6);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.store-scene.is-walking'));
+  await page.click('[data-store-camera="0"]');
+  await page.waitForTimeout(1700);
+  await page.mouse.click(800, 620);
+  await page.waitForSelector('.store-scene.is-walking');
+  assert.equal(await page.locator('#storeFilmDialog[open]').count(), 0);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.store-scene.is-walking'));
+
   // Dragging looks around. A short click picks up a case.
   await page.click('[data-store-camera="0"]');
   await page.waitForTimeout(1700);
@@ -176,12 +193,12 @@ async function controller() {
   await enter(page);
   const sign = await page.locator('.store-sign').boundingBox();
   assert.ok(sign.x >= 0 && sign.x + sign.width <= 1920 && sign.y + sign.height < 500);
-  // D-pad: an aisle, down to the spots, along to Walk around, then A.
+  // D-pad: an aisle, down to the spots, along to Keep walking, then A.
   await page.focus('.store-year[aria-pressed=true]');
   await press(13);
   assert.ok(await page.locator('.store-camera-button:focus').count());
   for (let i = 0; i < 4; i++) await press(15);
-  assert.equal(await page.locator(':focus').innerText(), 'Walk around');
+  assert.equal(await page.locator(':focus').innerText(), 'Keep walking');
   await press(0);
   await page.waitForSelector('.store-scene.is-walking');
   assert.match(await page.locator('.store-walk-hint').innerText(), /Left stick/);
@@ -204,7 +221,12 @@ async function controller() {
   assert.ok(await page.locator('.store-scene.is-walking').count());
   await press(1);
   await page.waitForFunction(() => !document.querySelector('.store-scene.is-walking'));
-  assert.equal(await page.locator(':focus').innerText(), 'Walk around');
+  assert.equal(await page.locator(':focus').innerText(), 'Keep walking');
+  // After a pause, A carries on and B pauses again.
+  await press(0);
+  await page.waitForSelector('.store-scene.is-walking');
+  await press(1);
+  await page.waitForFunction(() => !document.querySelector('.store-scene.is-walking'));
   await press(14);
   assert.equal(await page.locator(':focus').innerText(), 'Counter');
   assert.deepEqual(page.errors, []);
@@ -377,12 +399,14 @@ async function talking() {
   const meet = async () => {
     for (let i = 0; i < 30; i++) {
       if (await name.isVisible() && /^Talk to /.test(await name.innerText())) return;
+      // Walking off can end behind the candy rack: start again from the counter.
+      if (i === 12) { await page.keyboard.press('Digit4'); await page.waitForTimeout(1700); }
       const [x, z, yaw] = await at(page);
       const off = Math.atan2(-(4.2 - x), -(3.04 - z)) - yaw, turn = Math.atan2(Math.sin(off), Math.cos(off));
       if (Math.abs(turn) > 0.07) await hold(page, turn > 0 ? 'ArrowLeft' : 'ArrowRight', Math.min(400, Math.abs(turn) * 420));
       else await hold(page, 'KeyW', 160);
     }
-    assert.fail('He is within reach of the counter');
+    assert.fail('He is within reach of the counter, from ' + (await at(page)).map((n) => n.toFixed(2)) + ', ' + (await page.evaluate(() => document.querySelector('.store-scene').className + ' ' + document.body.className)));
   };
   await meet();
   await page.keyboard.press('KeyE');
@@ -414,6 +438,16 @@ async function talking() {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !window.gmStoreWalk.hero.open);
   assert.ok(await page.locator('.store-scene.is-walking').count(), 'Leaving the talk stays in the store');
+  // Two more ways out: the Leave button, and walking off.
+  for (const leave of [() => page.click('.store-talk-leave'), () => page.keyboard.press('KeyS')]) {
+    await meet();
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.gmStoreWalk.hero.open);
+    await page.waitForTimeout(450);
+    await leave();
+    await page.waitForFunction(() => !window.gmStoreWalk.hero.open);
+    assert.ok(await page.locator('.store-scene.is-walking').count());
+  }
   // With the mouse held by the view, talking sets it free to click any answer.
   await meet();
   const middle = await page.locator('.store-scene canvas').boundingBox();
@@ -459,6 +493,14 @@ async function talking() {
   assert.ok(box.x >= 0 && box.y + box.height <= 900);
   await press(1);
   await page.waitForFunction(() => !window.gmStoreWalk.hero.open);
+  // Holding the stick walks off as well.
+  await meet();
+  await press(0);
+  await page.waitForFunction(() => window.gmStoreWalk.hero.open);
+  await page.waitForTimeout(450);
+  await page.evaluate(() => { window.pad.axes[1] = 1; });
+  await page.waitForFunction(() => !window.gmStoreWalk.hero.open);
+  await page.evaluate(() => { window.pad.axes[1] = 0; });
   assert.deepEqual(page.errors, []);
   await page.close();
   // Touch: a tap on him, then a tap on an answer.

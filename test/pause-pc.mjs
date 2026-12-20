@@ -9,6 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { startHost } from '../server/main.mjs';
 import { sample } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const video = await sample({ duration: 28, tracks: ['eng'] });
 const directory = mkdtempSync(join(tmpdir(), 'gm-pause-ui-'));
@@ -40,7 +41,7 @@ try {
     sources: [{ id: 'insomnia-2002', label: '1080p', url: origin + '/movie' }],
   };
   host = await startHost({ port: 0, directory, config, testing: { ttl: 3000 } });
-  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
+  browser = withoutPads(await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] }));
   const context = await browser.newContext({ viewport: { width: 1500, height: 930 } });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);

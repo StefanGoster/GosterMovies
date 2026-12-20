@@ -13,10 +13,10 @@
   // --- What he says ---------------------------------------------------------
   // {film} {year} are filled from the shelves. A pose name picks the gesture.
   const MOODS = {
-    action: ['Something loud', ['{film}. Turn it up until the neighbours learn the plot.', 'Easy. {film}, {year}. Nobody in it ever just takes the stairs.', '{film}. Popcorn first, because you will not pause it.']],
+    action: ['Something loud', ['{film}! Turn it up until the neighbours learn the plot!', 'Easy! {film}, {year}. Nobody in it ever just takes the stairs!', '{film}! Popcorn first, because you will not pause it!']],
     horror: ['Scare me', ['{film}. Take the long way home after. Or don’t.', '{film}, {year}. I watched it alone in here once. Once.', 'You want {film}. Keep one light on. No shame in it.']],
     comedy: ['I need a laugh', ['{film}. Three people returned it late and none of them were sorry.', '{film}, {year}. Best with somebody who laughs too loud.', '{film}. It still gets me, and I’ve heard it through that wall two hundred times.']],
-    scifi: ['Get me off this planet', ['{film}, {year}. Sit close to the screen.', '{film}. Don’t ask me to explain the ending. Just go.', 'That’d be {film}. The case doesn’t do it justice.']],
+    scifi: ['Get me off this planet', ['{film}, {year}! Sit close to the screen!', '{film}! Don’t ask me to explain the ending. Just go!', 'That’d be {film}. The case doesn’t do it justice.']],
     suspense: ['Keep me guessing', ['{film}. Don’t read the back of the case. It says too much.', '{film}, {year}. You’ll think you’ve got it. You won’t.', '{film}. Phones off for this one.']],
     crime: ['Something with a heist', ['{film}. Somebody always gets greedy.', '{film}, {year}. Nice suits. Bad decisions.', '{film}. Watch the quiet one.']],
     drama: ['Something that stays with me', ['{film}. Bring it back when you’re ready. I’ll waive the fee.', '{film}, {year}. Gets quiet in the room at the end. You’ll see.', '{film}. People never say much when they return it. That’s how you know.']],
@@ -24,18 +24,18 @@
   };
   // A few he has opinions about, by title.
   const TAKES = {
-    'The Matrix': 'You’ll look at your phone differently after.',
-    'Heat': 'Three hours. The coffee scene alone is worth the two dollars.',
-    'Jurassic Park': 'Still the best sound a glass of water ever made.',
+    'The Matrix': 'You’ll look at your phone differently after!',
+    'Heat': 'Three hours! The coffee scene alone is worth the two dollars!',
+    'Jurassic Park': 'Still the best sound a glass of water ever made!',
     'The Big Lebowski': 'We had a rug in the back once. Really tied the room together.',
     'Fight Club': 'I’m not supposed to talk about it.',
     'Se7en': 'You already know about the box. Watch it anyway.',
     'Pulp Fiction': 'Play it in any order. It’s fine.',
-    'Terminator 2: Judgment Day': 'The sequel that never needed an excuse.',
+    'Terminator 2: Judgment Day': 'The sequel that never needed an excuse!',
     'The Fast and the Furious': 'Every copy comes back with the parking lot scene worn out.',
     'Groundhog Day': 'I’ve rented this one out today. And today. And today.',
     'The Blair Witch Project': 'The lot out there gets quiet around midnight. Just saying.',
-    'The Lord of the Rings: The Fellowship of the Ring': 'Clear your weekend. There are two more.',
+    'The Lord of the Rings: The Fellowship of the Ring': 'Clear your weekend! There are two more!',
     'Friday': 'It’s Friday somewhere in this store. Always.',
     'Drive': 'Barely says a word. I respect it.',
     'Home Alone': 'Best security system on these shelves.',
@@ -46,11 +46,11 @@
   const NODES = {
     hello: {
       say: [['Hey. Welcome to GOSTBUSTERS. What are we watching tonight?', 'open'], ['Back again. Good. What do you need?', 'nod'], ['Take your time. The rain’s not going anywhere.', 'shrug']],
-      ask: [['Pick me something good', 'mood'], ['What just came in?', 'fresh'], ['What’s your favourite?', 'pick'], ['How’s the night going?', 'night']],
+      ask: [['Pick me something good', 'mood'], ['What just came in?', 'fresh'], ['Got a story for me?', 'stories'], ['How’s the night going?', 'night']],
     },
     again: {
       say: [['What else?', 'nod'], ['Anything else you’re after?', 'open'], ['I’m here till two. Ask me things.', 'shrug']],
-      ask: [['Pick me something good', 'mood'], ['What just came in?', 'fresh'], ['Tell me about this place', 'place'], ['I’m good. Thanks', 'bye']],
+      ask: [['What’s your favourite?', 'pick'], ['Got a story for me?', 'stories'], ['Tell me about this place', 'place'], ['I’m good. Thanks', 'bye']],
     },
     mood: { say: [['Alright. What kind of night is it?', 'think'], ['Give me a mood. I’ll do the rest.', 'open']], moods: true },
     night: {
@@ -64,13 +64,53 @@
     tv: { say: [['It’s been on all night with the sound down. Turn it up if you want.', 'point']], ask: [['Turn it up', 'news'], ['Pick me something good', 'mood'], ['I’m good. Thanks', 'bye']] },
     place: {
       say: [['Same carpet since ninety-one. Eight aisles of it, A to Z. New stuff on the back wall, staff picks on the ends.', 'point'], ['People come in for one film and leave with three. That’s the whole business.', 'open']],
-      ask: [['Where do I find horror?', 'where'], ['Is that Galaga any good?', 'arcade'], ['What’s on your hoodie?', 'hoodie'], ['Pick me something good', 'mood']],
+      ask: [['Where do I find horror?', 'where'], ['Is that Galaga any good?', 'arcade'], ['What’s on your hoodie?', 'hoodie'], ['Let’s talk about you', 'you']],
     },
     where: { say: [['Right side, all the way over. Suspense faces it, so you can warm up first.', 'point']], next: 'again' },
     arcade: { say: [['Best quarter you’ll spend tonight. Stay off the left edge.', 'nod']], next: 'again' },
     hoodie: { say: [['This? GOSTLUM. Red thread’s the tell. They don’t sell it here.', 'chest']], next: 'again' },
+    // Stories. TALES lists the ways in, and `topics` offers three he has not told yet.
+    stories: { say: [['Sit. Well, stand. Which one?', 'open'], ['I have a hundred. You pick, I talk.', 'nod'], ['Nu, the night is long. Choose.', 'shrug']], topics: true },
+    tape: { say: [['There’s a tape in the drop box some mornings. No label. Nobody rents it. Nobody returns it.', 'think']], ask: [['Did you watch it?', 'tapeplay'], ['Throw it out!', 'tapeout'], ['Another story', 'stories']] },
+    tapeplay: { say: [['Four minutes of this store. Empty. Filmed from right where you’re standing.', 'point']], ask: [['Who filmed it?', 'tapewho'], ['How does it end?', 'tapeend'], ['I’m leaving', 'bye']] },
+    tapewho: { say: [['That’s the thing. There was a camera up there once. Nobody ever plugged it in.', 'think']], next: 'stories' },
+    tapeend: { say: [['The door chimes. Somebody says good evening. It’s my voice. I was off that night.', 'chest']], next: 'stories' },
+    tapeout: { say: [['I did. Twice. It’s very punctual.', 'shrug']], ask: [['So what’s on it?', 'tapeplay'], ['Another story', 'stories'], ['I’m leaving', 'bye']] },
+    fee: { say: [['Biggest late fee I ever saw? Four hundred and twelve dollars! One movie! Nine years!', 'open']], ask: [['What was the movie?', 'feefilm'], ['Did they pay?', 'feepaid'], ['Another story', 'stories']] },
+    feefilm: { say: [['A workout tape. Still in the plastic.', 'nod']], ask: [['Did they pay?', 'feepaid'], ['Another story', 'stories']] },
+    feepaid: { say: [['Every cent. In quarters. Then he rented it again!', 'open']], next: 'stories' },
+    copy: { say: [['Two people reach for the last copy of the same film. Aisle two, right there. Neither one lets go.', 'point']], ask: [['Who got it?', 'copywho'], ['Let me guess. They got married', 'copywed'], ['Another story', 'stories']] },
+    copywho: { say: [['Both! I made them rent it together. Best thing I ever did on a Tuesday!', 'open']], ask: [['And then?', 'copywed'], ['Another story', 'stories']] },
+    copywed: { say: [['In June. I was invited. They still owe me for the tape.', 'shrug']], next: 'stories' },
+    storm: { say: [['Winter storm. The whole plaza goes dark. Eleven people in here, and nobody can leave.', 'think']], ask: [['What did you do?', 'stormtold'], ['Were you scared?', 'stormfear'], ['Another story', 'stories']] },
+    stormtold: { say: [['I told them a movie! The whole thing, by flashlight! I did all the voices!', 'open']], ask: [['Which movie?', 'stormfilm'], ['Another story', 'stories']] },
+    stormfilm: { say: [['The one with the shark. I was very good as the shark!', 'chest']], next: 'stories' },
+    stormfear: { say: [['Of the dark, no. Of eleven people with popcorn and no movie, yes.', 'nod']], ask: [['So what did you do?', 'stormtold'], ['Another story', 'stories']] },
+    rules: { say: [['Night shift has three rules. One. Never rent the last copy to a man in a hurry.', 'point']], ask: [['And two?', 'rulestwo'], ['Another story', 'stories']] },
+    rulestwo: { say: [['Two. If the phone rings after one in the morning, let it ring.', 'think']], ask: [['Why?', 'ruleswhy'], ['What’s three?', 'rulesthree']] },
+    ruleswhy: { say: [['It’s always somebody asking if we’re open. We always are. Then they come.', 'shrug']], ask: [['What’s three?', 'rulesthree'], ['Another story', 'stories']] },
+    rulesthree: { say: [['Three. Never recommend your real favourite. If they hate it, you can’t be friends.', 'chest']], next: 'stories' },
+    regular: { say: [['Old lady. Every Friday, nine o’clock. Rents the bloodiest thing on that wall.', 'point']], ask: [['What does she say about them?', 'regularsays'], ['Does she get scared?', 'regularfear'], ['Another story', 'stories']] },
+    regularsays: { say: [['She brings it back on Saturday and says, too much talking!', 'open']], next: 'stories' },
+    regularfear: { say: [['I asked her once. She said, darling, I was a school teacher for forty years.', 'nod']], next: 'stories' },
+    // Opens after three stories, and stays open on this device.
+    back: { say: [['You’ve heard enough to be staff. So. What’s behind that door in the back?', 'think']], ask: [['Tell me', 'backroom'], ['I don’t want to know', 'backno']] },
+    backroom: { say: [['Movies that never got finished. All of them. Somebody has to keep them warm.', 'chest']], ask: [['Can I see one?', 'backsee'], ['That’s sad', 'backsad']] },
+    backsee: { say: [['When yours is done, bring it here. I’ll make room on the shelf. Front row!', 'open']], next: 'again' },
+    backsad: { say: [['No, no. Sad is a movie nobody started. These just need one more night.', 'nod']], next: 'again' },
+    backno: { say: [['Smart. Most people say that. Then they ask again on the way out.', 'shrug']], next: 'again' },
+    you: { say: [['Me? Sure. The counter’s open, so am I.', 'open']], ask: [['Do you like this job?', 'youjob'], ['Do you ever sleep?', 'yousleep'], ['What if you won the lottery?', 'youluck'], ['Where are you from?', 'youhome']] },
+    youjob: { say: [['I stand next to every movie ever made, and they pay me! Ask me again when the toilet floods.', 'open']], next: 'you' },
+    yousleep: { say: [['When the credits roll. So, not since ninety-four.', 'shrug']], next: 'you' },
+    youluck: { say: [['I buy this place. I change nothing. I fix the light in aisle one.', 'nod']], next: 'you' },
+    youhome: { say: [['Far. Cold. We had one tape in the whole building, and everybody knew every word!', 'chest']], ask: [['What was the tape?', 'youtape'], ['Do you miss it?', 'youmiss'], ['Let’s talk movies', 'mood']] },
+    youtape: { say: [['No idea! One man did all the voices over the top. Even the women. Even the car.', 'open']], next: 'again' },
+    youmiss: { say: [['In winter. Then I put on a film with snow in it, and it passes.', 'think']], next: 'again' },
     bye: { say: [['Be kind. Rewind.', 'wave'], ['See you. Drive slow, it’s wet out.', 'wave'], ['Later. Bring it back by Friday. Or Saturday. Whatever.', 'wave']], close: true },
   };
+  // The first line of each story and what it is called in the list.
+  const TALES = [['The tape nobody rented', 'tape'], ['Your biggest late fee', 'fee'], ['The last copy', 'copy'], ['The night the power went out', 'storm'], ['The night shift rules', 'rules'], ['Your strangest regular', 'regular']];
+  const LATE = [['Past midnight. Now you’re my kind of customer.', 'nod'], ['You’re up late. Good. The best films start now.', 'open']];
   // Said across the room, once per visit, with no choices.
   const ASIDES = {
     enter: ['Hey. Come on in.', 'Evening. Mind the wet floor.', 'Welcome to GOSTBUSTERS.'],
@@ -84,8 +124,9 @@
   };
 
   const era = (movie) => movie && movie.year >= 1990 && movie.year <= 2012;
-  function talk({ films, random = Math.random }) {
-    const said = new Map(), shown = new Set();
+  // `told` is the list of stories somebody has heard, kept by whoever calls this.
+  function talk({ films, random = Math.random, told = [], remember = () => {}, hour = () => new Date().getHours() }) {
+    const said = new Map(), shown = new Set(), heard = new Set(told);
     // Every variant comes by once before one repeats.
     const turn = (key, list) => {
       let left = said.get(key);
@@ -110,22 +151,31 @@
       return { text: TAKES[movie.title] ? line.split('. ')[0].replace(/[.,]?$/, '. ') + TAKES[movie.title] : line, pose, movie,
         ask: [['Let me see it', 'show'], ['Another one', 'more:' + zone], ['Different mood', 'mood'], ['I’m good. Thanks', 'bye']] };
     };
+    // New stories first. Three of them in, there is one more door.
+    const tales = () => {
+      const fresh = TALES.filter(([, tale]) => !heard.has(tale)), list = [...fresh, ...TALES.filter(([, tale]) => heard.has(tale))];
+      const from = fresh.length ? 0 : Math.floor(random() * list.length), ask = [0, 1, 2].map((i) => list[(from + i) % list.length]);
+      if (heard.size >= 3) ask[2] = ['What’s behind that door?', 'back'];
+      return [...ask, ['That’s enough for tonight', 'bye']];
+    };
     let met = false;
     function go(key) {
-      if (key === 'hello') { const first = !met; met = true; if (!first) { const [text, pose] = turn('hello', NODES.hello.say.slice(1)); return { text, pose, ask: NODES.hello.ask }; } const [text, pose] = NODES.hello.say[0]; return { text, pose, ask: NODES.hello.ask }; }
+      if (key === 'hello') { const first = !met; met = true; if (!first) { const [text, pose] = turn('hello', NODES.hello.say.slice(1)); return { text, pose, ask: NODES.hello.ask }; } const late = hour() < 5; const [text, pose] = late ? turn('late', LATE) : NODES.hello.say[0]; return { text, pose, ask: NODES.hello.ask }; }
       if (key === 'fresh') return offer('new', turn('fresh', ['{film}. Came in this week. {year}, back wall, if nobody beat you to it.', '{film}, {year}. Two copies left last time I looked.', '{film}. The sticker’s still wet.']), 'point');
       if (key === 'pick') return offer('staff', turn('pick', ['Tonight? {film}, {year}. Ask me tomorrow and I’ll lie.', '{film}. I’ve got it on the staff shelf with my name on it.', 'Has to be {film}. Fight me.']), 'chest');
       const zone = /^(?:mood|more):(\w+)$/.exec(key)?.[1];
       if (zone === 'new' || zone === 'staff') return go(zone === 'new' ? 'fresh' : 'pick');
       if (zone && MOODS[zone]) return offer(zone, turn('m' + zone, MOODS[zone][1]), turn('mp', ['open', 'nod', 'point']));
       const node = NODES[key] || NODES.again;
+      if (TALES.some(([, tale]) => tale === key) && !heard.has(key)) { heard.add(key); remember([...heard]); }
       const [text, pose] = turn(key, node.say);
+      if (node.topics) return { text, pose, ask: tales() };
       if (node.moods) {
         // Four moods at a time, and a way to the others.
         const names = turn('moods', [['action', 'horror', 'comedy'], ['scifi', 'suspense', 'family'], ['crime', 'drama', 'comedy']]);
         return { text, pose, ask: [...names.map((name) => [MOODS[name][0], 'mood:' + name]), ['Something else', 'mood']] };
       }
-      return { text, pose, close: Boolean(node.close), ask: node.ask || (node.close ? [] : NODES[node.next || 'again'].ask) };
+      return { text, pose, close: Boolean(node.close), ask: node.ask || (node.close ? [] : NODES[node.next || 'again'].topics ? tales() : NODES[node.next || 'again'].ask) };
     }
     return { go, aside: (place) => ASIDES[place] ? turn('a' + place, ASIDES[place]) : '' };
   }
@@ -252,5 +302,5 @@
     };
   }
 
-  return Object.freeze({ NAME, talk, clip, clips, mouth, figure, MOODS: Object.freeze(MOODS), NODES: Object.freeze(NODES), ASIDES: Object.freeze(ASIDES), POSES: Object.freeze(Object.keys(POSES)) });
+  return Object.freeze({ NAME, TALES: Object.freeze(TALES), LATE: Object.freeze(LATE), talk, clip, clips, mouth, figure, MOODS: Object.freeze(MOODS), NODES: Object.freeze(NODES), ASIDES: Object.freeze(ASIDES), POSES: Object.freeze(Object.keys(POSES)) });
 });

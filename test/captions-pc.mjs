@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startHost } from '../server/main.mjs';
 import { subtitled } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const clips = {
   '/matroska': await subtitled({ container: 'matroska' }),
@@ -189,11 +190,11 @@ async function run(path, wanted) {
   }
 }
 try {
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
-  });
+  }));
   await run('/matroska', 'bridge');
   await run('/mp4', 'direct');
   console.log('Embedded subtitles verified in Chrome on both playback paths.');

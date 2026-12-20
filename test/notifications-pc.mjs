@@ -10,6 +10,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { startHost } from '../server/main.mjs';
 import { sample } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const file = await sample({ duration: 18, tracks: ['eng'], container: 'mp4', ac3: false });
 const dir = mkdtempSync(join(tmpdir(), 'gm-ready-'));
@@ -62,11 +63,11 @@ try {
     ],
   };
   host = await startHost({ port: 0, directory: dir, config, testing: {} });
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
-  });
+  }));
   const context = await browser.newContext({ viewport: { width: 1500, height: 930 } });
   await context.grantPermissions(['notifications'], { origin: host.origin });
   page = await context.newPage();

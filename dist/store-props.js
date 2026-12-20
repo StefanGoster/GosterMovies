@@ -29,7 +29,7 @@
     };
   }
 
-  function build({ THREE, scene, own, box, sheet, texture, pictured, basic, plaque, material, mats, dice }) {
+  function build({ THREE, scene, own, box, sheet, texture, pictured, basic, plaque, material, mats, dice, loose }) {
     const random = dice(88), { steel, black, blue, navy, yellow, red, cream, white, rack, pale, shadowMaterial } = mats;
     const lit = (map, strength = 1.1) => own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#ffffff').multiplyScalar(strength) }));
     const turnX = (mesh, angle) => { mesh.rotation.order = 'YXZ'; mesh.rotation.x = angle; return mesh; };
@@ -81,25 +81,25 @@
     for (const dx of [-0.41, 0.41]) for (const dz of [-0.19, 0.19]) { box(tx + dx, 0.52, tz + dz, 0.025, 0.9, 0.025, steel); box(tx + dx, 0.035, tz + dz, 0.03, 0.07, 0.06, black); }
     for (const dz of [-0.19, 0.19]) box(tx + 0.47, 0.95, tz + dz, 0.13, 0.022, 0.022, steel);
     box(tx + 0.535, 0.95, tz, 0.028, 0.028, 0.42, blue);
-    const spines = [cream, blue, black, red, navy, yellow, white, pale];
     for (const y of [0.22, 0.62]) {
       box(tx, y, tz, 0.84, 0.022, 0.4, rack);
       for (const dz of [-0.205, 0.205]) box(tx, y + 0.045, tz + dz, 0.84, 0.07, 0.01, steel);
       for (let i = 0; i < 24; i++) {
         if (random() > 0.9) continue;
-        const tall = 0.19 + random() * 0.012, shade = spines[Math.floor(random() * 8)], x = tx - 0.385 + i * 0.0335;
-        box(x, y + 0.012 + tall / 2, tz + (random() - 0.5) * 0.02, 0.029, tall, 0.2 + random() * 0.1, shade);
+        // Two deep, with the spines to both sides.
+        const x = tx - 0.385 + i * 0.0335;
+        for (const side of [-1, 1]) loose.add(x, y + 0.011 + loose.H / 2, tz + side * (0.066 + random() * 0.008), { turn: side * Math.PI / -2 });
       }
     }
-    for (let i = 0; i < 5; i++) box(tx - 0.2 + (i % 2) * 0.02, 0.97 + i * 0.033, tz, 0.2, 0.03, 0.115, spines[(i * 3) % 8], random() * 0.5);
+    for (let i = 0; i < 6; i++) loose.add(tx - 0.2 + (i % 2) * 0.012, 0.971 + i * 0.0285, tz, { turn: 1.4 + random() * 0.4, flat: true });
+    for (let i = 0; i < 3; i++) loose.add(tx + 0.16, 0.971 + i * 0.0285, tz + 0.02, { turn: 0.2 - i * 0.15, flat: true });
     box(tx, 0.945, tz, 0.84, 0.022, 0.4, rack);
     box(tx, 0.44, tz + 0.203, 0.44, 0.12, 0.014, navy);
     plaque('RETURNS', tx, 0.44, tz + 0.213, 0.42, 0.1, 0, true);
 
     // Desk phone, counter mat, pens and a membership card holder.
     const top = 1.184;
-    box(6.62, top + 0.03, 4.15, 0.2, 0.06, 0.22, cream, 0.3); box(6.56, top + 0.085, 4.17, 0.055, 0.05, 0.23, pale, 0.3);
-    for (let row = 0; row < 4; row++) for (let i = 0; i < 3; i++) box(6.66 + i * 0.028 * 0.95 + row * 0.008, top + 0.064, 4.115 + row * 0.027 - i * 0.008, 0.018, 0.008, 0.016, white, 0.3);
+    // The phone stands in store-cases.js.
     box(4.95, top + 0.004, 4.6, 0.46, 0.006, 0.24, black);
 
     // Blank tapes, film and popcorn for the way home, in a stepped wire stand.

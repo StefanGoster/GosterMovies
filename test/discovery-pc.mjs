@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { startHost } from '../server/main.mjs';
 import { library } from '../server/library.mjs';
 import { sample } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const title = (id, name) => ({
   id,
@@ -71,7 +72,7 @@ try {
       sources: [{ id, label: 'Synthetic 1080p', url: local + '/sample.mp4' }],
     },
   });
-  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
+  browser = withoutPads(await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] }));
   page = await browser.newPage({ viewport: { width: 1500, height: 920 } });
   const errors = [],
     requests = [];

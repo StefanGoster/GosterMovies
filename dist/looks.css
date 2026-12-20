@@ -1,0 +1,173 @@
+/* One header for every look, and the looks themselves. A look only changes the
+   values below and, where it has its own layout, a short section further down.
+   looks.js puts the chosen name on the page before anything is drawn. */
+html[data-look]{
+  --accent-line:#c8405e;--item:#b4b6bd;--item-on:#fff;--item-fill:#ffffff12;--item-edge:#ffffff1c;
+  --bar-fill:#111216e0;--bar-edge:#ffffff1a;--bar-shadow:0 8px 32px #0005;--bar-round:14px;--round:9px;
+  --panel:#1a1c22;--card:#15171c;--card-round:9px;--play:#f4f4f6;--play-ink:#141419;--display:var(--sans);
+  --bar-height:60px;--item-height:40px;--bar-gap:8px;
+}
+html[data-look].tv-mode{--bar-height:3.5rem;--item-height:2.55rem;--bar-gap:.6rem;--bar-round:.85rem;--round:.55rem;--card-round:.5rem}
+
+@media(min-width:761px) and (min-height:501px){
+  html[data-look]{--header-height:calc(var(--bar-height) + var(--bar-gap) * 2)}
+  html[data-look] body .topbar{top:var(--bar-gap);height:var(--bar-height);padding-block:0;padding-inline:calc((var(--bar-height) - var(--item-height)) / 2 + 4px) calc((var(--bar-height) - var(--item-height)) / 2);grid-template-rows:minmax(0,1fr);align-items:center;background:var(--bar-fill);border:1px solid var(--bar-edge);border-radius:var(--bar-round);box-shadow:var(--bar-shadow)}
+  html[data-look] body .topbar .app-navigation{align-self:center}
+  /* Every control in the bar has the same height, corner and edge. */
+  html[data-look] body .primary-shelves{align-items:center;gap:4px;height:auto;padding:0;background:transparent;border:0;border-radius:0}
+  html[data-look] body .primary-shelves .nav-item{position:relative;box-sizing:border-box;height:var(--item-height);min-height:0;margin:0;padding-block:0;border:1px solid transparent;border-radius:var(--round);color:var(--item);background:transparent}
+  html[data-look] body .primary-shelves .nav-item:hover{background:#ffffff0a;color:var(--item-on)}
+  html[data-look] body .primary-shelves .nav-item.active,html[data-look] body .primary-shelves .nav-item.active:has(>.nav-logo){background:var(--item-fill);border-color:var(--item-edge);color:var(--item-on);box-shadow:none}
+  html[data-look] body .primary-shelves .nav-item.active::after{content:"";position:absolute;inset:auto 26% -1px;width:auto;height:2px;border-radius:2px;background:var(--accent-line);box-shadow:none}
+  html[data-look] body .primary-shelves .nav-item.active b{background:#ffffff14;color:inherit}
+  html[data-look] body .nav-item>.nav-logo{width:auto;margin:0;height:calc(var(--item-height) * .68);transform:none}
+  html[data-look] body .nav-item[data-shelf=store]>.nav-logo{height:calc(var(--item-height) * .84)}
+  html[data-look] body .nav-item[data-shelf=ru]>.nav-logo{height:calc(var(--item-height) * .66)}
+  html[data-look] body .topbar .search-box,html[data-look] body .topbar .search-box:focus-within{box-sizing:border-box;height:var(--item-height);min-height:0;border:1px solid var(--item-edge);border-radius:var(--round)}
+  html[data-look] body.tv-mode .topbar .search-box:not(:focus-within){width:var(--item-height);min-width:var(--item-height);background:#ffffff08}
+  html[data-look] body .topbar .search-box input{min-height:0;height:calc(var(--item-height) - 2px)}
+  html[data-look] body .topbar .top-actions{display:flex;align-items:center;gap:8px}
+  html[data-look] body .topbar #toolsMenu>summary{box-sizing:border-box;width:var(--item-height);min-width:var(--item-height);height:var(--item-height);min-height:0;border:1px solid var(--item-edge);border-radius:var(--round);background:#ffffff08}
+  html[data-look] body .history-shelves{top:calc(100% + var(--bar-gap) - 1px);left:-1px;right:-1px;border:1px solid var(--bar-edge);border-radius:var(--bar-round);background:color-mix(in srgb,var(--bg) 92%,#fff);backdrop-filter:none;-webkit-backdrop-filter:none}
+  html[data-look] body.tv-mode :is(.topbar,.history-shelves) :is(button,summary):focus{outline-offset:0;box-shadow:none}
+  html[data-look] body.tv-mode .topbar{grid-template-columns:auto minmax(0,1fr) auto auto;gap:.5rem}
+  html[data-look] body.tv-mode .topbar .app-navigation{justify-self:start;min-width:0}
+}
+/* The sign buttons never need the older yellow line as well. */
+html[data-look] body.tv-mode .primary-shelves .nav-item.active:has(>.nav-logo){box-shadow:none}
+
+/* --- Shared surfaces ------------------------------------------------------ */
+html[data-look] body{--accent:var(--accent-line)}
+html[data-look] :is(.home-hero h1,.page-heading h1,.home-row-heading h2,.shelf-heading h2,.dialog h2){font-family:var(--display)}
+html[data-look] .dialog{background:var(--panel)}
+html[data-look] .menu-panel{background:color-mix(in srgb,var(--panel) 97%,transparent)}
+html[data-look] .movie-card{background:var(--card);border-radius:var(--card-round)}
+html[data-look] .home-rail .movie-card{background:transparent}
+html[data-look] :is(.home-card .poster-wrap,.home-card .poster-button){border-radius:var(--card-round)}
+html[data-look] .home-hero-actions .primary,html[data-look] #detailPlayback .primary{background:var(--play);color:var(--play-ink);border-color:var(--play)}
+/* One height, one gap and one label colour for the controls on a title page. */
+html[data-look] #detailPlayback label{color:var(--muted)}
+html[data-look] #detailPlayback :is(input:not([type=checkbox]),select){border-radius:var(--round);background:#ffffff08;border-color:var(--item-edge)}
+
+/* Buttons next to each other share their corners. */
+html[data-look] body :is(.home-hero-actions .button,#homeFeatureWatchlist,.mood-card,.home-row-controls button,.select-field select,.view-switch,.bookmark-button,#detailPlayback .button,.detail-links .button,.dialog-header .icon-button,.feature-switch){border-radius:var(--round)}
+html[data-look] body .view-switch button{border-radius:calc(var(--round) - 2px)}
+html[data-look] body :is(.select-field select,.view-switch,.shelf-empty){background-color:#ffffff0b;border-color:var(--bar-edge)}
+html[data-look] body .feature-switch{border-radius:calc(var(--card-round) / 2 + 1px)}
+
+/* --- Glass ---------------------------------------------------------------- */
+html[data-look=glass]{--bg:#0c1020;--accent-line:#86b6ff;--item:#c3cbe0;--item-fill:#ffffff26;--item-edge:#ffffff2e;--bar-fill:#1c243cb0;--bar-edge:#ffffff30;--bar-shadow:0 14px 44px #02061699,inset 0 1px #ffffff26;--bar-round:40px;--round:40px;--panel:#1b2238;--card:#ffffff0e;--card-round:18px;--play:#dfeaff;--play-ink:#101a33}
+html[data-look=glass].tv-mode{--bar-round:3rem;--round:3rem;--card-round:.9rem}
+html[data-look=glass] body{background:radial-gradient(90vw 70vh at 12% 8%,#2b4b8f66,transparent 70%),radial-gradient(70vw 70vh at 92% 60%,#6a3c9a4d,transparent 70%),radial-gradient(60vw 60vh at 30% 105%,#1d7b8a42,transparent 70%),var(--bg);background-attachment:fixed}
+html[data-look=glass] body .topbar{backdrop-filter:blur(30px) saturate(170%);-webkit-backdrop-filter:blur(30px) saturate(170%)}
+html[data-look=glass] body .primary-shelves .nav-item.active::after{display:none}
+html[data-look=glass] :is(.button,.chooser-chip){border-radius:40px}
+html[data-look=glass] .button.secondary{background:#ffffff1c;border-color:#ffffff33}
+html[data-look=glass] .dialog{border-radius:28px;background:#1b2238f0;border-color:#ffffff33}
+html[data-look=glass] .menu-panel{border-radius:22px;backdrop-filter:blur(30px)}
+
+/* --- Magazine ------------------------------------------------------------- */
+html[data-look=magazine]{--bg:#14110e;--text:#f4ebdc;--muted:#cfc3b0;--dim:#a39884;--accent-line:#d9a441;--item:#c9bda8;--item-on:#fff6e6;--item-fill:transparent;--item-edge:transparent;--bar-fill:#14110ef2;--bar-edge:#e9d9b824;--bar-shadow:none;--bar-round:0px;--round:0px;--panel:#1f1a15;--card:#1c1814;--card-round:0px;--play:#e9b655;--play-ink:#1d1406;--display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+html[data-look=magazine].tv-mode{--bar-round:0px;--round:0px;--card-round:0px}
+html[data-look=magazine] :is(.home-hero h1,.page-heading h1,.dialog h2){font-weight:500;letter-spacing:-.025em}
+html[data-look=magazine] :is(.home-row-heading h2,.shelf-heading h2){font-weight:500;font-size:1.75rem;letter-spacing:-.015em}
+html[data-look=magazine] .home-row{padding-top:22px;border-top:1px solid #e9d9b824}
+html[data-look=magazine] :is(.button,.icon-button,.mood-card,.select-field select,.view-switch,.view-switch button,.dialog,.menu-panel,.feature-switch,.feature-switch-art,.shelf-icon,.bookmark-button){border-radius:0}
+html[data-look=magazine] .home-card .poster-wrap{box-shadow:0 0 0 1px #e9d9b82e}
+
+/* --- Rental --------------------------------------------------------------- */
+html[data-look=rental]{--bg:#0a1a4a;--text:#fffdf2;--muted:#d4dcf8;--dim:#a9b7e6;--accent-line:#ffcf2e;--item:#dfe6ff;--item-fill:#ffcf2e;--item-edge:#ffcf2e;--item-on:#0b1c52;--bar-fill:#1436a4;--bar-edge:#ffcf2e;--bar-shadow:0 6px 0 #061239;--bar-round:6px;--round:4px;--panel:#102a80;--card:#fffbea;--card-round:4px;--play:#ffcf2e;--play-ink:#0b1c52;--display:"Arial Narrow","Franklin Gothic Medium",Impact,sans-serif}
+html[data-look=rental].tv-mode{--bar-round:.35rem;--round:.25rem;--card-round:.25rem}
+html[data-look=rental] body{background:repeating-linear-gradient(115deg,#ffffff05 0 2px,transparent 2px 26px),linear-gradient(#0d2262,#081440) fixed}
+html[data-look=rental] :is(.home-hero h1,.page-heading h1,.home-row-heading h2,.shelf-heading h2,.dialog h2){font-weight:800;letter-spacing:-.01em;text-transform:uppercase}
+html[data-look=rental] :is(.home-hero h1,.page-heading h1){color:#ffcf2e;text-shadow:3px 3px 0 #0007}
+html[data-look=rental] .page-heading h1{font-size:clamp(1.4rem,2.1vw,2rem);line-height:1.1}
+html[data-look=rental] .home-row-heading h2{display:inline-block;padding:.1rem .7rem .15rem;background:#ffcf2e;color:#0b1c52;transform:skewX(-8deg)}
+html[data-look=rental] body .primary-shelves .nav-item.active::after{display:none}
+html[data-look=rental] body .primary-shelves .nav-item.active:has(>.nav-logo){background:#0b1c52}
+html[data-look=rental] .button.secondary{background:#1b3fb4;border-color:#7d97ec}
+html[data-look=rental] .home-rail .movie-card{background:#fffbea;padding:5px;box-shadow:0 5px 0 #040c2a}
+html[data-look=rental] .movie-card :is(.movie-title,.movie-title *){color:#0b1c52}
+html[data-look=rental] .movie-card :is(.movie-year,.home-card-meta,.movie-cast,.movie-description){color:#46538a}
+html[data-look=rental] body .home-card .card-body{padding:8px 6px 4px}
+html[data-look=rental] .movie-card .status-select select{background:#e8ecfb;color:#0b1c52;border-color:#b8c3ee}
+
+/* --- Blackout ------------------------------------------------------------- */
+html[data-look=blackout]{--bg:#000;--accent-line:#fff;--item:#8d8d92;--item-fill:transparent;--item-edge:transparent;--bar-fill:linear-gradient(#000d,#0000);--bar-edge:transparent;--bar-shadow:none;--bar-round:0px;--round:8px;--panel:#0b0b0c;--card:#000;--card-round:6px;--play:#fff;--play-ink:#000;--poster-width:clamp(190px,14.6vw,260px)}
+html[data-look=blackout] body .topbar{backdrop-filter:none;-webkit-backdrop-filter:none}
+html[data-look=blackout] .home-card .card-body{display:none}
+html[data-look=blackout] .home-row-heading p,html[data-look=blackout] .home-eyebrow{display:none}
+html[data-look=blackout] .mood-card{border-color:transparent;background:#101012}
+html[data-look=blackout] .dialog{border-color:#ffffff1a}
+
+/* The picture on the front page fades into whatever the page colour is. */
+html[data-look]:not([data-look=cinema]) .home-hero{background:transparent}
+html[data-look]:not([data-look=cinema]) body .home-discovery-bar{background:transparent}
+html[data-look]:not([data-look=cinema]) body .home-hero::before{background:linear-gradient(90deg,color-mix(in srgb,var(--bg) 90%,transparent),color-mix(in srgb,var(--bg) 55%,transparent) 32%,transparent 70%),linear-gradient(0deg,var(--bg),color-mix(in srgb,var(--bg) 60%,transparent) 16%,transparent 60%)}
+/* The controller hints stay readable over covers, and one close button fits every panel. */
+body.tv-mode .tv-control-help{--strip:#090a0d;padding-top:1.1rem;background:linear-gradient(transparent,var(--strip) 42%);backdrop-filter:none}
+body.tv-mode.controls-visible .tv-control-help{opacity:1}
+html[data-look=glass] .tv-control-help{--strip:#0a0f22}html[data-look=magazine] .tv-control-help{--strip:#14100b}html[data-look=rental] .tv-control-help{--strip:#081440}html[data-look=blackout] .tv-control-help{--strip:#000}
+.dialog-close{background:#0000002e;border-color:transparent;backdrop-filter:none}
+html[data-look=glass] .home-hero :is(.home-hero-ambient,.home-hero-atmosphere),html[data-look=rental] .home-hero :is(.home-hero-ambient,.home-hero-atmosphere){-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
+html[data-look=glass]:not([data-look=cinema]) body .home-hero::before{background:linear-gradient(90deg,#0c1020c9,#0c102066 36%,transparent 72%)}
+
+@media(min-width:761px) and (min-height:501px){
+  /* Magazine: a flat bar from edge to edge and a centred front page. */
+  html[data-look=magazine],html[data-look=magazine].tv-mode{--bar-gap:0px}
+  html[data-look=magazine] body .topbar{left:0;right:0;padding-inline:var(--gutter);border-width:0 0 1px}
+  html[data-look=magazine] body .history-shelves{top:100%;left:0;right:0;padding-inline:var(--gutter);border-width:0 0 1px}
+  html[data-look=magazine] body .home-hero-copy,html[data-look=magazine] body .home-hero.has-backdrop .home-hero-copy{justify-self:center;max-width:min(920px,76vw);text-align:center}
+  html[data-look=magazine] body .home-hero h1{margin-inline:auto;font-size:clamp(48px,5.6vw,104px);line-height:1.02}
+  html[data-look=magazine] body.tv-mode .home-hero h1{font-size:4.3rem}
+  html[data-look=magazine] body .home-hero-description{margin-inline:auto}
+  html[data-look=magazine] body :is(.home-hero-actions,.home-feature-switcher,.home-hero-meta){justify-content:center}
+  html[data-look=magazine]:not([data-look=cinema]) body .home-hero::before{background:radial-gradient(ellipse at 50% 70%,#14110ed9,#14110e70 48%,transparent 78%),linear-gradient(0deg,var(--bg),transparent 55%)}
+  html[data-look=blackout],html[data-look=blackout].tv-mode{--bar-gap:0px;--bar-round:0px}
+  html[data-look=blackout] body .topbar{left:0;right:0;padding-inline:var(--gutter);border-width:0}
+  html[data-look=blackout] body .history-shelves{top:100%;left:0;right:0;padding-inline:var(--gutter);border:0;background:#000}
+  html[data-look=blackout] body:not(.tv-mode) .home-hero{min-height:clamp(480px,68vh,760px)}
+
+  /* Side menu: the bar stands on the left. Rooms that fill the window keep the bar on top. */
+  html[data-look=side]{--side:232px}
+  html[data-look=side].tv-mode{--side:9.2rem}
+  html[data-look=side] body:not(.store-view,.vibe-view){--header-height:22px;--context-height:0px;padding-left:var(--side)}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar{inset:0 auto 0 0;width:var(--side);height:100dvh;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:14px;padding:22px 14px 16px;border-width:0 1px 0 0;border-radius:0;box-shadow:none;background:#0e0f13}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar .brand{padding:0 10px 4px}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar .app-navigation{order:2;align-self:stretch;justify-self:stretch;width:100%;flex:1 1 0;min-height:0;overflow:hidden auto;scrollbar-width:none;display:flex;flex-direction:column;gap:14px;mask:none;-webkit-mask:none}
+  html[data-look=side] body:not(.store-view,.vibe-view) .primary-shelves{flex-direction:column;align-items:stretch;gap:3px;overflow:visible;flex:none}
+  html[data-look=side] body:not(.store-view,.vibe-view) .primary-shelves .nav-item{justify-content:flex-start;gap:.75rem;padding-inline:.75rem}
+  html[data-look=side] body:not(.store-view,.vibe-view) .primary-shelves .nav-item>.icon{display:block}
+  html[data-look=side] body:not(.store-view,.vibe-view) .primary-shelves .nav-item b{margin-left:auto}
+  html[data-look=side] body:not(.store-view,.vibe-view) .primary-shelves .nav-item.active::after{inset:24% auto 24% -1px;width:3px;height:auto}
+  html[data-look=side] body:not(.store-view,.vibe-view) .history-shelves{position:static;flex:none;flex-direction:column;align-items:stretch;gap:1px;min-height:0;padding:12px 0 0;border:0;border-top:1px solid #ffffff14;border-radius:0;background:none;overflow:visible}
+  html[data-look=side] body:not(.store-view,.vibe-view) .history-shelves .nav-item{justify-content:flex-start;gap:.75rem;padding-inline:.75rem;border-radius:var(--round)}
+  html[data-look=side] body:not(.store-view,.vibe-view) .history-shelves .nav-item b{margin-left:auto}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar .search-box:not(#none),html[data-look=side] body:not(.store-view,.vibe-view) .topbar .search-box:focus-within{order:1;position:relative;inset:auto;transform:none;flex:none;align-self:stretch;display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-width:0;max-width:none;padding:0 10px;margin:0}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar .search-box>.icon{position:static;flex:none}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar .search-box input{position:static;flex:1;width:0;min-width:0;opacity:1;color:#e9eaf0;font-size:.82rem}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar .search-box input::placeholder{color:#858995}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar .search-box kbd{display:none}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar .top-actions{order:3;margin-top:auto;align-self:stretch;justify-content:flex-start}
+  html[data-look=side] body:not(.store-view,.vibe-view) .topbar .search-box input{text-overflow:ellipsis}
+  html[data-look=side] body:not(.store-view,.vibe-view) .history-shelves .nav-item>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html[data-look=side] body:not(.store-view,.vibe-view) .tv-control-help{left:var(--side)}
+  html[data-look=side].tv-mode .discovery-copy{display:none} html[data-look=side].tv-mode .home-discovery-bar .discovery-controls{justify-content:flex-start;gap:0}
+  html[data-look=side].tv-mode .home-discovery-bar .mood-card{padding-inline:.55rem}
+  html[data-look=side].tv-mode body:not(.store-view,.vibe-view) .history-shelves .nav-item{font-size:.72rem;gap:.5rem;padding-inline:.6rem}
+  html[data-look=side] body:not(.store-view,.vibe-view) .menu-panel{top:auto;bottom:calc(100% + 10px);left:0;right:auto;max-height:calc(100dvh - 110px);overflow:auto}
+}
+@media(min-width:761px) and (max-width:1099px) and (min-height:501px){html[data-look=side]{--side:184px}}
+
+/* --- Choosing a look ------------------------------------------------------ */
+html[data-look] .look-dialog{width:1080px}
+html[data-look] body.tv-mode .look-dialog{width:min(52rem,calc(100vw - 4rem))}
+.look-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:4px}
+.look-card{display:flex;flex-direction:column;gap:10px;padding:10px 10px 12px;border:1px solid #ffffff1f;border-radius:12px;background:#ffffff08;color:var(--text);text-align:left}
+.look-card:hover{background:#ffffff12}
+.look-card[aria-pressed=true]{border-color:var(--accent-line);box-shadow:inset 0 0 0 1px var(--accent-line)}
+.look-card svg{display:block;width:100%;height:auto;border-radius:7px}
+.look-card strong{display:flex;justify-content:space-between;gap:8px;font-size:1rem;line-height:1.25}
+.look-card[aria-pressed=true] strong::after{content:"In use";font-size:.75rem;font-weight:500;color:var(--muted)}
+.look-card span{font-size:.82rem;line-height:1.45;color:var(--muted)}
+@media(max-width:760px){.look-choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.look-card span{display:none}}

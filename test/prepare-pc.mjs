@@ -10,6 +10,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { startHost } from '../server/main.mjs';
 import { sample } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const video = await sample({ duration: 38 });
 const directory = mkdtempSync(join(tmpdir(), 'gm-prepare-ui-'));
@@ -90,11 +91,11 @@ try {
       { ...episode, label: 'Chosen episode 1080p', url: origin + '/chosen' },
     ],
   });
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'],
-  });
+  }));
   await openPage();
   const before = await page.evaluate(() => gmApi('archive'));
   await detail('Insomnia');

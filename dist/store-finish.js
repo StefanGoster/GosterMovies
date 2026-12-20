@@ -179,7 +179,7 @@
         contactPass.uniforms.lens.value = camera.projectionMatrix.elements[5];
         contactPass.uniforms.aspect.value = camera.aspect;
         pass(contactPass, shade);
-        blur(picture, glowB, 1, 0, 1.12);
+        blur(picture, glowB, 1, 0, 1.34);
         blur(glowB, glowA, 0, 1);
         blur(glowA, glowB, 2.2, 0);
         blur(glowB, glowA, 0, 2.2);

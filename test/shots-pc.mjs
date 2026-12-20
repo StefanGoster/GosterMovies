@@ -15,6 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startHost } from '../server/main.mjs';
 import { Health } from '../server/health.mjs';
 import { sample } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const clip = await sample({ width: 1280, height: 720, duration: 45, tracks: ['eng'] });
 const srv = createServer((req, res) => {
@@ -43,11 +44,11 @@ try {
     config: { localOrigins: [local], sources: [{ id: 'insomnia-2002', label: 'Film 720p', url: local + '/film' }] },
     testing: { fixtures: new Map(), shots: { exportDirectory: vault } },
   });
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
-  });
+  }));
   const page = await browser.newPage({ viewport: { width: 1500, height: 920 } });
   await page.route('**/*', (r) => (r.request().url().startsWith(host.origin + '/') ? r.continue() : r.abort()));
   const errors = [];

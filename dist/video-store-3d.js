@@ -184,7 +184,7 @@
         if (!document.body.classList.contains('tv-mode')) first.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'center' });
       }
     });
-    const explore = element('button', 'store-camera-button store-walk', 'Walk around');
+    const explore = element('button', 'store-camera-button store-walk', 'Keep walking');
     explore.type = 'button';
     listen(explore, 'click', (event) => enterWalk(event.detail > 0));
     const full = element('button', 'store-camera-button store-full-screen', 'Full screen');
@@ -308,7 +308,7 @@
     const sight = element('span', 'store-sight');
     sight.setAttribute('aria-hidden', 'true');
     const hint = element('p', 'store-walk-hint');
-    const stop = element('button', 'store-walk-stop', 'Stop walking');
+    const stop = element('button', 'store-walk-stop', 'Pause');
     stop.type = 'button';
     listen(stop, 'click', () => leaveWalk());
     // A browser can drop the click of the first tap after a quick drag.
@@ -328,7 +328,12 @@
     const talkHeard = element('p', 'store-talk-heard');
     talkHeard.setAttribute('aria-live', 'polite');
     const talkList = element('div', 'store-talk-choices');
-    talkBox.append(talkName, talkText, talkHeard, talkList);
+    // Always one click away, whatever he is saying.
+    const talkLeave = element('button', 'store-talk-leave');
+    talkLeave.type = 'button';
+    talkLeave.append('Leave', element('kbd', '', 'Esc'));
+    talkLeave.addEventListener('click', () => { if (walk.locked || walk.quiet) endTalk(); else endTalk(false); });
+    talkBox.append(talkName, talkLeave, talkText, talkHeard, talkList);
     shell.append(canvas, hud, tooltip, controls, walkHud, talkBox, status);
     stage.append(shell);
 
@@ -608,6 +613,7 @@
       many(bulb, bright('#ffb564', 2.5), bulbs);
     }
 
+    let loose = null;
     function buildRoom() {
       const wearMap = texture(512, 512, paint.wear);
       wearMap.colorSpace = THREE.NoColorSpace;
@@ -619,6 +625,8 @@
       const blue = aged('#1a4da0', 0.48, {}, { scuff: 0.3, grunge: 0.45 });
       const navy = aged('#12305f', 0.62, {}, { scuff: 0.5, grunge: 0.5 });
       const yellow = aged('#f7bd1e', 0.5, {}, { scuff: 0.16 });
+      // Flat tops right under the lamps need a deeper yellow, or they glow.
+      const gold = aged('#c98f12', 0.55, {}, { scuff: 0.24 });
       const steel = aged('#b9bec1', 0.36, { metalness: 0.72 }, { scuff: 0.3 });
       const frame = aged('#b4babd', 0.36, { metalness: 0.5 }, { scuff: 0.2 });
       const rack = aged('#d5d3c8', 0.46, { metalness: 0.05 }, { scuff: 0.36, broad: 0.18 });
@@ -643,7 +651,8 @@
       sheet(0, 0, -0.95, 15.6, 13.95, aged('#ffffff', 1, { map: carpet, envMapIntensity: 0.4 }, floor), 0, -Math.PI / 2);
       const tiles = twice(paint.vinyl, 512);
       tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping;
-      tiles.repeat.set(17, 2.3);
+      // Whole tiles of one foot, so no row is cut at the carpet or the wall.
+      tiles.repeat.set(26, 3.5);
       sheet(0, 0, 7.08, 15.6, 2.12, aged('#ffffff', 0.24, { map: tiles }, { ...floor, scuff: 0.4, broad: 0.3 }), 0, -Math.PI / 2);
       box(0, 0.004, 6.02, 15.6, 0.012, 0.07, steel);
 
@@ -842,7 +851,8 @@
       counterBox(4.92, 0.54, 5.25, 3.86, 1.08, 1.2, cream, 0, true);
       counterBox(4.92, 0.12, 5.86, 3.88, 0.21, 0.035, navy);
       // The staff side: cupboards below, returned tapes above.
-      const sleeves = [black, navy, white, red, black, yellow, blue, black], pick = paint.dice(77);
+      loose = window.GosterStoreCases.pile({ THREE, scene, own, texture, material, dice: paint.dice, light: coarsePointer.matches });
+      const pick = paint.dice(77);
       for (let i = 0; i < 5; i++) {
         const x = 3.37 + i * 0.775;
         counterBox(x, 0.37, 4.642, 0.74, 0.6, 0.022, pale); counterBox(x, 0.37, 4.63, 0.66, 0.52, 0.008, cream);
@@ -850,8 +860,9 @@
         counterBox(x, 0.865, 4.646, 0.74, 0.3, 0.012, black); counterBox(x, 0.705, 4.6, 0.77, 0.02, 0.11, pale); counterBox(x - 0.3875, 0.865, 4.6, 0.02, 0.33, 0.11, pale);
         let at = x - 0.36;
         while (at < x + 0.3) {
-          const thick = 0.026 + pick() * 0.006, tall = 0.2 + pick() * 0.012;
-          if (pick() > 0.12) { const sleeve = sleeves[Math.floor(pick() * 8)]; counterBox(at + thick / 2, 0.716 + tall / 2, 4.6, thick - 0.002, tall, 0.1, sleeve); counterBox(at + thick / 2, 0.73 + tall * 0.6, 4.5495, thick * 0.7, tall * 0.4, 0.001, sleeve === white ? red : white); }
+          const thick = 0.029 + pick() * 0.003;
+          // The spine faces the staff side.
+          if (pick() > 0.1) loose.add(at + thick / 2, 0.716 + loose.H / 2, 3.606 + pick() * 0.006, { turn: Math.PI / 2, lean: 0 });
           at += thick;
         }
       }
@@ -872,17 +883,6 @@
 
       // Beige CRT, keyboard, scanner and neatly stacked tapes.
       const tilt = -0.94;
-      const register = (u, y, d) => [
-        5.45 + Math.cos(tilt) * u + Math.sin(tilt) * d,
-        y,
-        4.14 - Math.sin(tilt) * u + Math.cos(tilt) * d,
-      ];
-      const part = (u, y, d, w, h, t, mat) => box(...register(u, y, d), w, h, t, mat, tilt);
-      part(0, 1.22, 0, 0.63, 0.08, 0.53, pale);
-      part(0, 1.54, 0, 0.68, 0.56, 0.63, cream);
-      part(0, 1.55, 0.326, 0.58, 0.43, 0.03, black);
-      part(0.24, 1.296, 0.32, 0.035, 0.012, 0.009, yellow);
-      for (let k = 0; k < 8; k++) part(-0.341, 1.71, 0.17 - k * 0.043, 0.008, 0.089, 0.013, rack);
       const screenMap = texture(512, 384, (ctx, w, h) => {
         ctx.fillStyle = '#102a22';
         ctx.fillRect(0, 0, w, h);
@@ -896,20 +896,9 @@
         ctx.fillStyle = '#05171155';
         for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
       });
-      sheet(...register(0, 1.55, 0.345), 0.54, 0.39, basic(screenMap), tilt);
-      part(0, 1.203, 0.536, 0.68, 0.04, 0.23, pale);
-      for (let row = 0; row < 3; row++)
-        for (let k = 0; k < 11; k++) {
-          part(-0.295 + k * 0.059, 1.23, 0.465 + row * 0.059, 0.045, 0.014, 0.042, cream);
-        }
-      counterBox(5.98, 1.225, 5.12, 0.2, 0.11, 0.3, black, -0.25);
-      counterBox(5.98, 1.29, 5.12, 0.13, 0.02, 0.11, pale, -0.25);
-      for (let i = 0; i < 4; i++) {
-        counterBox(6.23, 1.225 + i * 0.061, 5.38, 0.23, 0.055, 0.38, black, 0.045 - i * 0.025);
-        counterBox(6.23, 1.257 + i * 0.061, 5.38, 0.13, 0.005, 0.15, cream, 0.045 - i * 0.025);
-      }
-      counterBox(6.52, 1.28, 5.63, 0.18, 0.2, 0.13, blue);
-      counterPlaque('BE KIND. REWIND.', 6.52, 1.29, 5.7, 0.17, 0.11);
+      window.GosterStoreCases.computer({ THREE, scene, own, texture, aged, screen: screenMap, x: 5.45, y: 1.183, z: 4.14, turn: tilt });
+      window.GosterStoreCases.desk({ THREE, scene, own, texture, aged });
+      for (let i = 0; i < 9; i++) loose.add(6.23 + (i % 2) * 0.006, 1.2 + i * 0.0285, 4.38, { turn: 0.09 - i * 0.03 + (i % 3) * 0.05, flat: true });
 
       // Directional sign, customer-facing tape return and movie-night candy.
       const angle = -1.02;
@@ -932,13 +921,9 @@
       // A small fan of laminated membership cards and the white receipt roll.
       for (let j = 0; j < 4; j++) {
         const rotation = -0.23 + 0.13 * j;
-        box(3.46 + j * 0.041, 1.186 + j * 0.008, 4.58, 0.195, 0.006, 0.12, j % 2 ? yellow : blue, rotation);
+        box(3.46 + j * 0.041, 1.186 + j * 0.008, 4.58, 0.195, 0.006, 0.12, j % 2 ? gold : blue, rotation);
         box(3.46 + j * 0.041, 1.19 + j * 0.008, 4.605, 0.18, 0.002, 0.022, cream, rotation);
       }
-      box(3.49, 1.264, 4.18, 0.29, 0.164, 0.26, pale);
-      box(3.49, 1.348, 4.18, 0.23, 0.01, 0.035, black);
-      box(3.49, 1.411, 4.18, 0.148, 0.12, 0.006, white);
-      for (let j = 0; j < 7; j++) box(3.49, 1.45 - j * 0.014, 4.184, 0.1 - (j % 3) * 0.016, 0.004, 0.002, rack);
 
       const clockMap = texture(256, 256, (ctx, w, h) => {
         ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#efeee2';
@@ -997,9 +982,10 @@
       });
       sheet(0, 0.009, 7.12, 2.75, 1.3, basic(matMap), 0, -Math.PI / 2);
 
-      buildFittings({ cream, wall, slat, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial });
-      window.GosterStoreProps?.build({ THREE, scene, own, box, sheet, texture, pictured, basic, plaque, material, dice: paint.dice,
+      buildFittings({ cream, gold, wall, slat, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial });
+      window.GosterStoreProps?.build({ THREE, scene, own, box, sheet, texture, pictured, basic, plaque, material, dice: paint.dice, loose,
         mats: { steel, black, blue, navy, yellow, red, cream, white, rack, pale, shadowMaterial } });
+      loose.finish();
       window.GosterStoreGoods?.build({ THREE, scene, own, box, sheet, texture, pictured, basic, dice: paint.dice, mats: { steel, black, blue, navy, yellow, red, cream, white, rack, pale } });
       flushStrips();
       flushBatches();
@@ -1007,7 +993,7 @@
 
     // The things that made a Friday night there: sets hung from the ceiling,
     // framed posters, a bargain bin, security gates and a gumball machine.
-    function buildFittings({ cream, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial }) {
+    function buildFittings({ cream, gold, blue, navy, yellow, steel, rack, black, pale, white, red, glass, shadowMaterial }) {
       const random = paint.dice(1996);
       const leader = texture(1024, 192, paint.leader);
       leader.repeat.set(0.25, 1);
@@ -1043,15 +1029,10 @@
       for (const dz of [-0.4, 0.4]) box(bx, 0.42, bz + dz, 1.1, 0.62, 0.025, blue);
       for (const dx of [-0.54, 0.54]) box(bx + dx, 0.42, bz, 0.025, 0.62, 0.82, blue);
       box(bx, 0.36, bz, 1.06, 0.42, 0.78, navy);
-      for (const dz of [-0.41, 0.41]) box(bx, 0.735, bz + dz, 1.13, 0.025, 0.04, yellow);
-      for (const dx of [-0.55, 0.55]) box(bx + dx, 0.735, bz, 0.04, 0.025, 0.86, yellow);
-      const sleeves = [cream, blue, black, red, white, yellow, navy, black];
-      for (let i = 0; i < 64; i++) {
-        const u = (random() - 0.5) * 0.84, v = (random() - 0.5) * 0.58, y = 0.585 + ((i * 37) % 64) * 0.0022;
-        const turn = random() * 3;
-        box(bx + u, y, bz + v, 0.115, 0.03, 0.2, sleeves[i % 8], turn);
-        box(bx + u, y + 0.0151, bz + v, 0.085, 0.002, 0.12, sleeves[(i + 3) % 8], turn);
-      }
+      for (const dz of [-0.41, 0.41]) box(bx, 0.735, bz + dz, 1.13, 0.025, 0.04, gold);
+      for (const dx of [-0.55, 0.55]) box(bx + dx, 0.735, bz, 0.04, 0.025, 0.86, gold);
+      // Loose sleeves, face up and every which way.
+      for (let i = 0; i < 84; i++) loose.add(bx + (random() - 0.5) * 0.86, 0.586 + ((i * 37) % 84) * 0.0017, bz + (random() - 0.5) * 0.6, { turn: random() * 6.28, flat: true });
       for (const dx of [-0.46, 0.46]) box(bx + dx, 1.02, bz - 0.41, 0.022, 0.62, 0.022, steel);
       box(bx, 1.36, bz - 0.415, 1.12, 0.44, 0.03, yellow);
       plaque('EX-RENTAL TAPES', bx, 1.36, bz - 0.397, 1.08, 0.4, 0, false, '3 FOR $10');
@@ -1172,34 +1153,40 @@
     function drawFallback(ctx, movie, x, y, w, h) {
       ctx.save();
       ctx.translate(x, y);
-      const ink = ['#123a59', '#45253c', '#7d332a', '#285853', '#311658', '#966126', '#41445c'];
+      // The store's own rental sleeve: a blue box with a yellow band, the title and
+      // a genre sticker, like the plain cases every rental shop kept.
       const seed = [...movie.title].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
-      const shade = ctx.createLinearGradient(0, 0, w, h);
-      shade.addColorStop(0, ink[seed % ink.length]);
-      shade.addColorStop(0.75, '#10162b');
-      shade.addColorStop(1, ink[(seed >>> 5) % ink.length]);
+      const tints = [['#1c4aa8', '#0b2465'], ['#173f95', '#081c52'], ['#2354b4', '#0e2a70']][seed % 3], mark = ['#e33a32', '#f07a1d', '#2f9e5b', '#8b4fc0', '#e2b51f', '#2a9db0'][(seed >>> 3) % 6];
+      const shade = ctx.createLinearGradient(0, 0, w * 0.5, h);
+      shade.addColorStop(0, tints[0]); shade.addColorStop(1, tints[1]);
       ctx.fillStyle = shade; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#fff2c615';
-      ctx.beginPath(); ctx.arc(w * 0.78, h * 0.48, w * 0.57, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#efd05b'; ctx.fillRect(0, 0, w, h * 0.075);
-      ctx.fillStyle = '#15366a'; ctx.font = '900 ' + Math.round(w * 0.065) + 'px Arial';
-      ctx.fillText('GOSTBUSTERS', w * 0.08, h * 0.052, w * 0.84);
-      ctx.fillStyle = '#f1ead7'; ctx.font = '700 ' + Math.round(w * 0.106) + 'px Arial';
-      let line = '', row = 0;
-      for (const word of String(movie.title).split(/\s+/)) {
-        const proposed = line ? line + ' ' + word : word;
-        if (ctx.measureText(proposed).width > w * 0.82 && line) {
-          ctx.fillText(line, w * 0.09, h * 0.35 + row * h * 0.08, w * 0.82);
-          row++; line = word;
-          if (row >= 5) break;
-        } else line = proposed;
-      }
-      if (row < 5) ctx.fillText(line, w * 0.09, h * 0.35 + row * h * 0.08, w * 0.82);
-      ctx.fillStyle = '#b9c8d7'; ctx.font = Math.round(w * 0.072) + 'px Arial';
-      ctx.fillText(String(movie.year), w * 0.09, h * 0.85);
-      ctx.fillStyle = '#efeadb'; ctx.fillRect(w * 0.09, h * 0.91, w * 0.49, h * 0.045);
+      // Printed rays behind the title.
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+      ctx.fillStyle = '#ffffff0b'; ctx.translate(w * 0.5, h * 0.62);
+      for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(h, -h * 0.09); ctx.lineTo(h, h * 0.09); ctx.fill(); }
+      ctx.restore();
+      // The ticket logo on top.
+      const logo = window.GosterStoreLogo;
+      if (logo?.paint && w > 70) { const wide = w * 0.8; logo.paint(ctx, w * 0.5, h * 0.125, wide, { flat: true }); }
+      else { ctx.fillStyle = '#f5c322'; ctx.fillRect(w * 0.08, h * 0.05, w * 0.84, h * 0.12); ctx.fillStyle = '#12305f'; ctx.font = 'italic 900 ' + Math.round(w * 0.1) + 'px Arial'; ctx.textAlign = 'center'; ctx.fillText('GOSTBUSTERS', w * 0.5, h * 0.133, w * 0.78); ctx.textAlign = 'left'; }
+      // Yellow band with the title on it.
+      const words = String(movie.title).toUpperCase().split(/\s+/), lines = [];
+      ctx.font = '900 ' + Math.round(w * 0.115) + 'px "Arial Narrow",Arial';
+      for (const word of words) { const last = lines.at(-1), both = last ? last + ' ' + word : word; if (last && ctx.measureText(both).width < w * 0.82) lines[lines.length - 1] = both; else lines.push(word); }
+      const shown = lines.slice(0, 5), step = h * 0.079, tall = shown.length * step + h * 0.07, top = h * 0.5 - tall / 2;
+      ctx.fillStyle = '#071a4a'; ctx.fillRect(0, top + h * 0.012, w, tall);
+      ctx.fillStyle = '#f5c322'; ctx.fillRect(0, top, w, tall);
+      ctx.fillStyle = '#fff3c4'; ctx.fillRect(0, top, w, h * 0.008);
+      ctx.fillStyle = '#0d2762'; ctx.textAlign = 'center';
+      shown.forEach((line, i) => ctx.fillText(line, w * 0.5, top + h * 0.035 + step * (i + 0.78), w * 0.88));
+      // Year, genre sticker and the rental label.
+      ctx.fillStyle = '#f3ead0'; ctx.font = '700 ' + Math.round(w * 0.085) + 'px Arial'; ctx.fillText(String(movie.year), w * 0.5, top + tall + h * 0.075);
+      ctx.fillStyle = mark; ctx.beginPath(); ctx.arc(w * 0.84, h * 0.86, w * 0.095, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = '900 ' + Math.round(w * 0.075) + 'px Arial'; ctx.fillText(['2', '5', '1'][seed % 3] + 'D', w * 0.84, h * 0.878);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#f4efe0'; ctx.fillRect(w * 0.07, h * 0.875, w * 0.5, h * 0.075);
       ctx.fillStyle = '#26354b';
-      for (let i = 0; i < 28; i++) ctx.fillRect(w * 0.105 + i * w * 0.016, h * 0.916, 1 + i % 2, h * 0.032);
+      for (let i = 0; i < 26; i++) ctx.fillRect(w * 0.09 + i * w * 0.0175, h * 0.885, Math.max(0.7, w * (0.004 + (seed >> i % 16 & 1) * 0.005)), h * 0.04);
       ctx.restore();
     }
 
@@ -1549,6 +1536,15 @@
             .slice(0, sharp ? 150 : 48)
             .reverse()
             .forEach(([i]) => enqueue(i, true));
+          // Then every other case in the room, nearest first, so none keeps its stand-in.
+          if (sharp) {
+            const rest = new Map();
+            for (const slot of placements) {
+              const cell = cells[slot.cell];
+              if (cell?.movie && !cell.asked && !cell.loaded) rest.set(slot.cell, Math.min(rest.get(slot.cell) ?? 1e9, Math.hypot(probe.position.x - slot.x, probe.position.z - slot.z)));
+            }
+            [...rest].sort((a, b) => a[1] - b[1]).forEach(([i]) => enqueue(i));
+          }
         }
         pumpImages(currentRevision);
       };
@@ -1668,7 +1664,8 @@
     // --- Somebody at the counter -------------------------------------------
     const HERO = { x: 4.2, z: 3.04, turn: -0.82, reach: 3.7 };
     const speech = { open: false, text: '', from: 0, done: true, pick: 0, node: null, letter: '', aside: 0, heard: new Set() };
-    const script = window.GosterStoreHero?.talk({ films: () => shelved });
+    const script = window.GosterStoreHero?.talk({ films: () => shelved, told: heardBefore(), remember: (list) => { try { localStorage.setItem('gm-store-stories', JSON.stringify(list)); } catch { /* He tells them again next time. */ } } });
+    function heardBefore() { try { const list = JSON.parse(localStorage.getItem('gm-store-stories')); return Array.isArray(list) ? list.filter((item) => typeof item === 'string').slice(0, 20) : []; } catch { return []; } }
     let hero = null, idler = 0, heroLast = 0;
     const heroBox = new THREE.Box3(new THREE.Vector3(HERO.x - 0.36, 0.2, HERO.z - 0.36), new THREE.Vector3(HERO.x + 0.36, 1.88, HERO.z + 0.36));
     const heroSpot = new THREE.Vector3();
@@ -1760,6 +1757,8 @@
       }
       talkBox.classList.remove('is-aside');
       shell.classList.add('is-talking');
+      talkLeave.lastElementChild.textContent = walk.source === 'pad' ? 'B' : 'Esc';
+      speech.began = performance.now();
       speak('hello');
     }
     function endTalk(resume = true) {
@@ -1971,6 +1970,8 @@
       if (walk.on || destroyed || !contextAvailable) return;
       loosen();
       walk.on = true;
+      walk.paused = false;
+      shell.classList.remove('is-paused');
       walk.source = window.gmPadActive?.() && !pointerUsed ? 'pad' : 'keys';
       walk.vx = walk.vz = walk.last = 0;
       if (!free(camera.position.x, camera.position.z)) {
@@ -1995,6 +1996,8 @@
       if (!walk.on) return;
       endTalk(false);
       walk.on = walk.locked = walk.quiet = false;
+      walk.paused = active && !destroyed;
+      shell.classList.toggle('is-paused', walk.paused);
       keys.clear();
       Object.assign(pad, { x: 0, y: 0, turn: 0, tilt: 0 });
       thumb.id = null;
@@ -2005,7 +2008,7 @@
       layoutShelf();
       unhighlight();
       if (active) explore.focus({ preventScroll: true });
-      status.textContent = 'Stopped. Choose a spot, or browse the cases below.';
+      status.textContent = 'Paused. Press W or click the floor to keep walking.';
     }
 
     function choose(movie) {
@@ -2081,14 +2084,20 @@
         else if (go) point(speech.pick + go);
         else if (event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') { if (!event.repeat) answer(); }
         else if (event.code === 'Escape' || event.code === 'Backspace') endTalk();
-        else if (walk.on && walkKeys.has(event.code)) keys.add(event.code);
-        else return;
+        else if (walk.on && walkKeys.has(event.code)) {
+          // Walking off is a way to leave, like anywhere else.
+          if (/^Key/.test(event.code) && !event.repeat && performance.now() - speech.began > 350) endTalk();
+          keys.add(event.code);
+        } else return;
         event.preventDefault();
         event.stopImmediatePropagation();
         invalidate();
         return;
       }
-      if (!walk.on) return;
+      if (!walk.on) {
+        if (!active || !/^Key[WASD]$/.test(event.code) || document.activeElement?.matches('input,textarea,select,[contenteditable]')) return;
+        enterWalk(false);
+      }
       const spot = /^Digit([1-4])$/.exec(event.code);
       if (walkKeys.has(event.code)) {
         if (walk.source !== 'keys') { walk.source = 'keys'; hints(); }
@@ -2103,9 +2112,14 @@
       invalidate();
     }, true);
     listen(document, 'keyup', (event) => { if (keys.delete(event.code)) invalidate(); }, true);
-    listen(window, 'blur', () => keys.clear());
+    listen(window, 'blur', () => {
+      keys.clear();
+      if (document.pointerLockElement === canvas) { walk.quiet = true; document.exitPointerLock(); }
+    });
     listen(document, 'pointerlockchange', () => {
       const locked = document.pointerLockElement === canvas;
+      // The browser may answer late, when nobody is walking any more.
+      if (locked && (!walk.on || !active || walk.source === 'pad')) { walk.locked = false; document.exitPointerLock(); return; }
       // Escape releases the mouse first, and that also means stop.
       // During a conversation it ends that first.
       if (!locked && walk.locked && walk.on && !walk.quiet) { if (speech.open) { endTalk(); walk.quiet = true; } else leaveWalk(); }
@@ -2182,11 +2196,16 @@
           if (go && go !== pad.choice) { point(speech.pick + go); invalidate(); }
           pad.choice = go;
           pad.x = axis(0); pad.y = axis(1);
+          if (Math.hypot(pad.x, pad.y) > 0.75) { speech.away = (speech.away || 0) + 1; if (speech.away > 8) { speech.away = 0; endTalk(); } } else speech.away = 0;
         }
         pad.turn = axis(2);
         pad.tilt = axis(3);
         if (pad.x || pad.y || pad.turn || pad.tilt) {
-          if (walk.source !== 'pad') { walk.source = 'pad'; hints(); }
+          if (walk.source !== 'pad') {
+            walk.source = 'pad'; hints();
+            // Somebody who picks up a controller gets the mouse back.
+            if (document.pointerLockElement === canvas) { walk.quiet = true; document.exitPointerLock(); }
+          }
           invalidate();
         }
       },
@@ -2463,6 +2482,8 @@
       else if (heroAt(...screenPoint(event), walk.on ? HERO.reach : 9)) startTalk();
       else if (thingAt(...screenPoint(event), walk.on ? 5.2 : 9)) use(thingAt(...screenPoint(event), walk.on ? 5.2 : 9));
       else if (walk.on) lockPointer();
+      // Walking is what the room is for: after a pause, a click on the floor or a wall carries on.
+      else if (walk.paused && event.pointerType !== 'touch') enterWalk(true);
     });
     listen(canvas, 'pointercancel', () => { pointerDown = null; });
     listen(shell, 'wheel', (event) => {

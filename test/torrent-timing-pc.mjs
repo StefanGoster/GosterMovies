@@ -9,6 +9,7 @@ import { chromium } from 'playwright-core';
 import { library } from '../server/library.mjs';
 import { startHost } from '../server/main.mjs';
 import { seed } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const film = {
   id: 'imdb-tt9999999997',
@@ -97,11 +98,11 @@ async function check(codec, t) {
     config: { sources: [{ id: film.id, label: '1080p English', infoHash: torrent.hash }] },
     testing: { fixtures: new Map(), engineOptions: { trackers: [torrent.announce] } },
   });
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--enable-gpu', '--use-angle=d3d11'],
-  });
+  }));
   const page = await browser.newPage();
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());

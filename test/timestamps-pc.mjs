@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startHost } from '../server/main.mjs';
 import { decodeOrderTimes, sample } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 // A generated MP4 whose reordered pictures carry decode times, played in
 // Chrome through a temporary host. The browser must present every picture
@@ -80,11 +81,11 @@ function summary({ times, dropped, decoded }) {
   return { presented: times.length, reversed, longestStepMs: Math.round(longest * 1000), dropped, decoded };
 }
 try {
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
-  });
+  }));
   page = await browser.newPage({ viewport: { width: 1500, height: 920 } });
   await page.route('**/*', (r) => (r.request().url().startsWith(host.origin + '/') ? r.continue() : r.abort()));
   page.on('pageerror', (e) => console.error('Page error', e.message));

@@ -61,7 +61,8 @@ export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, pro
       const saved = JSON.parse(readFileSync(path, 'utf8'));
       if (saved.version === 1 && Array.isArray(saved.titles)) {
         paused = saved.paused === true;
-        filling = saved.filling === true;
+        // The first version filled the space unasked for by taste. That choice is not carried over.
+        filling = saved.classics === true;
         skipped = new Set((Array.isArray(saved.skipped) ? saved.skipped : []).filter((id) => mixed.has(id)));
         titles = saved.titles.filter(known).slice(0, MOST).map(only);
       }
@@ -78,7 +79,7 @@ export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, pro
   }
   function save() {
     const tmp = path + '.' + randomBytes(6).toString('hex') + '.tmp';
-    writeFileSync(tmp, JSON.stringify({ version: 1, paused, filling, skipped: [...skipped], titles }), { flag: 'wx', mode: 0o600, flush: true });
+    writeFileSync(tmp, JSON.stringify({ version: 1, paused, classics: filling, skipped: [...skipped], titles }), { flag: 'wx', mode: 0o600, flush: true });
     renameSync(tmp, path);
   }
   const has = (entry) => titles.some((title) => progressKey(title) === progressKey(entry));
@@ -106,6 +107,8 @@ export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, pro
     let changed = false;
     const take = (title) => { titles = titles.filter((row) => row !== title); changed = true; };
     const total = () => titles.reduce((sum, title) => sum + cost(storage, title), 0);
+    // Picks that were never fetched go when filling is off. Saved ones stay until room is needed.
+    if (!filling) for (const title of titles.filter((row) => row.auto)) if (!records(storage, title).some((r) => r.bytes === r.meta.total || r.pins)) take(title);
     // The owner's own choices come first. The newest picks of the PC make room.
     const chosen = () => titles.filter((title) => !title.auto).reduce((sum, title) => sum + cost(storage, title), 0);
     for (const title of titles.filter((row) => row.auto).reverse()) {
@@ -220,6 +223,11 @@ export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, pro
       } else if (action === 'fill') {
         filling = body.on === true;
         if (filling) skipped.clear();
+        save();
+      } else if (action === 'clear-picks') {
+        // Only films the PC picked, and never one that is playing.
+        filling = false;
+        titles = titles.filter((title) => !title.auto || !clear(storage, title));
         save();
       } else if (action === 'covers') {
         if (!Array.isArray(body.items) || body.items.length > 4000) throw Error('Invalid covers.');

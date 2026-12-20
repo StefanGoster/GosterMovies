@@ -31,6 +31,7 @@
     "test:warm": "node test/warm-pc.mjs",
     "test:shots": "node test/shots-pc.mjs",
     "test:discovery": "node test/discovery-pc.mjs",
+    "test:looks": "node test/looks-pc.mjs",
     "test:store": "node test/store-pc.mjs",
     "test:offline": "node test/offline-pc.mjs",
     "test:sync": "node test/sync.mjs"

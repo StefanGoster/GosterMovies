@@ -10,6 +10,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { startHost } from '../server/main.mjs';
 import { library } from '../server/library.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'gm-timing-'));
 const movie = {
@@ -121,11 +122,11 @@ try {
     },
     testing: {},
   });
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--enable-gpu', '--use-angle=d3d11'],
-  });
+  }));
   const page = await browser.newPage();
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());

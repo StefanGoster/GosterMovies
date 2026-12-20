@@ -953,6 +953,13 @@
         poster: posterURL,
         open: openFilm,
         browse: () => $('shelfNav').querySelector('[data-shelf=all]').click(),
+        suggest: () => {
+          const scores = personalOrdering(), films = movies.filter(movie => movie.type !== 'series' && state[movie.id].status !== 'watched');
+          const saved = films.filter(movie => state[movie.id].watchlist), ids = new Set(saved.map(movie => movie.id));
+          const fits = films.filter(movie => !ids.has(movie.id) && Discovery.recommendable(state[movie.id]));
+          const best = (list, why) => list.sort((a, b) => scores.get(b.id) - scores.get(a.id) || a.title.localeCompare(b.title)).map(movie => ({id: movie.id, why}));
+          return [...best(saved, 'saved for later'), ...best(fits, 'fits your taste')].slice(0, 40);
+        },
       });
       offline.show(offlineTab, offlineTopic);
       offlineTab = offlineTopic = null;

@@ -5,3 +5,15 @@ export const noPad = (page) =>
   page.addInitScript(() => {
     Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true, writable: true });
   });
+// The same for every page and context a browser opens.
+export function withoutPads(browser) {
+  for (const open of ['newPage', 'newContext']) {
+    const make = browser[open].bind(browser);
+    browser[open] = async (...options) => {
+      const made = await make(...options);
+      await noPad(made);
+      return made;
+    };
+  }
+  return browser;
+}

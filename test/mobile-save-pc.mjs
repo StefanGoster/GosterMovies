@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { startHost } from '../server/main.mjs';
 import { library } from '../server/library.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'gm-mobile-save-'));
 const title = {
@@ -19,7 +20,7 @@ try {
   host = await startHost({ directory, port: 0, config: {}, testing: {
     catalogFetch: async () => Response.json({ meta: title, metas: [] }), fixtures: new Map()
   } });
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  browser = withoutPads(await chromium.launch({ channel: 'chrome', headless: true }));
   const errors = [];
   async function launch(mobile) {
     const page = await browser.newPage(mobile ? { isMobile: true, hasTouch: true, viewport: {width:390,height:844} } : {});

@@ -79,6 +79,16 @@ test('the PC fills the space with one film of each kind first and stays inside i
   const again = await list.command({}, { storage });
   assert.deepEqual(again.items.map((item) => item.id), view.items.map((item) => item.id), 'the same list after a restart');
   assert.equal(again.filling, true);
+  // Stopping drops what was never fetched. Clearing removes the rest, and never the owner's own.
+  const [first, second] = again.items;
+  storage.put({ id: first.id, total: size(first.id), offline: true, preparedAt: 5 });
+  await list.command({ action: 'add', id: 'insomnia-2002' }, { storage });
+  const stopped = await list.command({ action: 'fill', on: false }, { storage });
+  assert.deepEqual(stopped.items.map((item) => item.id), ['insomnia-2002', first.id]);
+  assert.notEqual(second.id, first.id);
+  const cleared = await list.command({ action: 'clear-picks' }, { storage });
+  assert.deepEqual(cleared.items.map((item) => item.id), ['insomnia-2002']);
+  assert.ok(storage.evicted.includes(first.id));
   list.close();
 });
 

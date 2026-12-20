@@ -259,7 +259,9 @@
     function revealCase(node) {
       // The fixed TV header and help strip are not part of the scrollport.
       // Center a whole row once, without re-scrolling between adjacent cases.
-      var top = document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0;
+      // A menu that stands at the side covers nothing at the top.
+      var bar = document.querySelector('.topbar')?.getBoundingClientRect();
+      var top = bar && bar.height < innerHeight / 2 ? bar.bottom : 0;
       var bottom = document.querySelector('.tv-control-help')?.getBoundingClientRect().top || innerHeight;
       var rect = node.getBoundingClientRect();
       if (rect.top < top + 12 || rect.bottom > bottom - 12) {

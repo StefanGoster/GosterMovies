@@ -116,16 +116,26 @@ try {
   online = true;
   page = await open({ viewport: { width: 1500, height: 900 } });
   await page.evaluate(() => GosterMoviesNavigation.offline('films'));
+  // Suggestions come from the library itself and save nothing until asked.
+  assert.equal(await page.locator('.offline-row.is-pick').count(), 12);
+  assert.equal((await state()).items.length, 1);
+  const wish = await page.locator('.offline-row.is-pick strong').first().innerText();
+  await page.locator('.offline-save').first().click();
+  await page.waitForFunction((name) => [...document.querySelectorAll('.offline-row:not(.is-pick) strong')].some((node) => node.textContent === name), wish);
+  assert.ok(!(await page.locator('.offline-row.is-pick strong').allInnerTexts()).includes(wish));
+  const added = (await state()).items.find((item) => item.id !== 'insomnia-2002');
+  await host.player.api('offline', { action: 'remove', id: added.id });
+  console.log('films are suggested from the library');
   await page.click('#offlineFill[aria-pressed=false]');
   await page.waitForSelector('#offlineFill[aria-pressed=true]');
-  await page.waitForFunction(() => [...document.querySelectorAll('.offline-row')].filter((row) => /Picked for you/.test(row.textContent)).length > 10);
+  await page.waitForFunction(() => [...document.querySelectorAll('.offline-row')].filter((row) => /Old free film/.test(row.textContent)).length > 10);
   assert.match(await page.locator('.offline-sum').innerText(), /^1 of \d+ ready to watch\. [\d.]+ of 20 GB used\.$/);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.click('#offlineFill');
   await page.waitForSelector('#offlineFill[aria-pressed=false]');
   await page.close();
-  for (const item of (await state()).items) if (item.auto) await host.player.api('offline', { action: 'remove', id: item.id });
+  assert.equal((await state()).items.filter((item) => item.auto).length, 0, 'picks that were never fetched leave when filling stops');
   console.log('the PC picks a mix');
 
   // Taken off the list, and its file freed.

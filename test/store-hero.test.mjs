@@ -22,6 +22,9 @@ test('every answer leads somewhere, in a pose he has', () => {
     for (const [label, next] of said.ask || []) { assert.ok(label.trim(), key); if (typeof next === 'string' && next !== 'see') queue.push(next); }
   }
   assert.ok(seen.size > 15);
+  // Every line that was written can be reached, the last door included.
+  const led = new Set(Object.values(hero.NODES).map((node) => node.next));
+  for (const key of Object.keys(hero.NODES)) assert.ok(seen.has(key) || led.has(key), key + ' is out of reach');
 });
 
 test('he only offers films from the shelf and the era, and not the same one twice in a row', () => {
@@ -34,6 +37,20 @@ test('he only offers films from the shelf and the era, and not the same one twic
     last = movie.title;
   }
   assert.ok(hero.talk({ films: () => ({}) }).go('mood:horror').text, 'An empty shelf still gets an answer');
+});
+
+test('stories are remembered, new ones come first, and three open one more', () => {
+  let kept = [];
+  const talk = hero.talk({ films: () => shelves, remember: (list) => { kept = list; }, hour: () => 21 });
+  const ways = () => talk.go('stories').ask.map(([, next]) => next);
+  assert.ok(!ways().includes('back') && ways().at(-1) === 'bye');
+  for (const key of hero.TALES.slice(0, 3).map(([, key]) => key)) talk.go(key);
+  assert.equal(kept.length, 3);
+  const later = hero.talk({ films: () => shelves, told: kept, hour: () => 2 });
+  const offered = later.go('stories').ask.map(([, next]) => next);
+  assert.ok(offered.includes('back') && !kept.includes(offered[0]));
+  const late = later.go('hello').text;
+  assert.ok(hero.LATE.some(([text]) => text === late), 'After midnight he says so');
 });
 
 test('letters make the mouth shapes of the film head', () => {

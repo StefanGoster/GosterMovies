@@ -43,6 +43,8 @@ const allowed = new Set([
   'lucky.css',
   'pc-settings.js',
   'host.js',
+  'looks.js',
+  'looks.css',
   'offline.js',
   'offline.css',
   'survival.js',
@@ -62,7 +64,7 @@ const allowed = new Set([
   'store-plaza.js',
   'store-stock.js',
   'store-props.js',
-  'store-goods.js',
+  'store-goods.js', 'store-cases.js',
   'store-sound.js',
   'store-finish.js',
   'store-hero.js',
@@ -98,9 +100,13 @@ async function json(req, maxBytes = 3 * 1024 * 1024) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error();
   return body;
 }
+// The page is read once, at launch. Changing files in the checkout can then
+// never mix a newer page with the older app that is still running.
+const page = () => new Map([...allowed].map((name) => [name, readFileSync(join(root, vendor[name] ?? join('dist', name)))]));
 export async function startHost({ directory = join(root, '.private'), port = 8080, config, testing } = {}) {
   const settings = join(directory, 'config.json');
   config ??= existsSync(settings) ? JSON.parse(readFileSync(settings, 'utf8')) : {};
+  const files = page();
   await cleanupEngines();
   const db = library(directory);
   const catalogSearch = testing?.catalogFetch
@@ -270,10 +276,8 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
           return res.end(picture);
         }
-        if (allowed.has(name) && req.method === 'GET') {
-          const file =
-            join(root, vendor[name] ?? join('dist', name));
-          let data = readFileSync(file);
+        if (files.has(name) && req.method === 'GET') {
+          let data = files.get(name);
           if (name === 'index.html')
             data = data
               .toString()

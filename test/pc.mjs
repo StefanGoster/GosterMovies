@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startHost } from '../server/main.mjs';
 import { sample, seed } from './seed.mjs';
+import { withoutPads } from './no-pad.mjs';
 
 const temp = mkdtempSync('.runtime/qa-');
 const id = 'breaking-bad-2008-series';
@@ -130,11 +131,11 @@ async function stopped() {
 }
 try {
   assert.equal((await fetch(host.origin + '/api/archive')).status, 401);
-  browser = await chromium.launch({
+  browser = withoutPads(await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
-  });
+  }));
   page = await browser.newPage({ viewport: { width: 1500, height: 920 } });
   await page.route('**/*', (r) =>
     r
