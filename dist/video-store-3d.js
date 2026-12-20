@@ -1863,7 +1863,7 @@
         tooltip.textContent = value==='record' && world?.recommended ? 'Pick up '+world.recommended.title :
           value==='car' && world?.read ? 'Rewind the first night' :
           value==='car' && world?.ending ? 'Collect Gost’s staff pick' :
-          value==='tower' && world?.trail.active ? 'Read the next clue' : invites[value]; tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
+          value==='tower' && world?.trail.active ? 'Read the next clue' : outside?.tenants?.prompts[value] || invites[value]; tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
       tooltip.classList.toggle('is-person', Boolean(value));
       if (!value && !highlighted) { tooltip.hidden = true; canvas.style.cursor = ''; }
     }
@@ -2057,6 +2057,7 @@
       pointer.set(x, y);
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer, camera);
+      if (camera.position.z>=27.4 && outside?.tenants) return outside.river?.hit(raycaster.ray,2.48) || outside.tenants.hit(raycaster.ray,reach);
       if (camera.position.z > 8.3 && outside?.river?.hit) return outside.river.hit(raycaster.ray, Math.min(reach,3.7));
       const fixture=outside?.river?.hit?.(raycaster.ray,Math.min(3.7,reach));
       if (fixture) return fixture;
@@ -2071,7 +2072,9 @@
         if (thing==='record' && outside.river.recommended && !outside.river.trail.active) {
           pickUp({movie:outside.river.recommended});return;
         }
-        const response=outside.river.act(thing, reducedMotion.matches, sound, shelved);
+        if (thing==='steam') outside.cafe?.steam();
+        if (thing==='car' && outside.river.read) outside.tenants?.rewind();
+        const response=outside.tenants?.inspect(thing,sound,reducedMotion.matches) || outside.river.act(thing, reducedMotion.matches, sound, shelved);
         if (thing==='record' && outside.river.recommended && response[0]==='Side B') {
           pickUp({movie:outside.river.recommended});return;
         }
@@ -2120,16 +2123,21 @@
     const view = new THREE.Frustum(), lens = new THREE.Matrix4(), glance = new THREE.Vector3();
     function rainfall(now) {
       if (!outside) return false;
-      const patio = walk.on && camera.position.z > 8.3 && Boolean(outside.river?.update);
+      const patio = walk.on && (camera.position.z > 8.3 || camera.position.x>19) && Boolean(outside.river?.update);
       if (almanac.hidden === patio) {
         almanac.hidden = !patio;
         shell.classList.toggle('is-riverside',patio);
         if (!patio) streetNote.hidden = true;
       }
       const stamp = outside.river?.update?.(now, camera.position, reducedMotion.matches, sound, outsideDay);
-      if (patio && stamp !== timeLabel.textContent) timeLabel.textContent = stamp;
+      const clockText=outside.tenants?.current || (outside.cafe?.inside(camera.position.x,camera.position.z)?'Espresso hut':
+        camera.position.x>31.64?'Extra Mile':stamp);
+      if (patio && clockText !== timeLabel.textContent) timeLabel.textContent = clockText;
       if (outside.river && outside.riverHour) {
         outside.riverHour.value=outside.river.hour;
+        outside.tenants?.update(now,camera.position,reducedMotion.matches,sound,outside.river.customers);
+        outside.cafe?.update(now,reducedMotion.matches);
+        outside.market?.update(now,camera.position,reducedMotion.matches,sound);
         syncTime?.(outside.river.hour);
       }
       if (outside.glassRain && outside.river) outside.glassRain.opacity = .14+.86*outside.river.wet;
@@ -2181,8 +2189,16 @@
     // The doors open by themselves, and the first row of the car park can be
     // walked.
     const parkedCars = [[-1.2, -0.66, 8.2, 9.2], [0.66, 1.2, 8.2, 9.2], [0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0], ...(window.GosterStorePlaza?.blocks || [])];
-    const outdoors = (x, z) => ((z > 7.4 && z < 9.2 && Math.abs(x) < 0.62) ||
-      ((window.GosterCedarRiver?.bounds(x,z) ?? (z > 8.38 && z < 18 && x > -5.6 && x < 5.5)) && !outside?.river?.blocked?.(x,z) && !parkedCars.some(([a, b, c, d]) => x > a && x < b && z > c && z < d)));
+    function outdoors(x,z) {
+      if (x>=19.45 && z<14.05) return Boolean(outside?.market?.allows(x,z));
+      const kiosk=outside?.cafe?.allows(x,z);
+      if (kiosk!=null) return kiosk;
+      if (z>24 && outside?.river?.occupied(x,z,camera.position)) return false;
+      if (z>=27.10) return Boolean(outside?.tenants?.allows(x,z));
+      if (z>7.4 && z<9.2 && Math.abs(x)<.62) return true;
+      const path=window.GosterCedarRiver?.bounds(x,z) ?? (z>8.38 && z<18 && x>-5.6 && x<5.5);
+      return path && !outside?.river?.blocked?.(x,z) && !parkedCars.some(([a,b,c,d])=>x>a && x<b && z>c && z<d);
+    }
     const free = (x, z) => Math.abs(x) < (z < 4.3 ? 6.78 : 7.4) && z > -6.78 && z < 7.72 &&
       !blocks.some(([a, b, c, d]) => x > a && x < b && z > c && z < d) || outdoors(x, z);
 
@@ -2395,7 +2411,7 @@
       choose(hit.movie);
     }
 
-    const placeAt = (x, z) => z > 8.3 ? ['THE CAR PARK', 'Cedar River Plaza'] : z < -4.6 ? ['THE BACK WALL', 'New releases']
+    const placeAt = (x, z) => outside?.cafe?.inside(x,z)?['ESPRESSO','Drive-through']:x>19.45&&z<14.05?['CHEVRON',x>31.64?'Extra Mile':'Self service']:z>=27.4 && outside?.tenants?.current ? [outside.tenants.current, 'Cedar River Plaza'] : z > 8.3 ? ['THE CAR PARK', 'Cedar River Plaza'] : z < -4.6 ? ['THE BACK WALL', 'New releases']
       : z < 2.1 ? (Math.abs(x) < 1.6 ? ['CENTER AISLE', 'Comedy & family'] : x < -5.1 ? ['LEFT WALL', 'Drama & the ’90s']
         : x > 5.1 ? ['RIGHT WALL', 'Horror & the 2000s'] : x < 0 ? ['AISLE 1', 'Action, sci-fi & fantasy'] : ['AISLE 2', 'Crime & suspense'])
         : x > 2 ? ['CHECKOUT', 'Be kind. Rewind.'] : x < -2.6 ? ['BARGAINS', 'Ex-rental, 3 for $10'] : ['THE FRONT', 'Inside GOSTBUSTERS.'];
@@ -2430,19 +2446,24 @@
       const pace = Math.hypot(walk.vx, walk.vz);
       const strides = Math.floor(walk.stride * 8.4 / (Math.PI * 2));
       walk.stride += pace * dt;
-      if (Math.floor(walk.stride * 8.4 / (Math.PI * 2)) !== strides) sound?.step(camera.position.z > 6.02);
+      if (Math.floor(walk.stride * 8.4 / (Math.PI * 2)) !== strides) {
+        const {x,z}=camera.position;
+        sound?.step(z>6.02 && z<27.4 && x<31.64 && !outside?.cafe?.inside(x,z));
+      }
       // The door chime notices anybody who passes the gates.
-      const outside = camera.position.z > 7.05;
-      if (outside !== walk.outside) { if (walk.outside !== undefined && Math.abs(camera.position.x) < 1.1) sound?.door(); walk.outside = outside; }
+      const offsite = camera.position.z > 7.05 || camera.position.x>19;
+      if (offsite !== walk.outside) { if (walk.outside !== undefined && Math.abs(camera.position.x) < 1.1) sound?.door(); walk.outside = offsite; }
       const sway = reducedMotion.matches || preferences.steady || zoom.target > 1 ? 0 : Math.sin(walk.stride * 8.4) * 0.016 * Math.min(1, pace / 2);
-      const rise = EYE + sway - (camera.position.z > 24.65 ? -.104 : camera.position.z > 10 ? 0.108 : 0) - camera.position.y;
+      const inCafe=outside?.cafe?.inside(camera.position.x,camera.position.z);
+      const level=inCafe?.085:camera.position.x>31?.059:camera.position.z>24.65?.104:camera.position.z>10||camera.position.x>19?-.108:0;
+      const rise=EYE+sway+level-camera.position.y;
       camera.position.y += rise * Math.min(1, dt * 11);
       const [zone, name] = placeAt(camera.position.x, camera.position.z);
       if (walk.place !== zone) {
         walk.place = zone;
         heading.firstElementChild.textContent = zone;
         heading.lastElementChild.textContent = name;
-        if (hero && speech.heard.has('enter')) remark(zone);
+        if (hero && speech.heard.has('enter') && camera.position.z<27.4) remark(zone);
       }
       // Ask for nearby artwork after a few steps or a clear turn.
       const near = walk.near;
@@ -2637,6 +2658,8 @@
       get on() { return walk.on; },
       get zoom() { return camera.zoom; },
       get plaza() { return outside?.river?.state; },
+      get shop() { return outside?.tenants?.current || ''; },
+      get finds() { return outside?.tenants?.collected || 0; },
       get film() { return opening?.running ? opening.at : null; },
       get at() { return [camera.position.x, camera.position.z, walk.yaw]; },
       get heroOnScreen() {
@@ -2766,7 +2789,9 @@
       const destinationTarget = new THREE.Vector3(...view.target);
       // A narrow window shows either the till or the person. Show the person.
       if (next === 3 && hero && camera.aspect < 0.9) destinationTarget.set(4.45, 1.12, 3.62);
-      if (reducedMotion.matches || !active || !inViewport) {
+      // Jump cuts from the street keep camera paths out of parked cars and
+      // through-shop dividers. Only interpolate between points in the club.
+      if (reducedMotion.matches || !active || !inViewport || camera.position.z>8.3 || camera.position.x>9) {
         transition = null;
         camera.position.copy(destination);
         target.copy(destinationTarget);
@@ -2785,6 +2810,7 @@
         viewIndex = -1;
         walk.vx = walk.vz = 0;
         destination.y = EYE;
+        if (!transition) camera.position.y=EYE;
         if (transition) {
           transition.path[transition.path.length - 1].y = EYE;
           if (next === 1) transition.toTarget.y = 1.2;

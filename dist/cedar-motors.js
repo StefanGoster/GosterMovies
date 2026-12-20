@@ -1,0 +1,649 @@
+/* Cabin trim and local vehicle parts. Positions are in metres, nose toward +X.
+   Keep the original exterior, normals and UVs. The mirrored copies remain cheap. */
+(() => {
+  'use strict';
+  const moving = new WeakMap();
+  const ease = (a,b,t) => { const q = Math.min(1, Math.max(0, (t-a)/(b-a))); return q*q*(3-2*q); };
+
+  // A paint or trim part may share a single index buffer with the front
+  // door. Split by welded islands to keep the jamb and rocker stationary.
+  function doorIndices(shape) {
+    const pos = shape.attributes.position, indices = shape.index.array;
+    const id = new Int32Array(pos.count), same = new Map();
+    for(let i=0;i<pos.count;i++) {
+      const key = [pos.getX(i),pos.getY(i),pos.getZ(i)].map(n=>Math.round(n*5000)).join(',');
+      if(!same.has(key)) same.set(key,i);
+      id[i] = same.get(key);
+    }
+    const root = i => { while(id[i]!==i){ id[i]=id[id[i]]; i=id[i]; } return i; };
+    for(let i=0;i<indices.length;i+=3){
+      const k=root(indices[i]);
+      id[root(indices[i+1])]=k;
+      id[root(indices[i+2])]=k;
+    }
+    const outside = new Uint8Array(pos.count);
+    for(const i of indices) {
+      if(pos.getX(i)<-.205 || pos.getX(i)>.83 || pos.getZ(i)>-.56 || pos.getY(i)<.38)
+        outside[root(i)]=1;
+    }
+    return i => !outside[root(i)];
+  }
+
+  // Each cluster of trim pieces is baked into a single vertex-coloured draw.
+  function builder(T,own,light) {
+    const cube=own(new T.BoxGeometry(1,1,1));
+    const ball=own(new T.SphereGeometry(.5,light?8:12,light?6:8));
+    const padded=own(ball.clone()), p=padded.attributes.position, n=padded.attributes.normal;
+    // Superellipsoids give the headrests round shoulders and a flat centre.
+    const soften=v=>Math.sign(v)*Math.abs(v)**.45;
+    const normal=v=>Math.sign(v)*Math.abs(v)**1.55;
+    for(let i=0;i<p.count;i++){
+      p.setXYZ(i,soften(2*p.getX(i))*.5,soften(2*p.getY(i))*.5,soften(2*p.getZ(i))*.5);
+      n.setXYZ(i,normal(n.getX(i)),normal(n.getY(i)),normal(n.getZ(i)));
+    }
+    const wheel=own(new T.TorusGeometry(.162,.016,6,24));
+    const disc=own(new T.CylinderGeometry(.5,.5,1,16));
+    const mat=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.69,metalness:.035,envMapIntensity:.23}));
+    const step=new T.Object3D(), v=new T.Vector3(), nm=new T.Matrix3(), tint=new T.Color();
+    return (parent,name) => {
+      const xyz=[],normals=[],faces=[],colors=[];
+      function put(primitive,color,x,y,z,w,h,d,rx=0,ry=0,rz=0) {
+        step.position.set(x,y,z); step.rotation.set(rx,ry,rz,'XYZ'); step.scale.set(w,h,d); step.updateMatrix();
+        nm.getNormalMatrix(step.matrix);
+        tint.set(color);
+        const {position:P,normal:N}=primitive.attributes, off=xyz.length/3;
+        for(let i=0;i<P.count;i++){
+          v.fromBufferAttribute(P,i).applyMatrix4(step.matrix);
+          xyz.push(v.x,v.y,v.z);
+          v.fromBufferAttribute(N,i).applyNormalMatrix(nm);
+          normals.push(v.x,v.y,v.z);
+          const f=.81+.19*v.y;
+          colors.push(tint.r*f,tint.g*f,tint.b*f);
+        }
+        for(const index of primitive.index.array) faces.push(index+off);
+      }
+      function finish() {
+        if(!faces.length) return;
+        const shape=own(new T.BufferGeometry());
+        for(const [key,data] of [['position',xyz],['normal',normals],['color',colors]])
+          shape.setAttribute(key,new T.Float32BufferAttribute(data,3));
+        shape.setIndex(faces);
+        const mesh=new T.Mesh(shape,mat);
+        mesh.name=name;
+        parent.add(mesh);
+        return mesh;
+      }
+      return {block:put.bind(null,cube),pad:put.bind(null,padded),oval:put.bind(null,ball),ring:put.bind(null,wheel),disc:put.bind(null,disc),finish};
+    };
+  }
+
+  // Side glass, windscreen and backlight all use a single swatch of the
+  // model's atlas. Only a matching stock model can receive the cabin.
+  // [trim U, lower glass, dashboard, front seat, shelf, roof, lateral offset]
+  const cabins={
+    porsche: [0,.84,.52,-.41,-1.13,1.18,.329],
+    volvo240: [.25,.94,.67,-.033,-1.1,1.385,.37],
+    taxi: [.75,.98,.66,-.175,-1.3,1.426,.409],
+    bmw: [107/512,.86,.68,-.14,-1.23,1.315,.357],
+    pickup: [.5,1.077,1.07,.27,-.285,1.564,.399],
+    lexus: [.25,.83,.59,-.231,-1.2,1.258,.373],
+    civic: [.5,.8,.55,-.307,-1.36,1.275,.35],
+  };
+  function latch(batch,x,s,lock){
+    batch.pad('#35373b',x,.866,.829*s,.151,.03,.022,.131*s);
+    batch.block('#7e827f',x,.879,.839*s,.134,.002,.003);
+    batch.block('#151518',x,.851,.837*s,.136,.003,.006);
+    if(lock) {
+      batch.disc('#2e3032',x+.104,.845,.823*s,.025,.011,.025,Math.PI/2);
+      batch.disc('#94948c',x+.104,.845,.829*s,.019,.002,.019,Math.PI/2);
+      batch.block('#191919',x+.104,.845,.831*s,.002,.012,.002);
+    }
+  }
+  function cabin(make,model,name,travelling,door,light) {
+    const [,belt,dash,seat,back,top,track]=cabins[name];
+    const sports=name==='porsche', volvo=name==='volvo240';
+    const c=make(model,'Passenger compartment');
+    const {pad,block,ring,oval}=c;
+    const charcoal='#18191b', leather=sports?'#544437':volvo?'#504c43':name==='pickup'?'#716658':'#454750';
+    const piping=sports?'#936b51':'#6a6963';
+    const width=track*3.58, base=belt-.41, span=dash-back;
+    block('#0e0f11',(dash+back)/2,travelling?.147:base-.095,0,span,.11,width);
+    if(travelling){
+      block('#1e1d1b',.317,.31,-.748,.974,.139,.122);
+      block('#575854',.316,.38,-.754,.882,.012,.05);
+      block('#2f2d2c',-.113,.309,-.349,.296,.118,.52);
+    }
+    block('#191b1c',back+.034,belt-.27,0,.068,.455,width*.88);
+    block('#191a1c',back+.1,belt-.065,0,.46,.058,width*.9);
+    for(const side of [-1,1]){
+      const z=track*side;
+      if(volvo){
+        latch(c,-.825,side,false);
+        if(!door || side>0) latch(c,.021,side,true);
+      }
+      pad(leather,seat+.115,base-(travelling&&side<0?.126:0),z,.47,.115,.465);
+      pad(leather,seat,belt-.158,z,.128,.523,.455,0,0,.161);
+      const neck=top-.18;
+      block('#27282b',seat-.05,(belt+neck)/2,z,.06,neck-belt+.03,.116);
+      pad(leather,seat-.059,neck,z,.127,.187,.249,0,0,.117);
+      if(!light){
+        for(const end of [-1,1]){
+          pad(leather,seat+.035,belt-.126,z+end*.18,.153,.38,.101,0,0,.174);
+          block(piping,seat+.019,neck+.009,z+end*.084,.004,.105,.003,0,0,.153);
+        }
+        block('#1f1e1d',seat+.073,belt-.08,z,.014,.018,.24,0,0,.16);
+        block('#242427',seat-.018,belt+.032,z,.09,.012,.256,0,0,.1);
+      }
+      if(!sports && name!=='pickup'){
+        pad(leather,back+.193,base+.06,z,.455,.104,.52);
+        pad(leather,back+.065,belt-.153,z,.165,.48,.556,0,0,.27);
+        pad(leather,back+.025,belt+.082,z,.116,.15,.24);
+      }
+      // Inner door cards stop just below the sill.
+      if(!door || side>0) block('#24232a',(back+dash)/2,belt-.205,side*width*.495,span,.33,.045);
+      else block('#24232a',(back-.17)/2,belt-.205,-width*.495,-back-.17,.33,.045);
+    }
+    pad('#2c2c30',dash-.014,belt-.135,0,.4,.238,width);
+    pad('#292a2c',dash-.032,belt-.029,-track,.283,.157,.429);
+    const hub=dash-(travelling?.251:.288), y=belt-.078;
+    ring('#1c1a17',hub,y,-track,1,1,1,0,Math.PI/2,-.36);
+    pad('#2e2d2a',hub,y,-track,.094,.107,.136,0,0,-.36);
+    block('#4d4c4b',hub,y,-track,.038,.029,.32,0,0,-.36);
+    block('#2a2826',hub+.016,y-.075,-track,.04,.15,.045,0,0,-.36);
+    if(!light){
+      for(let i=0;i<5;i++){
+        const z=-track+(i-2)*.068;
+        oval('#15181b',dash-.18,belt-.034,z,.025,.061,.061);
+        block('#ce7848',dash-.195,belt-.035,z,.003,.026,.003,.5-i*.35);
+      }
+      block('#191819',dash-.225,belt-.117,0,.05,.152,.27);
+      block('#998364',dash-.252,belt-.082,0,.004,.033,.168);
+      for(let i=0;i<6;i++) block('#6f685e',dash-.253,belt-.13,(i-2.5)*.033,.012,.014,.022);
+      pad('#252527',seat+.28,base+.047,0,.5,.195,.19);
+      block('#93958c',seat+.333,base+.159,0,.021,.156,.018,0,0,.13);
+      pad('#292324',seat+.32,base+.242,0,.052,.063,.061);
+    }
+    block('#212121',dash-.291,top-.081,0,.021,.091,.02,0,0,.25);
+    pad('#252426',dash-.291,top-.114,0,.041,.073,.235);
+    block('#716c5f',dash-.312,top-.114,0,.003,.047,.206);
+    if(name==='taxi'){
+      // Dispatch meter.
+      pad('#26231d',dash-.148,belt+.054,.028,.129,.099,.198);
+      block('#a13e20',dash-.213,belt+.054,.028,.004,.034,.112);
+    }
+    if(volvo && !travelling){
+      const z=-.473;
+      // Contents of the wagon clue, on the parcel shelf.
+      pad('#87281d',back-.042,belt+.004,z,.177,.054,.088,0,.28,.02);
+      pad('#84241f',back-.002,belt+.01,z+.045,.071,.047,.038,0,-.54,.06);
+      block('#a78e74',back-.106,belt+.013,z+.018,.041,.03,.088,0,.28,.02);
+      c.disc('#ce9620',back-.036,belt-.009,z+.16,.034,.051,.034,Math.PI*.5);
+      c.disc('#242122',back-.036,belt-.009,z+.185,.035,.005,.035,Math.PI*.5);
+    }
+    c.finish();
+  }
+
+  // Project the wiper shoes onto the stock curved glass, including its
+  // compound slope at the A-pillars. Fixed parts stay in park in dry weather.
+  function wipers(T,own,model,showers,travelling) {
+    const mesh=model.children.find(m=>m.name==='Cabin glass');
+    if(!mesh)return;
+    const g=mesh.geometry,p=g.attributes.position,ids=g.index.array;
+    const faces=[];
+    for(let k=0;k<ids.length;k+=3){
+      const a=ids[k],b=ids[k+1],c=ids[k+2];
+      if(Math.min(p.getX(a),p.getX(b),p.getX(c))<.385 ||
+        Math.max(Math.abs(p.getZ(a)),Math.abs(p.getZ(b)),Math.abs(p.getZ(c)))>.715)continue;
+      const x=p.getX(a),y=p.getY(a),z=p.getZ(a);
+      const ay=p.getY(b)-y,az=p.getZ(b)-z,by=p.getY(c)-y,bz=p.getZ(c)-z;
+      const det=ay*bz-az*by;
+      if(Math.abs(det)<1e-7)continue;
+      const dx=p.getX(b)-x,ex=p.getX(c)-x;
+      faces.push((Y,Z)=>{
+        const u=((Y-y)*bz-(Z-z)*by)/det,v=((Z-z)*ay-(Y-y)*az)/det;
+        return u>=-.001 && v>=-.001 && u+v<=1.001?x+u*dx+v*ex:null;
+      });
+    }
+    if(!faces.length)return;
+    const curve=(Y,Z)=>{
+      for(const at of faces){const x=at(Y,Z);if(x!==null)return x;}
+      return .904-1.16*(Y-.992)-.32*Z*Z;
+    };
+    const shape=own(new T.BufferGeometry()),indices=[];
+    const segments=8;
+    const points=new T.BufferAttribute(new Float32Array(2*3*2*(segments+1)*3),3);
+    for(let i=0;i<6;i++){
+      for(let j=0;j<segments;j++){
+        const a=2*(i*(segments+1)+j);
+        indices.push(a,a+1,a+2,a+1,a+3,a+2);
+      }
+    }
+    shape.setAttribute('position',points);shape.setIndex(indices);
+    const rubber=own(new T.MeshBasicMaterial({color:0x111415,side:T.DoubleSide}));
+    const blades=new T.Mesh(shape,rubber);
+    blades.name='Synchronized wipers';
+    shape.boundingSphere=new T.Sphere(new T.Vector3(.7,1.17,0),.92);
+    model.add(blades);
+    let last=-1;
+    function sweep(angle){
+      if(angle===last)return;
+      last=angle;
+      let i=0;
+      const s=Math.sin(angle),c=Math.cos(angle);
+      for(const pivot of [-.049,.541]){
+        // Rubber shoe, spring arm and pressure bridge.
+        for(const [start,end,span,lift,offset] of [[.061,.551,.008,.008,0],[-.016,.33,.007,.017,-.015],[.21,.384,.011,.014,0]]) {
+          for(let k=0;k<=segments;k++){
+            const r=start+(end-start)*k/segments;
+            for(const side of [-1,1]){
+              const offsetY=offset*(1-k/segments)+side*span;
+              const y=1.014+.625*(r*s+offsetY*c),z=pivot-r*c+offsetY*s;
+              points.setXYZ(i++,curve(y,z)+lift,y,z);
+            }
+          }
+        }
+      }
+      points.needsUpdate=true;
+    }
+    sweep(.034);
+    if(travelling) return route=>{
+      const t=route<14?route:route>45?route-45:0;
+      const phase=Math.min(1,(t%1.75)/1.13);
+      sweep(.034+(showers.value>.38?1.073*Math.sin(Math.PI*phase)**2:0));
+    };
+  }
+
+  function prepareDriver(make,model,door,wipe){
+    const actor=make(model,'Driver at wheel'), {pad,oval}=actor;
+    const jacket='#985a24', skin='#925c42',cap='#37443c';
+    pad(jacket,.085,.845,-.382,.228,.475,.38,0,0,.112);
+    pad('#41392c',.107,1.022,-.391,.228,.111,.308);
+    oval(skin,.153,1.155,-.39,.19,.232,.166);
+    oval(skin,.229,1.13,-.39,.078,.045,.035);
+    oval(cap,.117,1.203,-.39,.212,.167,.201);
+    oval(cap,.123,1.201,-.39,.227,.078,.207,0,0,-.094);
+    for(const side of [-1,1])pad('#ccb07b',.125,.912,-.39+side*.183,.15,.023,.121,0,0,.5);
+    for(const side of [-1,1]){
+      oval(skin,.115,1.126,-.39+side*.086,.042,.064,.021);
+      oval('#31201a',.239,1.163,-.39+side*.036,.007,.01,.018);
+      pad(jacket,.144,.85,-.39+side*.179,.145,.295,.112,0,0,.52);
+      pad(jacket,.278,.811,-.39+side*.166,.27,.118,.113,0,0,.368);
+      oval(skin,.393,.879,-.39+side*.144,.092,.1,.067);
+    }
+    const driver=actor.finish();
+    const skinning=make(door,'Vinyl door card');
+    skinning.pad('#3a3531',.33,.669,-.754,.9,.514,.092);
+    skinning.pad('#5a5147',.33,.688,-.694,.467,.082,.06);
+    // Armrest pull and recessed pocket below the release lever.
+    skinning.block('#191819',.333,.728,-.697,.196,.022,.068);
+    for(const x of [.249,.417])skinning.block('#383532',x,.757,-.682,.023,.051,.062);
+    skinning.pad('#6c6659',.333,.778,-.652,.188,.022,.026);
+    skinning.block('#262521',.334,.91,-.746,.84,.055,.058);
+    skinning.block('#adab9b',.51,.818,-.702,.13,.03,.013);
+    skinning.block('#8c2714',-.088,.513,-.701,.052,.03,.013);
+    latch(skinning,.021,-1,true);
+    skinning.finish();
+    return (route,mirror,live)=>{
+      wipe?.(route);
+      const t=Math.min(route-15,43.6-route);
+      const angle=-.817*ease(-.12,.55,t)*(1-ease(.95,1.58,t));
+      door.parent.rotation.y=angle;
+      driver.visible=!live && t<0;
+      const turn=ease(-.64,-.05,t);
+      driver.rotation.y=.31*turn;
+      driver.position.set(.037*turn,0,-.009*turn);
+      if(mirror){
+        mirror.hinge.rotation.y=angle;
+        mirror.driver.visible=t<0;
+        mirror.driver.position.copy(driver.position);
+        mirror.driver.quaternion.copy(driver.quaternion);
+      }
+    };
+  }
+
+  function create({THREE:T,own,texture,light,reflections}) {
+    const make=builder(T,own,light);
+    const glazing = new Map();
+    function glassFor(name){
+      if(glazing.has(name))return glazing.get(name);
+      const look=own(window.GosterStoreMaterials.body(T,
+        {name:'window',color:0x152127,roughness:.102,metalness:0,side:T.DoubleSide,
+          map:null,normalMap:null,metalnessMap:null,roughnessMap:null},
+        {gloss:false,wet:!light,reflections,defrost:name==='volvo240'}));
+      look.transparent=true;
+      look.depthWrite=false;
+      look.envMapIntensity=.32;
+      glazing.set(name,look);
+      return look;
+    }
+
+    // Face the cross-drilled iron discs and centre caps with one shared draw.
+    // The 911's existing bonnet badge supplies the small hub crests.
+    function brakes(model) {
+      const crest=model.children.find(m=>m.material?.name==='logo')?.material.map?.image;
+      if(!crest || !crest.width)return;
+      const map=texture(512,512,c=>{
+        c.translate(256,256);
+        c.fillStyle='#56585a';c.fillRect(-256,-256,512,512);
+        const ring=(r,width,ink)=>{
+          c.beginPath();c.arc(0,0,r,0,Math.PI*2);
+          c.lineWidth=width;c.strokeStyle=ink;c.stroke();
+        };
+        for(let i=125;i<256;i+=2)ring(i,2,'hsl(34,5%,'+(43+8*Math.cos(i*13.72))+'%)');
+        for(let k=0;k<24;k++){
+          c.rotate(Math.PI/12);
+          for(let j=0;j<4;j++){
+            const x=j*j*1.46,y=149+28*j;
+            c.fillStyle='#bcb8b1';c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.fill();
+            c.fillStyle='#161517';c.beginPath();c.arc(x,y-1,4,0,Math.PI*2);c.fill();
+          }
+        }
+        ring(130,4,'#333');ring(250,5,'#393634');
+        ring(50,100,'#252628');ring(96,4,'#131416');ring(92,3,'#b7b2a8');
+        c.scale(1,-1);c.drawImage(crest,-82,-91,164,164);
+      });
+      const material=own(new T.MeshStandardMaterial({map,metalness:.55,roughness:.42,envMapIntensity:.68}));
+      const p=[],n=[],uv=[],ids=[];
+      for(const side of [-1,1])for(const front of [false,true]){
+        const x=front?(side>0?1.15996:1.23358):-1.24468;
+        const z=front?(side>0?.74822:-.74047):.75095*side;
+        const s=front?-.33066:0,c=front?.94375:1;
+        for(const cap of [false,true]){
+          const depth=side*(cap?(front?.058:.061):(front?.020:.014));
+          const radius=cap?.035:front?.193:.16;
+          const seg=cap?24:48;
+          for(let i=0;i<=seg;i++){
+            const a=2*Math.PI*i/seg,dx=Math.cos(a),dy=Math.sin(a),id=p.length/3;
+            for(const f of [cap?0:.54,1]){
+              const along=dx*radius*f*side,r=f*(cap?.194:.5);
+              p.push(x+c*along+s*depth,.329+radius*dy*f,z-s*along+c*depth);
+              n.push(side*s,0,side*c);
+              uv.push(.5+r*dx,.5+r*dy);
+            }
+            if(i)ids.push(id-2,id-1,id+1,id-2,id+1,id);
+          }
+        }
+      }
+      const g=own(new T.BufferGeometry());
+      for(const [label,data] of [['position',p],['normal',n],['uv',uv]])
+        g.setAttribute(label,new T.Float32BufferAttribute(data,label==='uv'?2:3));
+      g.setIndex(ids);model.add(new T.Mesh(g,material));
+    }
+
+    // The front pair is already steered in the supplied mesh. Project
+    // sidewall lettering and tread in each tyre's own axle space.
+    function tyres(material){
+      const size=light?512:1024;
+      const stamp=texture(size,size,c=>{
+        c.translate(size/2,size/2);c.scale(size/1024,size/1024);
+        c.fillStyle='#787878';c.fillRect(-512,-512,1024,1024);
+        for(const radius of [393,398,409,451,456,463]){
+          for(const h of [-1,1]){
+            c.beginPath();c.arc(0,h,radius,0,Math.PI*2);
+            c.strokeStyle=h===1?'#999':'#404040';c.lineWidth=1.7;c.stroke();
+          }
+        }
+        function type(text,angle,font,gap){
+          c.save();c.rotate(angle-(text.length-1)*gap*.5);
+          c.font='900 '+font+'px Arial';c.textAlign='center';c.textBaseline='middle';
+          for(const ch of text){
+            c.fillStyle='#3a3a3a';c.fillText(ch,1,-427);
+            c.fillStyle='#bababa';c.fillText(ch,-1,-431);
+            c.fillStyle='#868686';c.fillText(ch,0,-429);
+            c.rotate(gap);
+          }
+          c.restore();
+        }
+        type('SPORT  RADIAL',-.38,32,.059);
+        type('ZR 20   XL',.85,21,.041);
+        type('TUBELESS    •    STEEL BELTED',2.92,18,.037);
+        type('OUTSIDE',4.65,23,.044);
+        for(let i=0;i<288;i++){
+          c.fillStyle=i%4?'#898989':'#606060';
+          c.fillRect(0,466,2,i%4?5:9);
+          c.rotate(Math.PI/144);
+        }
+      });
+      const compile=material.onBeforeCompile;
+      material.customProgramCacheKey=()=>'motors-radial-v1';
+      material.onBeforeCompile=(shader,renderer)=>{
+        compile.call(material,shader,renderer);
+        shader.uniforms.rubberStamp={value:stamp};
+        shader.fragmentShader=shader.fragmentShader
+          .replace('uniform vec4 gmPaint;', 'uniform vec4 gmPaint;\nuniform sampler2D rubberStamp;')
+          .replace('#include <normal_fragment_begin>',`
+            float side=sign(vGm.z);
+            bool front=vGm.x>0.;
+            vec2 axle=vGm.xz-(front?(side>0.?vec2(1.15996,.74822):vec2(1.23358,-.74047)):vec2(-1.24468,side*.75095));
+            if(front)axle=mat2(.94375,-.33066,.33066,.94375)*axle;
+            vec2 q=vec2(axle.x*side,vGm.y-.329);
+            float r=length(q);
+            float stamp=texture2D(rubberStamp,vec2(.5)+q/.68).r;
+            float shoulder=smoothstep(.297,.324,r);
+            float track=abs(axle.y);
+            float spin=atan(q.y,q.x)*10.185916;
+            float edge=abs(fract(spin+track*11.5)-.5);
+            float aa=min(.19,fwidth(q.x+q.y)*11.+.022);
+            float cut=(1.-smoothstep(.075-aa,.075+aa,edge))*smoothstep(.015,.11,track);
+            float channel=min(abs(track-.022),abs(track-.073));
+            cut=max(cut,1.-smoothstep(.003,.007,channel));
+            cut*=shoulder*(1.-smoothstep(.08,.19,aa));
+            float sidewall=clamp(stamp*4.2,.24,2.6);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.026,.027,.029),.67)
+              *mix(sidewall,1.,shoulder)*(1.-cut*.83);
+            roughnessFactor=.64+cut*.28-.16*gmRain;
+            #include <normal_fragment_begin>`);
+      };
+    }
+
+    const shadows=new Map(), blanket=own(new T.PlaneGeometry(1,1));
+    function contact(model,name) {
+      if(!shadows.has(name)){
+        const boxes=Array.from({length:4},()=>new T.Box3());
+        const v=new T.Vector3(), whole=new T.Box3();
+        for(const mesh of model.children) {
+          if(!mesh.isMesh)continue;
+          const p=mesh.geometry.attributes.position;
+          for(let i=0;i<p.count;i++){
+            v.fromBufferAttribute(p,i);
+            whole.expandByPoint(v);
+            if(v.y<.06 && Math.abs(v.z)>.45) boxes[(v.x<0?2:0)+(v.z<0?1:0)].expandByPoint(v);
+          }
+        }
+        const length=whole.max.x-whole.min.x;
+        if(!(length>2 && length<8))return;
+        const w=length*1.29, h=(whole.max.z-whole.min.z)*1.51;
+        const spots=boxes.filter(b=>!b.isEmpty()).map(b=>{
+          const c=b.getCenter(v);
+          return [.5+c.x/w,.5+c.z/h,(b.max.z-b.min.z)/h];
+        });
+        const map=texture(light?256:512,light?128:256,(c,w,h)=>window.GosterStoreMaterials.shade(c,w,h,spots));
+        shadows.set(name,{w,h,mat:own(new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}))});
+      }
+      const {w,h,mat}=shadows.get(name);
+      const occlusion=new T.Mesh(blanket,mat);
+      occlusion.name='Wheel contact';
+      occlusion.rotation.x=-Math.PI/2;
+      occlusion.scale.set(w,h,1);
+      occlusion.renderOrder=1; occlusion.position.y=.004;
+      model.add(occlusion);
+    }
+
+    function trim(model,name,travelling) {
+      const info=cabins[name];
+      if(!info)return;
+      const windowLook=glassFor(name);
+      let glazed=false,door;
+      if(travelling){
+        const hinge=new T.Group();
+        hinge.name='Left front hinge';
+        hinge.position.set(.799,.387,-.827);
+        door=new T.Group();
+        door.position.copy(hinge.position).negate();
+        hinge.add(door); model.add(hinge);
+      }
+      for(const mesh of model.children.slice()){
+        if(!mesh.isMesh)continue;
+        if(name==='porsche'){
+          if(mesh.material.name==='window'){mesh.material=windowLook; glazed=true;}
+          if(mesh.material.name==='rubber')tyres(mesh.material);
+          if(mesh.material.name==='glass'){
+            mesh.material.transparent=true;
+            mesh.material.opacity=.24;
+            mesh.material.depthWrite=false;
+            mesh.material.color.set('#566176');
+          }
+          if(mesh.material.name==='lights'){
+            mesh.material.color.set('#8ba8bc');
+            mesh.material.metalness=.84;
+            mesh.material.roughness=.074;
+          }
+          continue;
+        }
+        const paint = mesh.material.name==='paint';
+        if(mesh.material.name!=='parts' && !(paint && travelling))continue;
+        const g=mesh.geometry, {uv,position:pos}=g.attributes;
+        if(!g.index||!pos||!uv)continue;
+        const buckets=[[],[],[],[]], hinged=door?doorIndices(g):null;
+        const ids=g.index.array;
+        for(let i=0;i<ids.length;i+=3){
+          const a=ids[i],b=ids[i+1],c=ids[i+2];
+          const glass=!paint && Math.abs(uv.getX(a)-info[0])<.004 &&
+            (name!=='lexus'||Math.max(Math.abs(pos.getZ(a)),Math.abs(pos.getZ(b)),Math.abs(pos.getZ(c)))<.79) &&
+            Math.min(pos.getY(a),pos.getY(b),pos.getY(c))>info[1]-.023 &&
+            (name!=='pickup'||(pos.getX(a)>-.39 && pos.getX(a)<1.335));
+          buckets[(hinged?.(a)?2:0)+(glass?1:0)].push(a,b,c);
+        }
+        if(buckets[0].length===ids.length)continue;
+        const subset=index=>{
+          const piece=own(new T.BufferGeometry());
+          for(const [key,value] of Object.entries(g.attributes)) piece.setAttribute(key,value);
+          piece.setIndex(index);
+          return piece;
+        };
+        mesh.geometry=subset(buckets[0]);
+        for(let i=1;i<buckets.length;i++){
+          if(!buckets[i].length)continue;
+          const glass=i%2===1;
+          const piece=new T.Mesh(subset(buckets[i]),glass?windowLook:mesh.material);
+          if(glass){piece.name='Cabin glass';glazed=true;}
+          (i>=2?door:model).add(piece);
+        }
+      }
+      if(!glazed)return;
+      if(name==='porsche' && !light) brakes(model);
+      cabin(make,model,name,travelling,door,light);
+      if(name==='volvo240'){
+        const body=model.children.find(m=>m.material?.name==='paint');
+        if(body){
+          // Close the triangular openings left around the stock door handles.
+          for(const side of [-1,1])for(const x of [-.74,.012]){
+            const geom=own(new T.PlaneGeometry(x<0?.406:.277,.089));
+            if(side<0)geom.rotateY(Math.PI);
+            geom.rotateX(-.136*side);
+            geom.translate(x,.844,.8186*side);
+            const card=new T.Mesh(geom,body.material);
+            (door && side<0 && x>0 ? door : model).add(card);
+          }
+        }
+      }
+      const wipe=name==='volvo240'?wipers(T,own,model,reflections.showers,travelling):null;
+      if(door) return prepareDriver(make,model,door,wipe);
+    }
+
+    // The lamp atlas also contains number plates, shared by every copy of
+    // a model. Give each plate a separate stamped insert so the rear lamps
+    // can glow without turning the plate itself into a headlight.
+    const tags={
+      porsche:'TRE 911',volvo240:'GBV 418',pickup:'RDS 581',bmw:'CTA 345',
+      lexus:'CXR 046',civic:'HND 095',
+    };
+    const inserts=new Map();
+    function plateFor(model,name,x,moving){
+      const serial=moving?'RIV 027':name==='bmw'&&x<0?'VHS 035':
+        name==='volvo240'&&x>0?'EDM 719':tags[name];
+      if(!serial)return;
+      if(!inserts.has(serial)){
+        const map=texture(512,256,(c,w,h)=>{
+          const g=c.createLinearGradient(0,0,0,h);
+          for(const [k,s] of [[0,'#64686b'],[.025,'#edeae0'],[.1,'#d0dbdb'],[.56,'#faf7ed'],[.98,'#cfcbc1'],[1,'#695c52']])g.addColorStop(k,s);
+          c.fillStyle=g;c.fillRect(0,0,w,h);
+          c.lineWidth=4;c.strokeStyle='#b6b6ae';c.strokeRect(9,9,w-18,h-18);
+          c.fillStyle='#adc5ce';c.beginPath();c.moveTo(18,167);
+          for(const [a,b] of [[88,129],[141,114],[189,82],[218,76],[245,59],[260,59],[313,98],[345,108],[384,129],[489,161],[489,179],[18,179]])c.lineTo(a,b);
+          c.fill();
+          c.textAlign='center';c.fillStyle='#ae2424';c.font='bold 33px Georgia';
+          c.fillText('WASHINGTON',256,53,307);
+          c.font='124px Impact';
+          for(const [a,b,color] of [[259,180,'#f9fcf6'],[252,174,'#707b84'],[256,177,'#102c4d']]){
+            c.fillStyle=color;c.fillText(serial,a,b,441);
+          }
+          c.font='bold 23px Arial';c.fillStyle='#a32624';c.fillText('EVERGREEN STATE',256,222);
+          for(const a of [43,469]){
+            c.fillStyle=a<100?'#196363':name==='porsche'?'#9f2121':'#184e8f';
+            c.fillRect(a-25,16,50,39);
+            c.fillStyle='#fff';c.font='bold 23px Arial';c.fillText(a<100?'OCT':name==='porsche'?'26':'99',a,43,45);
+            for(const b of [72,212]){
+              c.beginPath();c.arc(a,b,9,0,2*Math.PI);c.fillStyle='#4d4741';c.fill();
+              c.beginPath();c.arc(a-1,b-2,6.5,0,2*Math.PI);c.fillStyle='#b0aaa3';c.fill();
+              c.fillStyle='#373737';c.fillRect(a-2,b-6,3,9);c.fillRect(a-6,b-2,10,2);
+            }
+          }
+          for(let i=1;i<=650;i++){
+            c.fillStyle=i%2?'#73614225':'#aba08934';
+            c.fillRect((53*i%507),h*(1-(i*37%997/997)**3),1+(i%4),1+i%3);
+          }
+        });
+        inserts.set(serial,own(new T.MeshStandardMaterial({map,roughness:.42,metalness:.12,emissiveMap:map,emissive:0xffebcb,emissiveIntensity:.18,envMapIntensity:.33})));
+      }
+      const frames=make(model,'Plate recesses');
+      for(const part of model.children.slice()){
+        if(!part.isMesh || !part.geometry.index)continue;
+        const g=part.geometry, ids=g.index.array,p=g.attributes.position;
+        const keep=[],front=new T.Box3(),back=new T.Box3(),v=new T.Vector3();
+        for(let i=0;i<ids.length;i+=3){
+          const a=ids[i],b=ids[i+1],c=ids[i+2];
+          const low=Math.min(p.getZ(a),p.getZ(b),p.getZ(c)),high=Math.max(p.getZ(a),p.getZ(b),p.getZ(c));
+          // The 911 carries full projector, reflector and lens assemblies.
+          // Skip the flat lamp insert that would cover the original optics.
+          if(name==='porsche' && p.getY(a)>.51 && p.getX(a)>1.39)continue;
+          if(low<-.1 && high>.1 && low>-.27 && high<.27){
+            const pane=p.getX(a)>0?front:back;
+            for(const j of [a,b,c])pane.expandByPoint(v.fromBufferAttribute(p,j));
+          }else keep.push(a,b,c);
+        }
+        if(ids.length===keep.length)continue;
+        if(keep.length){
+          const shape=own(new T.BufferGeometry());
+          for(const [key,attribute] of Object.entries(g.attributes))shape.setAttribute(key,attribute);
+          shape.setIndex(keep);
+          part.geometry=shape;
+        }else part.visible=false;
+        for(const panel of [front,back]){
+          if(panel.isEmpty())continue;
+          const mid=panel.getCenter(new T.Vector3()),dir=Math.sign(mid.x);
+          const height=Math.max(.131,panel.max.y-panel.min.y);
+          const width=Math.min(.315,height*2.25);
+          frames.block('#1b1c1d',mid.x,mid.y,0,.013,height+.01,Math.max(width+.012,panel.max.z-panel.min.z+.02));
+          const plate=new T.Mesh(own(new T.PlaneGeometry(width,height)),inserts.get(serial));
+          plate.rotation.y=dir*Math.PI/2;
+          plate.position.set(mid.x+dir*.0075,mid.y,0);
+          plate.name='Washington plate';
+          model.add(plate);
+        }
+      }
+      frames.finish();
+    }
+
+    return {
+      plateFor,
+      fit(model,name,travelling=false){
+        contact(model,name);
+        // The moving 240 needs to extract the rolling wheel islands first.
+        if(travelling) moving.set(model,()=>trim(model,name,true));
+        else trim(model,name,false);
+      }
+    };
+  }
+  window.GosterMotors=Object.freeze({create, fitDriver:model=>moving.get(model)?.()});
+})();

@@ -79,12 +79,15 @@
   /* One part of a car body. The model's own maps say what is metal and what is
      rough, so a chrome bumper keeps its chrome while the panels take the color.
      Rain stands in beads on everything smooth. */
-  function body(THREE, look, { color = null, tone = 1, gloss = false, wet = true, reflections = null } = {}) {
+  function body(THREE, look, { color = null, tone = 1, gloss = false, wet = true, reflections = null, defrost = false } = {}) {
     const made = new (gloss ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({
       name: look.name, color: look.color, map: look.map, normalMap: look.normalMap, roughnessMap: look.roughnessMap, metalnessMap: look.metalnessMap,
       roughness: look.roughness, metalness: look.metalness, side: look.side,
     });
     if (look.normalScale) made.normalScale.copy(look.normalScale);
+    // Preserve cut-outs on the Porsche lettering, crest and badges.
+    if (look.transparent && look.map) made.alphaTest = .34;
+    const pane = look.name === 'window';
     if (gloss) { made.clearcoat = 1; made.clearcoatRoughness = 0.045; }
     const paint = new THREE.Vector4(...(color ? new THREE.Color(color).toArray() : [1, 1, 1]), color ? 1 : 0);
     made.onBeforeCompile = (shader) => {
@@ -92,7 +95,7 @@
       Object.assign(shader.uniforms,{
         gmTown:reflections?.map ?? {value:null}, gmLocal:reflections?.strength ?? {value:0},
         gmRain:reflections?.showers ?? {value:1}, gmDay:reflections?.sun ?? {value:.2},
-        gmPane:{value:look.name==='window'?1:0}
+        gmPane:{value:defrost?2:pane?1:0}
       });
       shader.uniforms.gmTone = { value: new THREE.Vector2(tone, wet ? 1 : 0) };
       shader.vertexShader = shader.vertexShader
@@ -108,19 +111,22 @@
           varying vec3 vGm, vGmNormal;
           vec2 gmBead(vec2 p) {
             vec2 cell = floor(p), f = fract(p) - 0.5;
-            vec3 r = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
-            float size = 0.1 + r.z * r.z * 0.3;
+            vec3 r = fract(cell.xyx * vec3(.1031,.103,.0973));
+            r += dot(r, r.yxz + 33.33);
+            r = fract((r.xxy+r.yxx)*r.zyx);
+            float size = 0.065 + r.z * r.z * 0.215;
             vec2 from = (f - (r.xy - 0.5) * (1.0 - size * 2.0)) / size;
             float out_ = dot(from, from);
-            return step(0.3, r.x) * from * smoothstep(1.0, 0.75, out_) * (0.35 + 0.65 * out_);
+            return step(.32, r.x) * from * (1.-smoothstep(.47, 1., out_)) * (.55 + .45 * out_);
           }`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
           float gmBright = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
           float gmPanel = gmPaint.w * (1.0 - smoothstep(0.45, 0.7, metalnessFactor)) * smoothstep(0.22, 0.5, gmBright);
           diffuseColor.rgb = mix(diffuseColor.rgb * gmTone.x, diffuseColor.rgb * gmPaint.rgb, gmPanel);
           // Road dirt climbs the sills.
-          float gmSill = 1.0 - smoothstep(0.12, 0.62, vGm.y);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.032, 0.028), gmSill * 0.5 * (1.0 - metalnessFactor * 0.7));
+          float gmSill = 1.0 - smoothstep(0.095, 0.53 + .028 * sin(vGm.x * 11.7), vGm.y);
+          float gmSpray = gmSill * (.31 + .07 * sin(vGm.x * 31. + vGm.y * 22.));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.033, 0.031, 0.028), gmSpray * (1.0 - metalnessFactor * 0.7));
           roughnessFactor = clamp(mix(roughnessFactor, min(roughnessFactor, 0.34), gmPanel) + gmSill * 0.22, 0.04, 1.0);`)
         .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
           {
@@ -131,18 +137,19 @@
             else { gmSpot = vec2(vGm.x, vGm.y * 0.8); gmAlong = vec3(1.0, 0.0, 0.0); gmAcross = vec3(0.0, 1.0, 0.0); }
             // Beads fade where they would only shimmer.
             float gmFar = max(fwidth(gmSpot.x), fwidth(gmSpot.y));
-            vec2 gmTilt = gmBead(gmSpot * 52.0) * smoothstep(0.5, 0.12, gmFar * 52.0) + gmBead(gmSpot * 117.0 + 3.7) * smoothstep(0.5, 0.12, gmFar * 117.0) * 0.8;
-            gmTilt *= gmRain * gmTone.y * smoothstep(0.55, 0.25, roughnessFactor) * step(-0.2, vGmNormal.y);
+            vec2 gmTilt = gmBead(gmSpot * 63.) * (1.-smoothstep(.05,.3,gmFar * 63.))
+                        + gmBead(gmSpot * 137. + 3.7) * (1.-smoothstep(.05,.29,gmFar * 137.)) * .74;
+            gmTilt *= gmRain * gmTone.y * (1.-smoothstep(.25,.55,roughnessFactor)) * step(-0.2, vGmNormal.y);
             vec3 gmLean = normalize(normalMatrix * gmAlong) * gmTilt.x + normalize(normalMatrix * gmAcross) * gmTilt.y;
             #ifdef USE_CLEARCOAT
-              clearcoatNormal = normalize(clearcoatNormal + gmLean * 0.55);
+              clearcoatNormal = normalize(clearcoatNormal + gmLean * .18);
             #else
-              normal = normalize(normal + gmLean * 0.4);
+              normal = normalize(normal + gmLean * .15);
             #endif
           }`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
           #ifdef USE_CLEARCOAT
-            material.clearcoat *= smoothstep(0.62, 0.4, roughnessFactor);
+            material.clearcoat *= 1.-smoothstep(.4,.62,roughnessFactor);
           #endif`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           // Little light reaches the underside.
@@ -168,9 +175,12 @@
             vec3 gmDist=(gmEdge-gmWorld)/(sign(gmBounce)*max(vec3(.0001),abs(gmBounce))+vec3(.00001));
             float gmRange=clamp(min(min(gmDist.x,gmDist.y),gmDist.z),.1,42.);
             vec3 gmProj=gmWorld+gmRange*gmBounce-gmRoom;
-            vec3 gmSky=textureCube(gmTown,mix(gmProj,gmBounce*12.,smoothstep(.26,.82,gmBounce.y)),roughnessFactor*3.).rgb;
+            // Choose a continuous footprint from the surface roughness. Derivatives
+            // of rain-disturbed rays otherwise switch the entire 2x2 pixel quad
+            // to the coarsest mip in a field of black squares.
+            vec3 gmSky=textureLod(gmTown,mix(gmProj,gmBounce*12.,smoothstep(.26,.82,gmBounce.y)),.35+roughnessFactor*5.5).rgb;
             float gmFresnel=pow(1.-clamp(dot(gmRay,gmN),0.,1.),4.);
-            vec3 gmCast=gmSky*(.14+.48*gmFresnel+.24*glazing)*polished;
+            vec3 gmCast=gmSky*(.091+.48*gmFresnel+.15*glazing)*polished;
             reflectedLight.indirectSpecular*=1.-.78*polished;
             reflectedLight.directSpecular*=1.-.39*polished;
             reflectedLight.indirectSpecular+=gmCast;
@@ -184,14 +194,33 @@
           // A thin cool sky fill and road spray collecting under the rocker panel.
           float gmDust=fract(sin(dot(floor(vGm.xz*410.)+floor(vGm.y*350.),vec2(71.7,157.3)))*4175.33);
           reflectedLight.directDiffuse*=vec3(.81,.89,1.)*(.68+gmDay*.3);
-          reflectedLight.indirectDiffuse+=gmSill*gmDust*vec3(.006,.005,.004)*gmUnder;`);
+          reflectedLight.indirectDiffuse+=gmSill*gmDust*vec3(.004,.003,.0025)*gmUnder;`)
+        .replace('#include <opaque_fragment>', `
+          // The second surface of the glass stays visible behind the seats.
+          // Preserve the skyline on the outside at grazing angles.
+          if(gmPane>.5){
+            float gmFace=abs(dot(normalize(vViewPosition),normal));
+            diffuseColor.a*=mix(.97,.57,smoothstep(.08,.85,gmFace));
+            if(gmPane>1.5 && vGm.x < -1.08 && abs(vGmNormal.z)<.46){
+              // Copper heater strips on the rear screen. A finger cleared a
+              // small ring in the condensation, level with the parcel shelf.
+              float band=(vGm.y-1.02)*32.;
+              float aa=max(.01,fwidth(band));
+              float strip=1.-smoothstep(.018-aa*.5,.018+aa*.5,abs(fract(band)-.5));
+              float finger=length(vec2(vGm.z+.317,(vGm.y-1.14)*1.42));
+              float steam=smoothstep(.012,.018,abs(finger-.097))*mix(.19,.3,gmRain);
+              outgoingLight=mix(outgoingLight,vec3(.17,.2,.22)*(.31+gmDay),steam);
+              outgoingLight=mix(outgoingLight,vec3(.096,.051,.018),strip*.65*(1.-smoothstep(.38,.77,aa)));
+            }
+          }
+          #include <opaque_fragment>`);
     };
-    made.customProgramCacheKey = () => 'lot-body-river';
+    made.customProgramCacheKey = () => 'lot-body-cabin';
     return made;
   }
 
   // The dark patch a parked car keeps under itself, nose to the right.
-  function shade(ctx, w, h) {
+  function shade(ctx, w, h, contacts=[]) {
     ctx.clearRect(0, 0, w, h);
     ctx.filter = 'blur(' + Math.round(h * 0.055) + 'px)';
     ctx.fillStyle = 'rgba(2,3,5,0.8)';
@@ -199,8 +228,14 @@
     ctx.filter = 'blur(' + Math.round(h * 0.03) + 'px)';
     ctx.fillStyle = 'rgba(1,2,3,0.95)';
     ctx.fillRect(w * 0.15, h * 0.27, w * 0.7, h * 0.46);
-    ctx.filter = 'blur(' + Math.round(h * 0.012) + 'px)';
-    for (const x of [0.255, 0.735]) for (const y of [0.235, 0.765]) ctx.fillRect(w * (x - 0.045), h * (y - 0.05), w * 0.09, h * 0.1);
+    for (const [x,y,span] of contacts) {
+      // A tyre touches the pavement in a short flat patch. The second,
+      // wider falloff includes ambient occlusion from the wheel arch.
+      for (const [width,splay,blur] of [[.095,1.8,.016],[.043,1.04,.004]]) {
+        ctx.filter = 'blur(' + Math.max(.6,h*blur) + 'px)';
+        ctx.fillRect((x-width/2)*w,(y-span*splay/2)*h,width*w,span*splay*h);
+      }
+    }
     ctx.filter = 'none';
   }
 

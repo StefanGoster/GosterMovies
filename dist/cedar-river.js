@@ -46,6 +46,12 @@
     ['phone','Pick up the payphone',-3.3,1.5,27.07,.6],
     ['soda','Put a dollar in',5.32,1.22,26.68,.78],
     ['gum','Turn the handle',2.18,1,26.95,.55],
+    ['cafeNote','Read the shift note',15.258,1.495,15.764,.24],
+    ['steam','Pull a shot',16.015,1.27,14.601,.36],
+    ['pump','Check the last fill',27.25,1.16,5.8,.57],
+    ['pump4','Read the gauge',27.25,1.16,7.8,.57],
+    ['roadSlip','Read the fuel receipt',32.37,1.03,1.02,.42],
+    ['freezer','Check the cooler',34.61,1.26,3.5,.88],
     ['espresso','Ring the service bell',14.36,1.47,13.7,1.43],
     ['car','Check the radio',1.42,1.0,12.95,1.42],
     ['record','Listen at Tower Records',6.15,1.7,27.35,1.65],
@@ -65,6 +71,9 @@
     ['tower','Check the plaza directory',-11.4,2.52,18.6,1.87],
     ['bridge','Read the detour',17.84,1.6,15.7,.88],
     ['rider','Say hello',0,0,0,.42],
+    ['mill','Talk to Annie',0,0,0,.38],
+    ['dj','Talk to Jules',0,0,0,.38],
+    ['runner','Talk to Sam',0,0,0,.38],
   ];
   const prompts = Object.fromEntries(stops.map(([id,label])=>[id,label]));
   // Physical boundaries in metres. Keep the open path through both rows.
@@ -73,13 +82,16 @@
     [-7.62,-4.92,19.24,24.38],[3.27,5.92,19.14,24.52],[6.04,8.84,19.12,24.38],
     [8.94,11.49,19.25,24.28],[-7.4,-6.29,15.71,16.84],[6.05,7.14,15.71,16.84],
     [-12.65,-10.14,17.64,19.63],[4.77,5.62,9.22,10.12],[9.66,10.83,8.2,9.46],
-    [11.87,12.98,7.75,8.77],[13.53,16.87,12.97,16.09],[17,19.28,7.6,9.75],[17.52,18.35,15.04,16.39],
+    [11.87,12.98,7.75,8.77],[17,19.28,7.6,9.75],[17.52,18.35,15.04,16.39],
     [-8.67,-6.98,26.02,27.5],[7.5,9.24,26.02,27.5],[4.6,6.05,26.03,27.5],[1.36,2.85,26.35,27.5],
-    [-3.85,-2.8,26.5,27.5],[12.2,14.9,25.2,27.5],
+    [-3.85,-2.8,26.5,27.5],[16.03,17.85,25.52,27.5],[-15.29,-12.72,25.89,27.5],[-11.26,-10.01,26.12,27.5],[10.12,11.43,26.08,27.5],
   ];
   function bounds(x,z) {
-    if (z <= 8.38 || z >= 26.77 || x <= -12.11 || x >= 18.6) return false;
-    if (Math.abs(x-15.2)+Math.abs(z-14.47)<3.37) return false;
+    if (x>18.42 && x<=19.46 && z>9.76 && z<14.05)return true;
+    if (z <= 8.38 || z >= 27.11 || x <= (z>24.5?-15.46:-12.11) || x >= (z>24.5?21.48:18.6)) return false;
+    // Only the core is off limits when there is no detailed kiosk. The
+    // rotated service counter and doorway have their own local clearance.
+    if (Math.abs(x-15.2)+Math.abs(z-14.47)<1.26) return false;
     // Timber posts on the north arcade stand on projecting stone feet.
     const bay=Math.round((x+15.9)/6.3);
     if (z>24.62 && z<25.76 && Math.abs(x-(-15.9+bay*6.3))<.57) return false;
@@ -160,10 +172,11 @@
       fixture(0,1.07,0,2.65,.48,1.63,black,carBody);
       for(const x of [-1.42,1.42]) for(const z of [-.84,.84]) mesh(wheelRubber,black,carBody,x,.31,z).rotation.x=Math.PI/2;
     }
-    let loaded = !real, reflection, axles, travel=0;
+    let loaded = !real, reflection, axles, seatedProxy, travel=0;
     function vehicle(model,length) {
       if (model) {
         axles=window.GosterAxles?.fit({THREE:T,model,own});
+        seatedProxy=model.getObjectByName('Driver at wheel');
         carBody.add(model);
       }
       // The PC model already has shaped lamp lenses and fluted reflectors.
@@ -227,7 +240,13 @@
       return Math.abs(c*a-s*b)<2.61+margin && Math.abs(s*a+c*b)<1.17+margin;
     };
     let route = 0, car = null, delay = 0, nextNoise = 0;
-    const blocked = (x,z)=>overlaps(car,x,z) || (rider && Math.hypot(rider[0]-x,rider[2]-z)<.39);
+    const doorSpace=(t,x,z)=>{
+      if (!real || t<14.45 || t>44.15 || t>16.58 && t<42.02) return false;
+      const dx=-2.247-x,dz=z-12.251;
+      return dx>-.12 && dz>-.16 && Math.hypot(dx,dz)<1.19;
+    };
+    const blocked = (x,z)=>overlaps(car,x,z) || doorSpace(route,x,z) ||
+      (rider && Math.hypot(rider[0]-x,rider[2]-z)<.39);
     road.visible=false;
     let filmTime=null, interior=false;
     function filming(t,inside) {
@@ -235,10 +254,10 @@
       filmTime=t;interior=inside;
     }
     function drive(dt,pos,sound) {
-      const next = route+(loaded?dt:0);
+      const previousRoute=route, next = route+(loaded?dt:0);
       const future = journey(next);
       if (filmTime!==null) route=filmTime;
-      else if (!overlaps(future,pos.x,pos.z,.09)) {
+      else if (!overlaps(future,pos.x,pos.z,.09) && !doorSpace(next,pos.x,pos.z) && !meetingDriver(next,pos)) {
         route = next;
         if (route>=64 && !delay) delay=weather(hour).open ? 17+seconds%27 : 175+seconds%86;
         if (delay && route>=64+delay) { route=0;delay=0; }
@@ -247,7 +266,7 @@
       car = loaded ? journey(route) : null;
       road.visible = Boolean(car) && !interior;
       if (reflection) reflection.visible = road.visible;
-      traffic.value.set(100,100,0);
+      traffic.value.set(100,100,0,0);
       if (!car) return;
       const {x,z,yaw,braking,reverse,parked,turn}=car;
       if (before) {
@@ -256,7 +275,7 @@
       }
       const steer = -.57*ease(9,9.58,route)*(1-ease(10.95,11.9,route))+
         .57*ease(46.4,47.4,route)*(1-ease(49.44,50.78,route));
-      axles?.(travel,steer);
+      axles?.(travel,steer,route,Boolean(cast));
       road.position.set(x,ground,z);
       road.rotation.y=yaw;
       if (reflection) {
@@ -266,13 +285,14 @@
       rear.color.set(reverse?'#ffecd5':braking?'#ff3724':parked?'#541211':'#af1e13').multiplyScalar(braking?3:1);
       front.color.set(parked?'#7c7873':'#ffefd2').multiplyScalar(parked?.15:3.76);
       blink.color.set(turn && seconds%1<.52?'#ffc35b':'#824519');
-      if (!parked) traffic.value.set(x,z,Math.cos(yaw));
-      if (dt && seconds>=nextNoise && pos.z>7) {
+      if (!parked) traffic.value.set(x,z,Math.cos(yaw),-Math.sin(yaw));
+      const shutDoor=(previousRoute<16.38 && route>=16.38) || (previousRoute<43.72 && route>=43.72);
+      if (dt && (shutDoor || seconds>=nextNoise) && pos.z>7) {
         const d = Math.hypot(x-pos.x,z-pos.z);
         if (d<15) {
           const gain = Math.max(0,1-d/15);
           if (!parked) sound?.street?.(braking?'brake':'engine',gain,route<11?1.3-route*.05:reverse?.93:.76+Math.max(0,route-51)*.09);
-          if (route>15 && route<15.85 || route>43 && route<43.85) sound?.street?.('door',gain);
+          if (shutDoor) sound?.street?.('door',gain);
           nextNoise=seconds+.84;
         }
       }
@@ -288,7 +308,7 @@
         prevLight=hour;
       }
       drive(dt,pos,sound);
-      people(dt,still);
+      people(dt,still,pos);
       // Two matching chimes, then one unbroken dip in the power on this row.
       const elapsed=seconds-lastCall;
       const dip=still ? 0 : ease(1.15,1.75,elapsed)*(1-ease(4,5.85,elapsed));
@@ -339,7 +359,7 @@
       ['#2c3543','#272632','#241f1d','#a9795a','#c19e6b'],
     ];
     // Local forward is +Z. Sizes on round parts are radii.
-    function person(id,x,y,z,heading,dist,speed,rain,scale=1) {
+    function person(id,x,y,z,heading,dist,speed,rain,scale=1,seated=0,doorTime=-1) {
       const [jacket,denim,hair,skin,cap] = locals[id], s=Math.sin(heading),c=Math.cos(heading);
       const stride = dist / (1.34*scale), phase = stride*Math.PI*2;
       const breath = .006*Math.sin(seconds*2.73+id), rise = (.016-.016*Math.cos(phase*2))*speed;
@@ -356,14 +376,7 @@
         add(sphere,col,l,(h1+h2)/2,(f1+f2)/2,width,len/2+.052,width,Math.atan2(f2-f1,h2-h1));
       }
       add(plane,'#fff',0,.008,0,1.3,.79,1,-Math.PI/2);
-      if (cast?.person(id,x,y,z,heading,dist,speed,rain,scale,seconds)) {
-        if (rain) {
-          add(coat,'#322e28',.225,1.721+rise,.25,.009,1.08,.009,-.112);
-          add(dome,cap,.158,1.995+rise,.164,.65,.236,.66,.086,.054);
-          add(sphere,cap,.158,2.226+rise,.19,.021,.028,.021);
-        }
-        return;
-      }
+      if (cast?.person(id,x,y,z,heading,dist,speed,rain,scale,seconds,seated,doorTime)) return;
       for (const side of [-1,1]) {
         const a = (stride+(side===1?.5:0))%1;
         const swing = Math.max(0,Math.sin((a-.5)*2*Math.PI))*speed;
@@ -405,38 +418,104 @@
       }
     }
 
-    const towns = [{x:-13,dir:1,id:1,v:1.02,next:0},{x:20,dir:-1,id:2,v:1.22,next:4},{x:-13,dir:1,id:3,v:.91,next:24}];
-    function people(dt,still) {
+    // Round trips share door and curb locations with the geometry. These
+    // people have a destination even if the player never speaks to them.
+    const towns=[
+      {name:'mill',v:1.01,id:1,next:0,route:[[-17.5,25.63],[-12.7,25.87],[-9.5,25.99],[-5,25.96],[-2,26.03],[.32,26.07],[.61,26.52],[.61,28.95],[.65,30.75],[.3,31.43]]},
+      {name:'dj',v:1.18,id:2,next:2,route:[[23.5,25.97],[19.46,25.99],[18.61,25.78],[17.72,25.17],[16.42,25.16],[15.95,25.74],[15.12,25.94],[10.5,25.86],[8.12,26.01],[7.21,26.06],[6.913,26.41],[6.913,28.6],[7.39,29.34],[7.995,29.42]]},
+      {name:'runner',v:1.06,id:3,next:21,route:[[-17.65,25.81],[-15.8,25.93],[-12.7,25.82],[-10.96,25.79],[-9.66,26.01],[-7.5,25.91],[-5.68,26.02],[-4.11,26.02],[-3.4,26.18]]},
+    ];
+    // If a pedestrian stops in a doorway there must still be room to
+    // squeeze past. Never refuse a step that increases separation.
+    const occupied=(x,z,from)=>towns.some(n=>{
+      if(n.next>=0)return false;
+      const margin=n.z>26.32&&n.z<28.5?.335:.43;
+      const dist=Math.hypot(x-n.x,z-n.z);
+      return dist<margin&&(!from||dist<Math.hypot(from.x-n.x,from.z-n.z));
+    });
+    function advance(n,dt,pos,still) {
+      if(n.next>seconds)return;
+      if(n.next>=0) {
+        if(!weather(hour).open||light&&n.id===3)return;
+        Object.assign(n,{next:-1,x:n.route[0][0],z:n.route[0][1],direction:1,goal:1,wait:0,speed:0,
+          heading:n.id===2?-1.57:1.57,travel:0,chat:0,aside:null});
+      }
+      const dx=pos.x-n.x,dz=pos.z-n.z,nearest=Math.hypot(dx,dz);
+      const [tx,tz]=n.route[n.goal],talking=seconds<n.chat&&nearest<3.4;
+      // At face-to-face encounters make a short side step, then let the
+      // other person pass. Keep both feet clear of posts and the glass.
+      const ahead=dx*(tx-n.x)+dz*(tz-n.z)>0;
+      if(!n.aside&&!talking&&nearest<.91&&n.z<28.54&&(ahead||nearest<.59)){
+        const sign=dx>0?-1:1;
+        const jamb=n.z>26.42 && n.z<27.8;
+        const door=n.id===2?6.9125:.6125;
+        const points=jamb?[[door+sign*.372,n.z],[door-sign*.372,n.z]]:
+          [[n.x+sign*.62,n.z],[n.x-sign*.62,n.z],[n.x,n.z-.62],[n.x,n.z+.62]];
+        n.aside=points.find(([a,b])=>Math.hypot(a-n.x,b-n.z)>.15 &&
+          Math.hypot(pos.x-a,pos.z-b)>Math.max(.52,nearest+.04)&&
+          (jamb || (b<=26.9?bounds(a,b):b>27.82&&Math.abs(a-door)<.74&&b<28.65)))||null;
+      }
+      const [x,z]=n.aside||[tx,tz], d=Math.hypot(x-n.x,z-n.z);
+      const yieldToPlayer=!n.aside&&ahead&&nearest<1.16 && Math.abs(dx*(z-n.z)-dz*(x-n.x))<.54*d;
+      const pause=talking||yieldToPlayer||(!n.aside&&seconds<n.wait);
+      const desired=pause ? 0 : Math.min(n.v,Math.sqrt(3*(d+.02)));
+      n.speed+=Math.max(-dt*3.1,Math.min(dt*2.3,desired-n.speed));
+      const step=Math.min(n.speed*dt,d);
+      const destination=talking||yieldToPlayer ? Math.atan2(dx,dz):seconds<n.wait ? [0,0,1.57,0][n.id] : Math.atan2(x-n.x,z-n.z);
+      const angle=destination-n.heading;
+      n.heading+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*6.5));
+      if(d>.0001) {n.x+=step*(x-n.x)/d;n.z+=step*(z-n.z)/d;}
+      n.travel+=step;
+      if(!pause && d-step<.017){
+        if(n.aside){n.aside=null;n.wait=seconds+.65;}
+        else if(n.goal===0){n.next=seconds+42+n.id*9;return;}
+        else {
+          if(n.goal===n.route.length-1){n.direction=-1;n.wait=seconds+8+2*n.id;}
+          n.goal+=n.direction;
+        }
+      }
+      person(n.id,n.x,.105,n.z,n.heading,n.travel,still?0:n.speed/n.v,showers.value>.62&&n.id===3,.91+n.id*.041);
+    }
+    function riderAt(t){
+      const foot=clamp((t-1.53)/3.06),path=clamp((t-4.48)/2.35);
+      const edge=ease(0,1,t),level=ease(.835,.96,foot);
+      const x=-1.79-.954*edge-2.287*path, z=12.944+.105*edge+.438*ease(.6,1.04,t)-3.853*foot-.07*path;
+      return {x,z,edge,level,foot,path};
+    }
+    function meetingDriver(next,pos){
+      if(next<15||next>43.6)return false;
+      const {x,z}=riderAt(Math.min(next-15,43.6-next));
+      // A person already standing in the narrow gap must be able to walk
+      // away before the driver steps through the door or across their feet.
+      return Math.hypot(x-pos.x,z-pos.z)<.43;
+    }
+    function people(dt,still,pos) {
       for (const batch of populations.values()) batch.count=0;
       cast?.begin();
       rider=null;
-      if (car && route>=15 && route<=43.6) {
+      if (car && !interior && (route<15 || route>43.6)) {
+        // Anchor the same person to the steering wheel through both turns.
+        const {x,z,yaw}=car, c=Math.cos(yaw), s=Math.sin(yaw);
+        const seated=cast?.person(0,x+.106*c-.37*s,ground-.378,z-.106*s-.37*c,yaw+Math.PI/2,0,0,false,.906,seconds,1,Math.min(route-15,43.6-route));
+        if(seatedProxy) seatedProxy.visible=!seated;
+      }
+      if (car && !interior && route>=15 && route<=43.6) {
         const outward=route<30;
         const t=Math.min(route-15,43.6-route);
-        const foot=clamp((t-1.01)/2.91), path=clamp((t-3.81)/2.35);
-        const edge=ease(0,1,t), level=ease(.835,.96,foot);
-        const x=-2.05-.697*edge-2.287*path, z=12.69-3.056*foot-.07*path;
+        // Step back past the latch before walking forward. When returning,
+        // leave the same space for the leaf to swing clear of the shoulder.
+        const {x,z,edge,level,foot,path}=riderAt(t);
         const groundY=ground+level*(-ground);
-        const heading= Math.PI+.5*Math.PI*ease(3.47,4.26,t)+.5*Math.PI*ease(6,6.58,t);
-        const facing=outward?heading:heading+Math.PI*(1-ease(6.1,6.69,t));
-        const height=groundY-.59*(1-edge);
-        const d=edge*.71+foot*3.056+path*2.287;
-        const moving=ease(0,.68,t)*(1-ease(5.88,6.41,t));
+        const heading= Math.PI+.5*Math.PI*ease(4.14,4.93,t)+.5*Math.PI*ease(6.67,7.25,t);
+        const rise=ease(.45,1,t), seated=1-ease(.06,.86,t);
+        const facing=heading+(outward?.52*Math.sin(Math.PI*edge):Math.PI*ease(.13,1.25,t)*(1-ease(6.77,7.36,t)));
+        const height=groundY-.378*(1-rise);
+        const d=edge*.97+foot*3.853+path*2.287;
+        const moving=ease(1.31,1.73,t)*(1-ease(6.55,7.08,t));
         rider=[x,height+1.24,z];
-        person(0,x,height,z,facing,outward?d:12.065-d,moving,false,.986);
+        person(0,x,height,z,facing,outward?d:14.22-d,moving,false,.906+.08*rise,seated,t);
       }
-      for (const npc of towns) {
-        if (npc.next>seconds) continue;
-        if (npc.next>=0) {
-          if (!weather(hour).open || light&&npc.id===3) continue;
-          npc.next=-1;
-        }
-        npc.x+=dt*npc.v*npc.dir;
-        const d=npc.dir>0?npc.x+13:20-npc.x;
-        if (d>33) {npc.dir*=-1; npc.next=seconds+15+npc.id*13; continue;}
-        const z=npc.id===2?26.055:25.865;
-        person(npc.id,npc.x,.105,z,npc.dir*Math.PI/2,d,still?0:1,showers.value>.62&&npc.id!==2,.91+npc.id*.041);
-      }
+      for (const npc of towns) advance(npc,dt,pos,still);
       cast?.end();
       for (const list of populations.values()) {
         list.instanceMatrix.needsUpdate=true;
@@ -448,9 +527,17 @@
     function hit(ray,reach) {
       let best=Infinity, found='';
       for (const [id,,x,y,z,r] of stops) {
-        if ((ray.origin.z<8.3)!==['register','slot','dial','tapes'].includes(id)) continue;
+        if ((ray.origin.z<8.3 && ray.origin.x<19.44)!==['register','slot','dial','tapes'].includes(id)) continue;
         if (id==='rider'&&!rider) continue;
-        if (id==='rider') point.fromArray(rider); else point.set(x,y,z);
+        const citizen=towns.find(n=>n.name===id);
+        if(citizen){
+          if(citizen.next>=0 || (citizen.z>27.39)!==(ray.origin.z>27.39))continue;
+          if (citizen.z>27.39 && Math.floor((21.9-citizen.x)/6.3)!==Math.floor((21.9-ray.origin.x)/6.3))continue;
+          point.set(citizen.x,1.55,citizen.z);
+        } else if(ray.origin.z>27.39) continue;
+        else if(id==='rider') point.fromArray(rider); else point.set(x,y,z);
+        if((id==='cafeNote'||id==='steam') && Math.hypot(ray.origin.x-15.2,ray.origin.z-14.47)>1.75)continue;
+        if((id==='roadSlip'||id==='freezer') && ray.origin.x<31.64)continue;
         const d=point.distanceTo(ray.origin);
         if (d>reach+r*.56) continue;
         ray.closestPointToPoint(point,look);
@@ -606,9 +693,35 @@
         }
         return ['Kodak  /  Pickups','A single envelope for TRE 911. The clerk needs a call from the owner first.'];
       }
+      const citizen=towns.find(n=>n.name===id);
+      if(citizen){
+        citizen.chat=seconds+6.8;
+        journeyLog.notice('rider');
+        const again=citizen.spoken;citizen.spoken=true;
+        if(id==='mill')return ['Annie  /  North Bend Woolen Mills',found?'“Turn the print sideways. You see the line in the sky? That’s the crease from his wallet. He carried that thing for years.”':
+          again?'“Try the soap counter. My sister pinned a note on the board above the machines.”':'“His dad used to bring one tiny sock in a bag. Twice a week. Always paid for a full load.”'];
+        if(id==='dj')return ['Jules  /  Tower Records',call?'“There’s silence after the dial tone. Put on the headphones. You’ll hear a second person holding their breath.”':
+          again?'“Ask for the test pressing. If the needle sticks, leave it. That groove is all we have of him.”':'“I cut a record for Gost once. Didn’t have any music on it. He wanted the room before the band walked out.”'];
+        return ['Sam  /  Night Run Club',knows?'“I know that plate. Had the fastest time across the bridge. Twenty-seven years. I beat him on foot.”':
+          again?'“If the phone rings twice I start running. I can get to the store before the third one.”':'“You hear that bell? I’m the one who pulled the wire out. Two summers ago.”'];
+      }
       if (id==='rider') {
         sound?.knockOn();
         return ['The driver',knows?'“When I was little, I watched that car roll in. Gost hasn’t aged a day.”':'“You’re new here. If it rings after ten, let it ring.”'];
+      }
+      if(id==='cafeNote')return ['Shift change  /  11:58','Two drips. One black, one with milk. Paid in advance. The pickup name is a license plate.'];
+      if(id==='steam'){
+        sound?.street?.('can',.53);
+        return ['Double shot','Steam clouds the service window. Someone drew a map in the condensation, a line from here to pump three.'];
+      }
+      if(id==='pump'||id==='pump4') {
+        sound?.knockOn();return ['Last sale  /  8.92 gallons','Twelve dollars and forty cents. No car in the bay. The paper trail leads to the counter inside Extra Mile.'];
+      }
+      if(id==='roadSlip'){
+        sound?.slide();return ['Extra Mile  /  Pump 03','A full tank for a car with twenty-seven miles on the odometer. Paid with the same number as your rental account. The cashier has drawn a little star over the cold drinks.'];
+      }
+      if(id==='freezer'){
+        sound?.street?.('echo');return ['Cold drinks','For three seconds the compressor stops. A voice on the other side of the wall counts down. You know when it reaches zero before you hear the bell.'];
       }
       if (id==='espresso') {
         sound?.street?.('service');
@@ -625,7 +738,8 @@
       const pick=titles[playlist++%titles.length];
       return [id==='record'?'Tower Records  /  Staff soundtrack':'Ice cold  /  Under the cap',pick?'Tonight’s double feature starts with '+pick.title+'.':'Side B is just the sound of rain on a metal roof.'];
     }
-    return {vehicle, dress, wait,update,blocked,hit,act, resolve, filming,
+    return {vehicle, dress, wait,update,blocked,hit,act, resolve, filming,occupied,
+      customers:towns,
       develop, memory:()=>journeyLog.remember(),
       ticket(draw) { stamp=draw; if (journeyLog.ending) stamp?.(journeyLog.receipt(false)); },
       get ending() {return journeyLog.ending;},

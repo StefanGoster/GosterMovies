@@ -277,12 +277,33 @@ async function sounds() {
   await page.evaluate(() => { window.acted = { hasBeenActive: false }; Object.defineProperty(navigator, 'userActivation', { value: window.acted }); });
   await enter(page);
   assert.equal(await page.evaluate(() => Boolean(window.shopAudio)), false, 'Nothing sounds before the first click');
-  await page.evaluate(() => { window.acted.hasBeenActive = true; });
+  await page.evaluate(() => {
+    window.acted.hasBeenActive = true;
+    window.songs = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (!this.loop && this.buffer?.duration > 30) window.songs.push(this);
+      return start.apply(this,args);
+    };
+    const render = OfflineAudioContext.prototype.startRendering;
+    window.rendered = 0;
+    OfflineAudioContext.prototype.startRendering = async function () {
+      const buffer = await render.call(this);
+      if (buffer.duration > 30) window.rendered++;
+      return buffer;
+    };
+  });
   const button = page.locator('.store-sound');
   const state = () => page.evaluate(() => window.shopAudio?.state);
   assert.equal(await button.innerText(), 'Sound on');
   await page.click('[data-store-camera="2"]');
   await page.waitForFunction(() => window.shopAudio?.state === 'running');
+  // Finish the first tune after the real pre-render has run. A cached
+  // promise assigned directly to source.buffer would silence the shop.
+  await page.waitForFunction(() => window.rendered >= 2 && window.songs.length === 1);
+  await page.evaluate(() => window.songs[0].stop());
+  await page.waitForFunction(() => window.songs.length === 2);
+  assert.ok(await page.evaluate(() => window.songs[1].buffer instanceof AudioBuffer && window.songs[0].buffer !== window.songs[1].buffer));
   await button.click();
   assert.equal(await button.innerText(), 'Sound off');
   await page.waitForFunction(() => window.shopAudio.state === 'suspended');

@@ -467,7 +467,7 @@
     scene.fog = new THREE.FogExp2(FOG, 0.0125);
     const riverHour = {value:18.35};
     const sun = { value: 0.2 }, duskLight = { value: 0.5 }, showers = { value: 1 }, haze = { value: scene.fog.color };
-    const traffic = { value: new THREE.Vector3(100, 100, 0) };
+    const traffic = { value: new THREE.Vector4(100, 100, 0, 0) };
     const finishes = new Map();
     // Look back at the actual storefronts. Capture one face per frame into a
     // spare cubemap and swap only when all six faces are ready. Never sample
@@ -703,7 +703,7 @@
         uniform vec3 haze;
         uniform vec4 size;
         uniform sampler2D pavement;
-        uniform float wet, clock, photo, sun, showers, duskLight; uniform vec3 traffic;
+        uniform float wet, clock, photo, sun, showers, duskLight; uniform vec4 traffic;
         // Rings from falling drops, in two sizes of cell.
         float rings(vec2 p, float pace) {
           vec2 cell = floor(p), f = fract(p) - 0.5;
@@ -761,8 +761,10 @@
           color *= vec3(0.84, 0.96, 1.13) * skyLight + vec3(0.65, 0.26, 0.05) * duskLight;
           lamp *= 1.01 - sun * .83;
           vec2 path = vWorld.xz - traffic.xy;
-          vec2 beam = vec2((path.x * traffic.z - 4.2) * .24, (abs(path.y) - .66) * .88);
-          lamp += vec3(1.,.86,.64) * exp(-dot(beam,beam)) * (1.95 - sun) * step(1.5,path.x * traffic.z);
+          float ahead = dot(path,traffic.zw);
+          float sideRay = dot(path,vec2(-traffic.w,traffic.z));
+          vec2 beam = vec2((ahead - 4.2) * .24, (abs(sideRay) - .66) * .88);
+          lamp += vec3(1.,.86,.64) * exp(-dot(beam,beam)) * (1.95 - sun) * smoothstep(1.8,2.6,ahead);
           color += (color * 2.4 + 0.012) * lamp + max(0.0, drop) * (0.02 + lamp * 0.05);
           float fog = 1.0 - exp(-pow(far * (.009 + .008*showers + .0045*duskLight), 2.0));
           gl_FragColor = vec4(mix(color, haze, fog), 1.0 - clamp(mirror, 0.0, 0.9) * (1.0 - fog));
@@ -828,19 +830,16 @@
       ['MAYTAG LAUNDRY', '#7fb4ff', 'laundry', '#c8d2c8', 'laundry'], ['KODAK 1 HOUR PHOTO', '#ffc21a', 'photo', '#cfc9b6', 'photo'], ['ACE HARDWARE', '#ff5048', 'goods', '#b79f7a', 'hardware'],
     ];
     const wide = 6.3, reach = (units.length * wide) / 2;
-    // The front metre of every shop is a real window display; the photographed
-    // room carries on behind it.
-    const DEEP = 3.16;
-    strip.box(0, 2.1, -3 - DEEP / 2, reach * 2, 4.4, 6 - DEEP, dark); strip.box(0, 3.62, -DEEP / 2, reach * 2, 1.4, DEEP, dark); strip.box(0, 0.02, -DEEP / 2, reach * 2, 0.16, DEEP, dark);
+    // Retail floor and the shared rear wall. Depth is measured into the strip.
+    const DEEP = 5.96;
+    strip.box(0, 2.1, -6, reach * 2, 4.4, .1, dark);
+    strip.box(0, 3.62, -DEEP / 2, reach * 2, 1.4, DEEP, dark);
+    strip.box(0, 0.02, -DEEP / 2, reach * 2, 0.16, DEEP, dark);
     const inner = (color, roughness = 0.6, part = 0.42, extras = {}) => solid(color, roughness, { emissive: new THREE.Color(color).multiplyScalar(part), ...extras });
     const plaster = inner('#d8ceb4', 0.9, 0.5), chromed = inner('#c9ced2', 0.25, 0.16, { metalness: 0.8, envMapIntensity: 0.9 }), redSeat = inner('#a3201c', 0.45, 0.3), oak = inner('#8a5a33', 0.5, 0.3), ink = inner('#1b1d21', 0.5, 0.2), cloth = inner('#e9e2d2', 0.8, 0.45), mustard = inner('#d99b1f', 0.5, 0.35), teal = inner('#1d6a63', 0.5, 0.35);
     const window_ = own(new THREE.MeshStandardMaterial({ color: '#0b1014', roughness: 0.04, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 2.4 }));
     shiny.push(window_);
-    const tiles = [['#d9cfb8', '#a3271f'], ['#c9a877', '#8b5a33'], ['#3a3f52', '#31364a'], ['#d8d8cf', '#8f9a98'], ['#b9ab8d', '#a89a7c'], ['#9b9a90', '#8d8c83']].map((pair, i) => shown(tiled(128, 128, (ctx, w, h) => {
-      const r = dice(70 + i); for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { ctx.fillStyle = pair[(x + y) % 2]; ctx.fillRect(x * w / 2, y * h / 2, w / 2, h / 2); }
-      for (let k = 0; k < 500; k++) { ctx.globalAlpha = r() * 0.12; ctx.fillStyle = r() < 0.5 ? '#000' : '#fff'; ctx.fillRect(r() * w, r() * h, 1 + r() * 3, 1 + r() * 2); } ctx.globalAlpha = 1;
-    }), 0.62));
-    window.GosterShops?.build({ THREE, own, texture, sun, riverHour, strip, models, pictured, units, reach, wide, deep: DEEP, quad, shown, interior, neon,
+    const tenants = window.GosterShops.build({ THREE, scene, light, clock, own, texture, sun, riverHour, strip, models, pictured, units, reach, wide, deep: DEEP, quad, shown, interior, neon,
       materials: { metal, dark, alloy0, warm, beam, timber, ink, cloth, chromed, oak, redSeat, mustard, plaster, teal, curb, stone, plank, window_ } });
     strip.box(0, 0, 1.3, reach * 2 + 0.6, 0.2, 2.9, curb);
     facing([strip.at(-reach, 0.104, -0.1), strip.at(reach, 0.104, -0.1), strip.at(reach, 0.104, 2.74), strip.at(-reach, 0.104, 2.74)], [[0, 0], [21, 0], [21, 1.6], [0, 1.6]], slab, [0, 1, 0], false);
@@ -848,18 +847,15 @@
       const u = -reach + (i + 0.5) * wide, l = u - wide / 2, r = u + wide / 2;
       const bay = (wide - 0.2) / 4, door = l + 0.1 + 1.5 * bay;
       for (const [a, b] of [[l, door - bay / 2], [door + bay / 2, r]]) { strip.wall(a, 0.1, b, 0.62, 0.02, stone, 1.5); strip.box((a + b) / 2, 0.36, -0.08, b - a, 0.54, 0.1, plaster); strip.box((a + b) / 2, 0.635, -0.12, b - a, 0.03, 0.26, oak); }
-      facing([strip.at(l, 0.112, -DEEP), strip.at(r, 0.112, -DEEP), strip.at(r, 0.112, 0.03), strip.at(l, 0.112, 0.03)], [[0, 0], [wide / 0.9, 0], [wide / 0.9, 1.5], [0, 1.5]], tiles[i], [0, 1, 0], false);
       strip.box(l + 0.03, 1.5, -DEEP / 2, 0.1, 2.9, DEEP, plaster); strip.box(r - 0.03, 1.5, -DEEP / 2, 0.1, 2.9, DEEP, plaster); strip.box(u, 2.9, -DEEP / 2, wide, 0.05, DEEP, plaster);
-      if (!window.GosterShops) behindGlass(strip, photo, l + 0.06, 0.112, r - 0.06, 2.88, -DEEP + 0.02, 768, 288, interior(kind, wall, 31 + i * 7), 0.94);
       strip.wall(l, 2.75, r, 3.1, 0.03, plank, 2);
-      strip.wall(l + 0.1, 0.13, r - 0.1, 2.75, 0.03, window_);
+      for (const [a,b] of [[l+.1,door-bay/2],[door+bay/2,r-.1]]) strip.wall(a,.665,b,2.75,.03,window_);
+      strip.wall(door-bay/2,2.2,door+bay/2,2.75,.03,window_);
       for (let k = 0; k <= 4; k++) strip.box(l + 0.1 + k * bay, 1.43, 0.05, 0.07, 2.66, 0.1, dark);
       for (const y of [2.2, 2.74]) strip.box(u, y, 0.056, wide - 0.15, 0.06, 0.1, dark);
       for (const [a, b] of [[l + 0.08, door - bay / 2], [door + bay / 2, r - 0.08]]) strip.box((a + b) / 2, 0.65, 0.056, b - a, 0.06, 0.1, dark);
-      // A glass door with its aluminium stiles, kick plate, bar and closer.
-      for (const e of [-1, 1]) strip.box(door + e * 0.62, 1.15, 0.075, 0.075, 2.04, 0.05, alloy0);
-      for (const [y, h] of [[2.13, 0.09], [0.25, 0.24]]) strip.box(door, y, 0.075, 1.2, h, 0.05, alloy0);
-      strip.box(door, 1.12, 0.14, 1.12, 0.045, 0.03, alloy0); strip.box(door + 0.45, 1.12, 0.17, 0.035, 0.42, 0.035, alloy0); strip.box(door - 0.36, 2.08, 0.12, 0.34, 0.06, 0.06, dark); strip.box(door, 0.115, 0.1, 1.4, 0.02, 0.2, alloy0);
+      strip.box(door,.115,.1,1.4,.02,.2,alloy0);
+      strip.box(door,2.168,.113,1.46,.102,.136,dark);
       for (const e of [-1, 1]) strip.box(door + e * 0.71, 1.43, 0.05, 0.1, 2.66, 0.08, dark);
       const gabled = i === 1 || i === 4;
       if (!window.GosterShops) board(strip, photo, name, color, u, 3.82, 4.1, 0.8, 2.57);
@@ -894,7 +890,7 @@
 
     // Today's special, in chalk on the board outside the second shop.
     if (models?.has('shops') && !light) {
-      const c = Math.cos(0.25), s = Math.sin(0.25), on = (a, y, d) => strip.at(-reach + wide + 2.95 + a * c + d * s, y, 0.75 - a * s + d * c);
+      const c = Math.cos(0.25), s = Math.sin(0.25), on = (a, y, d) => strip.at(-reach + wide + 4.83 + a * c + d * s, y, 0.75 - a * s + d * c);
       quad([on(-0.24, 0.3, 0.232), on(0.24, 0.3, 0.232), on(0.24, 1.0, 0.098), on(-0.24, 1.0, 0.098)], whole, shown(texture(256, 360, (ctx, w, h) => {
         ctx.clearRect(0, 0, w, h); ctx.textAlign = 'center'; ctx.globalAlpha = 0.9; ctx.font = '700 46px Segoe Print, Comic Sans MS, cursive';
         [['TODAY', '#ffffff', 50], ['Taco', '#ffd23e', 118], ['Plate', '#ffd23e', 168], ['$3.49', '#ff8f7a', 238], ['+ soup', '#bfe3c0', 300], ['of the day', '#bfe3c0', 342]].forEach(([line, color, y]) => { ctx.fillStyle = color; ctx.fillText(line, w / 2, y, w - 16); });
@@ -920,30 +916,7 @@
     }
 
     // --- Espresso hut: no town up here is without one ---
-    const hut = frame(15.2, 14.47, -2.35);
-    hut.box(0, 0, 0, 4.4, 0.16, 3.6, curb);
-    hut.wall(-1.45, 0.08, 1.45, 2.6, 1, plank, 1.6);
-    for (const e of [-1, 1]) {
-      hut.end(e * 1.45, 0.08, 2.6, -1, 1, plank, 1.6, e);
-      const gable = [hut.at(e * 1.45, 2.6, 1.15), hut.at(e * 1.45, 2.6, -1.15), hut.at(e * 1.45, 3.46, -0.001), hut.at(e * 1.45, 3.46, 0.001)];
-      facing(gable, [[0, 0], [1.4, 0], [0.7, 0.55], [0.7, 0.55]], plank, hut.along.map((v) => v * e));
-      hut.slope(-1.75, 1.75, 2.48, e * 1.45, 3.55, 0, roof, 1.7);
-    }
-    behindGlass(hut, 'coffee', -0.95, 1.1, 0.95, 2.15, 1.03, 512, 288, (ctx, w, h) => {
-      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#ffdf9e'); g.addColorStop(1, '#b9793c'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#6b4326'; for (const y of [0.3, 0.55]) ctx.fillRect(0, h * y, w * 0.62, 7);
-      for (let k = 0; k < 22; k++) { ctx.fillStyle = ['#f3ead6', '#a2382c', '#31493b', '#d8a440'][k % 4]; ctx.fillRect(10 + (k % 11) * 28, h * (k < 11 ? 0.3 : 0.55) - 26, 17, 26); }
-      ctx.fillStyle = '#aeb6ba'; ctx.fillRect(w * 0.12, h * 0.62, w * 0.34, h * 0.26); ctx.fillStyle = '#33383c'; ctx.fillRect(w * 0.15, h * 0.74, w * 0.28, h * 0.05);
-      ctx.fillStyle = '#2f5a47'; ctx.beginPath(); ctx.ellipse(w * 0.76, h * 0.86, 46, 88, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#b58467'; ctx.beginPath(); ctx.arc(w * 0.76, h * 0.42, 27, 0, 7); ctx.fill();
-      ctx.fillStyle = '#3a2419'; ctx.beginPath(); ctx.arc(w * 0.76, h * 0.38, 29, Math.PI, 0); ctx.fill(); ctx.fillStyle = '#4b2e1c'; ctx.fillRect(0, h * 0.9, w, h * 0.1);
-    }, 1.05);
-    hut.box(0, 1.06, 1.2, 2.2, 0.06, 0.42, timber); hut.box(0, 2.24, 1.3, 2.4, 0.06, 0.6, green);
-    hut.box(0, 3.35, 1.0, 2.7, 0.62, 0.07, dark); board(hut, 'starbucks', 'STARBUCKS COFFEE', '#5fe0a0', 0, 3.35, 2.6, 0.54, 1.06);
-    hut.wall(0.98, 1.2, 1.4, 1.95, 1.03, shown(texture(128, 224, (ctx, w, h) => {
-      ctx.fillStyle = '#1d2622'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#efe7d0'; ctx.font = '700 17px Arial';
-      ['LATTE', 'MOCHA', 'DRIP', 'CHAI', 'COCOA', 'SCONES'].forEach((t, k) => { ctx.fillText(t, 10, 40 + k * 31, 62); ctx.fillText(['1.95', '2.25', '.95', '2.10', '1.25', '1.10'][k], 82, 40 + k * 31, 38); });
-    }), 0.8));
-    for (let k = 0; k < 13; k++) hut.box(-1.6 + k * 0.267, 2.43 - Math.sin(((k % 4) / 4) * Math.PI) * 0.07, 1.5, 0.045, 0.06, 0.045, warm);
+    const cafe=window.GosterCoffee.build({THREE,scene,own,texture,shown,board,frame,quad,facing,plank,roof,timber,curb,warm,dark,metal,ink,cloth,chromed,teal,green,riverHour,clock});
 
     // --- Fuel stop beyond the side window ---
     const fuel = frame(27.5, 3.5, -Math.PI / 2);
@@ -958,10 +931,7 @@
         fuel.box(u + e + 0.36, 0.95, 0.1, 0.07, 0.36, 0.1, dark);
       }
     }
-    fuel.box(0, 1.6, -7.8, 10, 3.4, 4, white); fuel.box(0, 3.2, -5.7, 10.1, 0.5, 0.3, blue);
-    behindGlass(fuel, 'market', -4.4, 0.4, 4.4, 2.7, -5.78, 768, 208, interior('goods', '#d9d6c4', 77), 1);
-    for (const u of [-4.4, -2.2, 0, 2.2, 4.4]) fuel.box(u, 1.55, -5.74, 0.08, 2.3, 0.1, metal);
-    fuel.wall(-1.6, 2.98, 1.6, 3.42, -5.53, sign('EXTRA MILE', '#fff6d8', 512, 80));
+    const market=window.GosterMarket.build({frame,quad,shown,own,texture,scene,THREE,metal,dark,cloth,blue,red,ink,chromed,teal,white,warm,curb,sign});
     // Its price sign, at prices nobody has seen since.
     const price = frame(18.2, 8.7, -2.0);
     for (const u of [-0.85, 0.85]) price.box(u, 1.6, 0, 0.14, 3.4, 0.14, metal);
@@ -1126,7 +1096,7 @@
     const streaks = light ? 900 : 3400, fall = new Float32Array(streaks * 6), tip = new Float32Array(streaks * 2);
     for (let i = 0; i < streaks; i++) {
       let x, z;
-      do { x = -17 + random() * 43; z = -8 + Math.pow(random(), 1.25) * 34; } while (x < 9.75 && z < 10.05);
+      do { x = -17 + random() * 43; z = -8 + Math.pow(random(), 1.25) * 34; } while ((x < 9.75 && z < 10.05) || (z > 24.89 && x < 22) || Math.abs(x-15.2)+Math.abs(z-14.47)<2.74 || (x>23.72&&z<9.05));
       const y = random();
       fall.set([x, y, z, x, y, z], i * 6); tip[i * 2 + 1] = 1;
     }
@@ -1167,12 +1137,12 @@
     glow(3, 23.3, reach * 2, 2.6, Math.PI, GROUND + 0.006); glow(8.75, 5.9, 5, 1.7, Math.PI / 2, 0.002);
     const wires = [], poles = [-25, -9, 7, 23, 39];
     for (const x of poles) {
-      both(x, 4.6, 33.2, 0.26, 9.6, 0.26, bark); both(x, 8.7, 33.2, 2.3, 0.13, 0.13, bark); both(x, 7.9, 33.2, 1.7, 0.12, 0.12, bark);
-      for (const e of [-1, -0.4, 0.4, 1]) both(x + e, 8.84, 33.2, 0.07, 0.16, 0.07, metal);
-      both(x + 0.35, 7.2, 33.0, 0.42, 0.75, 0.42, metal);
+      both(x, 4.6, 34.22, 0.26, 9.6, 0.26, bark); both(x, 8.7, 34.22, 2.3, 0.13, 0.13, bark); both(x, 7.9, 34.22, 1.7, 0.12, 0.12, bark);
+      for (const e of [-1, -0.4, 0.4, 1]) both(x + e, 8.84, 34.22, 0.07, 0.16, 0.07, metal);
+      both(x + 0.35, 7.2, 34.02, 0.42, 0.75, 0.42, metal);
     }
     for (let i = 1; i < poles.length; i++) for (const [e, y] of [[-1, 8.9], [-0.4, 8.9], [0.4, 8.9], [1, 8.9], [0, 6.9]]) for (let k = 0; k < 14; k++) for (const s of [k / 14, (k + 1) / 14])
-      wires.push(poles[i - 1] + (poles[i] - poles[i - 1]) * s + e, y - Math.sin(s * Math.PI) * 0.75, 33.2);
+      wires.push(poles[i - 1] + (poles[i] - poles[i - 1]) * s + e, y - Math.sin(s * Math.PI) * 0.75, 34.22);
     const wire = own(new THREE.BufferGeometry());
     wire.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
     scene.add(new THREE.LineSegments(wire, own(new THREE.LineBasicMaterial({ color: '#20272e' }))));
@@ -1542,11 +1512,6 @@
       [12.3, 1.38, 0, 'cruiser'], [12.4, -4.1, Math.PI, 'volvo240', '#c9bda2'], [4.62, 21.86, -Math.PI / 2, 'taxi'], [7.45, 21.82, Math.PI / 2, 'lexus', '#2c4a40'],
       [-6.3, 21.91, Math.PI / 2, 'bmw', '#b9bdc2'], [10.19, 21.74, -Math.PI / 2, 'civic', '#8f979f'], [23.9, 3.5, Math.PI / 2, 'subaru'],
     ].filter(() => real);
-    const under = own(new THREE.MeshBasicMaterial({ map: texture(512, 256, stuff.shade), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-    for (const [x, z, angle] of parked) {
-      const shade = sheet(x, GROUND + 0.004, z, 6.1, 2.7, under, 0, -Math.PI / 2);
-      shade.rotation.z = angle; shade.renderOrder = 1;
-    }
     // Cars drive in one kind at a time, after the room is open.
     async function park(ready, gone) {
       // Real lamp glass and number plates, shaped to each body.
@@ -1592,6 +1557,7 @@
         if (gone()) return;
         if (found) { await ready(found); if (gone()) return; scene.add(found); }
       }
+      const motors = window.GosterMotors?.create({THREE,own,texture,light,reflections});
       for (const name of new Set(parked.map((car) => car[3]))) {
         const model = await models.model(THREE, 'car-' + name).catch(() => null);
         if (!model) continue;
@@ -1619,13 +1585,18 @@
           const lamps=glass?.getObjectByName(light?'volvo240-far':'volvo240')?.clone();
           if (lamps) {
             lamps.traverse(part=>{ if(part.isMesh) part.material=lamp; });
+            motors?.plateFor(lamps,name,0,true);
             car.add(lamps);
           }
+          motors?.fit(car,name,true);
           river.vehicle(car, size.x);
         }
         for (const [x, z, angle, , color = '#ffffff'] of parked.filter((car) => car[3] === name)) for (const flip of mirrored ? [1, -1] : [1]) {
-          const copy = (flip > 0 && !light ? near : far).clone();
-          const frontPlate = glass?.getObjectByName(flip > 0 && !light ? name : name + '-far');
+          // The clue under the Porsche wiper brings the camera right to the
+          // bodywork. Keep the full silhouette there, even on a phone.
+          const detail = flip > 0 && (!light || name === 'porsche');
+          const copy = (detail ? near : far).clone();
+          const frontPlate = glass?.getObjectByName(detail ? name : name + '-far');
           copy.traverse((part) => {
             if (!part.isMesh) return;
             if (frontPlate && ['license','plate_letters.001'].includes(part.material.name)) part.visible = false;
@@ -1633,11 +1604,13 @@
           });
           copy.position.set(x, GROUND, z); copy.rotation.y = angle; copy.scale.y = flip;
           group.add(copy);
+          if (flip > 0) motors?.fit(copy,name);
           if (name === 'porsche' && flip > 0) river?.ticket(window.GosterWindshield?.build({ THREE, scene, own, texture, light, car: copy }));
-          const front = glass?.getObjectByName(flip > 0 && !light ? name : name + '-far');
+          const front = frontPlate;
           if (front) {
             const fitted = front.clone();
             fitted.traverse((part) => { if (part.isMesh) part.material = LIT.includes(name) ? burning : lamp; });
+            if (flip>0) motors?.plateFor(fitted,name,x,false);
             fitted.position.copy(copy.position); fitted.rotation.copy(copy.rotation); fitted.scale.copy(copy.scale);
             group.add(fitted);
           }
@@ -1652,17 +1625,24 @@
         scene.add(group);
       }
     }
-    return { clock, shiny, sky: shower.boundingSphere, park, river, reflect, resetProbe, riverHour };
+    return { tenants, market, cafe, clock, shiny, sky: shower.boundingSphere, park, river, reflect, resetProbe, riverHour };
   }
 
   // Along the strip, height, out from the glass (inside is negative), turn, size.
   const U = (shop, from) => -18.9 + shop * 6.3 + from;
   const SHOPS = [
-    ['leafy', U(0, 4.15), 0.68, -0.2, 0, 0.5], ['potted', U(0, 2.95), 0.11, -1.0, 0, 1.1], ['patio', U(0, 4.9), 0.1, 1.15, 1.57], ['chalk', U(1, 2.95), 0.1, 0.75, 0.25, 0.75], ['potted', U(1, 5.95), 0.11, -0.95, 1, 1], ['leafy', U(1, 0.75), 0.65, -0.16, 0.4, 0.4],
-    ['radio', U(2, 0.85), 0.93, -0.3, 0, 0.8], ['tv', U(2, 3.4), 0.93, -0.75, 0.2, 1], ['shelf', U(2, 5.9), 0.11, -0.95, 1.57, 0.95],
-    ['chair', U(3, 0.6), 0.11, -0.85, 0.2], ['chair', U(3, 1.25), 0.11, -0.85, -0.15], ['basket', U(3, 3.6), 0.11, -0.75, 0.3, 0.62], ['wetsign', U(3, 2.65), 0.11, -0.4, 0.3], ['container', U(3, 5.3), 0.85, -0.72, 0.2, 0.6],
-    ['register', U(4, 0.95), 0.915, -0.75, 0, 0.75], ['camera', U(4, 4.2), 0.915, -0.5, 0.4, 1.3], ['video', U(4, 4.75), 0.915, -0.55, 0.3, 2], ['camera', U(4, 5.3), 0.915, -0.5, -0.5, 1.2], ['frame', U(4, 5.75), 1.5, -1.2, 0, 1.1],
-    ['ladder', U(5, 0.75), 0.11, -0.75, 0.3], ['chest', U(5, 1.2), 0.11, -0.35, 0.1, 0.8], ['tools', U(5, 5.35), 0.11, -0.6, 0.2, 0.75], ['generator', U(5, 3.3), 0.1, 0.55, 0.15], ['truck', U(5, 0.75), 0.1, 0.5, 0.2, 0.95], ['tyre', U(5, 3.95), 0.1, 0.4, 0.4], ['cement', U(5, 4.1), 0.1, 1.0, 1.5, 0.9], ['cement', U(5, 4.12), 0.26, 1.02, 1.62, 0.9], ['cement', U(5, 4.1), 0.42, 0.98, 1.45, 0.9], ['broom', U(5, 2.75), 0.1, 0.22, 0.1, 1], ['hose', U(5, 0.2), 1.0, 0.12, 0, 0.9],
+    ['patio', U(0, 4.9), .1, 1.15, 1.57], ['chalk', U(1, 4.83), .1, .75, .25, .75],
+    ['potted', U(1, .42), .11, .51, 1, .83],
+    ['radio', U(2, .85), .95, -.38, 0, .8],
+    ['chair', U(3, .62), .112, -.68, .15], ['chair', U(3, 1.24), .112, -.68, -.12],
+    ['basket', U(3, 4.6), .112, -.61, .3, .62], ['container', U(3, 5.25), .112, -.42, .2, .6],
+    ['register', U(4, 3.68), .96, -3.83, 0, .75], ['camera', U(4, 4.19), .915, -.54, .4, 1.3],
+    ['video', U(4, 4.76), .915, -.56, .3, 2], ['camera', U(4, 5.36), .915, -.58, -.5, 1.2],
+    ['ladder', U(5, .55), .112, -.83, .3], ['chest', U(5, 1.14), .112, -.51, .1, .8],
+    ['tools', U(5, 5.4), .112, -.61, .2, .75], ['generator', U(5, 4.97), .1, .55, .15],
+    ['truck', U(5, .75), .1, .5, .2, .95], ['tyre', U(5, 3.95), .1, .4, .4],
+    ['cement', U(5, 4.12), .1, 1, 1.5, .9], ['cement', U(5, 4.12), .26, 1.02, 1.62, .9], ['cement', U(5, 4.1), .42, .98, 1.45, .9],
+    ['broom', U(5, 5.75), .1, .22, .1, 1], ['hose', U(5,.2),1,.12,0,.9],
     ['aircon', U(1, 5.2), 4.3, -2.6], ['aircon', U(3, 2.2), 4.3, -2.9], ['cart', U(0, 0.9), 0.1, 1.6, 0, 0.0001],
   ];
   const W = PAVED[0], FLOOR = GROUND - 0.03;

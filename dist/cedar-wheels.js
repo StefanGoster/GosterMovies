@@ -62,15 +62,21 @@
       return { pivot, z, front: x === front, length: 0 };
     });
     // The static display cars have a dark underbody behind their open arches.
-    const liner = new THREE.Mesh(own(new THREE.BoxGeometry(3.7, .56, .84)), own(new THREE.MeshBasicMaterial({ color: '#070809' })));
-    liner.position.set(.12, .53, 0);
-    model.add(liner);
+    const liner=own(new THREE.BoxGeometry(.89,.53,1.02));
+    const hollow=own(new THREE.MeshBasicMaterial({color:'#070809'}));
+    for(const x of [front,rear]){
+      const well=new THREE.Mesh(liner,hollow);
+      well.position.set(x,.516,0);
+      model.add(well);
+    }
 
     // The route measures distance at the rear axle centre. Integrate the
     // different inner and outer paths and steer each front wheel tangent to
     // its own turning circle. Reversing naturally unwinds the roll.
-    let previous;
-    function update(distance, steer = 0) {
+    let previous, mirror;
+    const driver=window.GosterMotors?.fitDriver(model);
+    function update(distance, steer = 0, route = 0, live = false) {
+      driver?.(route,mirror,live);
       const delta = distance - (previous ?? 0);
       const tangent = Math.tan(Math.max(-.55, Math.min(.55, steer)));
       for (const wheel of wheels) {
@@ -84,6 +90,7 @@
     }
     update.mirror = reflected => {
       for (const wheel of wheels) wheel.mirror = reflected?.getObjectByName(wheel.pivot.name);
+      if(driver&&reflected) mirror={driver:reflected.getObjectByName('Driver at wheel'),hinge:reflected.getObjectByName('Left front hinge')};
     };
     return update;
   }

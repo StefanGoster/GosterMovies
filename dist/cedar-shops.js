@@ -1,5 +1,4 @@
-/* Cedar River tenant fit-outs. Shared print sheets, backlit acrylic,
-   interior perspective boxes and storefront joinery. */
+/* Street-facing joinery, period graphics and backlit acrylic. */
 (() => {
   'use strict';
   const shops=[
@@ -61,10 +60,11 @@
     rect(1724,1235,191,128,'#164536');type('EXIT',1820,1298,62,160);
   }
 
-  function build({THREE,own,texture,sun,riverHour,strip,models,pictured,units,reach,wide,deep,quad,shown,interior,neon,materials}) {
-    const {metal,dark,alloy0,warm,beam,timber,ink,cloth,chromed,oak,redSeat,mustard,plaster,teal,curb,stone,plank}=materials;
-    const T=THREE;
+  function build(options) {
+    const {THREE,own,texture,sun,riverHour,strip,models,pictured,units,reach,wide,quad,shown,neon,materials}=options;
+    const {metal,dark,alloy0,beam,timber,ink,curb,stone}=materials;
     const box=strip.box;
+    const circuit={value:0};
     // One schedule shared by opaque prints, lights, the pane and each
     // illuminated fascia. Fade over two game minutes, with the laundry 24/7.
     function timed(mat,type='room') {
@@ -77,17 +77,19 @@
       }[type];
       mat.customProgramCacheKey=()=> 'cedarShop'+type;
       mat.onBeforeCompile=shader=>{
-        shader.uniforms.cedarHour=riverHour;shader.uniforms.plazaSun=sun;
+        shader.uniforms.circuit=circuit;shader.uniforms.cedarHour=riverHour;shader.uniforms.plazaSun=sun;
         shader.vertexShader='varying float shopX;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nshopX=position.x;');
-        shader.fragmentShader='varying float shopX; uniform float cedarHour, plazaSun;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',[
+        shader.fragmentShader='varying float shopX; uniform float cedarHour, plazaSun, circuit;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',[
           'float a=floor((21.9-shopX)/6.3);',
           'vec2 times = a < 0.5 ? vec2(11.,23.) : a<1.5 ? vec2(10.,22.) : a<2.5 ? vec2(9.,24.) : a<3.5 ? vec2(-1.,25.) : a<4.5 ? vec2(9.,20.) : vec2(8.,19.);',
           'float isOpen=smoothstep(times.x-.034,times.x,cedarHour)*(1.-smoothstep(times.y-.034,times.y,cedarHour));',
+          type==='glass'?'isOpen=max(isOpen,circuit);':'',
           effect,'#include <opaque_fragment>'
         ].join('\n'));
       };
       return mat;
     }
+    materials.window_.side=THREE.DoubleSide;
     timed(materials.window_,'glass');
     const atlas=texture(1920,1368,paint);
     const printing=shown(atlas,.77),inside=timed(shown(atlas,.79));
@@ -95,142 +97,16 @@
       const p=(u,v)=>strip.at(x+u*w,y+v*h,z);
       quad([p(-.5,-.5),p(.5,-.5),p(.5,.5),p(-.5,.5)],[[a,b+e],[a+d,b+e],[a+d,b],[a,b]].map(([s,t])=>[s/1920,1-t/1368]),mat);
     };
-    const ceiling=timed(own(new T.MeshBasicMaterial({color:'#fcf2dd'})),'glow');
     const light=timed(shown(texture(512,224,neon),1.4,{transparent:true,depthWrite:false}),'neon');
-    const whole=[[0,0],[1,0],[1,1],[0,1]];
     const pin=(x,y,z)=>strip.at(x,y,z);
-    // Unlike screen-space room projections, these five planes occupy a fixed
-    // volume. The image folds continuously onto the four returns, while
-    // physical foreground objects and window frames provide parallax.
-    function room(i,u,l,r,photo,kind,wall) {
-      const source=models?.picture('in-'+photo);
-      const map=source?pictured('in-'+photo):texture(768,288,interior(kind,wall,31+i*7));
-      const mat=timed(shown(map,.98));
-      const left=l+.088,right=r-.088,low=.111,high=2.858;
-      const outer=[[left,low],[right,low],[right,high],[left,high]];
-      const crop=source?Math.max(0,.5-.5*(right-left)/(high-low)*source.height/source.width):0;
-      const uv=(t)=>whole.map(([s,v])=>[crop+(t+s*(1-2*t))*(1-2*crop),t+v*(1-2*t)]);
-      const front=outer.map(([x,y])=>pin(x,y,-1.23)),back=outer.map(([x,y])=>pin(x,y,-deep+.025));
-      const near=uv(0),far=uv(.102);
-      quad(back,far,mat);
-      // Keep the real floor beneath the displays, not the photographed
-      // counters and seats that reach the bottom of some source images.
-      for(let k=1;k<4;k++) {
-        const j=(k+1)%4;
-        quad([front[k],front[j],back[j],back[k]],[near[k],near[j],far[j],far[k]],mat);
-      }
-      for(const side of [-1,1]) {
-        const a=side<0?left:right;
-        for(const h of [.14,.77,2.37])box(a,h,-.61,.058,.052,1.23,h===.77?oak:ink);
-      }
-      for(const d of [-.35,-.95]){
-        for(const a of [-1.92,0,1.92]) {
-          box(u+a,2.85,d,1.27,.036,.46,metal);
-          quad([pin(u+a-.58,2.829,d-.2),pin(u+a+.58,2.829,d-.2),pin(u+a+.58,2.829,d+.2),pin(u+a-.58,2.829,d+.2)],whole,ceiling);
-        }
-        box(u,2.868,d+.29,wide-.14,.012,.019,metal);
-      }
-    }
-    // Faceted turned shapes share the existing material batches.
-    function round(x,y,z,r0,r1,h,mat,n=12) {
-      const at=(k,high)=>pin(x+(high?r1:r0)*Math.cos(6.283185*k/n),y+(high?h:0),z+(high?r1:r0)*Math.sin(6.283185*k/n));
-      for(let k=0;k<n;k++) {
-        quad([at(k+1,false),at(k,false),at(k,true),at(k+1,true)],whole,mat,false);
-        quad([at(k,true),pin(x,y+h,z),pin(x,y+h,z),at(k+1,true)],whole,mat,false);
-      }
-    }
-    function display(i,l,r) {
-      const counter=(x,w,t,depth=-.62,h=.91)=>{
-        box(x,h/2+.04,depth,w,h-.14,.61,oak);
-        box(x,h-.089,depth,w+.012,.054,.632,ink);
-        box(x,h-.026,depth,w+.04,.052,.66,t);
-        for(const a of [-.38,0,.38])box(x+a*w,h/2,depth+.311,.018,h-.18,.019,ink);
-      };
-      if(i<2) {
-        for(const x of [l+.92,r-1.55]) {
-          const z=-.71;
-          box(x,.81,z,.92,.045,.78,i?oak:cloth);box(x,.78,z,.91,.027,.77,ink);
-          box(x,.458,z,.096,.62,.096,chromed);box(x,.14,z,.53,.049,.5,ink);
-          for(const s of [-1,1]) {
-            const bx=x+s*.655,seat=i?teal:redSeat;
-            box(bx,.347,z,.36,.382,.83,seat);box(bx,.54,z,.39,.083,.85,seat);
-            box(bx+s*.166,.82,z,.11,.79,.854,seat);
-            box(bx+s*.166,1.211,z,.12,.033,.865,oak);
-            for(const y of [.715,.91,1.097])box(bx+s*.166,y,z+.431,.091,.006,.009,ink);
-          }
-          box(x+.22,.918,z,.124,.178,.112,chromed);box(x+.22,.917,z+.06,.087,.018,.016,ink);
-          for(const d of [-.19,-.08]){
-            round(x+d,.832,z,.033,.025,.12,d===-.19?redSeat:mustard,8);
-            round(x+d,.952,z,.022,.006,.048,cloth,8);
-          }
-          box(x,2.51,z,.012,.69,.012,ink);
-          round(x,2.044,z,.238,.086,.172,i?teal:redSeat);
-          round(x,2.026,z,.245,.237,.023,mustard);
-          round(x,2.015,z,.194,.194,.011,ceiling);
-        }
-      }
-      if(i===2) {
-        counter(l+.86,1.31,ink,-.55,.93);counter(r-1.58,2.56,ink,-.63,.93);
-        for(let k=0;k<6;k++) {
-          const x=r-2.34+k*.318;
-          box(x,1.01,-.633,.305,.16,.59,ink);
-          for(let j=0;j<5;j++)box(x,1.102+.025*j,-.407-.083*j,.292,.276,.023,j===3?cloth:ink);
-          face(x,1.111,-.392,.293,.267,370+k*250,750,242,242,inside);
-          box(x,1.02,-.33,.315,.055,.033,oak);
-        }
-      }
-      if(i===3) {
-        for(const x of [l+.64,l+1.406,r-.585,r-1.35]){
-          box(x,.807,-1.55,.739,1.39,.702,cloth);
-          box(x,1.512,-1.55,.75,.029,.718,metal);
-          face(x,.965,-1.193,.73,1.032,0,750,360,480,inside);
-        }
-        box(r-1.45,.824,-.666,1.8,.058,.52,cloth);
-        for(const e of [-.81,.81])box(r-1.45+e,.46,-.666,.056,.679,.47,metal);
-      }
-      if(i===4) {
-        counter(l+.86,1.23,mustard,-.65,.915);counter(r-1.61,2.42,mustard,-.6,.915);
-        for(let k=0;k<7;k++){
-          const x=r-2.61+.286*k;
-          for(let j=0;j<=k%3;j++) {
-            box(x,.948+j*.062,-.335,.261,.061,.106,mustard);
-            face(x,.948+j*.062,-.279,.261,.061,0,1235,554,128,inside);
-          }
-        }
+    units.forEach(([name,color,kind,wall,photo],i)=>{
+      const l=-reach+i*wide,u=l+wide/2,r=l+wide,bay=(wide-.2)/4,door=l+.1+1.5*bay;
+      if(i===4){
         box(l+.79,.852,.17,.72,.515,.245,metal);box(l+.79,.854,.303,.64,.425,.029,dark);
         face(l+.79,.962,.32,.596,.103,560,1235,700,128);
         box(l+.79,.806,.337,.52,.047,.084,metal);
         box(l+.79,.782,.327,.487,.034,.041,ink);
       }
-      if(i===5) {
-        for(const x of [l+.39,l+1.46,r-2.7,r-1.62])box(x,1.017,-.829,.042,1.811,.51,metal);
-        for(const x of [l+.924,r-2.163])for(let j=0;j<4;j++) {
-          const y=.445+j*.402;
-          box(x,y,-.829,1.09,.051,.535,oak);
-          for(let k=0;k<4;k++){
-            const a=x-.384+.256*k;
-            round(a,y+.026,-.81,.12,.12,.293,cloth,8);
-            round(a,y+.319,-.81,.124,.124,.02,metal,8);
-            face(a,y+.173,-.686,.203,.222,370+(k+j)%6*250,1000,243,210,inside);
-          }
-        }
-      }
-    }
-
-    units.forEach(([name,color,kind,wall,photo],i)=>{
-      const l=-reach+i*wide,u=l+wide/2,r=l+wide,bay=(wide-.2)/4,door=l+.1+1.5*bay;
-      room(i,u,l,r,photo,kind,wall);display(i,l,r);
-      for(const d of [-.56,.56]) {
-        box(door+d,1.172,.105,.013,1.883,.016,metal);
-        for(const y of [.558,1.78])box(door+d,y,.123,.036,.106,.034,chromed);
-      }
-      box(door,.13,.154,1.26,.013,.119,metal);
-      box(door+.446,1.4,.119,.091,.235,.027,dark);
-      face(door+.446,1.415,.136,.077,.206,0,0,0,0,ink);
-      quad([[.408,1.312],[.485,1.312],[.485,1.518],[.408,1.518]].map(([dx,y])=>pin(door+dx,y,.138)),
-        [[1268,1235],[1268,1363],[1716,1363],[1716,1235]].map(([x,y])=>[x/1920,1-y/1368]),printing);
-      for(const y of [.93,1.3])box(door+.45,y,.145,.042,.04,.088,chromed);
-      face(door-.087,1.598,.108,.393,.23,i*320,454,320,185);
       face(door,2.415,.115,.854,.274,i*320,644,320,102);
       for(const side of [-1,1]) {
         const x=side<0?l+.1:r-.1;
@@ -240,10 +116,12 @@
       const posterX=(i===5||i===3||i===2)?l+.83:r-.84;
       box(posterX,1.474,-.019,.598,.812,.018,ink);
       face(posterX,1.474,-.007,.565,.78,i*320,0,320,450,inside);
+      face(posterX,1.474,-.031,-.565,.78,i*320,0,320,450,printing);
       for(const e of [-1,1])box(posterX+e*.211,2.029,-.019,.005,.324,.005,dark);
       const nx=i===2?r-.86:u+.826;
       for(const e of [-1,1])box(nx+e*.331,2.112,-.074,.005,.277,.005,metal);
       box(nx,1.859,-.095,.913,.337,.032,ink);
+      face(nx,1.859,-.116,-.89,.298,i*320,644,320,102,printing);
       strip.wall(nx-.48,1.669,nx+.48,2.049,-.057,light);
       // Metal returns and narrow rain cap around a shaped light box.
       const logo=models?.picture('sign-'+photo);
@@ -279,6 +157,7 @@
         for(const y of [1.137,2.828])box(l+e*.064,y,2.313,.033,.029,.025,alloy0);
       }
     }
+    return window.GosterTenants?.build({...options,circuit});
   }
   window.GosterShops={build};
 })();

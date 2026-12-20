@@ -182,20 +182,30 @@
       osc.start(from); osc.stop(from + length);
     }
 
+    // Both the current track and the pre-roll keep a promise in the
+    // cache. Only a resolved AudioBuffer can be connected to a source.
+    let preRoll;
+    function tapeAt(index) {
+      return tapes[index] ??= record(TUNES[index],index).catch(()=>{
+        tapes[index]=null;
+        return null;
+      });
+    }
     async function play() {
       if (current || !wanted() || context?.state !== 'running') return;
       const index = turn % TUNES.length;
       current = 'waiting';
-      try { tapes[index] ??= await record(TUNES[index], index); } catch (_) { current = null; return; }
-      if (stopped || !context) return;
+      const buffer = await tapeAt(index);
+      if (!buffer || !wanted() || context?.state !== 'running') { current = null; return; }
       const source = context.createBufferSource();
-      source.buffer = tapes[index]; source.connect(speakers);
+      source.buffer = buffer; source.connect(speakers);
       source.onended = () => { if (current === source) { current = null; turn++; play(); } };
       source.start();
       current = source;
       // Have the next one ready before this one ends.
       const next = (index + 1) % TUNES.length;
-      setTimeout(() => { if (!stopped && !tapes[next]) tapes[next] = record(TUNES[next], next).catch(() => null); }, 8000);
+      clearTimeout(preRoll);
+      preRoll = setTimeout(() => { if (!stopped) tapeAt(next); }, 8000);
     }
 
     // A desk phone rings twice, now and then, somewhere by the till.
@@ -274,7 +284,8 @@
       place(x, z) {
         if (!rain || context.state !== 'running') return;
         const near = Math.max(0, 1 - Math.min(Math.max(0, 7.9 - z), Math.hypot(Math.max(0, 7.6 - x), Math.max(0, 3.8 - z))) / 6);
-        rain.gain.setTargetAtTime((0.003 + near * near * 0.04)*humidity, context.currentTime, 0.3);
+        const shelter = z>27.3 ? .095+.64*Math.exp(-(z-27.3)*2.4) : z>24.9 ? .72 : 1;
+        rain.gain.setTargetAtTime((0.003 + near * near * 0.04)*humidity*shelter, context.currentTime, 0.3);
       },
       rainfall(x,z,wet) { humidity=wet; this.place(x,z); },
       street(kind,level=1,rate=1) {
@@ -297,6 +308,17 @@
           osc.frequency.linearRampToValueAtTime((kind==='brake'?57:78)*rate,start+1);
           motor.gain.value=.22;osc.connect(motor);motor.connect(gain);
           osc.start(start);osc.stop(start+1.17);
+        } else if (kind==='spin') {
+          for(let j=0;j<10;j++) {
+            const after=.08+j*.383;
+            knock(123,.34,.16,{type:'lowpass',after});knock(432,.14,.062,{after:after+.09});
+          }
+          bell(786,.77,.024,3.93);
+        } else if (kind==='print') {
+          knock(3670,.05,.084);knock(110,.14,.27,{after:.066});
+          knock(422,1.16,.093,{after:.19,q:4});knock(2670,.22,.041,{after:1.22});
+        } else if (kind==='breaker') {
+          knock(370,.15,.27);knock(2350,.082,.12,{after:.045});bell(59,1.03,.029,.07);
         } else if (kind==='door') {
           knock(236,.21,.81*level,{type:'lowpass'});knock(1460,.09,.15*level,{after:.036});
         } else if (kind==='ring') {
@@ -344,7 +366,7 @@
       sale() { bell(1960, 0.11, 0.05, 0, 'square'); for (let row = 0; row < 3; row++) for (let i = 0; i < 16; i++) knock(2500, 0.012, 0.05, { after: 0.4 + row * 0.42 + i * 0.019, q: 3 }); },
       door,
       destroy() {
-        stopped = true; active = false;
+        stopped = true; active = false; clearTimeout(preRoll);
         trailer?.disconnect();
         clearTimeout(sleeper); clearTimeout(ringer);
         listeners.forEach((off) => off());
