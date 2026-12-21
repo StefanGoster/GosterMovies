@@ -484,7 +484,13 @@ try {
       const body = route.request().postDataJSON();
       commands.push(body);
       mock = { ...snapshot, downloadMode: body.mode || 'prepare' };
-      if (body.mode === 'current') mock.watching = watching;
+      if (body.mode === 'current') {
+        mock.watching = watching;
+        mock.items = [
+          { ...watching, contiguous: 5 },
+          { ...watching, quality: '4k', bytes: 700, contiguous: 650 },
+        ];
+      }
       if (body.mode === 'saved') {
         mock.preparation = { ...watching, saved: true };
         mock.syncMessage = 'Saved for later · 2 queued';
@@ -503,6 +509,11 @@ try {
   assert.equal(await mode.inputValue(), 'current');
   assert.match(await page.locator('.pc-job').innerText(), /S2 E3.*1080p[\s\S]*30%.*45 sec/);
   assert.equal(await page.locator('.pc-job button').isVisible(), false);
+  const variants = page.locator('#pcSettingsDialog details[data-versions]');
+  assert.equal(await variants.count(), 1);
+  assert.match(await variants.locator('..').textContent(), /4K.*70%.*65% continuous from start/);
+  assert.match(await variants.textContent(), /1 other copy.*all partial.*1080p.*30%.*<1% continuous from start/);
+  assert.doesNotMatch(await variants.textContent(), /Fully cached|100%/);
   await picker('Automatic downloads');
   await pulse('down', 'select');
   await page.waitForFunction(() => window.modeChanges === 2);

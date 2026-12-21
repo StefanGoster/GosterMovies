@@ -100,8 +100,8 @@
   downloadMode.add(new Option('Always sync', 'saved'));
   const explanations = {
     prepare: 'Use Prepare to download ahead. Series can also cache the next episode while you watch. Turn that off in the show’s details.',
-    current: 'Download the rest of the movie or episode during playback and pauses.',
-    saved: 'Download while watching and queue the next episode. Starting it clears the previous video if 97% watched. When idle, download Saved for later one title at a time.',
+    current: 'Download the current file during playback and pauses. Finish it before caching the next episode.',
+    saved: 'Finish the current download before caching the next episode. Starting it clears the previous video if 97% watched. When idle, download Saved for later one title at a time.',
   };
   const description = node('p');
   description.id = 'downloadDescription';
@@ -434,7 +434,12 @@
   function fraction(item) {
     if (!item.total) return '';
     const pct = item.complete ? 100 : Math.min(99, Math.floor((100 * item.bytes) / item.total));
-    return pct + '% · ' + bytes(item.bytes) + ' of ' + bytes(item.total);
+    const stored = pct + '% · ' + bytes(item.bytes) + ' of ' + bytes(item.total);
+    if (item.complete || !Number.isFinite(item.contiguous)) return stored;
+    // Sparse blocks after a seek count toward disk usage, not the prefix.
+    // Neither percentage measures time. Only the live player knows runway.
+    const prefix = Math.min(99, Math.floor(100 * item.contiguous / item.total));
+    return stored + ' · ' + (item.contiguous > 0 && prefix === 0 ? '<1' : prefix) + '% continuous from start';
   }
   function renderCache(data) {
     usage.textContent = bytes(data.used) + ' of ' + bytes(data.quota) + ' used' +
