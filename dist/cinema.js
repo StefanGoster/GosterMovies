@@ -29,7 +29,7 @@
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     point = null;
-    reset(activeHero, ['--scene-x', '--scene-y']);
+    reset(activeHero, ['--scene-x', '--scene-y', '--px', '--py']);
     reset(activeCard, ['--tilt-x', '--tilt-y', '--glow-x', '--glow-y']);
     if (activeHero) activeHero.classList.remove('cinema-depth');
     activeHero = activeCard = heroBounds = cardBounds = null;
@@ -45,7 +45,7 @@
     var nextHeroBounds = hero ? hero === activeHero && heroBounds || hero.getBoundingClientRect() : null;
     var nextCardBounds = card ? card === activeCard && cardBounds || surface.getBoundingClientRect() : null;
     if (activeHero !== hero) {
-      reset(activeHero, ['--scene-x', '--scene-y']);
+      reset(activeHero, ['--scene-x', '--scene-y', '--px', '--py']);
       if (activeHero) activeHero.classList.remove('cinema-depth');
       if (hero) hero.classList.add('cinema-depth');
     }
@@ -55,6 +55,10 @@
     if (hero) {
       var sceneX = clamp((point.x - heroBounds.left) / Math.max(1, heroBounds.width)) - 0.5;
       var sceneY = clamp((point.y - heroBounds.top) / Math.max(1, heroBounds.height)) - 0.5;
+      if (document.documentElement.dataset.look === 'parallax') {
+        hero.style.setProperty('--px', (sceneX * 2).toFixed(3));
+        hero.style.setProperty('--py', (sceneY * 2).toFixed(3));
+      }
       hero.style.setProperty('--scene-x', (sceneX * -8).toFixed(2) + 'px');
       hero.style.setProperty('--scene-y', (sceneY * -5).toFixed(2) + 'px');
     }
@@ -71,6 +75,9 @@
     if (motion.matches || !pointer.matches || document.hidden || !event.target.closest) return;
     var hero = event.target.closest('.home-hero');
     var card = event.target.closest('.feature-switch,.movie-card,.tonight-card');
+    if (!card && document.documentElement.dataset.look === 'parallax') {
+      card = event.target.closest('.catalog-card,.detail-poster,.ru-card');
+    }
     if (!hero && !card) { if (activeHero || activeCard || frame) clearDepth(); return; }
     point = { x: event.clientX, y: event.clientY, hero: hero, card: card };
     if (!frame) frame = requestAnimationFrame(paint);

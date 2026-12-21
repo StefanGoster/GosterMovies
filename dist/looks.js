@@ -14,6 +14,7 @@
     premiere: ['Premiere', 'A full-width feature and numbered picks for tonight.', '#0c0b0c', '#1b1416', '#fff', '#ff4858', '#62303a', 'rank'],
     panorama: ['Panorama', 'A floating feature and wide film stills.', '#080d16', '#243349', '#f4f8ff', '#aedaff', '#355681', 'wide'],
     lineup: ['Lineup', 'The feature beside a list of quick picks.', '#081715', '#132d29', '#f6fffa', '#70e8b7', '#2a5750', 'list'],
+    parallax: ['Parallax', 'Flip through glass cases on a midnight shelf.', '#080b13', '#172339', '#f5f9ff', '#a0f5ed', '#51648d', 'depth'],
   };
   const root = document.documentElement;
   const known = (name) => (Object.hasOwn(LOOKS, name) ? name : 'cinema');
@@ -21,9 +22,55 @@
   try { chosen = known(localStorage.getItem(KEY)); } catch { /* The standard look is used. */ }
   root.dataset.look = chosen;
 
+  // Keep the same four buttons for keyboard, touch and controller navigation.
+  // The front case is full width. Each other button covers its exposed edge.
+  let previousPick;
+  function dressCases(screen) {
+    const enabled = chosen === 'parallax';
+    if (!enabled) previousPick = undefined;
+    for (const shelf of screen.querySelectorAll('.home-feature-switcher')) {
+      if (!enabled && !shelf.classList.contains('parallax-showcase')) continue;
+      shelf.classList.toggle('parallax-showcase', enabled);
+      const cases = [...shelf.querySelectorAll('.feature-switch')];
+      const front = Math.max(0, cases.findIndex(item => item.getAttribute('aria-pressed') === 'true'));
+      const hero = shelf.closest('.home-hero');
+      if (enabled && !hero.querySelector('.parallax-room')) {
+        const room = document.createElement('div');
+        room.className = 'parallax-room';
+        room.setAttribute('aria-hidden', 'true');
+        room.innerHTML = '<i class="room-light"></i><i class="room-floor"></i>';
+        hero.prepend(room);
+      }
+      if (!enabled) hero.querySelector('.parallax-room')?.remove();
+      const change = enabled && previousPick && hero.dataset.movieId !== previousPick;
+      shelf.classList.toggle('changing-case', Boolean(change));
+      if (enabled) previousPick = hero.dataset.movieId;
+      cases.forEach((item, i) => {
+        item.classList.toggle('parallax-case', enabled);
+        const art = item.querySelector('.feature-switch-art');
+        if (enabled) {
+          item.dataset.depth = (i + cases.length - front) % cases.length;
+          art.dataset.spine = item.querySelector('.feature-switch-copy strong').textContent;
+          if (!item.querySelector('.parallax-shell')) {
+            const shell = document.createElement('span');
+            shell.className = 'parallax-shell';
+            shell.setAttribute('aria-hidden', 'true');
+            art.before(shell);
+            shell.append(art);
+          }
+        } else {
+          delete item.dataset.depth;
+          delete art.dataset.spine;
+          item.querySelector('.parallax-shell')?.replaceWith(art);
+        }
+      });
+    }
+  }
+
   // Only Panorama needs landscape stills. Use the same sources as the hero.
   // Keep the full poster available if a title has no still or it fails to load.
   function prepareRows(screen) {
+    dressCases(screen);
     if (chosen !== 'panorama' || window.GosterOffline?.active()) return;
     for (const card of screen.querySelectorAll('.home-card')) {
       const url = window.GOSTER_DISCOVERY_DATA?.[card.dataset.movieId]?.backdrop;
@@ -63,6 +110,19 @@
     const side = layout === 'side', left = side ? 52 : 12, middle = layout === 'middle', big = layout === 'big', round = layout === 'round' ? 5 : middle ? 0 : 2;
     let out = at(0, 0, 200, 112, page, 0);
     const svg = () => `<svg viewBox="0 0 200 112" aria-hidden="true">${out}</svg>`;
+    if (layout === 'depth') {
+      out += at(7, 5, 186, 10, bar, 4) + at(14, 9, 21, 2, accent) + at(41, 9, 37, 2, poster);
+      out += at(12, 31, 54, 9, text) + at(12, 45, 39, 3, poster) + at(12, 54, 25, 9, accent, 4);
+      out += '<circle cx="168" cy="49" r="19" fill="#aab3f3"/><circle cx="168" cy="49" r="5" fill="#293957"/>';
+      for (let i = 0; i < 4; i++) {
+        const x = 84 + i * 15, y = 29 - i * 3;
+        out += `<g transform="rotate(${i * 3 - 10} ${x} 67)">` + at(x, y, 36, 44 + i * 4, text)
+          + at(x + 2, y + 1, 33, 42 + i * 4, ['#355c7f','#b8796d','#443e76','#29877e'][i])
+          + at(x + 7, y + 29 + i * 3, 21, 3, text) + '</g>';
+      }
+      for (let i = 0; i < 9; i++) out += at(11 + 21 * i, 86, 17, 26, i % 2 ? bar : poster);
+      return svg();
+    }
     if (['rank', 'wide', 'list'].includes(layout)) {
       const wide = layout === 'wide', list = layout === 'list', rank = layout === 'rank';
       out += at(wide ? 28 : 0, 3, wide ? 144 : 200, 10, bar, wide ? 5 : 0);

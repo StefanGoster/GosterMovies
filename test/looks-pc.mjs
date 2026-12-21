@@ -13,7 +13,7 @@ const host = await startHost({ port: 0, directory, testing: {
   offline: { probe: async () => true, fetchImpl: async () => { throw Error('No remote covers in layout tests'); } },
 }, config: { sources: [] } });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
-const LOOKS = ['cinema', 'glass', 'side', 'magazine', 'rental', 'blackout', 'premiere', 'panorama', 'lineup'];
+const LOOKS = ['cinema', 'glass', 'side', 'magazine', 'rental', 'blackout', 'premiere', 'panorama', 'lineup', 'parallax'];
 
 async function open(options, { tv = false, look, art = false } = {}) {
   const page = await browser.newPage(options);
@@ -21,7 +21,8 @@ async function open(options, { tv = false, look, art = false } = {}) {
   page.errors = [];
   page.on('pageerror', (error) => page.errors.push(error.message));
   await page.route('**/*', (route) => {
-    if (new URL(route.request().url()).origin === host.origin) return route.continue();
+    const url = new URL(route.request().url());
+    if (url.origin === host.origin && !url.pathname.startsWith('/artwork/')) return route.continue();
     if (art && route.request().resourceType() === 'image') return route.fulfill({
       contentType: 'image/svg+xml',
       body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#3674a4"/></svg>',
@@ -153,13 +154,53 @@ async function choosing() {
   await press(13);
   await press(0);
   await page.waitForFunction(() => document.documentElement.dataset.look === 'panorama');
+  // Parallax is by itself in the last row, directly below Premiere.
+  await press(14);
+  await press(13);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.look), 'parallax');
+  await press(0);
+  await page.waitForFunction(() => document.documentElement.dataset.look === 'parallax');
   await press(1);
   await page.waitForSelector('#lookDialog', { state: 'hidden' });
+  // Exercise the title spines even when a pick has a packaged cover.
+  await page.route('**/covers/**', route => route.abort());
   await page.reload();
   await page.waitForFunction(() => window.gmSynced);
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.look), 'panorama', 'The look stays after a reload');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.look), 'parallax', 'The look stays after a reload');
+  await page.evaluate(() => { window.padOn = true; window.dispatchEvent(new Event('gamepadconnected')); });
+  await page.waitForTimeout(250);
+  const front = page.locator('.parallax-case[aria-pressed=true]');
+  const focused = page.locator('.parallax-case:focus');
+  const firstId = await front.getAttribute('data-movie-id');
+  await front.focus();
+  await press(14);
+  const nextId = await focused.getAttribute('data-movie-id');
+  assert.notEqual(nextId, firstId);
+  const left = await focused.boundingBox(), right = await front.boundingBox();
+  assert.ok(left.x + left.width <= right.x + 1, 'Left reaches the exposed case beside the front cover');
+  const art = focused.locator('.feature-switch-art[data-spine]');
+  await art.locator('.poster-image').waitFor({ state: 'detached' });
+  assert.ok(await art.locator('.poster-fallback').isVisible());
+  assert.ok(await art.evaluate(node => {
+    const spine = getComputedStyle(node, '::before');
+    const title = node.closest('button').querySelector('.feature-switch-copy strong').textContent;
+    return title && node.dataset.spine === title && !['none', 'normal', '""'].includes(spine.content)
+      && spine.visibility === 'visible' && Number(spine.opacity) > 0 && parseFloat(spine.height) > 0
+      && parseFloat(spine.width) > 0 && parseFloat(getComputedStyle(node).outlineWidth) > 0;
+  }), 'A focused case without a poster shows its title spine and a focus outline');
+  await press(15);
+  assert.equal(await focused.getAttribute('data-movie-id'), firstId, 'Right returns to the front cover');
+  await press(14);
+  await press(0);
+  assert.equal(await page.locator('.home-hero').getAttribute('data-movie-id'), nextId);
+  assert.equal(await front.getAttribute('data-movie-id'), nextId);
+  assert.equal(await focused.getAttribute('data-movie-id'), nextId, 'Focus follows the newly selected title');
+  assert.ok(await focused.evaluate((button, x) => {
+    const box = button.getBoundingClientRect();
+    return box.left > x && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest('button') === button;
+  }, left.x), 'Selected case moves to the right and is reachable at its displayed position');
   // The side menu can be walked from top to bottom.
-  await page.evaluate(() => { window.GosterLooks.use('side'); window.padOn = true; window.dispatchEvent(new Event('gamepadconnected')); });
+  await page.evaluate(() => window.GosterLooks.use('side'));
   await page.waitForTimeout(300);
   await page.focus('.topbar [data-shelf=home]');
   const seen = new Set();

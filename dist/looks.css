@@ -443,3 +443,305 @@ html[data-look] body.tv-mode .look-dialog{width:min(47rem,calc(100vw - 4rem))}
   html[data-look=cinema] body:not(.tv-mode) .home-hero:not(.has-backdrop){min-height:0;padding-top:140px}
   html[data-look=cinema] body:not(.tv-mode) .home-hero-actions .button{padding-inline:.55rem}
 }
+
+/* Parallax — one physical case per existing feature control. The case faces
+   overhang their buttons, leaving the hit areas and the text stationary. */
+html[data-look=parallax]{
+  --bg:#080b13;--surface:#111929;--surface2:#192439;--text:#f5f8ff;--muted:#bdcbe0;--dim:#a1afc8;
+  --accent-line:#99f6e1;--item:#c4cee3;--item-on:#c3fff2;--item-fill:#8df2e214;--item-edge:#a2ffef38;
+  --bar-fill:linear-gradient(115deg,#1b2639ec,#0e1422ee 52%,#151a2cec);
+  --bar-edge:#c0deff30;--bar-shadow:inset 0 1px #e7faff1f,0 8px 24px #0006;
+  --panel:#101929;--card:#101622;--card-round:6px;--play:#a3f6e6;--play-ink:#09232a;
+  --glaze:linear-gradient(155deg,#cadbff12,transparent 45%),#121b2b;
+  --rim:inset 0 1px #def8ff2e,inset 1px 0 #cfeeff0f,0 5px 14px #0004;
+}
+html[data-look=parallax] body{
+  background:radial-gradient(ellipse at 75% 0,#25345168,transparent 58%) fixed,var(--bg);
+  & .topbar{background:var(--bar-fill);border-color:var(--bar-edge);box-shadow:var(--bar-shadow)}
+  & .home-screen .home-hero{
+    display:grid;grid-template-columns:minmax(0,43fr) minmax(0,57fr);grid-template-rows:auto;
+    align-items:center;min-height:clamp(460px,60dvh,800px);gap:1vw;
+    padding:calc(var(--header-height) + 1.8rem) var(--gutter) 1rem;
+    background:radial-gradient(ellipse at 64% 45%,#4b5477,#162438 43%,#0a1320 78%)
+  }
+  & .home-screen .home-hero::before{
+    background:linear-gradient(90deg,#080b13eb,#080b13aa 29%,#080b1314 74%),
+      linear-gradient(0deg,var(--bg),#080b1399 14%,transparent 58%,#030610cc),
+      radial-gradient(ellipse at 73% 40%,#88c8e71c,transparent 53%)
+  }
+  & .home-hero .home-hero-ambient{opacity:.4}
+  & .home-hero.has-backdrop .home-hero-ambient{opacity:.65}
+  & .home-screen .home-hero:not(.has-backdrop) .home-hero-ambient img{filter:blur(40px) saturate(1.1) brightness(.55)}
+  & .home-screen .home-hero .home-hero-ambient img{
+    filter:saturate(.77) brightness(.77) blur(4px);object-position:64% center;
+    transform:translate3d(calc(var(--px,0) * -24px),calc(var(--py,0) * -14px),0) scale(1.08)
+  }
+  & .home-hero-art{display:none}
+  & .home-hero .home-hero-copy{align-self:center;max-width:38rem;padding:0}
+  & .home-hero h1{font-size:clamp(2.6rem,4.5vw,6rem);line-height:1.01;letter-spacing:-.055em;overflow-wrap:anywhere;text-shadow:0 8px 30px #0005}
+  & .home-eyebrow{color:var(--accent-line);letter-spacing:.18em}
+  & .home-eyebrow::before{background:var(--accent-line);box-shadow:0 0 14px #8bffeb96}
+  & .home-eyebrow time{color:#d4dcf2}
+  & .home-hero-meta{color:#d3e2f7}
+  & .home-hero-description{color:#c6cee2;max-width:45ch}
+  & .home-hero .parallax-showcase{
+    grid-area:1/2;position:relative;display:block;isolation:isolate;overflow:visible;
+    align-self:center;justify-self:center;width:min(100%,880px);height:auto;aspect-ratio:1.62;
+    min-height:0;max-width:none;perspective:1200px;padding:0;margin:0;scroll-snap-type:none
+  }
+  & .parallax-showcase::before{
+    content:"";position:absolute;inset:63% -21% 4%;pointer-events:none;
+    mask-image:linear-gradient(90deg,transparent,black 22% 78%,transparent);
+    background:radial-gradient(ellipse at 50% 50%,#02050b 12%,#0912249e 34%,transparent 58%),
+      radial-gradient(ellipse at 35% 47%,#79ecf15e,transparent 43%),radial-gradient(ellipse at 70% 51%,#a895ff5c,transparent 36%)
+  }
+  & .parallax-showcase .home-surprise{
+    position:absolute;left:50%;bottom:0;transform:translateX(-50%);margin:0;z-index:6;min-height:40px;
+    gap:.55em;color:#e3fff9;font-size:.85rem;padding:.44rem 1rem;border-radius:24px;
+    background:#0b1424d9;border:1px solid #b4f9ff4a;box-shadow:var(--rim)
+  }
+  & .parallax-showcase .home-surprise:hover{background:#1f3446}
+  & .parallax-showcase .parallax-case{
+    --tilt:32deg;--lift:0px;--travel:-6px;--light:.87;--case-width:180%;
+    position:absolute;bottom:22%;display:block;min-height:0;min-width:0;max-width:none;width:15.5%;
+    height:68%;padding:0;margin:0;opacity:1;overflow:visible;transform:none;outline:none;
+    border:none;box-shadow:none;background:none;cursor:pointer;transform-style:flat
+  }
+  & .parallax-case[data-depth="0"]{
+    --tilt:19deg;--travel:13px;--light:1;--case-width:100%;bottom:18%;left:48%;width:32%;height:76%;z-index:4
+  }
+  & .parallax-case[data-depth="1"]{left:32.5%;z-index:3;--travel:2px}
+  & .parallax-case[data-depth="2"]{left:17%;bottom:25%;height:60%;z-index:2;--tilt:36deg;--light:.83;--case-width:160%}
+  & .parallax-case[data-depth="3"]{left:1.5%;bottom:28%;height:52%;z-index:1;--tilt:39deg;--light:.78;--travel:-10px;--case-width:143%}
+  & .parallax-case .feature-switch-copy{display:none!important}
+  & .parallax-case .parallax-shell{
+    position:absolute;inset:0 auto 0 0;display:block;width:var(--case-width);height:100%;pointer-events:none;
+    transform-style:preserve-3d;transform-origin:27% 65%;
+    transform:perspective(1000px) translate3d(calc(var(--px,0) * var(--travel)),calc(var(--py,0) * 5px + var(--lift)),8px)
+      rotateY(calc(var(--tilt) + var(--px,0) * 8deg)) rotateX(calc(-4deg - var(--py,0) * 4deg))
+  }
+  & .parallax-shell::before{
+    content:"";position:absolute;inset:0 99.7% 0 auto;width:11%;transform-origin:right;transform:rotateY(-90deg);
+    background:linear-gradient(0deg,#151e30,#e5f7ff 1%,transparent 3% 96%,#eaf7ff 99%,#131f2f),
+      linear-gradient(90deg,#304061,#b0cfe1 11%,#23364b 20%,#0d1623 64%,#94a4ab 78%,#35435a 85%,#c6d7ed);
+    border-radius:3px;box-shadow:-3px 6px 10px #050817aa
+  }
+  & .parallax-shell::after{
+    content:"";position:absolute;inset:auto 0 99.7% 0;height:7%;transform-origin:bottom;transform:rotateX(90deg);
+    background:linear-gradient(#182539,#c6dfed 8%,#455669 22%,#1b2738 70%,#e2f9ff 95%);border-radius:4px
+  }
+  & .parallax-case .feature-switch-art{
+    position:absolute;inset:0;display:block;width:100%;height:100%;
+    border-radius:3% / 2%;border:1px solid #c5d8e9b5;overflow:hidden;
+    background:linear-gradient(146deg,#f2fcff,#506284 5%,#162339 36%,#5d687d 86%,#cbdff5);
+    box-shadow:-2px 1px #31415b,-16px 16px 25px #0009,0 29px 50px #0006;filter:brightness(var(--light));
+    -webkit-box-reflect:below 6px linear-gradient(transparent 80%,#0003)
+  }
+  & .parallax-case .feature-switch-art :is(.poster-image,.poster-fallback){
+    inset:1.2% 1.5% 1.2% 4.5%;width:94%;height:97.6%;border-radius:1%;background-color:#0c1221;object-fit:contain
+  }
+  & .parallax-case .feature-switch-art::after{
+    content:"";display:block;opacity:.86;position:absolute;inset:0;border-radius:inherit;
+    background:linear-gradient(90deg,#051827a6,#dff7ffae 1.2%,#19263eaa 2%,transparent 3% 96%,#f6fdff55 99%,#09111fb0),
+      linear-gradient(121deg,#fff2,transparent 35%,#d0edff30 48%,#d9faff10 48.5%,transparent 64%) calc(50% + var(--px,0) * 46%) 50%/220% 100%;
+    box-shadow:inset 0 2px #fff8,inset 0 -2px #0009,inset 0 0 0 3px #c4e2ff33
+  }
+  & .parallax-case[aria-pressed=true]::after{
+    content:"";position:absolute;pointer-events:none;z-index:-1;inset:auto auto 5% 42%;
+    width:117%;height:auto;aspect-ratio:1;border-radius:50%;border:1px solid #d6ebffbc;
+    background:radial-gradient(circle,#101525 0 7%,#d9eeff 7.3%,#8293a6 7.9%,#293350 8.5% 11%,#d7fcff 12%,#3e4759 12.7% 16%,transparent 16.5% 64%,#ffffffb8 65%,#233b57 66%,#c1d1e7 67%,#121c2c 69%,#b2c7e2 70%),
+      repeating-radial-gradient(circle,#050a1620 0 1px,transparent 1.25px 2px),
+      conic-gradient(from 12deg,#3e4659,#b5ceda 7%,#e7faf7 10%,#a7f3d8 12%,#78c7ff 15%,#ccaff9 18%,#fff3d5 21%,#a4aec2 26%,#414b5e 34%,#2e3b56 39%,#a7c5da 46%,#d6dcff 48%,#474c6f 55%,#a3dbec 70%,#575873 85%,#3e4659);
+    transform:perspective(840px) translate3d(calc(var(--px,0) * 20px),calc(var(--py,0) * 6px),-12px) rotateY(15deg) rotate(calc(var(--px,0) * 18deg));
+    box-shadow:2px 3px 0 #344562,0 10px 26px #0009
+  }
+  & .parallax-case:is(:hover,:focus-visible,.tv-focus){--light:1.06;--lift:-10px}
+  & .parallax-case:focus-visible .feature-switch-art,
+  &.tv-mode .parallax-case:focus .feature-switch-art{outline:3px solid var(--accent-line);outline-offset:4px}
+}
+html[data-look=parallax] body{
+  & .parallax-case:nth-child(4n+1){--ink:#227e88}
+  & .parallax-case:nth-child(4n+2){--ink:#a04a36}
+  & .parallax-case:nth-child(4n+3){--ink:#73508f}
+  & .parallax-case:nth-child(4n){--ink:#4165b1}
+  & .parallax-case .feature-switch-art .poster-fallback{
+    display:flex;justify-content:flex-end;align-items:start;padding:8%;text-align:left;gap:3%;
+    background:linear-gradient(0deg,#030916,transparent 73%),
+      repeating-radial-gradient(circle at 65% 32%,transparent 0 3%,#e6ffff5e 3.3% 3.6%,transparent 3.9% 6%),
+      radial-gradient(circle at 65% 32%,#b8fff0,var(--ink) 25%,#0e1628 53%,var(--ink))
+  }
+  & .parallax-case .poster-fallback :is(.icon,small){display:none}
+  & .parallax-case[aria-pressed=true] .poster-fallback strong{display:-webkit-box;font-size:clamp(.84rem,1.6vw,1.65rem);letter-spacing:-.04em;font-weight:650;color:white;overflow-wrap:anywhere;-webkit-line-clamp:4}
+  & .parallax-case[aria-pressed=true] .poster-fallback span{display:block;font-size:.75rem;letter-spacing:.15em;color:#c6d8f0}
+  & .parallax-case .feature-switch-art::before{
+    content:attr(data-spine);position:absolute;z-index:2;writing-mode:vertical-rl;inset:1.2% auto 1.2% 4.5%;
+    overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:6% .47em;
+    background:linear-gradient(0deg,#020714e6,#141d2bf2);color:#fff;
+    font-size:clamp(.78rem,1.08vw,1.2rem);font-weight:650;letter-spacing:.045em;line-height:1.16;
+    border-right:1px solid #c1e2ff4a;text-shadow:0 1px 3px black
+  }
+  & .parallax-case[aria-pressed=true] .feature-switch-art::before{inset-inline:2% 2%;left:2%;font-size:clamp(.72rem,.96vw,1.05rem);padding-inline:4%;padding-block:.28em}
+  & .parallax-case[aria-pressed=true] .feature-switch-art :is(.poster-image,.poster-fallback){left:11%;width:87.5%}
+  & :is(.menu-panel,.dialog:not(.store-detail),.shot-panel){background:linear-gradient(140deg,#1a2a42,transparent 46%),var(--panel);border-color:#c7e8ff3b;box-shadow:inset 0 1px #e3f5ff29,0 24px 76px #02040dd9}
+  & .home-discovery-bar{background:transparent}
+  & :is(.mood-card,.select-field select,.view-switch,.home-row-controls button,.look-card,.guide-card,.catalog-card){
+    background:var(--glaze);box-shadow:var(--rim);border-color:#b9cced24
+  }
+  & :is(.mood-card,.look-card,.guide-card,.catalog-card):is(:hover,:focus-visible,[aria-pressed=true]){border-color:var(--accent-line)}
+  & :is(.home-row-heading,.page-heading,.dialog-header) :is(h1,h2){color:#f6f9ff;letter-spacing:-.035em}
+  & :is(.page-heading .eyebrow,.collection-total strong,.mood-card>.icon,.menu-action small){color:var(--accent-line)}
+  & :is(.movie-card,.ru-card,.shot-tile,.tonight-card){border-color:#c5eaff21}
+  & :is(.poster-wrap,.detail-poster,.tonight-art,.ru-poster,.vibe-poster,.offline-poster){box-shadow:0 0 0 1px #bfe3ff2b,0 4px 0 #03050a,0 10px 26px #0005}
+  & :is(.poster-wrap,.detail-poster,.tonight-art)::after{
+    content:"";display:block;opacity:.82;position:absolute;inset:0;border-radius:inherit;z-index:2;pointer-events:none;
+    background:linear-gradient(90deg,#0008,#d1edff66 1.1%,#0004 2.7%,#cfeaff38 3.2%,transparent 4.8%),
+      radial-gradient(ellipse at var(--glow-x,25%) var(--glow-y,-10%),#cbecff24,transparent 55%);
+    box-shadow:inset 0 1px #fff6,inset 0 -2px #020617aa,inset 0 0 0 1px #d2ecff2b
+  }
+}
+@media(prefers-reduced-motion:no-preference){
+  html[data-look=parallax] body{
+    & .parallax-case .parallax-shell,& .parallax-case[aria-pressed=true]::after,
+    & .home-hero-ambient img{transition:transform .23s ease-out,filter .22s}
+    & :is(.movie-card,.tonight-card){transform:none}
+    & :is(.poster-wrap,.tonight-art,.ru-card,.shot-tile,.catalog-card img){transition:transform .2s ease-out,box-shadow .2s}
+    & :is(.movie-card,.tonight-card,.catalog-card):is(:hover,:focus-within) :is(.poster-wrap,.tonight-art,.catalog-card>img),
+    & :is(.ru-card,.shot-tile):is(:hover,:focus-within){
+      transform:perspective(960px) translateY(-4px) rotateX(calc(var(--tilt-x,0deg) * 4)) rotateY(calc(var(--tilt-y,0deg) * 5));
+      box-shadow:0 5px 14px #0008,0 0 0 1px #98f6e16e
+    }
+  }
+  @supports(animation-timeline:view()){
+    html[data-look=parallax] .home-hero-ambient{
+      animation:parallax-drift linear both;animation-timeline:view();animation-range:exit 0% exit 100%
+    }
+    @keyframes parallax-drift{to{translate:0 12%}}
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  html[data-look=parallax] body .parallax-case:is(:hover,:focus-visible,.tv-focus){--lift:0px}
+}
+@media(max-width:900px) and (min-height:501px){
+  html[data-look=parallax] body .home-screen .home-hero{
+    grid-template-columns:minmax(0,1fr);min-height:0;padding-top:calc(var(--header-height) + 1rem);gap:1.1rem
+  }
+  html[data-look=parallax] body .home-hero .parallax-showcase{grid-area:1/1;max-width:510px;margin-bottom:1.4rem}
+  html[data-look=parallax] body .home-hero .home-hero-copy{grid-area:2/1}
+  html[data-look=parallax] body .parallax-showcase .home-surprise{bottom:-1.45rem;min-height:44px}
+  html[data-look=parallax] body .home-screen .home-hero::before{background:linear-gradient(0deg,var(--bg) 7%,#080b13cc 49%,#080b131a 75%,#080b13bb)}
+  html[data-look=parallax] body .home-hero h1{font-size:clamp(2.15rem,8vw,3.15rem)}
+  html[data-look=parallax] body .home-hero-actions .button{padding-inline:.5rem}
+}
+@media(max-width:760px) and (min-height:501px){
+  html[data-look=parallax] body .home-screen .home-hero{padding-top:132px}
+}
+@media(max-height:500px){
+  html[data-look=parallax] body .home-screen .home-hero{padding-top:70px;min-height:0}
+  html[data-look=parallax] body .parallax-showcase .home-surprise{bottom:-1rem}
+}
+
+/* The far wall, strips of light and floor have different vanishing depths.
+   Keep these behind the title scrim and out of the input and focus trees. */
+html[data-look=parallax] body{
+  & .parallax-room{
+    position:absolute;inset:-4%;z-index:-1;overflow:hidden;pointer-events:none;
+    mask-image:linear-gradient(0deg,transparent 4%,black 31%);
+    transform:translate3d(calc(var(--px,0) * -14px),calc(var(--py,0) * -9px),0);
+    background:radial-gradient(ellipse at 66% 54%,#89f0f941 1%,transparent 44%),
+      radial-gradient(ellipse at 92% 54%,#955db142,transparent 36%)
+  }
+  & .room-light{
+    position:absolute;inset:0 0 28%;
+    background:
+      conic-gradient(from 158deg at 48% 16%,transparent,#b5faff15 12deg,#a6e8ff0d 26deg,transparent 47deg),
+      conic-gradient(from 115deg at 80% 0,transparent,#e0c2ff21 51deg,transparent 67deg),
+      radial-gradient(ellipse 25% 5% at 51% 17%,#a5f0ff50,transparent),
+      radial-gradient(ellipse 29% 9% at 96% 19%,#dab0ff40,transparent);
+    mask-image:linear-gradient(0deg,transparent,black 40%)
+  }
+  & .room-light::before,& .room-light::after{
+    content:"";position:absolute;top:12%;width:46%;height:2px;border-radius:100%;filter:blur(1px);
+    background:linear-gradient(90deg,transparent,#a8e0ff,#bdfcf8,transparent);
+    box-shadow:0 0 8px #9cdcffaa,0 0 20px #93c5ff;transform-origin:left;transform:rotate(11deg)
+  }
+  & .room-light::before{left:7%}
+  & .room-light::after{left:80%;transform:rotate(-18deg);top:41%;filter:blur(2px) hue-rotate(49deg)}
+  & .room-floor{
+    position:absolute;inset:69% -50% -80%;transform-origin:62% top;
+    transform:perspective(260px) rotateX(67deg);
+    background:linear-gradient(90deg,#0c1020 15%,#1c385280 51%,#24253977 75%),
+      repeating-linear-gradient(0deg,#c5e9ff2b 0 1px,transparent 1px 64px),
+      repeating-linear-gradient(90deg,#c5e9ff2b 0 1px,transparent 1px 120px);
+    border-top:2px solid #a1cfff30;box-shadow:0 -5px 60px #b8bbff33;mask-image:linear-gradient(90deg,transparent 24%,black 54%)
+  }
+  & .parallax-room::after{
+    content:"";position:absolute;inset:0;filter:blur(3px);opacity:.55;
+    background:radial-gradient(circle at 45% 53%,#ffdc99 0 2px,transparent 4px),
+      radial-gradient(circle at 46% 53%,#ffd88d 0 2px,transparent 4px),
+      radial-gradient(circle at 42% 56%,#ffe9ac 0 1px,transparent 5px),
+      radial-gradient(circle at 90% 38%,#a1e9ff 0 2px,transparent 6px),
+      radial-gradient(circle at 94% 41%,#fff2dc 0 3px,transparent 5px),
+      radial-gradient(circle at 91% 38%,#76b9ff 0 3px,transparent 7px)
+  }
+
+  /* Raise the face and recess the base without moving any hit rectangles. */
+  & :is(.topbar .primary-shelves .nav-item.active:not(:has(.nav-logo)),.topbar #toolsMenu>summary,
+     .home-hero-actions .button,.home-feature-switcher .home-surprise,.mood-card,.home-row-controls button,
+     .toolbar .button,.catalog-page,.dialog:not(.store-detail) .button,.dialog .dialog-close){
+    --cap:linear-gradient(163deg,#ffffff1a 0%,#ffffff02 58%),linear-gradient(180deg,#28374c,#141f30);
+    --lip:#344962;--depth:4px;--halo:#04061099;--etch:#d2e9ff57;
+    border:1px solid #c1daff40;background:var(--cap);color:#f0f6ff;
+    box-shadow:inset 0 1px var(--etch),inset 0 -2px #0002,0 1px 0 var(--lip),0 var(--depth) 0 -1px var(--lip),
+      0 calc(var(--depth) + 2px) 0 -1px #020711ba,0 calc(var(--depth) + 8px) 18px -4px var(--halo)
+  }
+  & :is(.home-hero-actions,#detailPlayback) .button.primary{
+    --lip:#44888e;--halo:#57d6ce5e;--etch:white;
+    --cap:linear-gradient(108deg,#9df4df,#d3fdff);color:var(--play-ink);border-color:#c1fdf6;transform:none
+  }
+  & .topbar .primary-shelves .nav-item.active:not(:has(.nav-logo)){
+    --cap:linear-gradient(160deg,#274451,#152634);--lip:#295364;color:var(--item-on)
+  }
+  & :is(.mood-card,.home-row-controls button){--depth:3px;--cap:linear-gradient(#1d293c,#101929);--lip:#263952}
+  & .discovery-controls{padding-block:.65rem}
+  & .discovery-controls .mood-card strong{color:#dbe5f4}
+  & .home-hero-actions .button{padding-inline:1.18rem;min-height:46px;border-radius:13px}
+  & .home-hero-actions{gap:.8rem;margin-top:1.6rem}
+  & .catalog-card{padding:.3rem .3rem .55rem}
+  & .catalog-card img,& #catalogPreview img{border:1px solid #e0f0ff66;box-shadow:-2px 1px #657589,0 5px 10px #0007}
+  & .movie-card .poster-fallback{background:radial-gradient(circle at 73% 10%,#3b5169,transparent 52%),linear-gradient(142deg,#19263e,#101627)}
+  & :is(.home-hero-actions .button,.parallax-showcase .home-surprise,.dialog:not(.store-detail) .button,.mood-card,
+      .home-row-controls button,.toolbar .button,.catalog-page,.topbar #toolsMenu>summary):is(:hover,:focus-visible,.tv-focus):not(:disabled){
+    --depth:7px;--halo:#57d9ff5e;border-color:#b3eeffb8;filter:brightness(1.12)
+  }
+  & :is(.home-hero-actions .button,.parallax-showcase .home-surprise,.dialog:not(.store-detail) .button,.mood-card,
+      .home-row-controls button,.toolbar .button,.catalog-page,.topbar #toolsMenu>summary):active:not(:disabled){
+    --depth:1px;--halo:#0006;filter:brightness(.92)
+  }
+}
+@media(prefers-reduced-motion:no-preference){
+  html[data-look=parallax] body{
+    & .parallax-room{transition:transform .34s ease-out}
+    & .changing-case .parallax-case[aria-pressed=true] .parallax-shell{animation:case-forward .48s cubic-bezier(.21,.78,.3,1)}
+    & .changing-case .parallax-case[aria-pressed=true]::after{animation:slide-disc .62s cubic-bezier(.22,.8,.35,1)}
+    & .parallax-case .feature-switch-art::after{transition:background-position .24s}
+    & :is(.home-hero-actions .button,.parallax-showcase .home-surprise,.dialog:not(.store-detail) .button,.mood-card,
+        .home-row-controls button,.toolbar .button,.catalog-page,.topbar #toolsMenu>summary){
+      transition:box-shadow .16s,filter .15s;
+      & .icon{transition:transform .16s}
+      &:is(:hover,:focus-visible,.tv-focus):not(:disabled) .icon{transform:perspective(180px) translateZ(16px)}
+      &:active:not(:disabled) .icon{transform:perspective(180px) translateZ(-9px)}
+    }
+  }
+  @keyframes case-forward{from{transform:perspective(1000px) translate3d(-34%,0,-110px) rotateY(49deg)}}
+  @keyframes slide-disc{from{transform:perspective(840px) translate3d(-47%,0,-20px) rotateY(32deg) rotate(-42deg)}}
+}
+@media(max-width:900px) and (min-height:501px){
+  html[data-look=parallax] body{
+    & .room-floor{top:39%}
+    & .parallax-room{mask-image:linear-gradient(0deg,transparent 30%,black 61%)}
+    & .parallax-case .feature-switch-art::before{font-size:clamp(.67rem,2.6vw,.85rem);letter-spacing:0;padding:3% .29em}
+    & .parallax-case[aria-pressed=true] .feature-switch-art :is(.poster-image,.poster-fallback){left:17%;width:82%}
+    & .home-hero-actions{gap:.55rem}
+    & .home-hero-actions .button{padding-inline:.6rem}
+  }
+}

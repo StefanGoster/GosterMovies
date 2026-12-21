@@ -7,6 +7,8 @@ The starting catalog contains **367 titles: 333 films and 34 series**, with stor
 ## Features
 
 - A cinematic **Home** with real landscape artwork, focused title details, and discovery shelves.
+- Four **Daily picks** rotate on a fresh visit and at local midnight. **New picks** refreshes the group immediately. Browsing and returning Home keeps the current selection.
+- Select **… → Choose a look → Parallax** for layered lighting, dimensional film cases and raised controls. Tap a spine or use the D-pad and confirm to bring a film forward. The look stays on this device and follows the system's reduced motion preference. Choose **Cinema** to return to the original layout.
 - **VIBE** offers six interactive cloud moods, personalized film picks and a one-click route to title details. Select **Another pick** for more options.
 - **Surprise me** in the video store turns a time limit into a mystery rental. Browse directly on the 3D shelves or switch to the accessible grid. Open titles to find trailers, cast credits and similar films.
 - **Tonight** helps narrow a choice by mood and available time. Film time filters use verified runtimes; unknown durations stay out of timed results.
