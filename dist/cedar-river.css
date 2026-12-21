@@ -2,8 +2,10 @@
 .cedar-movie{position:absolute;inset:0;z-index:21;pointer-events:auto;color:#f8eed4;overflow:hidden;cursor:default;background:linear-gradient(to bottom,#060808 0 7%,#07171c45 7%,transparent 26% 62%,#090c0fad 92.9%,#060808 93%);font-family:Georgia,serif;text-shadow:0 2px 8px #000}
 .cedar-movie[hidden]{display:none}
 .cedar-movie:after{pointer-events:none;content:'';position:absolute;inset:0;background:#05090b;opacity:var(--cut,1)}
-.cedar-cut{position:absolute;right:max(14px,env(safe-area-inset-right));top:max(9%,env(safe-area-inset-top));padding:10px 16px;background:#06121aa6;border:1px solid #ffefa452;color:#fff6e4;font:600 13px system-ui;min-height:44px;cursor:pointer;border-radius:4px;z-index:4}
-.cedar-cut:focus-visible{outline:2px solid #ffe494}
+.cedar-cut,.cedar-browse{position:absolute;top:max(7.5%,env(safe-area-inset-top));padding:10px clamp(8px,2vw,16px);background:#06121aa6;border:1px solid #ffefa452;color:#fff6e4;font:600 13px system-ui;min-height:44px;cursor:pointer;border-radius:4px;z-index:4}
+.cedar-cut{right:max(12px,env(safe-area-inset-right))}
+.cedar-browse{left:max(12px,env(safe-area-inset-left))}
+.cedar-cut:focus-visible,.cedar-browse:focus-visible{outline:2px solid #ffe494}
 .cedar-voice,.cedar-location,.cedar-titles{position:absolute;left:50%;transform:translateX(-50%);text-align:center;max-width:86%;width:max-content}
 .cedar-location{top:16%;font:600 clamp(10px,1.1vw,18px) monospace;text-transform:uppercase;letter-spacing:.15em}
 .cedar-voice{font-family:Georgia,serif!important;font-weight:400!important;font-size:clamp(17px,2vw,31px);bottom:12%;background:#06080795;padding:.23em .6em;line-height:1.4}

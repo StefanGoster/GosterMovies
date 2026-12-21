@@ -1,5 +1,5 @@
-/* One visit, one tape. The decision and what preceded it are separate.
-   Nothing here reaches storage, analytics, the library or a user profile. */
+/* The visit stays in memory. Only the completed ending and one of three
+   staff-pick rows go to the story bookmark, never the route or library. */
 (() => {
   'use strict';
   const voices = {
@@ -32,12 +32,21 @@
     press:'the missing page', record:'the listening booth', laundry:'dryer three',
     rider:'the driver', gum:'a quarter from the future', espresso:'a coffee', soda:'a bottle cap',
     tower:'the directory', bridge:'the detour', photo:'an unclaimed photo', phone:'the ringing', car:'a ticket', bench:'the bench',
+    pump:'the last fill',pump4:'the fuel gauge',roadSlip:'the fuel receipt',freezer:'the cooler',
+    taxi:'the taxi meter',wagon:'the mitten',pickup:'the truck bed',coupe:'the service tag',
+    tapes:'the returned tapes',register:'the rental ledger',dial:'the wall clock',slot:'the return slot',
+    loading:'the delivery manifest',wash:'the coin return',hardware:'the spare key',pizza:'the order slip',
+    taco:'the takeout window',cafeNote:'the shift note',mill:'Annie',dj:'Jules',runner:'Sam',
   };
-  function visit() {
+  const companyStops=new Set(['espresso','bench','rider','soda','gum','record','mill','dj','runner']);
+  function visit(saved) {
     const order=[], visited=new Set();
     let trace='', ending='',echo='',read=false;
+    if(saved && Object.hasOwn(changes,saved.ending) && Object.hasOwn(voices,saved.trace)) {
+      ending=saved.ending;trace=saved.trace;read=true;
+    }
     function notice(id) {
-      if (ending || trace || !(id in details)) return;
+      if (ending || trace || !Object.hasOwn(details,id)) return;
       if (visited.has(id)) {
         if (!echo && order.at(-1)!==id) echo=id;
         return;
@@ -46,9 +55,11 @@
     }
     function remember() {
       if (trace) return trace;
-      const evidence=['press','photo','bridge','tower','laundry'].filter(id=>visited.has(id)).length;
-      const company=['espresso','bench','rider','soda','gum','record'].filter(id=>visited.has(id)).length;
-      trace=company>evidence && (company>1 || visited.has('rider') || visited.has('espresso'))?'stay':evidence?'watch':'reach';
+      const stops=order.filter(id=>id!=='phone'&&id!=='car');
+      const company=stops.filter(id=>companyStops.has(id)).length;
+      const evidence=stops.length-company;
+      const spoke=stops.some(id=>['rider','espresso','mill','dj','runner'].includes(id));
+      trace=company>evidence && (company>1 || spoke)?'stay':evidence?'watch':'reach';
       return trace;
     }
     function decide(id) {
@@ -67,6 +78,7 @@
       return {title,film,reason,line,lead,change:changes[ending][1],stamp:changes[ending][0]};
     }
     return {notice,remember,decide,receipt,get read(){return read;},get ending(){return ending;},
+      snapshot:()=>read?{ending,trace}:null,get hour(){return changes[ending]?.[2];},
       get first(){return details[order[0]]||'';},get repeat(){return echo;}};
   }
   window.GosterCedarStory={visit};

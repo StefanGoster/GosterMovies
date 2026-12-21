@@ -371,7 +371,8 @@
       }
       streetNote.hidden = false;
       clearTimeout(noteTimer);
-      noteTimer = setTimeout(()=>{streetNote.hidden = true;},receipt?21000:image?12500:7700);
+      const readTime = Math.max(7700, body.split(/\s+/).length * 325);
+      noteTimer = setTimeout(()=>{streetNote.hidden = true;},receipt?21000:image?12500:readTime);
     }
     listen(almanac, 'click', () => { use('bench'); almanac.blur(); });
     walkHud.append(sight, hint, stick, look, tools, almanac, streetNote);
@@ -1884,15 +1885,20 @@
     }
 
     let opening=null;
-    function endOpening(arrival=false) {
+    function endOpening(browseOnly=false) {
       if (!opening?.running) return;
       opening.stop();
-      if (arrival) {
-        visitPlaza();
-        const river = outside?.river;
-        if (river && !river.chapter && !river.trail.active && !river.ending)
-          caption(['Cedar River  /  October 31, 1999', 'A ticket under the red car’s wiper. My name on it. I hadn’t parked here yet.']);
-      } else invalidate();
+      // The film can park the wagon in the spot where replay started.
+      // Return to the same clear arrival as the full film, even on a skip.
+      visitPlaza();
+      if (browseOnly) {
+        leaveWalk();
+        move(1);
+        return;
+      }
+      const river = outside?.river;
+      if (river && !river.chapter && !river.trail.active && !river.ending)
+        caption(['Cedar River  /  October 31, 1999', 'A ticket under the red car’s wiper. My name on it. I hadn’t parked here yet.']);
     }
     function playOpening(first) {
       if (!outside?.river || !window.GosterOpening || !window.GosterCabin || speech.open) return;
@@ -1907,7 +1913,7 @@
       if (transition) finishTransition();
       if(document.pointerLockElement===canvas) {walk.quiet=true;document.exitPointerLock();}
       opening??=window.GosterOpening.build({THREE,scene,own,texture,light:coarsePointer.matches,
-        element,shell,sound,river:outside.river,listen,skip:()=>endOpening()});
+        element,shell,sound,river:outside.river,listen,skip:()=>endOpening(),browse:()=>endOpening(true)});
       opening.start();
       invalidate();
     }
@@ -1929,6 +1935,7 @@
           outside.clock.value=(now/1000)%3600;
           outside.river.update(now,view.position,false,sound,outsideDay);
           outside.riverHour.value=outside.river.hour;
+          outside.tenants?.update(now,view.position,false,sound,outside.river.customers);
           view.visible=false;
           outside.reflect?.(renderer,view.position);
           view.visible=true;
@@ -1937,13 +1944,13 @@
           invalidate();
           return;
         }
-        endOpening(true);
+        endOpening();
       }
       const walking = moveThroughDoor(now) | step(now) | swing(now) | focusZoom(now);
       const lively = liven(now) | rainfall(now);
       if (walk.on && !transition) {
         const met = speech.open ? '' : heroAt(0, 0, HERO.reach) ? 'hero' : thingAt(0, 0, 5.2);
-        highlight(speech.open || met ? null : pickAt(0, 0, 3.4));
+        highlight(speech.open || met ? null : pickAt(0, 0, CASE_REACH));
         notice(met);
         syncAction();
       }
@@ -1975,6 +1982,7 @@
     const speech = { open: false, text: '', from: 0, done: true, pick: 0, node: null, letter: '', aside: 0, heard: new Set() };
     const script = window.GosterStoreHero?.talk({ films: () => shelved, river: () => outside?.river?.chapter || '',
       memory: () => outside?.river?.memory() || 'reach', ending: () => outside?.river?.ending || '',
+      recommended: () => outside?.river?.recommended,
       resolveRiver: ending => outside?.river?.resolve(ending,reducedMotion.matches,sound), told: heardBefore(), remember: (list) => { try { localStorage.setItem('gm-store-stories', JSON.stringify(list)); } catch { /* He tells them again next time. */ } } });
     function heardBefore() { try { const list = JSON.parse(localStorage.getItem('gm-store-stories')); return Array.isArray(list) ? list.filter((item) => typeof item === 'string').slice(0, 20) : []; } catch { return []; } }
     let hero = null, idler = 0, heroLast = 0;
@@ -2066,9 +2074,12 @@
     }
     function cancelDoor(){
       if(!transfer)return;
-      const {door,view,leaving}=transfer;
+      const {door,view,leaving,inside}=transfer;
       door.set(0);transfer=null;
-      if(!leaving){
+      if(leaving){
+        camera.position.copy(view.eye);camera.quaternion.copy(inside);
+        camera.near=.036;camera.updateProjectionMatrix();readAngles();
+      }else{
         camera.position.copy(view.position);camera.quaternion.copy(view.rotation);
         camera.near=view.near;camera.updateProjectionMatrix();readAngles();
       }
@@ -2117,17 +2128,17 @@
     }
     const invites = { ...window.GosterCedarRiver?.prompts, hero: 'Talk to ' + window.GosterStoreHero?.NAME, set: 'Turn up the news' };
     function notice(value) {
-      if (value === noticed && value!=='car' && value!=='record' && value!=='tower' && value!=='soda') return;
+      if (value === noticed && !['car','record','tower','soda','press','espresso','laundry'].includes(value)) return;
       noticed = value;
       if (value) {
         const world=outside?.river;
-        const message = value==='step-out' ? 'Step outside' :
+        const message = world?.prompt?.(value) || (value==='step-out' ? 'Step outside' :
           value.startsWith('cabin-') ? 'Look inside  /  '+outside.cabins[Number(value.slice(6))].title :
           value==='soda' && world?.drink ? 'Select '+world.drink+'  /  $1.00' :
           value==='record' && world?.recommended ? 'Pick up '+world.recommended.title :
           value==='car' && world?.read ? 'Rewind the first night' :
           value==='car' && world?.ending ? 'Collect Gost’s staff pick' :
-          value==='tower' && world?.trail.active ? 'Read the next clue' : outside?.tenants?.prompts[value] || invites[value];
+          value==='tower' && world?.trail.active ? 'Read the next clue' : outside?.tenants?.prompts[value] || invites[value]);
         if (message!==tooltip.textContent)tooltip.textContent=message;
         tooltip.hidden = false; canvas.style.cursor = 'pointer'; }
       tooltip.classList.toggle('is-person', Boolean(value));
@@ -2309,9 +2320,9 @@
     function swing(now) {
       const dt = Math.min(0.05, (now - doorLast) / 1000); doorLast = now;
       if (!doors) return false;
-      const { x, z } = camera.position, near = walk.on && Math.abs(x) < 2.1 && z > 6 && z < 10.6, want = near ? 1.45 : 0;
+      const { x, z } = camera.position, near = (walk.on || walk.paused) && Math.abs(x) < 2.1 && z > 6 && z < 10.6, want = near ? 1.45 : 0;
       // Coming in has its own bell, so this one waits until somebody has been further in.
-      if (near && !doorWide && doorAway) sound?.door();
+      if (near && walk.on && !doorWide && doorAway) sound?.door();
       if (walk.on && !near) doorAway = true;
       doorWide = near;
       const left = want - doors.wide;
@@ -2324,21 +2335,24 @@
     const inWash=(x,z)=>x>10.96&&x<24.24&&z< -15.63&&z> -22.72;
     function thingAt(x, y, reach) {
       if(transfer)return '';
-      if(cabinView)return 'step-out';
+      if(cabinView)return walk.on?'step-out':'';
       pointer.set(x, y);
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer, camera);
+      // Browsing may open cases, the news or Gost, never spend a hidden clue.
+      if (!walk.on && offFloor(camera.position.x,camera.position.z)) return '';
       if (camera.position.z>=27.4 && outside?.tenants?.current) return outside.river?.hit(raycaster.ray,2.48) || outside.tenants.hit(raycaster.ray,reach);
       if (offFloor(camera.position.x,camera.position.z) && outside?.river?.hit) {
         const windowTarget=walk.on && outside.windowAt?.(raycaster.ray);
         return windowTarget || outside.river.hit(raycaster.ray, Math.min(reach,3.7));
       }
-      const fixture=outside?.river?.hit?.(raycaster.ray,Math.min(3.7,reach));
+      const fixture=walk.on && outside?.river?.hit?.(raycaster.ray,Math.min(3.7,reach));
       if (fixture) return fixture;
       if (!window.GosterStoreNews) return '';
       return SETS.some((set) => raycaster.ray.intersectBox(set, heroSpot) && heroSpot.distanceTo(raycaster.ray.origin) < reach) ? 'set' : '';
     }
     function use(thing = noticed) {
+      if (!walk.on && thing!=='set' && thing!=='hero') return;
       if(transfer)return;
       if(thing==='step-out')return passDoor(cabinView?.info);
       if(thing?.startsWith('cabin-'))return passDoor(outside.cabins[Number(thing.slice(6))]);
@@ -2359,7 +2373,9 @@
         if (thing==='record' && outside.river.recommended && response[0]==='Side B') {
           pickUp({movie:outside.river.recommended});return;
         }
-        const print=thing==='photo' ? outside.river.develop(renderer) : null;
+        // Save the evidence at the call, before the player can change the clock.
+        if (thing==='phone' && outside.river.chapter==='call') outside.river.develop(renderer,outsideDay);
+        const print=thing==='photo' ? outside.river.develop(renderer,outsideDay) : null;
         caption(response,print);
         invalidate();
       }
@@ -2425,7 +2441,8 @@
       }
       if (outside.glassRain && outside.river) outside.glassRain.opacity = .14+.86*outside.river.wet;
       outside.clock.value = reducedMotion.matches ? 3 : (now / 1000) % 3600;
-      if (reducedMotion.matches) return false;
+      // Keep encounters and the clock available without requiring camera motion.
+      if (reducedMotion.matches) return patio;
       if (patio) return true;
       camera.getWorldDirection(glance);
       // From among the shelves the windows are in front only when facing them.
@@ -2461,7 +2478,7 @@
     let lastTap = null;
     let pinch = null;
     const zoom = { target: 1, start: 1, from: 0, trigger: false, wheel: 0 };
-    const EYE = 1.62, REACH = 0.24;
+    const EYE = 1.62, REACH = 0.24, CASE_REACH = 3.4;
     const blocks = [
       ...[-5.1, -2.05, 2.05, 5.1].map((x) => [x - 0.57, x + 0.57, -4.6, 2.1]),
       [2.9, 7.1, 3.6, 4.95], [2.38, 3.0, 3.02, 3.95], [3.95, 4.45, 2.85, 3.6],
@@ -2472,6 +2489,7 @@
     // Keep a continuous path between the automatic doors and the service lane.
     const parkedCars = [[-1.2, -0.66, 8.2, 9.2], [0.66, 1.2, 8.2, 9.2], [0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0], ...(window.GosterStorePlaza?.blocks || [])];
     function outdoors(x,z) {
+      if (outside?.river?.atScreen?.(x,z)) return false;
       if (x>=19.45 && x<42.79 && z> -1.67 && z<14.05 && (x<31.32||z<8.72))
         return Boolean(outside?.market?.allows(x,z));
       const kiosk=outside?.cafe?.allows(x,z);
@@ -2489,6 +2507,9 @@
       const look = new THREE.Vector3();
       camera.getWorldDirection(look);
       walk.yaw = Math.atan2(-look.x, -look.z);
+      // A pickup faces exactly along the atan2 seam. Keep the angle on the
+      // same turn as the seat before applying the window and headrest limits.
+      if (cabinView) walk.yaw += Math.round((cabinView.yaw - walk.yaw) / (2 * Math.PI)) * 2 * Math.PI;
       walk.pitch = Math.asin(THREE.MathUtils.clamp(look.y, -1, 1));
     }
 
@@ -2653,7 +2674,7 @@
       shell.classList.remove('is-paused');
       walk.source = window.gmPadActive?.() && !pointerUsed ? 'pad' : coarsePointer.matches ? 'touch' : 'keys';
       walk.vx = walk.vz = walk.last = 0;
-      if (!free(camera.position.x, camera.position.z)) {
+      if (!cabinView && !free(camera.position.x, camera.position.z)) {
         // Step back from the shelf to the closest clear floor.
         let best = null;
         for (let r = 0.1; r < 2.4 && !best; r += 0.1) for (let a = 0; a < 6.28 && !best; a += 0.39) {
@@ -2673,7 +2694,6 @@
 
     function leaveWalk() {
       cancelDoor();
-      if(cabinView)stepOut();
       if (!walk.on) return;
       opening?.stop();
       zoomTo(1, true);
@@ -2687,6 +2707,8 @@
       document.body.classList.remove('store-walking');
       layoutShelf();
       unhighlight();
+      notice('');
+      syncAction();
       if (active) explore.focus({ preventScroll: true });
       status.textContent = 'Paused. Press W or click the floor to keep walking.';
     }
@@ -2781,6 +2803,7 @@
       if (!active || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
       if (document.activeElement?.matches('input,textarea,select,[contenteditable]')) return;
       if (opening?.running) {
+        if(event.code==='Tab' || (event.code==='Enter'||event.code==='Space') && event.target.closest?.('.cedar-movie button'))return;
         if(event.code==='KeyM') switchSound();
         else endOpening();
         if(!/^(?:Digit|Numpad)[1-5]$/.test(event.code)){
@@ -3014,6 +3037,7 @@
       },
       act(action) {
         if (opening?.running) {endOpening();return;}
+        if (!walk.on) return false;
         source('pad');
         if (action === 'select') { if (speech.open) answer(); else pickUp(); }
         else if (action === 'back') { if (speech.open) endTalk(); else if (zoom.target > 1) zoomTo(1); else if(cabinView)passDoor(cabinView.info); else leaveWalk(); }
@@ -3073,6 +3097,24 @@
       return path.filter((point, index) => !index || point.distanceTo(path[index - 1]) > 0.01);
     }
 
+    // A preset is a cut when the camera would cross a wall, rack, or till.
+    // Intersect each whole segment with the same padded boxes used on foot.
+    function clearTrack(path) {
+      const ray = new THREE.Ray(), box = new THREE.Box3(), hit = new THREE.Vector3();
+      for (let i = 1; i < path.length; i++) {
+        const start = path[i - 1], end = path[i];
+        ray.origin.copy(start);
+        ray.direction.subVectors(end, start).normalize();
+        const limit = start.distanceToSquared(end);
+        for (const [lo, hi, back, front] of blocks) {
+          box.min.set(lo, 0, back);
+          box.max.set(hi, 4, front);
+          if (box.containsPoint(start) || ray.intersectBox(box, hit) && hit.distanceToSquared(start) <= limit) return false;
+        }
+      }
+      return true;
+    }
+
     function move(direction) {
       cancelDoor();
       if(cabinView)stepOut();
@@ -3093,14 +3135,15 @@
       if (next === 3 && hero && camera.aspect < 0.9) destinationTarget.set(4.45, 1.12, 3.62);
       // Jump cuts from the street keep camera paths out of parked cars and
       // through-shop dividers. Only interpolate between points in the club.
-      if (reducedMotion.matches || !active || !inViewport || camera.position.z>8.3 || camera.position.x>9) {
+      const path = reducedMotion.matches || !active || !inViewport || offFloor(camera.position.x, camera.position.z)
+        ? null : routeTo(destination);
+      if (!path || !clearTrack(path)) {
         transition = null;
         camera.position.copy(destination);
         target.copy(destinationTarget);
         camera.lookAt(target);
         readAngles();
       } else {
-        const path = routeTo(destination);
         const length = path.reduce((sum, point, index) => sum + (index ? point.distanceTo(path[index - 1]) : 0), 0);
         transition = {
           path, length, fromTarget: target.clone(), toTarget: destinationTarget,
@@ -3130,7 +3173,7 @@
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return null;
       return pickAt(((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1);
+        -((event.clientY - rect.top) / rect.height) * 2 + 1, walk.on ? CASE_REACH : Infinity);
     }
 
     function pickAt(x, y, reach = Infinity) {
@@ -3286,7 +3329,10 @@
           const scale = THREE.MathUtils.degToRad(camera.fov) / canvas.clientHeight * 1.25;
           const factor = down.touch && walk.on ? Math.min(0.005, Math.max(0.0024, scale * 1.3)) : scale;
           const rate = factor * (walk.on ? preferences.speed / camera.zoom : 1);
-          turn(dx * rate, down.touch && !walk.on ? 0 : dy * rate * (walk.on && preferences.invert ? -1 : 1));
+          // Stick, touch and captured mouse aim the view while walking.
+          // Dragging the shelf in the browser still moves it under the hand.
+          const direction = walk.on ? -1 : 1;
+          turn(dx * rate * direction, down.touch && !walk.on ? 0 : dy * rate * direction * (walk.on && preferences.invert ? -1 : 1));
           invalidate();
         }
         return;
@@ -3317,10 +3363,11 @@
       // A click beside the box only finishes the line. Choosing is done on an answer.
       if (speech.open) { if (!speech.done || !speech.ask.length) answer(); return; }
       if (document.pointerLockElement === canvas) { pickUp(); return; }
+      const at = screenPoint(event);
+      const target = heroAt(...at, walk.on ? HERO.reach : 9) ? 'hero' : thingAt(...at, walk.on ? 5.2 : 9);
+      if (target) { use(target); return; }
       const hit = pick(event);
       if (hit) { if (walk.on) pickUp(hit); else choose(hit.movie); }
-      else if (heroAt(...screenPoint(event), walk.on ? HERO.reach : 9)) startTalk();
-      else if (thingAt(...screenPoint(event), walk.on ? 5.2 : 9)) use(thingAt(...screenPoint(event), walk.on ? 5.2 : 9));
       else if (walk.on && down.touch) {
         if (lastTap && event.timeStamp - lastTap.time < 350 && Math.hypot(down.x - lastTap.x, down.y - lastTap.y) < 32) {
           face(true); lastTap = null;

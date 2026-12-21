@@ -201,3 +201,16 @@ test('a full take is used for each thought and old title recordings remain compa
     assert.ok(lines.some(text => hero.takeName(text) === pitch.name), movie.title);
   }
 });
+
+test('after collection, showing the print again lets the player open the earned film',()=>{
+  const movie=movies.find(m=>m.title==='Contact');
+  assert.ok(movie);
+  const speak=shift({river:()=> 'print',ending:()=> 'send',recommended:()=>movie,
+    resolveRiver:()=>assert.fail('must not replay the decision')});
+  assert.match(speak(3,2).ask[3][0],/pick again/);
+  const offer=speak(4);
+  assert.equal(offer.movie,movie);
+  assert.match(offer.text,/^Contact/);
+  assert.doesNotMatch(offer.text,/Porsche|wiper/);
+  assert.equal(offer.ask[0][1],'show');
+});

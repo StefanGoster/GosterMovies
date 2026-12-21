@@ -95,3 +95,40 @@ test('hinge islands use welded boundaries and honour either door sign',()=>{
   assert.equal(right(3),false);
   assert.equal(api.doorIndices(mesh,1,-.4,1.1)(3),true);
 });
+
+test('the opening places the listener on each shot without triggering gameplay door sounds',()=>{
+  const document={}, window={GosterCabin:{create:()=>({group:new THREE.Group(),update(){}})}};
+  for(const name of ['cedar-river','cedar-opening'])
+    vm.runInNewContext(readFileSync(new URL('../dist/'+name+'.js',import.meta.url),'utf8'),{window,document});
+  const buttons={}, actions=[], cuts=[], soundEvents=[];
+  const element=(tag,className)=>({className,append(){},setAttribute(){},classList:{toggle(){},add(){},remove(){}},style:{setProperty(){}}});
+  const film=window.GosterOpening.build({
+    THREE,scene:new THREE.Scene(),own:x=>x,texture:()=>new THREE.Texture(),element,shell:element(),
+    sound:{soften(){},place:(...args)=>cuts.push(args),street:name=>soundEvents.push(name)},
+    river:{ready:true,wet:1,filming(){}},
+    listen:(target,type,fn)=>{if(type==='click')buttons[target.className]=fn;},
+    skip:()=>actions.push('arrival'),browse:()=>actions.push('browse')
+  });
+  buttons['cedar-cut']();buttons['cedar-browse']();
+  assert.deepEqual(actions,['arrival','browse']);
+  film.start();
+  const segment=[];
+  for(let i=0;i<254;i++){
+    const lens=film.shoot(500+i*100,16/9);
+    const [x,z,yaw,cabin,quiet]=cuts.at(-1);
+    assert.equal(cuts.length,i+1);
+    assert.equal(x,lens.position.x);assert.equal(z,lens.position.z);
+    const forward=lens.getWorldDirection(new THREE.Vector3());
+    assert.equal(yaw,Math.atan2(-forward.x,-forward.z));
+    assert.equal(quiet,true);
+    if(segment.at(-1)!==cabin)segment.push(cabin);
+  }
+  assert.deepEqual(segment,[false,true,false,true,false]);
+  assert.ok(!soundEvents.includes('door'));
+  film.stop();
+  film.start();
+  for(let i=0;i<50;i++)film.shoot(30000+i*100,16/9);
+  assert.equal(cuts.at(-1)[3],true);
+  film.stop();
+  assert.deepEqual(cuts.at(-1).slice(3),[false,true]);
+});

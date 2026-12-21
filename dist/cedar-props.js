@@ -486,6 +486,13 @@
         spread.rotation.x=-.22-(1-a)*1.22;pages[1].rotation.y=-.09-2.82*(1-a);
       }
     };
+    // The Kodak negative catches the receiver at the caller’s ear.
+    changeEnding.liftForPrint=()=>{
+      const k=raised,swing=previousSwing;
+      lift(1);
+      const grip=v(0,.15,.002).applyQuaternion(receiver.quaternion).add(receiver.position);
+      return {grip:grip.toArray(),restore:()=>lift(k,swing)};
+    };
     changeEnding.act=(id,now,still)=>{
       if(id==='press'&&!warned)spreadAt=now;
       if(id==='phone')phoneAt=now;

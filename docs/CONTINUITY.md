@@ -10,9 +10,16 @@ For a fresh review copy, use `git clone --branch codex/playback-reliability http
 
 ## Cedar River and Side B
 
+### Detour screening and return visits
+
+- Skip lands beside the car with the ticket lead. Browse movies opens the shelves. Pausing keeps your seat. Look and swipe now agree while walking. Reduced motion keeps appointments and the town clock running.
+- Chapter ten asks twice before publishing or choosing the private showing. Follow the detour east to the portable screen, and revisit after choosing who runs the projector. The directory can replay the current clue. Gost can show the earned case again at the counter.
+- The small local bookmark now retains a trace key for the earned pick. On first upgrade the original short bookmark is copied to the local key `goster.cedar.returns.v1.original`. Older copies only know the ending, so their recommendation uses the default row. If another tab has advanced, the stale tab warns and keeps its changes in memory. The private library and playback format are unchanged.
+- Regression coverage includes `test/cedar-clearance.test.mjs`, `test/cedar-event.test.mjs`, `test/cedar-returns.test.mjs`, `test/cedar-controls.test.mjs`, `test/store-controls-pc.mjs` and `test/store-pc.mjs`. Keep browser checks on isolated libraries. Check actual touch, gamepad and sound on hardware separately.
+
 Open the video store. With the private car installed and motion enabled, the first visit starts a skippable drive. Press 6 to replay, 5 to jump outside, T or the outdoor clock to wait, E to inspect and Z to zoom. Pinch or use the on-screen controls on touch devices. Renting a film never requires story progress.
 
-- `dist/cedar-opening.js` and `cedar-cabin.js` run the in-engine opening. `cedar-river.js` coordinates the 30-minute day, movement, place interactions and the photo. The neighboring shop interiors are window displays. `store-plaza.js` and `store-materials.js` handle the changing light and reflections.
+- `dist/cedar-opening.js` and `cedar-cabin.js` run the in-engine opening. `cedar-river.js` coordinates the 30-minute day, movement, place interactions and the photo. The six neighboring interiors use `cedar-tenants.js`, `cedar-dining.js` and `cedar-workshops.js`. `store-plaza.js` and `store-materials.js` handle the changing light and reflections.
 - Follow the ticket under the wiper, the phone after ten, the photo counter and Gost. `cedar-story.js` uses the player's actions and final decision to pick a film. The receipt starts `cedar-returns.js`. A small bookmark in browser storage (`goster.cedar.returns.v1`) tracks the twelve chapters. The register and return slot offer directions. The photograph stays in memory. No profile or watch history is required.
 - Keep generated recordings and models in the local runtime. `node tools/gost-voice.mjs --record --check` prepares counter lines and adding `--drive` prepares five driver lines. Use a locally installed Kokoro model and FFmpeg as described in the script. Copy the matching Ogg files to `.runtime/lot`. The optional `pavement.webp` is a 1K WebP conversion of [Worn Asphalt roughness](https://polyhaven.com/a/worn_asphalt) (CC0). Missing local assets use fallbacks.
 - Run `node --test test/cedar-river.test.mjs test/cedar-returns.test.mjs test/store-counter.test.mjs` for logic, then `node test/store-controls-pc.mjs`, `node test/store-pc.mjs`, `node test/looks-pc.mjs` and `node test/pad-pc.mjs` for browser coverage. Check the installed lot separately with a fresh browser profile.

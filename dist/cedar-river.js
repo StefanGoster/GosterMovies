@@ -36,27 +36,28 @@
     if (t < 9.52 || out) {
       const left=9.52-t, a=Math.max(0,t-50.8);
       const approach=1+10.35*left-(10.35-2.93)*(left<3.32?left-left*left/6.64:1.66);
-      const depart=-3.84+9.19*(a<6.25?a*a/12.5:a-3.125);
+      // Ease off before the second bend, then regain cruising speed.
+      // The timing adjustment and its first two derivatives vanish at
+      // each end, preserving the parking sequence and highway timing.
+      const phase=2*Math.PI*clamp((a-1.8)/7.8);
+      const depart=-3.84+9.19*(a<6.25?a*a/12.5:a-3.125)+.95*Math.sin(phase)*(1-Math.cos(phase));
       const s=out?depart:approach;
-      // Pull to the right of the centre line before leaving the driveway.
-      // Ease through the narrow gap beside the coffee stand first.
+      // The two quintic Hermite spans approach a common tangent between
+      // the deck and the planter at (16.7,18.14). Match slope (-.29)
+      // and second derivative (-.01/m) there, with both zero at the
+      // straight ends. This keeps the full-body clearance above 35 cm.
       const lane=out?1.61:-1.61;
-      const d=.46*Math.exp(-Math.pow((s-15)/3.6,2));
-      // Quintic lane change keeps both yaw and steering continuous
-      // when the bridge approach meets the straight.
-      const mix=clamp((s-19.25)/15.75),f=mix**3*(10-15*mix+6*mix**2);
-      const first=30*mix**2*(1-mix)**2/15.75;
-      const second=60*mix*(1-mix)*(1-2*mix)/15.75**2;
-      const side=.71+d, offset=side+(lane-side)*f;
-      const slope=(1-f)*(15-s)*d/6.48+(lane-side)*first;
+      const start=s<16.7?1:35, from=s<16.7?.71:lane;
+      const span=16.7-start, u=clamp((s-start)/span);
+      const delta=.64-from, v=-.29*span, w=-.01*span*span/2;
+      const A=10*delta-4*v+w, B=-15*delta+7*v-2*w, C=6*delta-3*v+w;
+      const offset=from+u**3*(A+u*(B+u*C));
+      const slope=u*u*(3*A+u*(4*B+5*u*C))/span;
+      const curvature=u*(6*A+u*(12*B+20*u*C))/(span*span);
       const path=road.at(s,offset);
       x=path.x; z=path.z;
       yaw=(out?0:Math.PI)-path.a-Math.atan(slope);
       const arcEnd=road.start+(road.radius-lane)*Math.PI*.5;
-      // Derivative of the same offset curve that sets yaw. The signed
-      // radius switches when the vehicle is following the inbound lane.
-      const dd=d*((15-s)*(15-s)/41.9904-1/6.48);
-      const curvature=(1-f)*dd-2*(15-s)*d/6.48*first+(lane-side)*second;
       steer=Math.atan((out?-1:1)*2.617*curvature/Math.pow(1+slope*slope,1.5))+
         (out?-1:1)*Math.atan(2.69/(road.radius-lane))*ease(road.start-1,road.start+1,s)*(1-ease(arcEnd-1,arcEnd+1,s));
     } else {
@@ -120,7 +121,7 @@
     ['espresso','Ring the service bell',14.36,1.47,13.7,1.43],
     ['car','Check the radio',1.42,1.0,12.95,1.42],
     ['record','Listen at Tower Records',6.15,1.7,27.35,1.65],
-    ['laundry','Look for the missing sock',-.15,1.42,27.3,1.55],
+    ['laundry','Inspect dryer three',-.15,1.42,27.3,1.55],
     ['photo','Check the photo envelopes',-6.45,1.5,27.29,1.52],
     ['register','Look up the rental',5.39,1.57,4.27,.38],
     ['slot','Check the return slot',2.94,.74,4.39,.34],
@@ -154,7 +155,7 @@
     [21.91,22.96,30.65,32.06],[-16.87,-15.83,35.03,36.29],
     [2.12,3.49,45.28,46.48],[11.17,12.63,45.28,46.27],[-12.5,-10.39,45.28,46.34],
     [1.3,3.94,-9.43,-7.88],[-8.92,-7.82,-5.92,-4.21],
-    [-12.65,-10.14,17.64,19.63],[5.61,6.46,9.22,10.12],[9.66,10.83,8.2,9.46],
+    [5.61,6.46,9.22,10.12],[9.66,10.83,8.2,9.46],
     [11.87,12.98,7.75,8.77],[17,19.28,7.6,9.75],[17.52,18.35,15.04,16.39],
     [-8.67,-6.98,26.02,27.5],[7.5,9.24,26.02,27.5],[4.6,6.05,26.03,27.5],[1.36,2.85,26.35,27.5],
     [-3.85,-2.8,26.5,27.5],[16.03,17.85,25.52,27.5],[-15.91,-12.72,25.89,27.5],[-11.26,-10.01,26.12,27.5],[10.12,11.43,26.08,27.5],
@@ -167,6 +168,7 @@
     const flare=x<3.64?(3.64-x)/(3.64-left):x>5.22?(x-5.22)/.43:0;
     return -.101+(north?.205:.097)*(flare+(1-flare)*run/depth);
   }
+  const signCos=Math.cos(2.62),signSin=Math.sin(2.62);
   function bounds(x,z) {
     // Public paths wrap around both buildings. Keep the player inside
     // surfaced land or the road, with a margin at corners for the camera.
@@ -180,6 +182,16 @@
     if(x> -16.25&&x<22.25&&z>=27.1&&z<45.69)return false;
     if(z< -16.04 && x>10.77 && x<24.43 && (!wash||Math.abs(x-15.5)<.52||Math.abs(x-19.7)<.52))return false;
     if(x>31.33&&x<42.78&&z> -1.71&&z<8.72)return false;
+    // The market's open electrical door sticks out across the service path.
+    if(x>=42.78&&x<43.30&&z>.84&&z<1.93)return false;
+    // Use the directory frame itself: the two 86 cm square feet project
+    // beyond the narrower overhead sign. Keep shoulder room to the posts.
+    const dx=x+11.4,dz=z-18.6;
+    if(Math.abs(dx)<2.2&&Math.abs(dz)<2){
+      const along=Math.abs(dx*signCos-dz*signSin),across=Math.abs(dx*signSin+dz*signCos);
+      if(along<1.86&&across<.5)return false;
+      if(Math.hypot(Math.max(0,Math.abs(along-1.3)-.43),Math.max(0,across-.43))<.24)return false;
+    }
     if(z>45.7&&z<46.74&&[-9,7,23].some(p=>Math.abs(p-x)<.69))return false;
     // Only the core is off limits when there is no detailed kiosk. The
     // rotated service counter and doorway have their own local clearance.
@@ -459,10 +471,11 @@
       }
     }
     function update(now,pos,still,sound,daylight) {
-      const dt=last===null || still ? 0 : Math.min(.125, Math.max(0,(now-last)/1000));
+      // The accessibility setting governs presentation, not story deadlines.
+      const dt=last===null ? 0 : Math.min(.125, Math.max(0,(now-last)/1000));
       last=now;
       seconds+=dt;
-      if (!still) hold=null;
+      if (!still || dt>0) hold=null;
       hour=hold??hours(18.35+seconds/75+offset);
       if (Math.abs(prevLight-hour)>.006 || !dt || intensity.size<shiny.length || pos.z<12) {
         expose(pos,daylight);
@@ -793,6 +806,7 @@
         person(0,x,height,z,facing,outward?d:14.22-d,moving,false,.906+.08*rise,seated,t,0,{returning:!outward,still,rain:showers.value,ground:(x,z)=>z>10.04?ground:ground*(1-ease(10.04,10.4,20.08-z))});
       }
       for (const npc of towns) advance(npc,dt,pos,still);
+      runScreen(still,pos);
       cast?.end();
       for (const list of populations.values()) {
         list.instanceMatrix.needsUpdate=true;
@@ -801,8 +815,34 @@
     }
 
     const look = new T.Vector3(), point = new T.Vector3();
-    let gumBay=0;
+    // Clip the segment to the actual target in the moving Volvo frame.
+    // Separate the greenhouse from the lower bonnet. The car in front
+    // blocks a hidden clue even when only its broad touch area was hit.
+    const body=new T.Box3(new T.Vector3(-2.4,.14,-.9),new T.Vector3(2.4,.94,.9));
+    const cabin=new T.Box3(new T.Vector3(-2.12,.90,-.8),new T.Vector3(.98,1.48,.8));
+    const sightLine=new T.Ray(),contact=new T.Vector3();
+    function wagonBlocks(origin,target,distance) {
+      if(!car || interior || Math.abs(car.x-origin.x)>distance+2.6 || Math.abs(car.z-origin.z)>distance+2.6)return false;
+      const c=Math.cos(car.yaw),s=Math.sin(car.yaw),a=origin.x-car.x,b=origin.z-car.z;
+      const u=target.x-origin.x,v=target.z-origin.z;
+      sightLine.origin.set(c*a-s*b,origin.y-ground,s*a+c*b);
+      sightLine.direction.set(c*u-s*v,target.y-origin.y,s*u+c*v).normalize();
+      return !!((sightLine.intersectBox(body,contact)&&contact.distanceTo(sightLine.origin)<distance)||
+        (sightLine.intersectBox(cabin,contact)&&contact.distanceTo(sightLine.origin)<distance));
+    }
+    const dryer=scene.getObjectByName('Third dryer start');
+    let gumBay=0,atDryer=false;
     function hit(ray,reach) {
+      atDryer=false;
+      const o=ray.origin,v=ray.direction;
+      if(dryer&&o.z>27.4&&o.x> -3.3&&o.x<dryer.position.x&&v.x>.05){
+        const t=(dryer.position.x-o.x)/v.x;
+        const dy=o.y+t*v.y-dryer.position.y,dz=o.z+t*v.z-dryer.position.z;
+        if(t<=reach&&(Math.hypot(dy,dz)<.17||Math.hypot(dy+.516,dz+.032)<.415)){
+          atDryer=true;
+          return 'laundry';
+        }
+      }
       if(ray.origin.z<26.8&&vending?.inTray?.(ray,reach))return 'takeCan';
       let best=Infinity, found='';
       for (const [id,,x,y,z,r] of stops) {
@@ -816,12 +856,13 @@
         } else if(ray.origin.z>27.39 && id!=='loading') continue;
         else if(id==='rider') point.fromArray(rider); else point.set(x,y,z);
         if((id==='cafeNote'||id==='steam') && Math.hypot(ray.origin.x-15.2,ray.origin.z-14.47)>1.75)continue;
-        if((id==='roadSlip'||id==='freezer') && ray.origin.x<31.64)continue;
+        if((id==='roadSlip'||id==='freezer') && !(o.x>31.64&&o.x<42.48&&o.z> -1.46&&o.z<8.47))continue;
         const d=point.distanceTo(ray.origin);
         if (d>reach+r*.56) continue;
         ray.closestPointToPoint(point,look);
         const error=look.distanceTo(point)/r;
         if (error>1 || look.distanceTo(ray.origin)<.09) continue;
+        if(wagonBlocks(o,point,d))continue;
         const score=d*.12+error+(r>1?.14:0);
         if (score<best) {
           best=score;found=id;
@@ -868,22 +909,198 @@
     const answer = own(new T.MeshBasicMaterial({color:'#44bb69'}));
     fixture(-3.338,1.636,27.092,.032,.018,.026,answer,scene);
     const returns=window.GosterReturns.create();
-    let journeyLog=window.GosterCedarStory.visit(), stamp, evidence=null, lastCall=-100;
+    // The gravel apron east of the detour is outside the through lane.
+    // All placements below are local to the fabric screen, in metres.
+    const showX=22.4,showZ=10.75;
+    const watchers=[
+      [1,-1.23,2.37,.94,'#94492e','#26313e','#c98952','#ffebdc'],
+      [0,-.53,2.58,1.04,'#233f53','#463934','#69523e','#efc9a9'],
+      [3,1.07,2.49,.98,'#365c46','#30353c','#912d29','#cfad91'],
+      [2,1.74,2.75,1.01,'#826330','#354556','#252d37','#ffe2cb'],
+    ];
+    let festival=null;
+    function atScreen(x,z){
+      if(!festival?.rig.visible)return false;
+      x-=showX;z-=showZ;
+      return Math.abs(x)<2.28 && Math.abs(z)<.48 ||
+        festival.privateTable.visible && Math.hypot(x,z-1.67)<.47 ||
+        Math.hypot(x-.32,z-3.13)<.53 ||
+        festival.seats.some(([u,v])=>Math.abs(u-x)<.47&&Math.abs(v-z)<.51) ||
+        festival.guests.some(([id,u,v])=>Math.hypot(x-u,z-v)<.47);
+    }
+    function buildFestival(){
+      const rig=new T.Group();
+      rig.name='Side B • detour screening';
+      rig.position.set(showX,ground,showZ);
+      scene.add(rig);
+      const alloy=own(new T.MeshStandardMaterial({color:'#b0a998',metalness:.6,roughness:.39}));
+      const cloth=own(new T.MeshStandardMaterial({color:'#35302c',roughness:.9}));
+      const rod=(x,y,z,w,h,d,m=alloy)=>fixture(x,y,z,w,h,d,m,rig);
+      const face=own(new T.MeshBasicMaterial({color:'#ecdfc5',map:texture(896,504,(ctx,w,h)=>{
+        ctx.fillStyle='#e1d6b9';ctx.fillRect(0,0,w,h);
+      })}));
+      const panel=mesh(plane,face,rig,0,1.71,.04);
+      panel.scale.set(3.68,2.07,1);
+      rod(0,1.71,0,3.8,2.19,.067,cloth);
+      for(const side of [-1,1]){
+        rod(1.945*side,1.423,0,.052,2.846,.055);
+        rod(0,1.71+side*1.119,0,3.98,.048,.07);
+        rod(1.945*side,.029,0,.19,.058,.62,black);
+        for(const z of [-.13,.13])rod(1.945*side,.245,z,.026,.49,.029).rotation.x=-Math.sign(z)*.54;
+      }
+      function shadow(x,z,w,d){
+        const castShadow=mesh(plane,shade,rig,x,.008,z);
+        castShadow.scale.set(w,d,1);castShadow.rotation.x=-Math.PI/2;
+        return castShadow;
+      }
+      const seats=[[-.51,1.69],[.51,1.71]];
+      for(const [x,z] of seats){
+        shadow(x,z,.93,.82);
+        const sling=own(new T.MeshStandardMaterial({color:x<0?'#7d3b2b':'#334c49',roughness:.93}));
+        rod(x,.435,z,.48,.04,.43,sling);
+        rod(x,.713,z+.249,.476,.225,.045,sling).rotation.x=.15;
+        for(const side of [-1,1]){
+          rod(x+.253*side,.41,z+.095,.024,.89,.024).rotation.x=.42;
+          rod(x+.253*side,.241,z-.018,.025,.65,.025).rotation.x=-.771;
+          rod(x+.25*side,.253,z,.045,.046,.047,black);
+        }
+        rod(x,.052,z-.092,.5,.027,.025);
+        const reservation=own(new T.MeshStandardMaterial({map:texture(384,156,(c,w,h)=>{
+          c.fillStyle='#eee2bf';c.fillRect(0,0,w,h);c.fillStyle='#192730';
+          c.textAlign='center';c.font='bold 30px monospace';c.fillText('RESERVED',w/2,43);
+          c.font='bold 70px Georgia';c.fillText(x<0?'GOST':'KIT',w/2,122);
+        }),roughness:.93}));
+        const card=mesh(plane,reservation,rig,x,.711,z+.278);
+        card.scale.set(.283,.115,1);card.rotation.x=.15;
+      }
+      const px=.32,pz=3.13;
+      shadow(px,pz,1.17,1.18);
+      for(let i=0;i<3;i++){
+        const a=i*2*Math.PI/3;
+        rod(px+.154*Math.sin(a),.53,pz+.154*Math.cos(a),.028,1.104,.028).rotation.set(-.284,a,0,'YXZ');
+      }
+      rod(px,1.09,pz,.38,.042,.47);
+      rod(px,1.232,pz,.261,.27,.382,black);
+      for(let j=0;j<8;j++)rod(px,1.157+j*.019,pz+.194,.135,.006,.005);
+      const disc=own(new T.CylinderGeometry(1,1,1,28));
+      const privateTable=new T.Group();rig.add(privateTable);
+      fixture(0,.438,1.67,.462,.042,.322,cloth,privateTable);
+      for(const s of [-1,1])for(const d of [-1,1])
+        fixture(.167*s,.211,1.67+.117*d,.025,.433,.025,alloy,privateTable).rotation.x=-.213*d;
+      const enamel=own(new T.MeshStandardMaterial({color:'#304849',roughness:.44,metalness:.25}));
+      for(const [x,r,h] of [[-.14,.054,.28],[.014,.047,.1],[.148,.047,.1]]){
+        const cup=mesh(disc,enamel,privateTable,x,.461+h/2,1.67);
+        cup.scale.set(r,h,r);
+        const lid=mesh(disc,alloy,privateTable,x,.461+h,1.67);
+        lid.scale.set(r+.002,.009,r+.002);
+        const top=mesh(disc,x<0?black:cloth,privateTable,x,.467+h,1.67);
+        top.scale.set(r-.006,x<0?.026:.006,r-.006);
+      }
+      const reels=[];
+      for(const side of [-1,1]){
+        const wheel=mesh(disc,alloy,rig,px-.064,1.509,pz+side*.178);
+        wheel.rotation.z=Math.PI/2;
+        wheel.scale.set(.156,.034,.156);
+        const axle=new T.Group();axle.position.copy(wheel.position);rig.add(axle);
+        for(const s of [-1,1]){
+          const hub=mesh(disc,black,axle,.021*s,0,0);
+          hub.rotation.z=Math.PI/2;hub.scale.set(.028,.017,.028);
+          for(let j=0;j<5;j++){
+            const a=2*Math.PI*j/5;
+            const slot=mesh(disc,cloth,axle,.018*s,.089*Math.sin(a),.089*Math.cos(a));
+            slot.rotation.set(-a,0,Math.PI/2);
+            slot.scale.set(.033,.004,.048);
+          }
+        }
+        reels.push(axle);
+      }
+      rod(px,1.28,pz-.217,.115,.114,.085);
+      const lightBox=own(new T.MeshBasicMaterial({color:'#ffedba'}));
+      const lamp=mesh(disc,lightBox,rig,px,1.28,pz-.267);
+      lamp.scale.set(.051,.018,.051);lamp.rotation.x=Math.PI/2;
+      // A slight pool of bounced light ties the screen to the wet apron.
+      const wash=mesh(plane,own(new T.MeshBasicMaterial({map:texture(128,64,(c,w,h)=>{
+        c.save();c.scale(w,h);
+        const g=c.createRadialGradient(.5,.5,0,.5,.5,.5);
+        g.addColorStop(0,'#fff');g.addColorStop(1,'#fff0');c.fillStyle=g;c.fillRect(0,0,1,1);c.restore();
+      }),color:'#ffdfa4',transparent:true,
+        blending:T.AdditiveBlending,opacity:.23,depthWrite:false})),rig,0,.009,.42);
+      wash.rotation.x=-Math.PI/2;wash.scale.set(5.9,2.58,1);
+      const guests=[];
+      const feet=watchers.map(([,x,z])=>shadow(x,z,1.1,.68));
+      return {rig,seats,guests,face,lamp,reels,wash,feet,privateTable};
+    }
+    function runScreen(still,pos){
+      const feature=returns.screening;
+      if(!feature){if(festival)festival.rig.visible=false;return;}
+      if(!festival)festival=buildFestival();
+      const {rig,guests,face,lamp,reels,wash,feet,privateTable}=festival;
+      privateTable.visible=!feature.invited;
+      for(const foot of feet)foot.visible=false;
+      rig.visible=true;
+      const live=feature.projecting;
+      const frame=live&&evidence?(still?1:Math.floor(seconds/7)%2):0;
+      const key=[feature.invited,feature.operator,frame,journeyLog.ending].join('/');
+      if(festival.key!==key){
+        festival.key=key;
+        const canvas=face.map.image, c=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+        c.save();
+        c.fillStyle='#111817';c.fillRect(0,0,w,h);
+        c.textAlign='center';c.fillStyle='#eedcac';
+        c.font='600 25px monospace';c.fillText('CEDAR RIVER    •    31 OCT 1999',w/2,83);
+        if(frame){
+          c.drawImage(evidence,(w-h)/2,0,h,h);
+        }else{
+          c.font='italic 86px Georgia';c.fillText(live?'The other side':'Side B',w/2,237);
+          c.fillRect(w*.23,275,w*.54,2);
+          c.font='30px Georgia';c.fillText(live?(feature.operator==='kit'?'A film by Kit':'The last six seconds'):
+            feature.invited?'Admission free   /   Bring a blanket':'Private screening',w/2,342);
+          c.font='20px monospace';c.fillText(live?'REEL  02    •    8 mm':'PLEASE TAKE YOUR SEATS',w/2,435);
+        }
+        c.restore();face.map.needsUpdate=true;
+      }
+      lamp.visible=wash.visible=live;
+      if(live&&!still)for(const reel of reels)reel.rotation.x=seconds*2.6;
+      guests.length=0;
+      if(!feature.invited||!cast)return;
+      for(const [i,guest] of watchers.entries()){
+        const [id,u,v,size,...colors]=guest;
+        if(Math.hypot(pos.x-showX-u,pos.z-showZ-v)<.44&&!festival.seen?.has(id))continue;
+        (festival.seen??=new Set()).add(id);
+        guests.push(guest);
+        feet[i].visible=true;
+        const x=showX+u,z=showZ+v;
+        cast.person(id,x,ground,z,Math.atan2(-u,-v),0,0,false,size,still?2+id:seconds+id*.783,0,-1,0,
+          {slot:'neighbour '+id,fabric:colors,still,visible:false,rain:showers.value});
+      }
+    }
+    let journeyLog=window.GosterCedarStory.visit(returns.resume), stamp, evidence=null, lastCall=-100;
+    if (journeyLog.read) {
+      knows=call=found=true;
+      setHour(journeyLog.hour,false);
+      consequence?.(journeyLog.ending);
+    }
     function setHour(to,still) {
       offset+=hours(to-hour);hour=to;hold=still?to:null;prevLight=-10;
     }
     // A frame from the world itself, looking over the customer's shoulder.
     // The print exists only in memory in this visit and never reads the screen.
-    function develop(renderer) {
+    function develop(renderer,daylight) {
       if (evidence || !cast || !call) return evidence;
       const n=light?368:576;
       const target=new T.WebGLRenderTarget(n,n,{colorSpace:T.SRGBColorSpace});
       const old=renderer.getRenderTarget(), lens=new T.PerspectiveCamera(47,1,.065,42);
       lens.position.set(-5.13,1.58,25.59);
       lens.lookAt(-3.27,1.32,26.68);lens.rotateZ(-.048);
+      // A fixed negative, independent of collection time or the active NPC rig.
+      const when=hour, handset=consequence?.liftForPrint?.();
       try {
+        hour=23+58/60;
+        expose(lens.position,daylight);
         cast.begin();
-        cast.person(3,-3.12,.104,26.61,-.31,0,0,false,.956,seconds);
+        cast.person(3,-2.99,.104,26.69,-.12,0,0,false,.956,4,0,-1,0,
+          {still:true,visible:false,slot:'caller',phone:handset?.grip,
+            fabric:['#514238','#283542','#333c41','#ffe7d2']});
         cast.end();
         renderer.setRenderTarget(target);renderer.render(scene,lens);
         const frame=new Uint8Array(n*n*4);
@@ -901,6 +1118,10 @@
         evidence=paper;
       } finally {
         renderer.setRenderTarget(old);target.dispose();cast.begin();
+        handset?.restore();
+        hour=when;
+        expose(lens.position,daylight);
+        prevLight=-10;
       }
       return evidence;
     }
@@ -920,17 +1141,21 @@
         sound?.slide();return [name+'  /  Ice cold','Your thumb lifts the tab. Scratched beneath it, in tiny letters, is the word “CALL.”'];
       }
       consequence?.act?.(id,seconds,still);
+      if(id==='laundry'&&atDryer)dryer.userData.press(still);
       if (id==='car' && journeyLog.read) {
+        returns.rewind();
         journeyLog=window.GosterCedarStory.visit();
         knows=call=found=false;glowUntil=-1;evidence=null;lastCall=-100;
         setHour(18.35,still);vending?.reset();consequence?.('');stamp?.(null);sound?.slide();
         return ['Rewind  /  Sunday, Oct 31','The car is cold again. What if you start somewhere else?'];
       }
       if(id==='wash'){
+        journeyLog.notice(id);
         sound?.street?.('coin',.74,1,15.93,-18.22);
         return ['Bay 02  /  Coin return',hour>=22||hour<6?'The quarter is dry. The paper folded around it is still warm. “Deliver to the rear of One Hour Photo. No negatives.”':'There’s a quarter taped inside the return. Someone scratched TRE 911 on its face. Look again after ten.'];
       }
       if(id==='loading'){
+        journeyLog.notice(id);
         sound?.slide();
         return ['Kodak  /  Receiving','Two prints. One envelope. The driver signed your name thirty seconds before the Porsche arrived. Somebody has drawn an arrow back to the wash.'];
       }
@@ -942,7 +1167,7 @@
       const drink=(id==='gum'||id==='soda') && vending?.use(id,seconds,still,gumBay,flavour%3);
       const message=returns.visit(id,hour);
       if (message) {sound?.slide();return message;}
-      if (id!=='photo'||!call) journeyLog.notice(id);
+      if ((id!=='photo'||!call) && (id!=='espresso'||hour>=6&&hour<19)) journeyLog.notice(id);
       const night=phoneHours(hour);
       if (id==='bench') {
         nextRing=seconds;
@@ -955,7 +1180,7 @@
         knows=true;glowUntil=seconds+9;sound?.street?.('tune');
         if (journeyLog.ending) {
           const slip=journeyLog.receipt();
-          slip.next=returns.start(journeyLog.ending);
+          slip.next=returns.start(journeyLog.ending,journeyLog.snapshot());
           return [slip.stamp,slip.change,slip];
         }
         if (found) return ['Cedar River  /  Side B','A little boy laughs in the hiss. “Again, Papa.” Show Gost the photograph before you turn the key.'];
@@ -1015,8 +1240,7 @@
         citizen.chat=seconds+6.8;
         citizen.addressed=seconds;
         const answer=()=>{
-        journeyLog.notice('rider');
-        const again=citizen.spoken;citizen.spoken=true;
+          const again=citizen.spoken;citizen.spoken=true;
         if(id==='mill')return ['Annie  /  North Bend Woolen Mills',found?'“Turn the print sideways. You see the line in the sky? That’s the crease from his wallet. He carried that thing for years.”':
           again?'“Try the soap counter. My sister pinned a note on the board above the machines.”':'“His dad used to bring one tiny sock in a bag. Twice a week. Always paid for a full load.”'];
         if(id==='dj')return ['Jules  /  Tower Records',call?'“There’s silence after the dial tone. Put on the headphones. You’ll hear a second person holding their breath.”':
@@ -1053,7 +1277,9 @@
         return hour>=6 && hour<19 ? ['Drive-through  /  $1.25','Double drip, sleeve on the house. “Gost still owes me two tapes and a ride to Seattle.”']:['Back at six','Someone’s still grinding beans in there.'];
       }
       if (id==='laundry') {
-        sound?.knockOn();return ['Maytag  /  75¢','Washer three has a red sock against the glass. The machine beside it is empty. I can see that same sock turning in both.'];
+        sound?.knockOn();return atDryer
+          ? ['Maytag  /  Dryer 03','There’s a groove in the rubber seal. Just wide enough for a strip of film.']
+          : ['Maytag  /  25¢','Third dryer from the front. A red thread is caught in the door.'];
       }
       if (id==='gum') {
         sound?.street?.('gum',.73,1,2.18,26.95);return ['25¢  /  '+['Sour apple','Blue raspberry','Cinnamon'][flavour++%3],'Your quarter comes back warm. It’s dated 2026.'];
@@ -1071,6 +1297,9 @@
       get ending() {return journeyLog.ending;},
       get read() {return journeyLog.read;},
       get trail() {return returns.progress;},
+      prompt:id=>returns.prompt(id),
+      get screening(){return returns.screening;},
+      atScreen,
       hint() {return returns.hint();},
       get chapter() {return found?'print':call?'call':knows?'ticket':'';},
       get hour() {return hour;},

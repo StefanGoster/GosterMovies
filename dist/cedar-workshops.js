@@ -408,9 +408,12 @@
         if(z===3.97){
           const key=new T.Mesh(own(new T.BoxGeometry(.0115,.026,.053)),own(new T.MeshBasicMaterial({color:'#a03925'})));
           key.name='Third dryer start';key.position.set(mid+2.09175,1.276,worldZ(z+.032));scene.add(key);
+          let press=0;
+          key.userData.press=still=>{press=still?0:.36;};
           animate((ms,dt,still,lit,customers)=>{
             const reach=customers.find(n=>n.id===1&&n.next<0)?.inspectReach||0;
-            const down=still?0:smooth((reach-.93)/.07);
+            press=still?0:Math.max(0,press-dt);
+            const down=still?0:Math.max(smooth((reach-.93)/.07),smooth(press/.17)*smooth((.36-press)/.08));
             key.position.x=mid+2.09175+.004*down;
             key.material.color.setRGB(.39+.32*down,.054+.081*down,.021).multiplyScalar(.32+.68*lit);
           });

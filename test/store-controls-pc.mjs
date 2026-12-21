@@ -54,6 +54,14 @@ try {
   };
   await settled();
   assert.equal(await page.locator('.is-held,.is-hurrying').count(), 0);
+  // The first swipe after leaving the Look stick must keep aiming in
+  // the same direction. Start from rest and stay clear of the HUD.
+  const stickHeading = (await at())[2];
+  const drag = { x: 184, y: 394, id: 1 };
+  await touch('touchStart', drag);
+  await touch('touchMove', { ...drag, x: drag.x - 48 });
+  await touch('touchEnd');
+  assert.ok((await at())[2] > stickHeading + .04, 'A left swipe should continue the left turn');
   await touch('touchStart', left);
   await touch('touchMove', forward);
   await page.waitForSelector('.store-stick.is-hurrying');

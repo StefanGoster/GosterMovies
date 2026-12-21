@@ -232,7 +232,7 @@
   const era = (movie) => movie && movie.year >= 1990 && movie.year <= 2012;
   // `told` is the list of stories somebody has heard, kept by whoever calls this.
   function talk({ films, random = Math.random, told = [], remember = () => {}, hour = () => new Date().getHours(),
-    river = () => '', memory = () => 'watch', resolveRiver = () => {}, ending }) {
+    river = () => '', memory = () => 'watch', resolveRiver = () => {}, ending, recommended = () => null }) {
     const said = new Map(), shown = new Set(), heard = new Set(told.filter(key => TALES.some(([, tale]) => key === tale)));
     let hasCard = told.includes('red-stitch');
     const save = () => remember([...heard, ...(hasCard ? ['red-stitch'] : [])]);
@@ -295,7 +295,8 @@
       if (Object.hasOwn(PHOTO, key)) {
         if (river() !== 'print') return go('hello');
         const [text, pose] = turn(key, PHOTO[key].say);
-        const ask = PHOTO[key].ask.map(choice => resolved && choice[1] === 'river:choose' ? afterCall[0] : choice);
+        const followUp = resolved && recommended() ? ['What was your pick again?', 'river:receipt'] : afterCall[0];
+        const ask = PHOTO[key].ask.map(choice => resolved && choice[1] === 'river:choose' ? followUp : choice);
         return { text, pose, ask };
       }
       if (typeof key === 'string' && key.startsWith('river:')) {
@@ -311,6 +312,14 @@
           if (!prompted || !endings.has(choice)) return go('hello');
           resolved = choice;
           resolveRiver(choice);
+        }
+        // The red car is a rewind control now. Offer the actual case here,
+        // using the same recorded title and pitch as a regular staff pick.
+        const movie = choice === 'receipt' && recommended();
+        if (movie) {
+          const pitch = TAKES[movie.title] || PITCHES.staff[0];
+          return { text: movie.title + '. ' + pitch, pose: 'chest', movie,
+            ask: [['Read the case', 'show'], ['Have tea together', 'teatime'], ['Keep exploring', 'bye']] };
         }
         const node = choice === 'receipt' ? RIVER.receipt : RIVER[resolved];
         const [text, pose] = node.say[0];

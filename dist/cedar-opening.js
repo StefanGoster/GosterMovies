@@ -8,17 +8,20 @@
     [11.6,14.38,'a65acf9e','My tires were still wet from crossing it.'],
     [17.46,20.58,'01bead3c','Gost’s car. With my keys in my pocket.'],
   ];
-  function build({THREE:T,scene,own,texture,light,element,shell,sound,river,listen,skip}) {
+  function build({THREE:T,scene,own,texture,light,element,shell,sound,river,listen,skip,browse}) {
     const frame=element('div','cedar-movie'), supers=element('div','cedar-titles');
     const location=element('div','cedar-location','Cedar River, WA  •  October 31, 2026');
-    const line=element('div','cedar-voice'), leave=element('button','cedar-cut','Skip to store  ›');
-    leave.type='button';
+    const line=element('div','cedar-voice'), leave=element('button','cedar-cut','Skip to arrival  ›');
+    const cases=element('button','cedar-browse','Browse movies');
+    leave.type=cases.type='button';
     supers.append(element('small','','GOSTLUM   /   A GOSTBUSTERS STORY'),element('strong','','SIDE B'),element('span','','THE LAST RETURN'));
     line.setAttribute('aria-live','polite');
     frame.hidden=true;
-    frame.append(location,supers,line,leave);shell.append(frame);
+    frame.append(location,supers,line,leave,cases);shell.append(frame);
     listen(leave,'click',skip);
+    listen(cases,'click',browse);
     const lens=new T.PerspectiveCamera(62,1,.044,144);
+    const facing=new T.Vector3();
     scene.add(lens);
     const road=new T.Group();scene.add(road);
     // Narrow riveted steel through-truss on the old highway.
@@ -80,11 +83,17 @@
     function stop() {
       if(!running)return;
       running=false;hush();
+      // Leaving a camera attached to the seat is a cut, not a door slam.
+      if(cabin.group.visible) placeListener(false);
       sound?.soften(false);river.filming(null,false);
       lens.visible=road.visible=false;frame.hidden=true;
       shell.classList.remove('cedar-playing');
     }
     listen(document,'visibilitychange',()=>{if(document.hidden)hush();last=0;});
+    function placeListener(inside) {
+      lens.getWorldDirection(facing);
+      sound?.place?.(lens.position.x,lens.position.z,Math.atan2(-facing.x,-facing.z),inside,true);
+    }
     function shoot(now,aspect) {
       if (!warmUp) warmUp=now;
       const early=!river.ready && now-warmUp<10000;
@@ -122,7 +131,6 @@
       if(t>=cooling){
         if(t<16)sound?.street?.('engine',.55*power.load,.39+power.rpm*.39);
         if(t>=13&&t<13.92)sound?.street?.('horn',.6);
-        if(t>=20.6&&t<21.5)sound?.street?.('door',.69);
         cooling=t+.851;
       }
       const inside=(t>=3.9 && t<7.6)||(t>=11.2 && t<17.96);
@@ -151,6 +159,7 @@
         shot(51,4.3+.3*u,1.19+.12*u,16.42+.14*u,0,2.1,8.3);
       }
       lens.updateProjectionMatrix();lens.updateMatrixWorld();
+      placeListener(inside);
       frame.style.setProperty('--cut',Math.max(1-clamp(t*1.5),clamp((t-24.75)*1.47)));
       return t<25.5 ? lens : null;
     }

@@ -1360,8 +1360,8 @@
         attr.needsUpdate=true;
       };
     }
-    function make(id) {
-      const [coatColor,denim,hat,tint,width,jaw,height] = looks[id];
+    function make(id,variant) {
+      const [coatColor,denim,hat,tint,width,jaw,height] = variant ? [...variant,...looks[id].slice(4)] : looks[id];
       const outer = new T.Group();
       outer.name = 'Cedar pedestrian ' + id;
       const source = body.skeleton;
@@ -1598,11 +1598,16 @@
       // coarse head and torso replaced even the silhouette in one frame.
       const distance=camera?Math.hypot(x-camera.position.x,z-camera.position.z):0;
       const far=ease((distance-(light?12:22))/4);
-      if (!people.has(id)) people.set(id,make(id));
-      const actor=people.get(id);
+      const slot=context.slot??id;
+      if (!people.has(slot)){
+        const extra=make(id,context.fabric);
+        if(slot!==id)extra.outer.name='Cedar '+slot;
+        people.set(slot,extra);
+      }
+      const actor=people.get(slot);
       const {outer,bones:b,blink,gaze,width,full,reduced,figure,skull,walkingCoat,distantCoat}=actor;
       const limit=(light?3.5:6.2)+(actor.near?.56:0);
-      const near=actor.near=!camera||(camera.position.x-x)**2+(camera.position.z-z)**2 < limit**2;
+      const near=actor.near=!!context.phone||!camera||(camera.position.x-x)**2+(camera.position.z-z)**2 < limit**2;
       const length=strides[id],stride=dist/(length*scale), phi=stride*Math.PI*2;
       const step=actor.previous===undefined?0:Math.max(0,Math.min(.15,seconds-actor.previous));
       const cut=actor.previous===undefined||seconds<actor.previous||seconds-actor.previous>.45;
@@ -1766,6 +1771,17 @@
             const target=id===2?[context.target[0],context.target[1],context.target[2]-.066*ease((handle-.88)/.12)]:context.target;
             touch(b,side,outer,target,ease(handle));
           }
+        }
+      }
+      if(context.phone){
+        b.head.rotation.set(.065,.07,-.081);
+        b.armR.rotation.set(-.33,0,.21);
+        b.foreR.rotation.set(-2.19,.43,.37);
+        b.handR.rotation.set(.21,.54,.12);
+        touch(b,'R',outer,context.phone,1);
+        for(const digit of ['index','middle','ring','small']){
+          b[digit+'2R'].rotation.z=.85;
+          b[digit+'3R'].rotation.z=.66;
         }
       }
       context.onReach?.(reach);

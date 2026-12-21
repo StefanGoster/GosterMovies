@@ -1,5 +1,6 @@
-/* The return engagement. A local bookmark holds the original ending and a
-   left/right cut per chapter. Nothing here can inspect the user's library. */
+/* The return engagement. One tiny local bookmark records the original
+   ending, a cut per chapter and the key to an earned staff recommendation.
+   Dialogue, browsing history, artwork and the library stay out of it. */
 (() => {
   'use strict';
   const key='goster.cedar.returns.v1';
@@ -78,44 +79,92 @@
         ['record','You leave the gap. In six seconds of darkness, Kit finally says it aloud. “I thought if the movie ended, he’d go away.”'],
         ['gum','The pieces fit. Gost reaches Kit on the far side of the bridge. His wet jacket goes around the boy before he says a word.']],
       ['The invitation',b(9)?'soda':'bridge',
-        b(7)?'Kit’s second bottle cap says “Ready.” Below it he asks who else gets to see a memory like this.':'Nora has set out three folding chairs. There’s room all the way down the road for more.',
+        b(7)?'Kit’s second bottle cap says “Ready.” Below it he asks who else gets to see a memory like this.':'Nora has set out two folding chairs. There’s room all the way down the road for more.',
         'Keep it small at coffee or invite the town through the papers.',
-        ['espresso','Nora flips the sign to CLOSED and puts the kettle on. For once, everyone who needs to be here already is.'],
-        ['press','The paper prints a tiny invitation. By dusk, the whole parking lot is full of people carrying blankets and their own missing pieces.']],
+        ['espresso','Nora brings a thermos east of the detour. Just us, Gost says. He sets a cup beside his son’s chair.'],
+        ['press','The paper prints your invitation. By dusk, the neighbours are gathering just east of the detour. Someone brought the old screen.']],
       ['House lights',b(10)?'laundry':'record',
         b(6)?'Kit starts telling E.T. wrong on purpose. His father laughs first. Who should run the last reel?':'You count the headlights again. Gost and Kit count with you. Who should run the last reel?',
         'Hand Kit the key at the gum machine or take the controls by the detour.',
-        ['gum','Kit fits the little brass key into the projector. “Papa, this time sit down beside me.” Gost folds his coat over the empty chair.'],
-        ['bridge','You feed the leader through the gate. The bridge becomes a silver screen. Father and son sit together where the road used to end.']],
+        ['gum','Kit fits the little brass key into the projector. “Papa, this time sit down beside me.” Two names on the chairs, in a child’s handwriting.'],
+        ['bridge','You feed the leader through the gate. Light spills onto the cloth east of the detour. Two empty chairs. The seats are still warm.']],
       ['After the credits',b(11)?'soda':'espresso',
         (b(11)?'You stop the projector.':'Kit turns the key.')+(b(9)?' The embrace holds on screen.':' The last six seconds pass in darkness.')+' What should survive the night?',
         'Leave one photograph at the papers or a sound recording at Tower Records.',
         ['press'],['record']],
     ];
   }
+  const known=id=>typeof id==='string'&&Object.hasOwn(openings,id);
+  const traces=['reach','stay','watch'];
+  function pick(ending,trace) {
+    return {ending,trace:traces.includes(trace)?trace:'reach'};
+  }
+  function load(raw) {
+    if(!raw || raw.length>=256)return null;
+    const p=JSON.parse(raw);
+    if(p?.v!==1||!known(p.ending)||typeof p.c!=='string'||!/^[01]{0,12}$/.test(p.c)||
+       typeof p.open!=='boolean'||(p.open&&p.c.length===12)||
+       !(p.previous===''||typeof p.previous==='string'&&Object.hasOwn(postcards,p.previous)))return null;
+    // Original bookmarks recorded the ending only. A deliberate rewind is
+    // distinct from a legacy save, even when chapter one has yet to start.
+    const night=p.night===null?null:pick(known(p.night?.ending)?p.night.ending:p.ending,p.night?.trace);
+    return {v:1,ending:p.ending,c:p.c,open:p.open,previous:p.previous,night};
+  }
   function create() {
-    let page=null;
-    const known=id=>typeof id==='string'&&Object.hasOwn(openings,id);
+    let page=null,expected=null,forked=false,pending='';
     try {
-      const raw=window.localStorage.getItem(key);
-      if(raw && raw.length<256) {
-        const p=JSON.parse(raw);
-        if(p?.v===1&&known(p.ending)&&typeof p.c==='string'&&/^[01]{0,12}$/.test(p.c)&&
-          typeof p.open==='boolean'&&!(p.open&&p.c.length===12)&&
-          (p.previous===''||typeof p.previous==='string'&&Object.hasOwn(postcards,p.previous))) {
-          page={v:1,ending:p.ending,c:p.c,open:p.open,previous:p.previous};
-        }
-      }
+      expected=window.localStorage.getItem(key);
+      page=load(expected);
     } catch { /* A private window can keep the bookmark in memory. */ }
     function save() {
+      if(forked)return false;
       try {
-        if(page)window.localStorage.setItem(key,JSON.stringify(page));
+        const current=window.localStorage.getItem(key);
+        const value=page?JSON.stringify(page):null;
+        if(current!==expected && current!==value){
+          // Do not let an older window overwrite a later choice, rewind
+          // or reset. The second playthrough is still available in this tab.
+          forked=true;
+          return false;
+        }
+        if(page && expected && load(expected) && !Object.hasOwn(JSON.parse(expected),'night')) {
+          // Preserve the original short v1 bookmark once, before its first upgrade.
+          const legacy=key+'.original';
+          if(!window.localStorage.getItem(legacy)){
+            window.localStorage.setItem(legacy,expected);
+            if(window.localStorage.getItem(legacy)!==expected)return false;
+          }
+        }
+        if(page)window.localStorage.setItem(key,value);
         else window.localStorage.removeItem(key);
-      } catch { /* Storage can become full or unavailable mid-story. */ }
+        expected=value;
+        return true;
+      } catch { return false; }
     }
+    const warning='Another tab changed your bookmark. This path stays in this tab. Reload for the saved path.';
+    const withWarning=line=>forked?warning+' '+line:line;
     function coda() {
       if(page?.c.length!==12)return '';
       return page.c[9]==='1'?(page.c[11]==='1'?'voices':'print'):(page.c[11]==='1'?'duet':'album');
+    }
+    // A strip tucked into each postcard. These are the actual props, sounds
+    // and people from this cut, so two routes to one ending leave different prints.
+    function postcard() {
+      const [title,body]=postcards[coda()];
+      const cut=(i,a,b)=>page.c[i-1]==='1'?b:a;
+      const first={warn:'the detour',stay:'tea',send:'your call',leave:'the silence'}[page.ending];
+      const frame=cut(1,'B6','the red lens');
+      const voice=cut(2,'Nora','Kit');
+      const sound=cut(3,'the chimes','the last show');
+      const seat=cut(4,'that empty seat','your song');
+      const reflection=cut(5,'dryer glass','coffee window');
+      const game=cut(6,'counting headlights','arguing about E.T.');
+      const token=cut(7,'the chair','the bottle cap');
+      const place=cut(8,'by the detour','in the print');
+      const image=cut(9,'six dark seconds','the embrace');
+      const operator=cut(11,'Kit runs','You run');
+      const note='“Remember '+first+'? '+voice+' kept '+frame+'. I remember '+sound+', '+seat+', the two of us '+game+' in the '+reflection+'. Find '+token+' '+place+'.”';
+      return [title,withWarning(operator+' '+image+' again. '+body+'\nKit’s postscript. '+note)];
     }
     function next(hour) {
       return scenes(page.ending,page.c,page.previous,hour)[page.c.length];
@@ -123,36 +172,72 @@
     function hint() {
       if(!page)return '';
       if(coda())return 'Another ending at Gost’s counter starts a new screening.';
-      const [,place,,choice]=next();
-      return page.open?choice:'Look for the next frame at '+places[place]+'.';
+      const [,place,clue,choice]=next();
+      return withWarning(page.open?clue+' '+choice:'Look for the next frame at '+places[place]+'.');
     }
-    function start(ending) {
+    function start(ending,snapshot) {
       if(!known(ending))return '';
       if(!page||coda()) {
-        page={v:1,ending,c:'',open:false,previous:coda()};
+        page={v:1,ending,c:'',open:false,previous:coda(),night:pick(ending,snapshot?.trace)};
+        pending='';
+        save();
+      } else if(snapshot) {
+        page.night=pick(ending,snapshot.trace);
         save();
       }
       return hint();
     }
+    function rewind() {
+      pending='';
+      if(!page)return true;
+      page.night=null;
+      return save();
+    }
+    const invitations={
+      press:['Read the invitation draft','Publish and invite the town','Invite the whole town? Use the newspaper box again to publish, or go to coffee for a private screening.'],
+      espresso:['Ask about a private screening','Confirm a private screening','Keep this within the family? Ring again to keep it private, or go to the papers to invite the town.'],
+    };
+    function prompt(id) {
+      if(!page||coda())return '';
+      if(page.open&&page.c.length===9&&Object.hasOwn(invitations,id))
+        return invitations[id][pending===id?1:0];
+      if(id!=='record'&&id!=='laundry')return '';
+      const [,place,,,a,b]=next();
+      if(id===place)return page.open?'Replay the clue':'Read the next clue';
+      if(page.open&&(a[0]===id||b[0]===id))return 'Choose this part of the story';
+      return '';
+    }
     function visit(id,hour) {
+      if(id!==pending)pending='';
       if(!page)return null;
-      if(coda())return id==='tower'?[...postcards[coda()]]:null;
+      if(coda())return id==='tower'?postcard():null;
       const [name,place,clue,choice,a,b]=next(hour);
       const title=(page.c.length+1)+' / '+name;
-      if(id==='tower')return [title,hint()];
+      if(id==='tower'||(page.open&&id===place))return [title,hint()];
       if(!page.open) {
         if(id!==place)return null;
         page.open=true;save();
-        return [title,clue+' '+choice];
+        return [title,withWarning(clue+' '+choice)];
       }
       const answer=id===a[0]?a:id===b[0]?b:null;
       if(!answer)return null;
+      if(page.c.length===9 && pending!==id) {
+        pending=id;
+        return [title,withWarning(invitations[id][2])];
+      }
+      pending='';
       page.c+=answer===a?'0':'1';
       page.open=false;save();
-      if(coda())return [...postcards[coda()]];
-      return [title,answer[1]+' Next, try '+places[next()[1]]+'.'];
+      if(coda())return postcard();
+      return [title,withWarning(answer[1]+' Next, try '+places[next()[1]]+'.')];
     }
-    return {start,visit,hint,reset(){page=null;save();},
+    return {start,visit,hint,prompt,rewind,reset(){page=null;pending='';save();},
+      get resume(){return page?.night?{...page.night}:null;},
+      get screening(){
+        if(!page||page.c.length<10)return null;
+        return {invited:page.c[9]==='1',projecting:page.c.length>10,
+          operator:page.c.length<=10?'':page.c[10]==='1'?'player':'kit'};
+      },
       get progress(){
         const completed=page?.c.length||0,end=coda();
         return {active:!!page&&!end,chapter:page?Math.min(12,completed+1):0,total:12,completed,

@@ -439,11 +439,11 @@
         if (value && Audio) { trailer = new MutationObserver(settle); trailer.observe(document.body, { childList: true, subtree: true }); }
         settle();
       },
-      place(x,z,yaw=ear.yaw,cabin=ear.cabin) {
+      place(x,z,yaw=ear.yaw,cabin=ear.cabin,cameraCut=false) {
         const changed=cabin!==ear.cabin;
         ear.x=x;ear.z=z;ear.yaw=yaw;ear.cabin=cabin;
         mix(changed);
-        if(changed){
+        if(changed&&!cameraCut){
           // Catch, gasket and a soft thump as the window seals.
           knock(1420,.074,.091);
           knock(cabin?158:244,.31,cabin?.49:.29,{type:'lowpass',after:.067});
