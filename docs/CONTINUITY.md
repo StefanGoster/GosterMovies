@@ -8,6 +8,12 @@ Use a single writer at a time. In the same checkout, open Claude Code and ask it
 
 For a fresh review copy, use `git clone --branch codex/playback-reliability https://github.com/StefanGoster/GosterMovies.git` and `npm ci`. Follow [the PC guide](PC.md) for runtime dependencies. GitHub contains the software and synthetic tests. Only the installed Windows checkout has the owner's library, credentials, cache and runtime. Leave them in place. No AI credentials or new GitHub integrations are needed for a local handoff.
 
+## Daily Home and the right Sense
+
+`dist/discovery.js` builds a daily shelf and a separate four-title lineup. `dist/app.js` advances the device-local counter on a fresh Home session, date change or New picks. Use `npm run test:daily` for local midnight, selection and phone layout and `npm run test:looks` for all nine layouts.
+
+GOSTLUM Sense 0.2.2 owns calibration and the Windows pipe. Only an authenticated direct PC walk at 127.0.0.1 can stream through `server/sense.mjs` to `dist/store-sense.js`. The tray release and game input timeouts protect the desktop handoff. See [PC controls](PC.md). `npm run test:sense` uses a mock tray and isolated Chrome. Verify physical input separately.
+
 ## Episode continuity and download priorities
 
 The foreground player or manual preparation owns the transfer. A paused episode still counts as active. In While watching mode finish the selected file before warming the following episode. Prepare only keeps streaming on demand and can repair a short gap at the playhead when prefetch is enabled. The PC groups different releases of an episode for inspection. Their bytes are never interchangeable. Preserve explicit picks, verified complete files and useful contiguous starts. Offline playback must resolve the exact episode. Never clear partials or change a viewer's download preference during an upgrade.

@@ -1,6 +1,16 @@
 # GosterMovies on a Windows PC
 
-Open **GosterMovies** from Windows Start or visit [the PC host](http://127.0.0.1:8080/). To install the per-user launcher and start the host automatically at sign-in, run `./tools/install-shortcuts.ps1 -StartAtSignIn` in PowerShell after installation with Chrome and the dev dependencies available. It generates the icon from the existing brand mark and compiles a small Windows launcher. The host runs while the PC is awake. Sign-in can resume a specifically authorized preparation. Remove the background shortcut from the user's Startup folder to opt out. **GosterMovies.cmd** is still available.
+Open **GosterMovies** from Windows Start or visit [the PC host](http://127.0.0.1:8080/). To install the per-user launcher and start the host automatically at sign-in, run `./tools/install-shortcuts.ps1 -StartAtSignIn` in PowerShell after installation with Chrome and the dev dependencies available. Both links use a verified OpenJS-signed Node installation and `tools/launch.mjs` directly. The Start link opens an app window. The background link uses `--no-browser`. The host runs while the PC is awake. Sign-in can resume a specifically authorized preparation. Remove the background shortcut from the user's Startup folder to opt out. **GosterMovies.cmd** is still available.
+
+## Daily picks
+
+Home rotates four featured titles on a fresh visit. **New picks** advances the lineup. Choose any cover to feature it while browsing. The themed shelf changes at local midnight. Continue Watching and Saved for later keep their usual ordering. Picks come from your existing catalog. Each device stores only a local day and visit number for the rotation.
+
+## Right Sense in GOSTBUSTERS
+
+Run GOSTLUM Sense 0.2.2 with **Play Cedar River with the right controller** on. Wake the right controller with PS. Use the tray's pointer and R2 to open GOSTBUSTERS on [this PC](http://127.0.0.1:8080/). The walk takes over automatically when focused. Let the stick return to center and release the trigger when entering. Menus and other apps give you the desktop pointer back.
+
+Turn your wrist to look. Tilt the stick forward or back to walk, fully to hurry. Hold the stick button and tilt up to step right or down to step left. Click it without tilting to open Controls. Squeeze the grip for zoom. Tap × to level the view, or hold × or Options while repositioning your wrist. Use R2 to interact and Circle to go back or pause. Choose replies with the stick and R2.
 
 ## Watch
 

@@ -409,3 +409,37 @@ html[data-look] body.tv-mode .look-dialog{width:min(47rem,calc(100vw - 4rem))}
   .look-dialog .dialog-header :is(.eyebrow,.dialog-copy),.look-card span{display:none}
   .look-choices{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+.home-eyebrow time{border-inline-start:1px solid currentColor;padding-inline-start:.7rem;letter-spacing:.1em;font-weight:500;white-space:nowrap}
+.home-feature-switcher .home-surprise{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;color:#edeef3;font-weight:600;font-size:.85rem}
+.home-surprise .icon{width:1.15em;height:1.15em}
+.home-surprise:hover{color:white}
+@media(max-width:380px){.home-surprise .icon{display:none}.home-feature-switcher .home-surprise{font-size:.75rem}}
+
+/* Keep the four titles readable before the cover images arrive. The compact,
+   numbered, and vertical layouts have their own controls. */
+@media(min-width:1000px) and (min-height:501px){
+  html:is([data-look=cinema],[data-look=glass],[data-look=magazine],[data-look=side]) body:not(.tv-mode) .home-feature-switcher{
+    gap:clamp(.55rem,1vw,1.2rem);
+    & .feature-switch{
+      display:flex;align-items:center;gap:.7rem;flex:1 1 0;min-width:0;max-width:15rem;
+      height:4.4rem;text-align:left;opacity:1;padding:.35rem .6rem .35rem .35rem;
+      border:1px solid #ffffff14;background:#12141baf
+    }
+    & .feature-switch:is(:hover,[aria-pressed=true]){background:#262831df;border-color:#ffffff52}
+    & .feature-switch[aria-pressed=true]:not(:focus-visible){outline:0}
+    & .feature-switch[aria-pressed=true]::after{bottom:0;left:.6rem;right:.6rem;background:var(--accent-line)}
+    & .feature-switch-art{height:100%;width:auto;aspect-ratio:2/3}
+    & .feature-switch-copy{
+      position:static;flex:1;min-width:0;max-width:none;transform:none;
+      border:0;background:none;opacity:1;padding:0;gap:.1rem
+    }
+    & .feature-switch strong{font-size:.87rem;font-weight:600;line-height:1.2;overflow-wrap:anywhere;color:#f1f2f6}
+    & .feature-switch small{font-size:.74rem;color:#b8b9c0}
+    & .home-surprise{font-size:.9rem}
+  }
+}
+@media(max-width:760px) and (orientation:portrait){
+  html[data-look=cinema] body:not(.tv-mode) .home-hero:not(.has-backdrop){min-height:0;padding-top:140px}
+  html[data-look=cinema] body:not(.tv-mode) .home-hero-actions .button{padding-inline:.55rem}
+}

@@ -69,6 +69,7 @@
   let homeRenderKey = '';
   let featuredId = null;
   let homeFeaturePool = [];
+  let edition;
   const homeCards = new Map();
   // Resizing a shelf or changing card formats can make its hidden end reachable.
   // Measure the first card too, since the row itself may stay the same width.
@@ -459,18 +460,46 @@
     return scores;
   }
 
+  function localDay(date) {
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  }
+
+  function startEdition(date) {
+    const day = localDay(date);
+    const key = 'gm-home-edition-v1';
+    let visit = edition?.day === day ? edition.visit + 1 : 0;
+    try {
+      const last = JSON.parse(localStorage.getItem(key));
+      if (last?.day === day && Number.isSafeInteger(last.visit) && last.visit >= 0) visit = Math.max(visit, last.visit + 1);
+      localStorage.setItem(key, JSON.stringify({ day, visit }));
+    } catch { /* Private browsing can restrict storage. Keep the in-page shuffle working. */ }
+    edition = { day, visit, date };
+    featuredId = null;
+  }
+
+  function refreshEdition() {
+    if (document.hidden || view.shelf !== 'home' || document.querySelector('dialog[open]')) return;
+    if (edition?.day !== localDay(new Date())) renderHome();
+  }
+
   function homeModel() {
+    const now = new Date();
+    if (edition?.day !== localDay(now)) startEdition(now);
     const scores = personalOrdering();
     const ordered = [...movies].sort((a, b) => scores.get(b.id) - scores.get(a.id) || a.title.localeCompare(b.title));
     const discovery = ordered.filter(movie => Discovery.recommendable(state[movie.id]) && !tonight.skipped.has(movie.id));
-    const films = discovery.filter(movie => movie.type !== 'series');
-    const pool = (films.length ? films : discovery).slice(0, 24);
-    const feature = pool.find(movie => movie.id === featuredId) || pool[0] || ordered[0];
+    const recent = new Set(playback?.recent() || []);
+    const fresh = discovery.filter(movie => !recent.has(movie.id));
+    const eligible = fresh.length ? fresh : discovery;
+    const daily = Discovery.daily(eligible.length ? eligible : ordered.filter(movie =>
+      state[movie.id].rating !== 'disliked' && !tonight.skipped.has(movie.id)), discoveryMetadata, edition.day, edition.visit);
+    const pool = daily.pool;
+    const feature = pool.find(movie => movie.id === featuredId) || pool[0];
     const readingPeople = new Set(['the-mentalist-2008-series', 'white-collar-2009-series', 'sherlock-2010-series', 'elementary-2012-series', 'hustle-2004-series', 'deceiver-1997', 'the-interview-1998', 'under-suspicion-2000', 'the-usual-suspects-1995', 'matchstick-men-2003', 'the-spanish-prisoner-1997', 'sneakers-1992', 'primal-fear-1996', 'the-prestige-2006']);
     const rows = [
-      { id: 'continue', title: 'Continue Watching', description: 'Pick up where you left off.', films: (playback?.recent() || []).map(id => byId.get(id)).filter(Boolean) },
+      { id: 'continue', title: 'Continue Watching', description: 'Pick up where you left off.', films: [...recent].map(id => byId.get(id)).filter(Boolean) },
+      { id: 'tonight', title: daily.title, description: daily.description, films: daily.films },
       { id: 'watchlist', title: 'Saved for later', description: 'Your shortlist, ready when you are.', films: ordered.filter(movie => state[movie.id].watchlist).slice(0, 16) },
-      { id: 'tonight', title: 'Your next good story', description: 'Start here. These fit the worlds you keep coming back to.', films: discovery.filter(movie => movie.id !== feature?.id).slice(0, 10) },
       { id: 'store-finds', title: 'Brought home', description: 'Your finds from search and GOSTBUSTERS.', films: discovery.filter(movie => movie.custom).slice(0, 12) },
       { id: 'symbols', title: 'Follow the symbols', description: 'Hidden worlds, ancient clues, and one more door to open.', films: discovery.filter(movie => !movie.custom && movie.category === 'symbols').slice(0, 12) },
       { id: 'people', title: 'Everyone has a tell', description: 'Sharp minds, careful lies, and the details that give them away.', films: discovery.filter(movie => readingPeople.has(movie.id)).slice(0, 12) },
@@ -537,7 +566,13 @@
       image.alt = '';
       image.referrerPolicy = 'no-referrer';
       image.decoding = 'async';
-      image.addEventListener('error', () => { image.remove(); hero.classList.remove('has-backdrop'); }, { once: true });
+      image.addEventListener('error', () => {
+        hero.classList.remove('has-backdrop');
+        if (backdrop && cover && backdrop !== cover) {
+          image.addEventListener('error', () => image.remove(), { once: true });
+          image.src = cover;
+        } else image.remove();
+      }, { once: true });
       ambient.append(image);
     }
     const copy = el('div', 'home-hero-copy');
@@ -567,7 +602,8 @@
     choose.dataset.action = 'choose';
     choose.dataset.mood = 'any';
     choose.prepend(svg('film'));
-    const surprise = button('text-button home-surprise', 'Another direction');
+    const surprise = button('text-button home-surprise', 'New picks');
+    surprise.prepend(svg('shuffle'));
     surprise.id = 'homeFeatureNext';
     surprise.dataset.action = 'feature-next';
     surprise.disabled = homeFeaturePool.length < 2;
@@ -582,7 +618,11 @@
     const metaLine = el('p', 'home-hero-meta', metadata.join(' · '));
     metaLine.dataset.runtimeMovie = movie.id;
     metaLine.title = 'Approximate finish time if you start now. Different cuts may have different runtimes.';
-    copy.append(el('p', 'home-eyebrow', discoveryCount ? 'A GOOD PLACE TO GET LOST' : 'FROM YOUR COLLECTION'), title,
+    const eyebrow = el('p', 'home-eyebrow', discoveryCount ? 'Daily picks' : 'Your collection');
+    const stamp = el('time', '', edition.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }));
+    stamp.dateTime = new Date(edition.day * 86400000).toISOString().slice(0, 10);
+    eyebrow.append(stamp);
+    copy.append(eyebrow, title,
       metaLine,
       el('p', 'home-hero-note', featureReason(movie)),
       el('p', 'home-hero-description', description), actions);
@@ -592,8 +632,7 @@
     switcher.setAttribute('role', 'group');
     switcher.setAttribute('aria-label', 'Choose a featured title');
     switcher.dataset.tvGroup = 'feature-switcher';
-    const candidates = [movie, ...homeFeaturePool.filter(item => item.id !== movie.id).slice(0, 3)];
-    for (const candidate of candidates) {
+    for (const candidate of homeFeaturePool) {
       const pick = button('feature-switch');
       pick.dataset.action = 'feature-select';
       pick.dataset.movieId = candidate.id;
@@ -633,7 +672,7 @@
     const section = el('section', 'home-discovery-bar');
     section.setAttribute('aria-labelledby', 'homeDiscoveryTitle');
     const copy = el('div', 'discovery-copy');
-    const heading = el('h2', '', 'Tonight, three ways.');
+    const heading = el('h2', '', 'Pick a mood');
     heading.id = 'homeDiscoveryTitle';
     copy.append(heading, el('p', '', 'Pick a feeling. Get three good places to start.'));
     const controls = el('div', 'discovery-controls');
@@ -758,7 +797,8 @@
       action: focused.dataset.action,
       mood: focused.dataset.mood
     } : null;
-    const key = JSON.stringify([featuredId, model.rows.map(row => [row.id, row.films.map(movie => movie.id)])]);
+    const key = JSON.stringify([edition.day, featuredId, homeFeaturePool.map(movie => movie.id),
+      model.rows.map(row => [row.id, row.title, row.films.map(movie => movie.id)])]);
     visibleIds = [...new Set([featuredId, ...model.rows.flatMap(row => row.films.map(movie => movie.id))].filter(Boolean))];
     if (key !== homeRenderKey) {
       const scrollPositions = new Map([...screen.querySelectorAll('.home-row')].map(row => [row.dataset.rowId, row.querySelector('.home-rail')?.scrollLeft || 0]));
@@ -840,11 +880,10 @@
   }
 
   function surpriseFeature() {
-    const alternatives = homeFeaturePool.filter(movie => movie.id !== featuredId);
-    if (!alternatives.length) return;
-    featuredId = alternatives[Math.floor(Math.random() * alternatives.length)].id;
+    if (homeFeaturePool.length < 2) return;
+    startEdition(new Date());
     render({ retainFocus: true });
-    $('resultAnnouncement').textContent = 'Tonight’s feature: ' + byId.get(featuredId).title + '. Explore title for the story.';
+    $('resultAnnouncement').textContent = 'Now featuring ' + byId.get(featuredId).title + '. Explore title for the story.';
   }
 
   function filteredMovies() {
@@ -1605,7 +1644,8 @@
       render({ retainFocus: true });
     });
     $('tonightReset')?.addEventListener('click', () => { tonight.skipped.clear(); render({ retainFocus: true }); });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) saveInspoDraft(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveInspoDraft(); else refreshEdition(); });
+    window.addEventListener('focus', refreshEdition);
     $('exportList').addEventListener('click', exportBackup);
     $('importList').addEventListener('click', () => { $('toolsMenu').open = false; $('importFile').click(); });
     $('importFile').addEventListener('change', readImport);
@@ -1657,6 +1697,7 @@
     };
     setInterval(() => {
       if (document.hidden) return;
+      refreshEdition();
       for (const line of document.querySelectorAll('[data-runtime-movie]')) {
         const movie = byId.get(line.dataset.runtimeMovie);
         if (!movie) continue;

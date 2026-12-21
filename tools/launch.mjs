@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -38,12 +39,19 @@ if (!(await ready())) {
   for (let i = 0; i < 50; i++) {
     await delay(150);
     if (await ready()) break;
-    if (child.exitCode != null || i === 49)
+    // A simultaneous sign-in and Start click may race for the same port.
+    // Accept the other instance only after its home page passes ready().
+    if (i === 49)
       throw Error('The PC host failed to start. Run npm start to diagnose it.');
   }
 }
 console.log('GosterMovies is ready at ' + origin);
 if (!process.argv.includes('--no-browser')) {
-  const browser = spawn('explorer.exe', [origin], { detached: true, stdio: 'ignore', windowsHide: true });
+  const app = process.platform === 'win32' && process.argv.includes('--app') && [
+    process.env.ProgramFiles && join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
+    process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'),
+  ].find(file => file && existsSync(file));
+  const browser = spawn(app || 'explorer.exe', [app ? '--app=' + origin : origin],
+    { detached: true, stdio: 'ignore', windowsHide: !app });
   browser.unref();
 }

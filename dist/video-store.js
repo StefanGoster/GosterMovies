@@ -633,7 +633,9 @@
     root.append(sheet);
     function configureWalk(source, resume) {
       if (sheet.open || !visible || destroyed) return;
-      directions.textContent = source === 'touch'
+      directions.textContent = source === 'sense'
+        ? 'Right Sense · Turn your wrist to look. Hold × to reposition your hand, or tap it to level. Push the stick to walk, all the way to hurry. Press the stick in and tilt up to step right or down to step left. R2 interacts. Hold the grip to zoom. Choose replies with the stick and R2. Circle goes back or pauses. Click the stick for this menu, then point and squeeze R2 to click.'
+        : source === 'touch'
         ? 'Push Move past the ring to hurry. Drag the view or Look to turn. Tap Look to level. Tap a case or the lit button to interact. Double-tap empty space to turn around. Pinch or tap Zoom for a closer look.'
         : source === 'pad'
           ? 'Walk and look with the sticks. Hold RT to hurry or LT to zoom. LB and RB change spots or adjust zoom. Click the left stick to turn around or the right to level. A interacts, X toggles sound, Y opens controls and B pauses.'

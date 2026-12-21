@@ -2418,7 +2418,7 @@
       }
       talkBox.classList.remove('is-aside');
       shell.classList.add('is-talking');
-      talkLeave.lastElementChild.textContent = walk.source === 'pad' ? 'B' : 'Esc';
+      talkLeave.lastElementChild.textContent = walk.source === 'sense' ? '○' : walk.source === 'pad' ? 'B' : 'Esc';
       speech.began = performance.now();
       speak('hello');
     }
@@ -2451,6 +2451,7 @@
       async news() {
         if (!window.GosterStoreNews || story.playing) return;
         story.playing = true;
+        sense?.sync();
         zoomTo(1, true);
         stopInput();
         walk.quiet ||= walk.locked;
@@ -2459,6 +2460,7 @@
         const seen = await window.GosterStoreNews.play({ sound: sound ? sound.on : true });
         story.playing = false;
         if (destroyed) return;
+        sense?.sync();
         sound?.soften(false);
         if (seen && walk.on && walk.quiet) lockPointer();
       },
@@ -2661,6 +2663,8 @@
     const walk = { on: false, yaw: 0, pitch: 0, nudge: 0, vx: 0, vz: 0, stride: 0, last: 0, locked: false, quiet: false, place: '', near: null };
     const keys = new Set();
     const pad = { x: 0, y: 0, turn: 0, tilt: 0 };
+    // Keep the one-hand input independent of the ordinary two-stick poller.
+    const hand = { x: 0, y: 0, hurry: false, zoom: false };
     const thumb = { id: null, x: 0, y: 0 };
     const aim = { id: null, x: 0, y: 0 };
     let lastTap = null;
@@ -2729,7 +2733,9 @@
     function hints() {
       shell.classList.toggle('touch-walk', walk.source === 'touch');
       shell.classList.toggle('swap-sticks', Boolean(preferences.swap));
-      const input = walk.source === 'pad'
+      const input = walk.source === 'sense'
+        ? [['Sense R', 'Aim'], ['Stick', 'Walk'], ['Hold stick + ↑↓', 'Strafe'], ['R2', 'Use'], ['Grip', 'Zoom'], ['×', 'Level'], ['Stick click', 'Controls'], ['○', 'Back']]
+        : walk.source === 'pad'
         ? [['Left stick', 'Walk'], ['Right stick', 'Look'], ['A', 'Use'], ['RT', 'Hurry'], ['LT', 'Zoom'], ['Y', 'Controls'], ['B', 'Pause']]
         : walk.source === 'touch'
           ? [['Drag', 'Look'], ['Tap', 'Use'], ['Past ring', 'Hurry']]
@@ -2770,7 +2776,7 @@
       shell.classList.toggle('is-inspecting', target > 1);
       zoomLabel.textContent = Number(target.toFixed(1)) + '×';
       zoomIn.disabled = target >= 6;
-      zoomDone.textContent = walk.source === 'pad' ? 'B · Exit' : walk.locked ? 'Z · Exit' : 'Exit zoom';
+      zoomDone.textContent = walk.source === 'sense' ? 'Release grip' : walk.source === 'pad' ? 'B · Exit' : walk.locked ? 'Z · Exit' : 'Exit zoom';
       if (instant || reducedMotion.matches) focusZoom(zoom.from + 200);
       invalidate();
     }
@@ -2879,6 +2885,7 @@
       hints();
       shell.classList.add('is-walking');
       document.body.classList.add('store-walking');
+      sense?.sync();
       stage.scrollIntoView({ block: 'start', behavior: 'instant' });
       lockPointer();
       status.textContent = 'Walking around the store. Use Pause to browse the shelves.';
@@ -2893,6 +2900,7 @@
       zoomTo(1, true);
       endTalk(false);
       walk.on = walk.locked = walk.quiet = false;
+      sense?.sync();
       walk.paused = active && !destroyed;
       shell.classList.toggle('is-paused', walk.paused);
       stopInput();
@@ -2933,8 +2941,8 @@
       const dt = Math.min(0.05, Math.max(0, (now - (walk.last || now)) / 1000));
       walk.last = now;
       const held = (...names) => names.some((name) => keys.has(name));
-      const ahead = Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown')) - pad.y - thumb.y;
-      const side = Number(held('KeyD')) - Number(held('KeyA')) + pad.x + thumb.x;
+      const ahead = Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown')) - pad.y - thumb.y + hand.y;
+      const side = Number(held('KeyD')) - Number(held('KeyA')) + pad.x + thumb.x + hand.x;
       // A quick press makes one small, repeatable turn even when keydown and
       // keyup land between rendered frames. Holding the key accelerates into
       // a continuous pan. Mouse, stick and swipe remain fully analogue.
@@ -2948,7 +2956,7 @@
         turn((spin * dt * 2.1 + nudge * THREE.MathUtils.degToRad(40)) * rate, tilt * dt * rate * (preferences.invert ? -1.5 : 1.5));
       }
       if(cabinView||chair)return Boolean(spin || tilt || arrow || walk.nudge);
-      const hurry = held('ShiftLeft', 'ShiftRight') || pad.hurry || thumb.hurry;
+      const hurry = held('ShiftLeft', 'ShiftRight') || pad.hurry || thumb.hurry || hand.hurry;
       const speed = (zoom.target > 1 ? .66 : hurry ? 3.5 : 2.1) / Math.max(1, Math.hypot(ahead, side));
       const sin = Math.sin(walk.yaw), cos = Math.cos(walk.yaw), ease = 1 - Math.exp(-dt * 9);
       walk.vx += ((side * cos - ahead * sin) * speed - walk.vx) * ease;
@@ -3115,6 +3123,8 @@
       pointerDown = pendingPointer = lastTap = pinch = null;
       walk.vx = walk.vz = walk.last = walk.nudge = 0;
       Object.assign(pad, { x: 0, y: 0, turn: 0, tilt: 0, choice: 0, hurry: false });
+      hand.x = hand.y = 0;
+      hand.hurry = false;
       resetStick(thumb, knob);
       resetStick(aim, lookHandle);
     }
@@ -3239,16 +3249,16 @@
           invalidate();
         }
       },
-      act(action) {
+      act(action, device = 'pad') {
         if (opening?.running) {endOpening();return;}
         if (!walk.on) return false;
-        source('pad');
+        source(device);
         if (action === 'select') { if (speech.open) answer(); else pickUp(); }
         else if (action === 'back') { if (speech.open) endTalk(); else if (zoom.target > 1) zoomTo(1); else if(chair)standUp(); else if(cabinView)passDoor(cabinView.info); else leaveWalk(); }
         else if (speech.open) return false;
-        else if (action === 'search') configure();
+        else if (action === 'search' || action === 'controls') configure();
         else if (action === 'bookmark') switchSound();
-        else if (action === 'audio' || action === 'subtitles') face(action === 'audio');
+        else if (action === 'audio' || action === 'subtitles' || action === 'level') face(action === 'audio');
         else if (action === 'previousShelf' || action === 'nextShelf') {
           if (zoom.target > 1) { zoomBy(action === 'nextShelf' ? .5 : -.5); return true; }
           walk.spot = ((walk.spot ?? 0) + (action === 'nextShelf' ? 1 : views.length - 1)) % views.length;
@@ -3258,6 +3268,44 @@
       },
     };
     window.gmStoreWalk = controllerWalk;
+    const sense = window.GosterSense?.attach({
+      listen,
+      walking: () => active && inViewport && walk.on && !story.playing && !destroyed && contextAvailable,
+      talking: () => speech.open,
+      apply({ first, x, y, dx, dy, step, action, hurry, zoom: inspect }) {
+        if (first) shell.classList.add('sense-walk');
+        const [side, forward] = radial(x, y, .17, 1.25);
+        const moving = side || forward || hand.x || hand.y;
+        if (first || moving || dx || dy || action || step || inspect !== hand.zoom) source('sense');
+        if (opening?.running) {
+          if (action) endOpening();
+          return;
+        }
+        if (step) point(speech.pick + step);
+        hand.x = side;
+        hand.y = forward;
+        hand.hurry = hurry;
+        if (inspect !== hand.zoom) {
+          hand.zoom = inspect;
+          zoomTo(inspect ? 3 : 1);
+        }
+        if ((dx || dy) && !transition) {
+          const rate = THREE.MathUtils.degToRad(preferences.speed / camera.zoom);
+          turn(dx * 2.4 * rate, dy * 1.7 * rate * (preferences.invert ? -1 : 1));
+        }
+        if (action) controllerWalk.act(action, 'sense');
+        if (first || moving || dx || dy || step || action) invalidate();
+      },
+      release() {
+        shell.classList.remove('sense-walk');
+        if (hand.x || hand.y) walk.vx = walk.vz = 0;
+        hand.x = hand.y = 0;
+        hand.hurry = false;
+        if (hand.zoom) { hand.zoom = false; zoomTo(1, true); }
+        if (walk.source === 'sense') source(window.gmPadActive?.() ? 'pad' : 'keys');
+        invalidate();
+      },
+    });
 
     function resize() {
       if (destroyed) return;
@@ -3478,6 +3526,7 @@
 
     function destroy() {
       if (destroyed) return;
+      sense?.dispose();
       leaveWalk();
       clearTimeout(noteTimer);
       choice.apply = null;
@@ -3657,6 +3706,7 @@
       if (typeof IntersectionObserver === 'function') {
         visibilityObserver = new IntersectionObserver(entries => {
           inViewport = entries[0]?.isIntersecting !== false;
+          sense?.sync();
           if (!inViewport) { finishTransition(); cancelAnimationFrame(frame); frame = 0; }
           else { pumpImages(revision); invalidate(); }
         }, { rootMargin: '80px' });

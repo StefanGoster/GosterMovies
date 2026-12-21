@@ -101,6 +101,43 @@
     return result >>> 0;
   }
   function decade(movie) { return Number.isFinite(movie.year) ? Math.floor(movie.year / 10) : null; }
+
+  const programs = [
+    ['After dark', 'Slow burns and strange encounters for the late show.', (m, meta) => moodsFor(m, meta).includes('atmosphere')],
+    ['Back to the ’90s', 'A trip down the video store aisles, from 1990 to 1999.', m => decade(m) === 199],
+    ['Crack the case', 'Watch closely. Everyone has a different version of events.', m => m.category === 'detectives'],
+    ['Under two hours', 'A whole movie before the evening gets away from you.', (m, meta) =>
+      formatOf(m) !== 'series' && (runtime(m, meta).minutes ?? Infinity) < 120],
+    ['The long con', 'Cover-ups, secret deals and stories that go all the way up.', m => m.category === 'conspiracies'],
+    ['Turn of the millennium', 'Revisit the big screen and small screen of the 2000s.', m => decade(m) === 200],
+    ['Hidden in plain sight', 'Codes, lost artifacts and mysteries with a long history.', m => m.category === 'symbols'],
+    ['Second guesses', 'Stories that keep you rethinking the opening scene.', m => m.category === 'twists'],
+    ['People worth meeting', 'Character studies for a quieter evening.', (m, meta) => moodsFor(m, meta).includes('people')]
+  ];
+
+  // The caller supplies eligible titles in personal preference order. Keep the
+  // day's shelf stable while paging independently through the feature deck.
+  function daily(ordered, metadata, day, visit) {
+    const ranked = ordered.map((movie, index) => {
+      const meta = get(metadata, movie.id) || {};
+      const score = hash(day + '|' + movie.id) / 4294967296 + .38 * (1 - index / ordered.length);
+      return { movie, meta, score };
+    }).sort((a, b) => b.score - a.score);
+    const available = programs.map(([title, description, match]) => ({
+      title, description, items: ranked.filter(({movie, meta}) => match(movie, meta))
+    })).filter(program => program.items.length >= 4);
+    const program = available[day % available.length] ||
+      {title: 'On tonight', description: 'A few more picks from your collection.', items: ranked};
+    // Leave at least two complete sets for the switcher when possible.
+    const films = program.items.slice(0, Math.min(10, Math.max(0, ranked.length - 8))).map(item => item.movie);
+    const reserved = new Set(films);
+    const deck = ranked.filter(item => !reserved.has(item.movie))
+      .sort((a, b) => (b.score + (b.meta.backdrop ? .45 : 0)) - (a.score + (a.meta.backdrop ? .45 : 0)))
+      .map(item => item.movie);
+    const step = deck.length >= 8 ? 4 : 1;
+    const pool = deck.slice(0, 4).map((_, i) => deck[(visit * step + i) % deck.length]);
+    return { pool, title: program.title, description: program.description, films };
+  }
   function wildcard(remaining, chosen, filters) {
     if (!remaining.length) return null;
     var categories = new Set(chosen.map(function (item) { return item.movie.category; }));
@@ -266,5 +303,5 @@
     };
   }
 
-  return {choose, createSession, recommendable, preferences, related, moodsFor};
+  return {choose, createSession, recommendable, preferences, related, moodsFor, daily};
 });

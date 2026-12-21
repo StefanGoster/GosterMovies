@@ -17,6 +17,7 @@ import { cleanupEngines } from './engine.mjs';
 import { createSearch, searchCatalog } from './discovery.mjs';
 import { fetchArtwork } from './artwork.mjs';
 import { offlineLibrary } from './offline.mjs';
+import { senseStream } from './sense.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const allowed = new Set([
@@ -77,6 +78,7 @@ const allowed = new Set([
   'cedar-staff.js',
   'cedar-service.js',
   'store-graphics.js',
+  'store-sense.js',
   'cedar-props.js',
   'cedar-windshield.js',
   'cedar-returns.js',
@@ -135,6 +137,8 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     ? createSearch({ fetchImpl: testing.catalogFetch })
     : searchCatalog;
   const local = !testing && port === 8080 && directory === join(root, '.private');
+  const sense = senseStream(local && process.platform === 'win32'
+    ? '\\\\.\\pipe\\GOSTLUM.Sense.Cedar.v1' : testing?.sensePipe);
   const offline = offlineLibrary(directory, join(local ? join(root, '.runtime') : directory, 'covers'), db, testing?.offline);
   const player = broker(config, db, {
     directory,
@@ -365,6 +369,12 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           )
             return fail(403);
           const path = name.slice(4);
+          if (path === 'sense') {
+            if (remote || proxy || req.socket.remoteAddress !== '127.0.0.1') return fail(403);
+            if (req.method !== 'GET') return fail(405);
+            if (req.url !== '/api/sense') return fail(400);
+            return sense(res);
+          }
           if (
             req.method === 'GET' &&
             !['archive', 'progress', 'catalog', 'cache', 'updates', 'activity', 'shots', 'offline'].includes(path)
