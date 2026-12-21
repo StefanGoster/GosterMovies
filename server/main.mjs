@@ -47,6 +47,10 @@ const allowed = new Set([
   'host.js',
   'looks.js',
   'looks.css',
+  'parallax-controls.css',
+  'parallax-room.js',
+  'parallax-art.js',
+  'parallax-gallery.webp',
   'offline.js',
   'offline.css',
   'survival.js',
@@ -319,7 +323,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
               .replace('src="host.js"', 'data-pc-host src="host.js"');
           res.setHeader(
             'Content-Type',
-            (name.endsWith('.html')
+            name.endsWith('.webp') ? 'image/webp' : (name.endsWith('.html')
               ? 'text/html'
               : name.endsWith('.js')
                 ? 'text/javascript'

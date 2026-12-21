@@ -647,8 +647,7 @@ html[data-look=parallax] body{
     position:absolute;inset:-4%;z-index:-1;overflow:hidden;pointer-events:none;
     mask-image:linear-gradient(0deg,transparent 4%,black 31%);
     transform:translate3d(calc(var(--px,0) * -14px),calc(var(--py,0) * -9px),0);
-    background:radial-gradient(ellipse at 66% 54%,#89f0f941 1%,transparent 44%),
-      radial-gradient(ellipse at 92% 54%,#955db142,transparent 36%)
+    background:url('./parallax-gallery.webp') center / cover
   }
   & .room-light{
     position:absolute;inset:0 0 28%;
@@ -684,24 +683,6 @@ html[data-look=parallax] body{
       radial-gradient(circle at 91% 38%,#76b9ff 0 3px,transparent 7px)
   }
 
-  /* Raise the face and recess the base without moving any hit rectangles. */
-  & :is(.topbar .primary-shelves .nav-item.active:not(:has(.nav-logo)),.topbar #toolsMenu>summary,
-     .home-hero-actions .button,.home-feature-switcher .home-surprise,.mood-card,.home-row-controls button,
-     .toolbar .button,.catalog-page,.dialog:not(.store-detail) .button,.dialog .dialog-close){
-    --cap:linear-gradient(163deg,#ffffff1a 0%,#ffffff02 58%),linear-gradient(180deg,#28374c,#141f30);
-    --lip:#344962;--depth:4px;--halo:#04061099;--etch:#d2e9ff57;
-    border:1px solid #c1daff40;background:var(--cap);color:#f0f6ff;
-    box-shadow:inset 0 1px var(--etch),inset 0 -2px #0002,0 1px 0 var(--lip),0 var(--depth) 0 -1px var(--lip),
-      0 calc(var(--depth) + 2px) 0 -1px #020711ba,0 calc(var(--depth) + 8px) 18px -4px var(--halo)
-  }
-  & :is(.home-hero-actions,#detailPlayback) .button.primary{
-    --lip:#44888e;--halo:#57d6ce5e;--etch:white;
-    --cap:linear-gradient(108deg,#9df4df,#d3fdff);color:var(--play-ink);border-color:#c1fdf6;transform:none
-  }
-  & .topbar .primary-shelves .nav-item.active:not(:has(.nav-logo)){
-    --cap:linear-gradient(160deg,#274451,#152634);--lip:#295364;color:var(--item-on)
-  }
-  & :is(.mood-card,.home-row-controls button){--depth:3px;--cap:linear-gradient(#1d293c,#101929);--lip:#263952}
   & .discovery-controls{padding-block:.65rem}
   & .discovery-controls .mood-card strong{color:#dbe5f4}
   & .home-hero-actions .button{padding-inline:1.18rem;min-height:46px;border-radius:13px}
@@ -709,14 +690,7 @@ html[data-look=parallax] body{
   & .catalog-card{padding:.3rem .3rem .55rem}
   & .catalog-card img,& #catalogPreview img{border:1px solid #e0f0ff66;box-shadow:-2px 1px #657589,0 5px 10px #0007}
   & .movie-card .poster-fallback{background:radial-gradient(circle at 73% 10%,#3b5169,transparent 52%),linear-gradient(142deg,#19263e,#101627)}
-  & :is(.home-hero-actions .button,.parallax-showcase .home-surprise,.dialog:not(.store-detail) .button,.mood-card,
-      .home-row-controls button,.toolbar .button,.catalog-page,.topbar #toolsMenu>summary):is(:hover,:focus-visible,.tv-focus):not(:disabled){
-    --depth:7px;--halo:#57d9ff5e;border-color:#b3eeffb8;filter:brightness(1.12)
-  }
-  & :is(.home-hero-actions .button,.parallax-showcase .home-surprise,.dialog:not(.store-detail) .button,.mood-card,
-      .home-row-controls button,.toolbar .button,.catalog-page,.topbar #toolsMenu>summary):active:not(:disabled){
-    --depth:1px;--halo:#0006;filter:brightness(.92)
-  }
+
 }
 @media(prefers-reduced-motion:no-preference){
   html[data-look=parallax] body{
@@ -743,5 +717,38 @@ html[data-look=parallax] body{
     & .parallax-case[aria-pressed=true] .feature-switch-art :is(.poster-image,.poster-fallback){left:17%;width:82%}
     & .home-hero-actions{gap:.55rem}
     & .home-hero-actions .button{padding-inline:.6rem}
+  }
+}
+
+/* The same glass controls work over the CSS fallback and the shared 3D scene. */
+html[data-look=parallax] body.stage-ready{
+  isolation:isolate;background:#050913;
+  & .case-stage{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+  & .home-screen .home-hero{background:transparent}
+  & .home-screen .home-hero::before{
+    background:linear-gradient(90deg,#05070dcf,#060a12aa 26%,transparent 46%),
+      linear-gradient(0deg,#080c14c9,transparent 22%,transparent 91%,#0608104a)
+  }
+  & :is(.home-hero-ambient,.cinema-backdrop-outgoing,.parallax-room){display:none!important}
+  & .parallax-showcase.has-stage::before,& .has-stage .parallax-shell,& .has-stage .parallax-case::after{
+    opacity:0!important;animation:none!important
+  }
+  & .has-stage .parallax-case:is(:focus-visible,.tv-focus){
+    outline:3px solid #b2ffeb;outline-offset:3px;border-radius:8px
+  }
+  & .home-hero-copy{text-shadow:0 2px 5px #01050d}
+  & .home-discovery-bar{
+    background:linear-gradient(180deg,#080c14c9,#080c14d1);
+    box-shadow:0 1px #ffffff14,0 13px 25px #080c1466
+  }
+  & .home-discovery-bar h2,& .home-row-heading p{color:#cedae1;text-shadow:0 2px 4px #010612}
+  & .home-row{background:#080c14ca;box-shadow:0 0 0 3vw #080c14ca}
+  &:not(.home-view) .case-stage{opacity:.49}
+  & .library-screen{text-shadow:0 2px 5px #01050d}
+  & .library-screen :is(.library-subtitle,.empty-shelf p){color:#c6d6e4}
+}
+@media(max-width:900px) and (min-height:501px){
+  html[data-look=parallax] body.stage-ready .home-screen .home-hero::before{
+    background:linear-gradient(0deg,#050911ed 8%,#050911aa 43%,transparent 60%)
   }
 }

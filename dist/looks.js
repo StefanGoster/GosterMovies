@@ -14,7 +14,7 @@
     premiere: ['Premiere', 'A full-width feature and numbered picks for tonight.', '#0c0b0c', '#1b1416', '#fff', '#ff4858', '#62303a', 'rank'],
     panorama: ['Panorama', 'A floating feature and wide film stills.', '#080d16', '#243349', '#f4f8ff', '#aedaff', '#355681', 'wide'],
     lineup: ['Lineup', 'The feature beside a list of quick picks.', '#081715', '#132d29', '#f6fffa', '#70e8b7', '#2a5750', 'list'],
-    parallax: ['Parallax', 'Flip through glass cases on a midnight shelf.', '#080b13', '#172339', '#f5f9ff', '#a0f5ed', '#51648d', 'depth'],
+    parallax: ['Parallax', 'Browse floating cases in a coastal gallery at dusk.', '#080b13', '#17181e', '#f5f9ff', '#ffe2b9', '#51648d', 'depth'],
   };
   const root = document.documentElement;
   const known = (name) => (Object.hasOwn(LOOKS, name) ? name : 'cinema');
@@ -25,6 +25,19 @@
   // Keep the same four buttons for keyboard, touch and controller navigation.
   // The front case is full width. Each other button covers its exposed edge.
   let previousPick;
+  let stage, loadingStage;
+  function syncStage() {
+    if (chosen !== 'parallax') {
+      stage?.dispose();
+      stage = null;
+    } else if (stage) stage.sync();
+    else if (!loadingStage && document.querySelector('script[data-pc-host]')) {
+      loadingStage = import('./parallax-room.js').then(module => {
+        if (chosen === 'parallax') stage = module.startStage();
+      }).catch(() => { /* The CSS shelf works without the optional module. */ })
+        .finally(() => { loadingStage = null; });
+    }
+  }
   function dressCases(screen) {
     const enabled = chosen === 'parallax';
     if (!enabled) previousPick = undefined;
@@ -71,6 +84,7 @@
   // Keep the full poster available if a title has no still or it fails to load.
   function prepareRows(screen) {
     dressCases(screen);
+    syncStage();
     if (chosen !== 'panorama' || window.GosterOffline?.active()) return;
     for (const card of screen.querySelectorAll('.home-card')) {
       const url = window.GOSTER_DISCOVERY_DATA?.[card.dataset.movieId]?.backdrop;
@@ -186,6 +200,7 @@
     };
     dialog.addEventListener('close', () => menu.querySelector('summary').focus());
     after.after(open);
+    syncStage();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
   window.GosterLooks = Object.freeze({ names: Object.keys(LOOKS), use, current: () => chosen, prepareRows });

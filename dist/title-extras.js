@@ -130,7 +130,7 @@
     };
   }
 
-  function mount({ preview, posterURL, getState }) {
+  function mount({ preview, poster, getState }) {
     const watchTrailer = trailerPlayer();
     const panel = node('dialog', '', 'dialog');
     panel.id = 'castFilms';
@@ -154,13 +154,7 @@
 
     function card(movie, select) {
       const button = node('button', '', 'catalog-card');
-      const image = node('img');
-      image.alt = '';
-      image.loading = 'lazy';
-      image.referrerPolicy = 'no-referrer';
-      image.src = posterURL(movie);
-      image.onerror = () => image.classList.add('catalog-unavailable');
-      button.append(image, node('strong', movie.title), node('span', movie.year + ' · ' + format(movie)));
+      button.append(poster(movie, true), node('strong', movie.title), node('span', movie.year + ' · ' + format(movie)));
       button.onclick = () => select(movie);
       return button;
     }

@@ -12,10 +12,10 @@ const host = await startHost({ port: 0, directory, testing: {
   catalogSearch: async () => ({}),
   offline: { probe: async () => true, fetchImpl: async () => { throw Error('No remote covers in layout tests'); } },
 }, config: { sources: [] } });
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--enable-unsafe-swiftshader'] });
 const LOOKS = ['cinema', 'glass', 'side', 'magazine', 'rental', 'blackout', 'premiere', 'panorama', 'lineup', 'parallax'];
 
-async function open(options, { tv = false, look, art = false } = {}) {
+async function open(options, { tv = false, look, art = false, webgl = false } = {}) {
   const page = await browser.newPage(options);
   page.setDefaultTimeout(15000);
   page.errors = [];
@@ -29,14 +29,21 @@ async function open(options, { tv = false, look, art = false } = {}) {
     });
     return route.abort();
   });
-  await page.addInitScript(([big, name]) => {
+  await page.addInitScript(([big, name, enableStage]) => {
+    // Parallel layout checks don't need WebGL contexts. Exercise the renderer with the pad instead.
+    if (!enableStage) {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...options) {
+        return type === 'webgl2' ? null : getContext.call(this, type, ...options);
+      };
+    }
     // Only the controller made here reaches the page.
     const pad = (window.pad = { mapping: 'standard', connected: true, index: 0, timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) });
     window.padOn = false;
     Object.defineProperty(navigator, 'getGamepads', { value: () => (window.padOn ? [pad] : []) });
     if (big && !localStorage.getItem('gostermovies:display:v1')) localStorage.setItem('gostermovies:display:v1', JSON.stringify({ version: 1, tv: true }));
     if (name && !localStorage.getItem('gm-look-v1')) localStorage.setItem('gm-look-v1', name);
-  }, [tv, look]);
+  }, [tv, look, webgl]);
   await page.goto(host.origin);
   await page.waitForFunction(() => window.gmSynced);
   return page;
@@ -123,7 +130,7 @@ async function layouts() {
 }
 
 async function choosing() {
-  const page = await open({ viewport: { width: 1920, height: 1080 } }, { tv: true });
+  const page = await open({ viewport: { width: 1920, height: 1080 } }, { tv: true, webgl: true });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.look), 'cinema');
   await page.evaluate(() => { window.padOn = true; window.dispatchEvent(new Event('gamepadconnected')); });
   const press = async (button) => {
@@ -162,11 +169,11 @@ async function choosing() {
   await page.waitForFunction(() => document.documentElement.dataset.look === 'parallax');
   await press(1);
   await page.waitForSelector('#lookDialog', { state: 'hidden' });
-  // Exercise the title spines even when a pick has a packaged cover.
-  await page.route('**/covers/**', route => route.abort());
   await page.reload();
   await page.waitForFunction(() => window.gmSynced);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.look), 'parallax', 'The look stays after a reload');
+  await page.locator('.parallax-showcase.has-stage').waitFor();
+  await page.locator('body > canvas.case-stage[data-frame]').waitFor();
   await page.evaluate(() => { window.padOn = true; window.dispatchEvent(new Event('gamepadconnected')); });
   await page.waitForTimeout(250);
   const front = page.locator('.parallax-case[aria-pressed=true]');
@@ -178,16 +185,8 @@ async function choosing() {
   assert.notEqual(nextId, firstId);
   const left = await focused.boundingBox(), right = await front.boundingBox();
   assert.ok(left.x + left.width <= right.x + 1, 'Left reaches the exposed case beside the front cover');
-  const art = focused.locator('.feature-switch-art[data-spine]');
-  await art.locator('.poster-image').waitFor({ state: 'detached' });
-  assert.ok(await art.locator('.poster-fallback').isVisible());
-  assert.ok(await art.evaluate(node => {
-    const spine = getComputedStyle(node, '::before');
-    const title = node.closest('button').querySelector('.feature-switch-copy strong').textContent;
-    return title && node.dataset.spine === title && !['none', 'normal', '""'].includes(spine.content)
-      && spine.visibility === 'visible' && Number(spine.opacity) > 0 && parseFloat(spine.height) > 0
-      && parseFloat(spine.width) > 0 && parseFloat(getComputedStyle(node).outlineWidth) > 0;
-  }), 'A focused case without a poster shows its title spine and a focus outline');
+  assert.ok(await focused.evaluate(node => node.getAttribute('aria-label')?.includes(
+    node.querySelector('.feature-switch-copy strong').textContent)), 'Pad focus identifies the title on the 3D stage');
   await press(15);
   assert.equal(await focused.getAttribute('data-movie-id'), firstId, 'Right returns to the front cover');
   await press(14);
@@ -212,7 +211,10 @@ async function choosing() {
 }
 
 try {
-  await Promise.all([sizes(), choosing()]);
+  // Controller polling requires a focused document. Don't race it against
+  // the twenty layout tabs opening in the same browser.
+  await choosing();
+  await sizes();
   await layouts();
 } finally {
   await browser.close();

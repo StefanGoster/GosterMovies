@@ -11,7 +11,10 @@
 .catalog-card:hover img{filter:brightness(1.16)}
 .catalog-card img,#catalogPreview img{display:block;aspect-ratio:2/3;width:100%;object-fit:cover;border-radius:.45em;background:var(--surface2);margin-bottom:.35em}
 .catalog-card strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.catalog-unavailable{opacity:.35}
+.catalog-print{display:grid;place-items:center;text-align:center;aspect-ratio:2/3;width:100%;padding:.75rem;
+  background:radial-gradient(ellipse at 70% 22%,#526477,transparent 55%),linear-gradient(150deg,#243444,#0b1019);
+  font:600 1em/1.14 Georgia,serif;overflow-wrap:anywhere;color:#fff3e2;border-radius:.45em;
+  box-shadow:inset 0 0 0 5px #0e1520,inset 0 0 0 6px #ddc19660;margin-bottom:.35em}
 .title-extras{display:flex;gap:.6em 1em;align-items:center;flex-wrap:wrap;margin:1em 0}
 .title-trailer{display:inline-flex;align-items:center;text-decoration:none;color:var(--text);white-space:nowrap;flex:none}
 .title-extras .title-free{color:var(--text)}

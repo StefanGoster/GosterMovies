@@ -33,6 +33,7 @@
     "test:discovery": "node test/discovery-pc.mjs",
     "test:looks": "node test/looks-pc.mjs",
     "test:parallax": "node test/parallax-pc.mjs",
+    "test:display": "node test/player-display-pc.mjs",
     "test:daily": "node test/daily-home-pc.mjs",
     "test:store": "node test/store-pc.mjs",
     "test:sense": "node test/sense-pc.mjs",

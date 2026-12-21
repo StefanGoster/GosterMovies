@@ -129,7 +129,8 @@ html:has(#playerDialog[open]) { overflow: hidden; }
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: var(--picture-fit, contain);
+  filter: var(--picture-filter, none);
   visibility: hidden;
 }
 .ready #playerVideo, .ready #playerStill { visibility: visible; }
@@ -334,3 +335,60 @@ html:has(#playerDialog[open]) { overflow: hidden; }
 #padChoices button[aria-pressed=true]{background:#513747}
 #padChoices button[aria-pressed=true]::before{content:'✓  '}
 #padChoices button:is(:hover,:focus-visible,.tv-focus){background:#ffda70;color:#161729;outline:2px solid white;outline-offset:2px}
+
+/* Apply the same framing to a paused tab's retained still. */
+#playerDialog:not(.ready) #playerDisplay { display: none; }
+#playerDisplay { display: flex; gap: .38rem; justify-content: center; }
+#playerDisplay.adjusted { color: var(--amber); background: #ffffff14; }
+#playerDisplayPanel {
+  color: #fff;
+  background: linear-gradient(150deg,#25242c,#121117);
+  border: 1px solid #ffffff35;
+  border-radius: 1rem;
+  box-shadow: 0 .75rem 3rem #0007;
+  width: min(24rem, 94vw);
+  max-width: 94vw;
+  max-height: 94dvh;
+  margin: auto max(3vw, env(safe-area-inset-right)) auto auto;
+  padding: 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#playerDisplayPanel::backdrop { background: transparent; }
+#playerDisplayPanel header { display: flex; align-items: center; justify-content: space-between; margin-bottom: .55rem; }
+#playerDisplayPanel h2 { font-size: 1.3rem; }
+#playerDisplayPanel h3 { font-size: .92rem; margin: .8rem 0 .35rem; color: #e1dbe5; }
+#playerDisplayPanel [role=group] { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: .5rem; }
+#playerDisplayPanel .display-profiles { grid-template-columns: repeat(2, 1fr); grid-auto-flow: row; }
+#playerDisplayPanel button {
+  background: #ffffff0d;
+  border: 1px solid #ffffff20;
+  border-radius: .6rem;
+  min-height: max(44px, 2.6rem);
+  padding: .5rem;
+  font-size: max(.94rem, 14px);
+  font-weight: 600;
+  scroll-margin: .8rem;
+}
+#playerDisplayPanel [data-profile] { text-align: left; padding: .65rem; line-height: 1.35; }
+#playerDisplayPanel small { display: block; margin-top: .18rem; font-size: max(.75rem, 12px); font-weight: 400; opacity: .82; }
+#playerDisplayPanel button[aria-pressed=true] { background: #ffe1b7; color: #24191b; border-color: white; }
+#playerDisplayPanel button:is(:hover,:focus-visible,.tv-focus) { border-color: white; }
+#playerDisplayPanel #playerDisplayReset { border: none; background: transparent; color: var(--amber); }
+#playerDisplayInfo { color: #cbc7d1; margin: .9rem 0; font-size: max(.8rem, 13px); line-height: 1.45; }
+#playerDisplayPanel #playerDisplayDone { width: 100%; background: white; color: #1b171e; }
+@media (max-width: 750px), (min-width: 921px) and (max-width: 1079px) {
+  #playerDisplay span { display: none; }
+}
+@media (max-width: 920px) {
+  #playerDisplay { order: 1; }
+  .player-tools .player-transport { flex-basis: calc(100% - 11rem); }
+}
+@media (max-width: 420px) {
+  .player-tools .player-transport { flex-basis: 100%; }
+}
+@media (max-height: 520px) {
+  #playerDisplayPanel { padding: .6rem .85rem; }
+  #playerDisplayPanel header { margin-bottom: .25rem; }
+  #playerDisplayPanel h3 { margin-top: .4rem; }
+}

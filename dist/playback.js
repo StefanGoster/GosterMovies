@@ -590,8 +590,135 @@
     $('playerNotice').hidden = !message;
   }
 
+  // Display preferences are local to this browser. They never enter a source
+  // request, the shot notebook, the decoder or the subtitle track selection.
+  let display;
+  function initDisplay() {
+    const key = 'gostermovies:picture:v1';
+    const profiles = {
+      original: ['', 'Original', 'Source colours'],
+      ipad: ['contrast(1.035) saturate(1.035)', 'iPad Air M2', 'Fill · fine contrast'],
+      hdr: ['contrast(1.06) saturate(1.06)', 'HDR-like', 'Simulated on SDR'],
+      night: ['brightness(.82) contrast(.96) sepia(.12) saturate(.94)', 'Night', 'Warm · low light'],
+    };
+    const defaults = { profile: 'original', fit: 'contain', detail: 0 };
+    let settings = { ...defaults };
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (typeof saved?.profile === 'string' && Object.hasOwn(profiles, saved.profile) && ['contain', 'cover'].includes(saved.fit) &&
+          [0, 1, 2].includes(saved.detail))
+        settings = { profile: saved.profile, fit: saved.fit, detail: saved.detail };
+    } catch {} // Private browsing can keep the controls session-only.
+
+    $('playerShot').insertAdjacentHTML('beforebegin', `
+      <button type="button" id="playerDisplay" aria-label="Picture" title="Picture" aria-haspopup="dialog" aria-controls="playerDisplayPanel">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 7h4m6 0h8M3 17h9m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
+        </svg><span>Picture</span>
+      </button>`);
+    const button = $('playerDisplay');
+    const panel = document.createElement('dialog');
+    panel.id = 'playerDisplayPanel';
+    panel.setAttribute('aria-labelledby', 'playerDisplayTitle');
+    panel.innerHTML = `
+      <header><h2 id="playerDisplayTitle">Picture</h2><button id="playerDisplayReset">Reset</button></header>
+      <div role="group" aria-label="Display profile" class="display-profiles">
+        ${Object.entries(profiles).map(([id, [, name, hint]]) =>
+          `<button data-profile="${id}">${name}<small>${hint}</small></button>`).join('')}
+      </div>
+      <h3>Frame</h3>
+      <div role="group" aria-label="Frame">
+        <button data-fit="contain">Fit</button><button data-fit="cover">Fill</button>
+      </div>
+      <h3>Sharpness</h3>
+      <div role="group" aria-label="Sharpness">
+        <button data-detail="0">Off</button><button data-detail="1">Light</button><button data-detail="2">Crisp</button>
+      </div>
+      <p role="status" id="playerDisplayInfo"></p>
+      <button id="playerDisplayDone">Done</button>`;
+    document.body.append(panel);
+
+    // Unit-gain 3×3 sharpening. No video readback, frame loop or extra decoder.
+    const detailAvailable = !!window.SVGFEConvolveMatrixElement && CSS.supports('filter', 'url("#playerDetail1")');
+    if (!detailAvailable) settings.detail = 0;
+    else {
+      // A mild S-curve with headroom at both ends. The matching contrast
+      // pass takes 0.04–0.96 back to 0–1 without clipping near-white detail.
+      const curve = '0.04 0.093 0.177 0.279 0.397 0.518 0.637 0.751 0.846 0.916 0.96';
+      profiles.hdr[0] = 'url("#playerTone") contrast(1.0869565) saturate(1.055)';
+      document.body.insertAdjacentHTML('beforeend', `
+        <svg class="svg-sprite" width="0" height="0" aria-hidden="true"><defs>
+          <filter id="playerTone" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+            <feComponentTransfer>
+              <feFuncR type="table" tableValues="${curve}"/>
+              <feFuncG type="table" tableValues="${curve}"/>
+              <feFuncB type="table" tableValues="${curve}"/>
+            </feComponentTransfer>
+          </filter>
+          ${[16, 8].map((d, i) => `
+            <filter id="playerDetail${i + 1}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+              <feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 ${d + 4} -1 0 -1 0"
+                divisor="${d}" edgeMode="duplicate" preserveAlpha="true"/>
+            </filter>`).join('')}
+        </defs></svg>`);
+    }
+
+    function apply() {
+      const { profile, fit, detail } = settings;
+      const range = current?.session?.dynamicRange;
+      const native = videoFullscreen(current) || video.webkitPresentationMode === 'picture-in-picture' ||
+        document.pictureInPictureElement === video;
+      const enabled = current?.ready && !native && range === 'SDR';
+      const sharpen = detailAvailable && detail ? 'url("#playerDetail' + detail + '")' : '';
+      const effects = enabled && [sharpen, profiles[profile][0]].filter(Boolean).join(' ');
+      dialog.style.setProperty('--picture-filter', effects || 'none');
+      dialog.style.setProperty('--picture-fit', native ? 'contain' : fit);
+      button.classList.toggle('adjusted', !!effects || fit === 'cover');
+      for (const option of panel.querySelectorAll('[data-profile], [data-fit], [data-detail]')) {
+        const [name, value] = Object.entries(option.dataset)[0];
+        option.setAttribute('aria-pressed', String(settings[name]) === value ? 'true' : 'false');
+        if (name === 'detail' && value !== '0') option.disabled = !detailAvailable;
+      }
+      $('playerDisplayInfo').textContent = [
+        range !== 'SDR' && 'Colour and sharpness only apply to SDR. This source keeps its original output.',
+        fit === 'cover' && 'Fill crops the edges. Choose Fit to see the full frame.',
+        !detailAvailable && 'Sharpening is unavailable in this browser.',
+        fullscreenOnVideo && 'Native full screen uses the system picture controls.',
+        'Changes apply on this device only.',
+      ].filter(Boolean).join(' ');
+    }
+    button.onclick = () => {
+      apply();
+      panel.showModal();
+      panel.querySelector('[data-profile][aria-pressed=true]').focus();
+      wake();
+    };
+    panel.addEventListener('close', wake);
+    panel.onclick = (event) => {
+      const target = event.target.closest('button');
+      if (!target) return;
+      if (target.id === 'playerDisplayDone') return panel.close();
+      const { profile, fit, detail } = target.dataset;
+      if (profile) {
+        settings.profile = profile;
+        if (profile === 'original') settings.detail = 0;
+        if (profile === 'ipad' && detailAvailable) settings.detail = 1;
+        if (profile === 'ipad') settings.fit = 'cover';
+      } else if (fit) settings.fit = fit;
+      else if (detail != null) settings.detail = Number(detail);
+      else settings = { ...defaults };
+      try {
+        if (target.id === 'playerDisplayReset') localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(settings));
+      } catch {}
+      apply();
+    };
+    return { panel, apply, adjusted: () => button.classList.contains('adjusted') };
+  }
+
   function controls(ready, busy = false) {
     confirmation(false);
+    display.apply();
     dialog.classList.toggle('buffering', busy);
     dialog.classList.toggle('ready', ready);
     dialog.querySelector('.player-transport').hidden = dialog.querySelector('.player-timeline').hidden =
@@ -610,6 +737,7 @@
   }
 
   function confirmation(visible) {
+    if (visible) display.panel.close();
     $('playerTakeover').hidden = $('playerStay').hidden = true;
     $('playerTakeover').onclick = null;
     $('playerStopLabel').textContent = 'Stop';
@@ -624,7 +752,7 @@
   function wake() {
     clearTimeout(hideTimer);
     dialog.classList.remove('idle');
-    if (!dialog.open || video.paused || status.textContent) return;
+    if (!dialog.open || video.paused || status.textContent || display.panel.open) return;
     hideTimer = setTimeout(() => {
       if (!video.paused && !status.textContent && !dialog.querySelector('select:focus'))
         dialog.classList.add('idle');
@@ -915,6 +1043,7 @@
   }
 
   function release(state, replacing = false, leaving = false) {
+    display.panel.close();
     closeAlert();
     clearCues();
     if (dialog.open) $('padChoices')?.close();
@@ -1196,12 +1325,15 @@
       if (event.type === 'webkitbeginfullscreen') state.nativeFullscreen = true;
       if (event.type === 'webkitendfullscreen') state.nativeFullscreen = false;
       if (event.type === 'fullscreenchange') video.controls = document.fullscreenElement === video;
+      display.apply();
       refreshPicture();
       wake();
     };
     on('webkitbeginfullscreen', presentation);
     on('webkitendfullscreen', presentation);
     on('webkitpresentationmodechanged', presentation);
+    on('enterpictureinpicture', presentation);
+    on('leavepictureinpicture', presentation);
     document.addEventListener('fullscreenchange', presentation, { signal: state.controller.signal });
     on('loadedmetadata', check);
     on('resize', check);
@@ -1346,8 +1478,8 @@
     }, 6000);
   }
 
-  // iPad can offer both APIs. Fullscreening the document there expands
-  // browser UI around the inline player, so use the native video surface.
+  // Touch devices prefer native video unless custom framing or an SDR
+  // filter needs the inline surface. Native controls own their own picture.
   const fullscreenOnVideo =
     !document.fullscreenEnabled ||
     (navigator.maxTouchPoints > 0 && (typeof video.webkitEnterFullscreen === 'function' ||
@@ -1374,13 +1506,15 @@
   async function toggleFullscreen() {
     try {
       if (videoFullscreen(current)) return leaveVideoFullscreen();
-      if (!fullscreenOnVideo) {
-        // Keep the custom transport, keyboard and TV controls on desktop.
-        if (document.fullscreenElement) await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
-        return;
-      }
+      if (document.fullscreenElement) return await document.exitFullscreen();
+      if (!fullscreenOnVideo) return await document.documentElement.requestFullscreen();
       if (!current?.ready) return;
+      if (display.adjusted() && document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+        try {
+          await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+          return;
+        } catch {} // An embedded browser can expose but deny document fullscreen.
+      }
       if (video.webkitEnterFullscreen && video.webkitSupportsFullscreen !== false) {
         // Invoke synchronously inside the tap while user activation is valid.
         try {
@@ -2017,6 +2151,7 @@
 
   function init(callback) {
     repaint = callback;
+    display = initDisplay();
     syncWhileOpen();
     initAlerts();
     episodePreferences();

@@ -1,0 +1,119 @@
+/* Near glass. Soft shadows and the rim respond to a press while the hit
+   areas stay fixed over the moving gallery. */
+html[data-look=parallax] body{
+  --accent-line:#ffe2b9;--play:#fff8ed;--play-ink:#111316;
+  --muted:#d0d3d9;--dim:#adb3bd;
+  --bar-fill:linear-gradient(163deg,#29272c5e,#0a0d13aa);
+  --bar-edge:#ffffff24;--bar-shadow:inset 0 1px #ffffff15,0 12px 40px #0003;
+  --bar-round:24px;--round:20px;
+  & .topbar{
+    backdrop-filter:blur(30px) saturate(120%);-webkit-backdrop-filter:blur(30px) saturate(120%);
+    background:var(--bar-fill);border-color:var(--bar-edge);box-shadow:var(--bar-shadow)
+  }
+  & .topbar .nav-logo{filter:grayscale(1) brightness(1.5);opacity:.82}
+  & .topbar :is(:hover,:focus-visible,.active)>.nav-logo{filter:none;opacity:1}
+  & .topbar .primary-shelves .nav-item.active:not(:has(.nav-logo))::after{display:none}
+  & .topbar .search-box{
+    background:#0003;border:1px solid #ffffff21;border-radius:24px;
+    &:focus-within{border-color:#fff6}
+  }
+  & :is(.topbar #toolsMenu>summary,.topbar .primary-shelves .nav-item.active:not(:has(.nav-logo)),
+    .home-hero-actions .button,.home-hero .parallax-showcase .home-surprise,
+    .home-row-controls button,.discovery-controls .mood-card,
+    .toolbar .button,.toolbar .select-field select,.toolbar .view-switch,
+    :is(#catalogDiscovery,#catalogPreview,#filmDialog:not(.store-detail)) .catalog-page,
+    .dialog:not(.store-detail) .button,.dialog:not(.store-detail) .dialog-close){
+    --lift:10px;
+    color:#f9f9fb;border-color:#ffffff32;transform:none;border-radius:100px;
+    background:linear-gradient(135deg,#ffffff17,#ffffff06),#12172055;
+    backdrop-filter:blur(18px) saturate(125%);-webkit-backdrop-filter:blur(18px) saturate(125%);
+    box-shadow:inset 0 1px #ffffff1f,inset 0 -1px #ffffff0c,
+      0 var(--lift) 25px -7px #0304069e,0 2px 3px #03040629;
+    &:is(.primary,#catalogTakeHome){
+      color:#14151b;border-color:#fffcf2;background:linear-gradient(145deg,#fff,#efe8dc);
+      box-shadow:inset 0 2px 2px white,0 2px 2px #110e1530,0 var(--lift) 34px -6px #ffdb9a4d
+    }
+    &[aria-pressed=true]{color:#ffdeb1;border-color:#f3c8909c}
+    &:is(:hover,:focus-visible,.tv-focus):not(:disabled){--lift:14px;border-color:#ffedd7b8;filter:brightness(1.16)}
+    &:active:not(:disabled){--lift:2px;filter:brightness(.91)}
+  }
+  & .home-hero .parallax-showcase #homeFeatureNext.home-surprise{transform:translateX(-50%);font-weight:500}
+  & .home-hero .home-hero-actions .button{min-height:48px;font-weight:600;letter-spacing:-.012em}
+  & .home-hero #homeFeaturePlay{padding-inline:1.8rem}
+  & .home-hero #homeFeatureWatchlist{width:48px;padding-inline:0}
+  & .home-hero .home-eyebrow{letter-spacing:.18em;font-size:.7rem;font-weight:600;color:var(--accent-line)}
+  & .home-hero .home-eyebrow::before{width:1.6rem;height:1px;box-shadow:none}
+  & .home-hero .home-eyebrow time{font-weight:500;color:#d3d8df}
+  & .home-hero .home-hero-description{color:#e3e6ed;max-width:40ch;font-weight:400;line-height:1.55}
+  & .home-hero .home-hero-meta{color:#f2f2f5;font-weight:500}
+  & .home-hero h1{font-weight:600;letter-spacing:-.057em;text-wrap:balance}
+  & .home-discovery-bar .discovery-controls .mood-card{font-weight:500;padding-inline:1rem}
+  & .home-discovery-bar .discovery-controls .mood-card strong{font-weight:500;color:#f8f8fc}
+  & :is(.home-discovery-bar .mood-card,.home-eyebrow) .icon{color:#ffdbb0}
+  & :is(.home-rail,.catalog-rail){
+    box-shadow:0 15px 22px -18px #0008;
+    background:linear-gradient(90deg,transparent,#ece6df33 20%,#c6cfde30 65%,transparent) 0 100%/100% 1px no-repeat;
+    scrollbar-color:#536173 #0a0e17
+  }
+  & :is(.movie-card,.tonight-card,.catalog-card){
+    --lean:6deg;--edge:#787c86;transform:none;
+    &:is(:hover,:focus-within,.tv-focus){--edge:#e1c9a5;transform:none}
+    &:focus-within{outline-color:var(--accent-line)}
+  }
+  & :is(.movie-grid .movie-card,.catalog-card){
+    background:linear-gradient(150deg,#243847d9,#0b1927f5 72%);
+    box-shadow:inset 0 1px #d1f9ff30,inset 0 -1px #9ddddd29,0 3px #07111c,0 9px 14px -6px #000b
+  }
+  & .home-card :is(.movie-year,.home-card-meta){color:#b4c9d5}
+  & :is(.movie-card .poster-fallback,.catalog-print,.detail-poster .poster-fallback){
+    background:linear-gradient(#080e18a1,#071226ab 47%,#090f16ae),url('./parallax-gallery.webp') center / cover;
+    color:#fff5e7;box-shadow:inset 0 0 0 6px #0e15204a,inset 0 0 0 7px #ffefd838;
+    text-shadow:0 2px 3px #010610;overflow-wrap:anywhere
+  }
+  & :is(.movie-card,.detail-poster) .poster-fallback :is(.icon,small){display:none}
+  & :is(.movie-card,.detail-poster) .poster-fallback strong{
+    font:600 1.13em/1.12 Georgia,serif;text-transform:uppercase;letter-spacing:.015em
+  }
+  & :is(.movie-card,.detail-poster) .poster-fallback span{color:#ffedce;letter-spacing:.2em}
+  & :is(.movie-card,.catalog-card):nth-child(3n) :is(.poster-fallback,.catalog-print){background-position:30% center}
+  & :is(.movie-card,.catalog-card):nth-child(3n+1) :is(.poster-fallback,.catalog-print){background-position:70% center}
+
+  /* Angle the jacket inside a fixed hit area. Keep fallback and artwork registered. */
+  & :is(.movie-card .poster-wrap,.tonight-art,#filmDialog:not(.store-detail) .detail-poster,.catalog-card>img,#catalogPreview img){
+    transform:none;
+    box-shadow:-1px 0 var(--edge,#787c86),-3px 1px #444752,-5px 2px #0b1924,-6px 3px 0 -1px #79949a88,
+      0 3px #030c17,-4px 10px 14px -5px #01060cd9
+  }
+  & :is(.poster-button,.tonight-art,.catalog-card,#filmDialog:not(.store-detail) .detail-poster,#catalogPreview .catalog-details>div:first-child){
+    perspective:1050px;
+    & > :is(img,.poster-fallback){rotate:y var(--lean,6deg);scale:.984;translate:1% 0}
+  }
+  & :is(.movie-card .poster-wrap,.tonight-art,#filmDialog:not(.store-detail) .detail-poster)::after{
+    opacity:1;
+    background:linear-gradient(90deg,#081522 0,#9198a1 1%,#203e50 1.8%,#081522e6 3%,#d9f6ff99 3.4%,#08132355 4%,transparent 6%),
+      radial-gradient(ellipse at var(--glow-x,20%) var(--glow-y,0%),#ccfcff33,transparent 55%),
+      linear-gradient(117deg,transparent 27%,#efffff0b 27.4%,transparent 51%);
+    box-shadow:inset 0 1px #f4ffff8a,inset -1px 0 #d8f7ff6b,inset 0 -3px #03101c85
+  }
+  @media(prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine){
+    & :is(.movie-card,.tonight-card,.catalog-card,#filmDialog:not(.store-detail) .detail-poster):hover{
+      --lean:calc(4deg + var(--tilt-y,0deg) * 3)
+    }
+    & :is(.poster-button,.tonight-art,.catalog-card,#filmDialog:not(.store-detail) .detail-poster) > :is(img,.poster-fallback){
+      transition:rotate .2s ease-out,filter .18s
+    }
+  }
+}
+@media(min-width:901px) and (min-height:501px){
+  html[data-look=parallax] body:not(.tv-mode){
+    & .home-hero .home-hero-copy{margin-inline-start:1.75vw}
+    & .home-screen .home-hero{min-height:clamp(558px,72dvh,920px)}
+    & .home-hero h1{font-size:clamp(3rem,5.2vw,7rem)}
+    & .home-hero .home-hero-actions .button{font-size:.97rem}
+    & .home-hero .home-hero-description{font-size:clamp(.98rem,1.18vw,1.22rem)}
+    & .home-discovery-bar{padding-block:.7rem}
+  }
+}
+@media(max-width:760px){
+  html[data-look=parallax] body .home-hero #homeFeaturePlay{padding-inline:1rem}
+}

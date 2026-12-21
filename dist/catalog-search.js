@@ -12,7 +12,7 @@
   const facts = (title) => title.year + ' · ' + (title.type === 'series' ? 'TV series' : 'Movie');
 
   function mount({ openFilm, posterURL, save, getState }) {
-    const extras = window.GosterTitleExtras?.mount({ preview, posterURL, getState });
+    const extras = window.GosterTitleExtras?.mount({ preview, poster, getState });
     const collection = document.getElementById('collection');
     const panel = node('section');
     panel.id = 'catalogDiscovery';
@@ -61,12 +61,18 @@
     document.body.append(dialog);
 
     let timer, resultRequest, detailRequest, current, key, query, type, page;
-    function poster(title) {
+    function poster(title, lazy = false) {
       const image = node('img');
+      if (lazy) image.loading = 'lazy';
       image.alt = '';
       image.referrerPolicy = 'no-referrer';
       image.src = posterURL(title);
-      image.addEventListener('error', () => image.classList.add('catalog-unavailable'));
+      image.addEventListener('error', () => {
+        if (window.GosterArtwork?.retryCached?.(image, title)) return;
+        const fallback = node('div', title.title, 'catalog-print');
+        fallback.setAttribute('aria-hidden', 'true');
+        image.replaceWith(fallback);
+      });
       return image;
     }
     function cancelPreview() {
