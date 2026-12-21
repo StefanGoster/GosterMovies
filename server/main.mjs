@@ -51,6 +51,10 @@ const allowed = new Set([
   'parallax-room.js',
   'parallax-art.js',
   'parallax-gallery.webp',
+  'collection.css',
+  'collection.js',
+  ...['pressing', 'orbit', 'splice', 'alcove', 'passage', 'tuner', 'mirage', 'helix', 'folio', 'marquee']
+    .flatMap(name => ['scene-' + name + '.js', 'scene-' + name + '.webp']),
   'offline.js',
   'offline.css',
   'survival.js',

@@ -136,6 +136,188 @@ export function coverPrint(title, year, index, image) {
   return c.canvas;
 }
 
+// Three more original print plates for the collection rooms. Keep text
+// live until upload so a title without usable artwork is still identifiable.
+function imprint(c, title, centerY, size, font, color, left = false) {
+  const words = String(title || 'Untitled').trim().split(/\s+/);
+  const lines = [];
+  for (; size > 0; size -= 2) {
+    c.font = font.replace('$', size);
+    lines.length = 0;
+    let run = '';
+    for (const word of words) {
+      if (run && c.measureText(run + ' ' + word).width > 454) {
+        lines.push(run);
+        run = '';
+      }
+      run += (run ? ' ' : '') + word;
+    }
+    lines.push(run);
+    if (size * lines.length < 183 || size <= 30) break;
+  }
+  c.fillStyle = color;
+  c.textAlign = left ? 'left' : 'center';
+  c.textBaseline = 'middle';
+  const step = Math.min(177 / lines.length, size);
+  lines.forEach((line, i) => c.fillText(line, left ? 29 : 256, centerY + (i - (lines.length - 1) / 2) * step, 454));
+}
+
+function block(c, color, ...points) {
+  c.beginPath();
+  for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
+  c.closePath();
+  c.fillStyle = color;
+  c.fill();
+}
+
+function midnight(c, title, random) {
+  // Pools of sodium light continue down the wet avenue. High-rise windows
+  // get smaller towards the vanishing point between the buildings.
+  c.fillStyle = blend(c.createLinearGradient(0,0,0,485), '#071027','#153952','#fc6426','#ffdd74');
+  c.fillRect(0,0,512,485);
+  c.fillStyle = blend(c.createLinearGradient(0,476,0,726), '#762b17','#2f1320','#090d22','#060a19');
+  c.fillRect(0,476,512,292);
+  for (let row = 0; row < 3; row++) {
+    const size = 22 + row * 21;
+    for (let x = -12; x < 512; x += size) {
+      const distance = Math.abs(x + size / 2 - 285);
+      const roof = Math.floor(382 - distance * (1.12 + .27 * row) - random() * 123);
+      if (distance < row * 78 + 31) continue;
+      c.fillStyle = ['#8e3a36','#342035','#070f23'][row];
+      c.fillRect(x, roof, size - 1, 479 - roof);
+      c.fillRect(x + size*.3, roof-18, size*.3, 19);
+      c.fillRect(x + size*.44, roof-72, 2, 55);
+      for (let bx=x+4;bx<x+size-4;bx+=5+row) for(let by=roof+6;by<460;by+=9+row*3) {
+        if (random() > .44) continue;
+        c.fillStyle = random() > .28 ? '#ffbf58' : '#7fabb8';
+        c.globalAlpha = .2 + .65*random();
+        c.fillRect(bx,by,2.5+row,3+row);
+      }
+      c.globalAlpha = 1;
+    }
+  }
+  for (let i=0; i<1800; i++) {
+    const depth = random() ** 2;
+    const x = 280 + (random()-.5) * (136 + depth*590);
+    c.fillStyle = i%3 ? '#f9a64f85' : '#fff0ae80';
+    c.fillRect(x,476 + depth*111,random()*17, .74 + depth);
+  }
+  // A single figure under a vermilion umbrella.
+  const ink = '#050919';
+  block(c,ink,259,384,282,387,293,418,303,462,284,464,279,505,273,506,268,462,254,509,247,509,254,460,236,456,252,403);
+  ring(c,270,382,14,ink);
+  c.strokeStyle=ink; c.lineWidth=3;
+  c.beginPath(); c.moveTo(260,330); c.lineTo(251,419); c.stroke();
+  c.fillStyle = blend(c.createLinearGradient(0,323,0,386),'#ff8d38','#fe1722','#980520');
+  c.beginPath(); c.moveTo(160,359); c.bezierCurveTo(193,292,326,308,351,385);
+  for (const x of [310,266,210,160]) c.quadraticCurveTo(x+20,330+(x-160)*.15,x,359+(x-160)*.14);
+  c.fill();
+  c.strokeStyle='#fff4c254'; c.lineWidth=.9; c.beginPath();
+  for(let i=0;i<750;i++){
+    const x = random()*540, y = random()*545;
+    c.moveTo(x,y); c.lineTo(x-4,y+random()*24);
+  }
+  c.stroke();
+  c.fillStyle = blend(c.createLinearGradient(0,502,0,611),'#060a1900','#060a19');
+  c.fillRect(0,502,512,266);
+  imprint(c,title.toUpperCase(),617,104,'italic 900 $px "Arial Black", Arial, sans-serif','#ffcf63');
+}
+
+function cutPaper(c, title) {
+  const ink = '#151919', stock = '#f4e7ca', red = '#ed391c';
+  c.fillStyle=stock;
+  c.fillRect(0,0,512,768);
+  c.fillStyle=ink;
+  c.fillRect(28,27,456,7);
+  imprint(c,title,139,110,'900 $px "Arial Black", Arial, sans-serif',ink,true);
+  c.save();
+  c.beginPath(); c.rect(0,239,512,448); c.clip();
+  c.translate(256,453);
+  c.rotate(-.51);
+  ring(c,0,0,219,red);
+  // Optical slits alternate ink and negative space at the edge of the iris.
+  c.fillStyle=ink;
+  for(let i=-11;i<=11;i++) {
+    const d = Math.abs(i)*11;
+    c.fillRect(-365, i*13, 348 - d, 8);
+    c.fillRect(17+d, i*13, 348 - d, 8);
+  }
+  c.beginPath();
+  c.moveTo(-232,0); c.quadraticCurveTo(0,-247,232,0); c.quadraticCurveTo(0,247,-232,0);
+  c.fillStyle=stock; c.fill();
+  ring(c,0,0,115,ink);
+  ring(c,0,0,68,red);
+  ring(c,0,0,43,ink);
+  ring(c,30,-26,21,stock);
+  c.restore();
+  c.fillStyle=ink;
+  c.fillRect(28,699,456,3);
+}
+
+function beacon(c,title,random) {
+  const ink='#101233';
+  c.fillStyle=blend(c.createLinearGradient(0,0,0,403),'#161634','#534276','#ba6492','#ffb89a');
+  c.fillRect(0,0,512,403);
+  for(let i=0;i<175;i++) ring(c,random()*512,random()*280,.3+random(), '#fbeaffbb');
+  ring(c,149,188,88,'#ffedba');
+  const glow=blend(c.createRadialGradient(149,188,72,149,188,203),'#ffd3a845','#ffab9b00');
+  c.fillStyle=glow; c.fillRect(0,0,512,395);
+  for(let i=0;i<54;i++){
+    const x=random()*540-50,y=205+random()*156;
+    c.fillStyle='#ffd9ca44'; c.fillRect(x,y,random()*193,1+random()*5);
+  }
+  c.fillStyle=blend(c.createLinearGradient(0,403,0,718),'#66427c','#251d54',ink);
+  c.fillRect(0,403,512,365);
+  for(let i=0;i<1100;i++) {
+    const t=random()**2;
+    const x=i%2 ? random()*512 : 149+(random()-.5)*(70+200*t);
+    c.fillStyle=i%2?'#d6b3ff4f':'#ffd4a886';
+    c.fillRect(x,403+168*t,random()*26,1+2*t);
+  }
+  block(c,ink,512,335,479,357,450,351,431,375,364,359,321,393,301,394,254,449,239,457,210,498,512,543);
+  block(c,'#f7c8ab',358,369,378,211,397,211,415,371);
+  block(c,'#63355a',381,213,398,213,416,377,387,377);
+  block(c,ink,367,223,367,213,409,213,409,223);
+  block(c,ink,360,185,385,166,387,145,390,166,414,185);
+  c.fillStyle=ink; c.fillRect(370,184,35,30);
+  c.fillStyle='#fff4b4'; c.fillRect(374,187,25,24);
+  block(c,blend(c.createLinearGradient(374,0,0,0),'#fffcc2d4','#fffcc203'),374,190,374,208,0,371,0,261);
+  ring(c,387,199,67,blend(c.createRadialGradient(387,199,3,387,199,67),'#fffdddca','#ffffcc00'));
+  c.strokeStyle=ink; c.lineWidth=3;
+  for(const [x,y,r] of [[80,309,11],[101,296,7],[126,321,15],[166,281,6]]) {
+    c.beginPath(); c.moveTo(x-r,y-r*.4); c.lineTo(x,y); c.lineTo(x+r,y-r*.6); c.stroke();
+  }
+  c.fillStyle=blend(c.createLinearGradient(0,463,0,567),'#10123300',ink);
+  c.fillRect(0,463,512,305);
+  imprint(c,title,616,106,'italic $px Georgia, serif','#fce3c4');
+}
+
+export function collectionPrint(title, year, index, image) {
+  const plate = Math.abs(index | 0) % 4;
+  if (image?.naturalWidth && image.naturalHeight || plate === 0) return coverPrint(title,year,index,image);
+  const c = paper(512,768);
+  let seed = 83;
+  for (const ch of String(title)) seed = (Math.imul(seed,31)+ch.codePointAt(0)) >>> 0;
+  const random = () => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 4294967296;
+  [null,midnight,cutPaper,beacon][plate](c,String(title || 'Untitled'),random);
+  c.fillStyle = ['','#f9bc64','#14191a','#f4b4ae'][plate];
+  c.font='bold 17px Arial, sans-serif';
+  c.textAlign='left';
+  c.fillText('G O S T E R    /    E D .   0'+(plate+1),30,731);
+  c.font='bold 28px Arial, sans-serif';
+  c.textAlign='right';
+  c.fillText(String(year || ''),482,731,170);
+  const grain = c.getImageData(0,0,512,768);
+  for (let i=0;i<grain.data.length;i+=4) {
+    const speck = (random()-.5)*22;
+    grain.data[i] += speck;
+    grain.data[i+1] += speck;
+    grain.data[i+2] += speck;
+  }
+  c.putImageData(grain,0,0);
+  return c.canvas;
+}
+
 export function spinePrint(title, year, index) {
   const c = paper(96, 864);
   const [ink, sky, , foil] = palette(index);

@@ -75,7 +75,7 @@
     if (motion.matches || !pointer.matches || document.hidden || !event.target.closest) return;
     var hero = event.target.closest('.home-hero');
     var card = event.target.closest('.feature-switch,.movie-card,.tonight-card');
-    if (!card && document.documentElement.dataset.look === 'parallax') {
+    if (!card && (document.documentElement.dataset.look === 'parallax' || document.documentElement.hasAttribute('data-scene'))) {
       card = event.target.closest('.catalog-card,.detail-poster,.ru-card');
     }
     if (!hero && !card) { if (activeHero || activeCard || frame) clearDepth(); return; }

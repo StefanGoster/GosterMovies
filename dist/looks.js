@@ -15,27 +15,49 @@
     panorama: ['Panorama', 'A floating feature and wide film stills.', '#080d16', '#243349', '#f4f8ff', '#aedaff', '#355681', 'wide'],
     lineup: ['Lineup', 'The feature beside a list of quick picks.', '#081715', '#132d29', '#f6fffa', '#70e8b7', '#2a5750', 'list'],
     parallax: ['Parallax', 'Browse floating cases in a coastal gallery at dusk.', '#080b13', '#17181e', '#f5f9ff', '#ffe2b9', '#51648d', 'depth'],
+    pressing: ['Pressing', 'Spin a silver disc out of its sleeve.', 'scene'],
+    orbit: ['Orbit', 'Turn the collection around a blue eclipse.', 'scene'],
+    splice: ['Splice', 'Wind a curved strip of 35 mm film.', 'scene'],
+    alcove: ['Alcove', 'Pull a case off a lamplit shelf.', 'scene'],
+    passage: ['Passage', 'Glide between illuminated frames at dusk.', 'scene'],
+    tuner: ['Tuner', 'Change channels on a vintage studio monitor.', 'scene'],
+    mirage: ['Mirage', 'Lift glass spheres from an alpine lake.', 'scene'],
+    helix: ['Helix', 'Spin a tower of prints in a cobalt studio.', 'scene'],
+    folio: ['Folio', 'Leaf through an illustrated film journal.', 'scene'],
+    marquee: ['Marquee', 'Walk the poster line outside a neon cinema.', 'scene'],
   };
+  const threeD = Object.keys(LOOKS).filter(name => LOOKS[name][2] === 'scene');
   const root = document.documentElement;
   const known = (name) => (Object.hasOwn(LOOKS, name) ? name : 'cinema');
   let chosen = 'cinema';
   try { chosen = known(localStorage.getItem(KEY)); } catch { /* The standard look is used. */ }
-  root.dataset.look = chosen;
+  function setLook() {
+    root.dataset.look = chosen;
+    root.toggleAttribute('data-scene', threeD.includes(chosen));
+  }
+  setLook();
 
   // Keep the same four buttons for keyboard, touch and controller navigation.
   // The front case is full width. Each other button covers its exposed edge.
   let previousPick;
-  let stage, loadingStage;
+  let stage, loadingStage, kind;
   function syncStage() {
-    if (chosen !== 'parallax') {
+    const desired = root.hasAttribute('data-scene') ? 'collection' : chosen === 'parallax' ? 'parallax' : null;
+    if (kind !== desired || stage?.disposed) {
       stage?.dispose();
       stage = null;
-    } else if (stage) stage.sync();
-    else if (!loadingStage && document.querySelector('script[data-pc-host]')) {
-      loadingStage = import('./parallax-room.js').then(module => {
-        if (chosen === 'parallax') stage = module.startStage();
-      }).catch(() => { /* The CSS shelf works without the optional module. */ })
-        .finally(() => { loadingStage = null; });
+      kind = desired;
+    }
+    if (!desired || !document.querySelector('script[data-pc-host]')) return;
+    if (stage) stage.sync();
+    else if (!loadingStage) {
+      loadingStage = (desired === 'collection' ? import('./collection.js') : import('./parallax-room.js'))
+        .then(module => { if (kind === desired) stage = module.startStage(); })
+        .catch(() => { /* The standard cover and buttons still work. */ })
+        .finally(() => {
+          loadingStage = null;
+          if (desired !== kind) syncStage();
+        });
     }
   }
   function dressCases(screen) {
@@ -84,6 +106,37 @@
   // Keep the full poster available if a title has no still or it fails to load.
   function prepareRows(screen) {
     dressCases(screen);
+    const lineup = screen.querySelector('.home-feature-switcher');
+    if (lineup) {
+      const index = threeD.indexOf(chosen);
+      let dial = lineup.querySelector('.scene-dial');
+      if (index < 0) dial?.remove();
+      else {
+        if (!dial) {
+          dial = document.createElement('div');
+          dial.className = 'scene-dial';
+          dial.setAttribute('role', 'group');
+          dial.setAttribute('aria-label', '3D looks');
+          for (const [dir, icon] of [[-1, 'back'], [0, 'grid'], [1, 'next']]) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.setAttribute('aria-label', dir < 0 ? 'Previous 3D look' : dir ? 'Next 3D look' : 'Choose a 3D look');
+            b.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + icon + '"/></svg>';
+            b.onclick = () => {
+              if (dir) use(threeD[(threeD.indexOf(chosen) + dir + threeD.length) % threeD.length]);
+              else {
+                b.focus({preventScroll:true});
+                document.getElementById('lookOpen').click();
+              }
+            };
+            dial.append(b);
+          }
+          lineup.append(dial);
+        }
+        dial.children[1].textContent = LOOKS[chosen][0];
+        dial.children[1].setAttribute('aria-description', 'Current look is ' + LOOKS[chosen][0]);
+      }
+    }
     syncStage();
     if (chosen !== 'panorama' || window.GosterOffline?.active()) return;
     for (const card of screen.querySelectorAll('.home-card')) {
@@ -105,7 +158,7 @@
   function use(name) {
     const previous = chosen;
     chosen = known(name);
-    root.dataset.look = chosen;
+    setLook();
     if (previous !== chosen) {
       if (previous === 'panorama') document.querySelectorAll('.look-still').forEach(image => image.remove());
       prepareRows(document);
@@ -174,16 +227,40 @@
     dialog.querySelector('.icon-button').onclick = () => dialog.close();
     dialog.onclick = (event) => { if (event.target === dialog) dialog.close(); };
     const choices = dialog.querySelector('.look-choices');
+    const hint = dialog.querySelector('.dialog-copy');
+    const classicHint = hint.textContent;
+    const jump = document.createElement('button');
+    jump.className = 'look-jump';
+    jump.type = 'button';
+    function showGroup(spatial) {
+      choices.classList.toggle('spatial', spatial);
+      jump.textContent = spatial ? 'Classic looks' : '3D looks';
+      dialog.querySelector('.eyebrow').textContent = spatial ? '3D COLLECTION' : 'DISPLAY';
+      hint.textContent = spatial ? 'Drag the artwork on Home or select a numbered film. Your look stays on this device.' : classicHint;
+      choices.scrollTop = 0;
+    }
+    jump.onclick = () => {
+      showGroup(!choices.classList.contains('spatial'));
+      choices.querySelector(choices.classList.contains('spatial') ? '.look-card[data-spatial]' : '.look-card:not([data-spatial])').focus();
+    };
+    dialog.querySelector('.icon-button').before(jump);
     for (const [name, look] of Object.entries(LOOKS)) {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'look-card';
       card.dataset.look = name;
       card.setAttribute('aria-pressed', String(name === chosen));
-      card.innerHTML = drawing(look) + '<strong></strong><span></span>';
+      const preview = look[2] === 'scene'
+        ? '<img loading="lazy" alt="" width="480" height="270" src="scene-' + name + '.webp">'
+        : drawing(look);
+      card.innerHTML = preview + '<strong></strong><span></span>';
       card.querySelector('strong').textContent = look[0];
       card.querySelector('span').textContent = look[1];
-      card.onclick = () => use(name);
+      card.toggleAttribute('data-spatial', threeD.includes(name));
+      card.onclick = () => {
+        use(name);
+        if (threeD.includes(name)) dialog.close();
+      };
       choices.append(card);
     }
     document.body.append(dialog);
@@ -193,12 +270,19 @@
     open.className = 'menu-action';
     open.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Choose a look</span><small></small>';
     open.querySelector('small').textContent = LOOKS[chosen][0];
+    let returnTo;
     open.onclick = () => {
+      returnTo = document.activeElement?.closest('.scene-dial button');
       menu.open = false;
+      showGroup(threeD.includes(chosen));
       dialog.showModal();
       choices.querySelector('[aria-pressed=true]').focus();
     };
-    dialog.addEventListener('close', () => menu.querySelector('summary').focus());
+    dialog.addEventListener('close', () => {
+      if (returnTo?.isConnected) returnTo.focus({preventScroll:true});
+      else menu.querySelector('summary').focus();
+      returnTo = null;
+    });
     after.after(open);
     syncStage();
   }

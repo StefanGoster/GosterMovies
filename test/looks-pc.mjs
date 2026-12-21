@@ -13,7 +13,8 @@ const host = await startHost({ port: 0, directory, testing: {
   offline: { probe: async () => true, fetchImpl: async () => { throw Error('No remote covers in layout tests'); } },
 }, config: { sources: [] } });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--enable-unsafe-swiftshader'] });
-const LOOKS = ['cinema', 'glass', 'side', 'magazine', 'rental', 'blackout', 'premiere', 'panorama', 'lineup', 'parallax'];
+const LOOKS = ['cinema', 'glass', 'side', 'magazine', 'rental', 'blackout', 'premiere', 'panorama', 'lineup', 'parallax',
+  'pressing', 'orbit', 'splice', 'alcove', 'passage', 'tuner', 'mirage', 'helix', 'folio', 'marquee'];
 
 async function open(options, { tv = false, look, art = false, webgl = false } = {}) {
   const page = await browser.newPage(options);
@@ -30,7 +31,7 @@ async function open(options, { tv = false, look, art = false, webgl = false } = 
     return route.abort();
   });
   await page.addInitScript(([big, name, enableStage]) => {
-    // Parallel layout checks don't need WebGL contexts. Exercise the renderer with the pad instead.
+    // Layout checks don't need WebGL contexts. Exercise the renderer with the pad instead.
     if (!enableStage) {
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, ...options) {
@@ -58,27 +59,46 @@ const header = (page) => page.evaluate(() => {
   };
 });
 
+// Exercise live look changes on both shelves without starting a new browser
+// context for every combination. Wait for a paint after the resize handlers.
+async function applyLook(page, look) {
+  await page.evaluate(async name => {
+    window.GosterLooks.use(name);
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  }, look);
+  assert.equal(await page.locator('html').getAttribute('data-look'), look);
+}
+
 async function sizes() {
-  await Promise.all([[{ viewport: { width: 1920, height: 1080 } }, true], [{ viewport: { width: 1500, height: 900 } }, false]].flatMap(([options, tv]) => LOOKS.map(async (look) => {
-    const page = await open(options, { tv, look }), where = look + (tv ? ' on a TV' : ' on a PC');
+  for (const [width, height, tv] of [[1920, 1080, true], [1500, 900, false]]) {
+    const page = await open({ viewport: { width, height } }, { tv });
     for (const shelf of ['home', 'all']) {
-      await page.evaluate((name) => document.querySelector('[data-shelf=' + name + ']').click(), shelf);
-      await page.waitForTimeout(350);
-      const { bar, items, wide } = await header(page);
-      assert.ok(items.length >= 7, where + ' shows its menu');
-      assert.ok(wide <= 0, where + ' scrolls sideways');
-      const tall = items.map((item) => item.h);
-      assert.ok(Math.max(...tall) - Math.min(...tall) <= 1.5, where + ' has controls of different heights: ' + JSON.stringify(items.map((item) => [item.name, Math.round(item.h)])));
-      for (const item of items) assert.ok(item.x >= bar.x - 1 && item.x + item.w <= bar.x + bar.w + 1 && item.y >= bar.y - 1 && item.y + item.h <= bar.y + bar.h + 1, where + ': ' + item.name + ' leaves the bar');
-      if (look !== 'side') for (const item of items) assert.ok(Math.abs(item.y + item.h / 2 - (bar.y + bar.h / 2)) <= 1.5, where + ': ' + item.name + ' is not centred');
+      const button = page.locator('[data-shelf=' + shelf + ']');
+      await button.click();
+      await page.locator('[data-shelf=' + shelf + '][aria-current=page]').waitFor();
+      for (const look of LOOKS) {
+        const where = look + ' on ' + (tv ? 'TV' : 'PC') + ' (' + shelf + ')';
+        await applyLook(page, look);
+        const { bar, items, wide } = await header(page);
+        assert.ok(items.length >= 7, where + ' shows its menu');
+        assert.ok(wide <= 0, where + ' scrolls sideways');
+        const tall = items.map(item => item.h);
+        assert.ok(Math.max(...tall) - Math.min(...tall) <= 1.5, where + ' has controls of different heights: ' +
+          JSON.stringify(items.map(item => [item.name, Math.round(item.h)])));
+        for (const item of items) {
+          assert.ok(item.x >= bar.x - 1 && item.x + item.w <= bar.x + bar.w + 1 &&
+            item.y >= bar.y - 1 && item.y + item.h <= bar.y + bar.h + 1, where + ': ' + item.name + ' leaves the bar');
+          if (look !== 'side') assert.ok(Math.abs(item.y + item.h / 2 - (bar.y + bar.h / 2)) <= 1.5,
+            where + ': ' + item.name + ' is not centred');
+        }
+        assert.deepEqual(page.errors, [], where);
+      }
     }
-    assert.deepEqual(page.errors, []);
     await page.close();
-  })));
+  }
   const phone = await open({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
   for (const look of LOOKS) {
-    await phone.evaluate((name) => window.GosterLooks.use(name), look);
-    await phone.waitForTimeout(120);
+    await applyLook(phone, look);
     assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), look + ' scrolls sideways on a phone');
   }
   for (const [width, height] of [[320, 568], [844, 390]]) {
@@ -132,24 +152,42 @@ async function layouts() {
 async function choosing() {
   const page = await open({ viewport: { width: 1920, height: 1080 } }, { tv: true, webgl: true });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.look), 'cinema');
-  await page.evaluate(() => { window.padOn = true; window.dispatchEvent(new Event('gamepadconnected')); });
-  const press = async (button) => {
-    await page.evaluate(async (i) => {
-      const frames = async () => { for (let n = 0; n < 4; n++) await new Promise((r) => requestAnimationFrame(r)); };
-      const set = (on) => { window.pad.buttons[i] = { pressed: on, value: Number(on) }; window.pad.timestamp++; };
-      set(true); await frames(); set(false); await frames();
-    }, button);
+  const connect = () => page.evaluate(async () => {
+    window.padOn = true;
+    window.dispatchEvent(new Event('gamepadconnected'));
+    // The first poll ignores buttons held while connecting.
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  const press = button => page.evaluate(async i => {
+    // Hold for one poll, even when rendering a scene takes longer than the repeat delay.
+    for (const pressed of [true, false]) {
+      window.pad.buttons[i] = { pressed, value: Number(pressed) };
+      window.pad.timestamp++;
+      await new Promise(done => requestAnimationFrame(done));
+    }
+  }, button);
+  const hasFocus = selector => page.evaluate(s => document.activeElement?.matches(s + ':focus.tv-focus'), selector);
+  const walk = async (button, selector, limit) => {
+    const way = [];
+    for (let i = 0; i < limit && !await hasFocus(selector); i++) {
+      await press(button);
+      way.push(await page.evaluate(() => {
+        const el = document.activeElement;
+        return el.id || el.dataset.look || el.getAttribute('aria-label') || el.textContent.trim().slice(0, 24);
+      }));
+    }
+    assert.ok(await hasFocus(selector), 'D-pad did not reach ' + selector + ' via ' + way.join(' > '));
   };
-  // The first poll ignores buttons held while connecting.
-  await page.waitForTimeout(250);
-  // Open the menu and walk down to the looks with the D-pad.
-  await page.focus('#toolsMenu summary');
-  await press(0);
-  const way = [];
-  for (let i = 0; i < 30 && !(await page.evaluate(() => document.activeElement?.id === 'lookOpen')); i++) { await press(13); way.push(await page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent.trim().slice(0, 24))); }
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'lookOpen', 'The D-pad reaches Choose a look: ' + way.slice(0, 14).join(' > '));
-  await press(0);
-  await page.waitForSelector('#lookDialog[open]');
+  const openLooks = async () => {
+    await page.focus('#toolsMenu summary');
+    await press(0);
+    await walk(13, '#lookOpen', 30);
+    await press(0);
+    await page.waitForSelector('#lookDialog[open]');
+    assert.ok(await hasFocus('.look-card[aria-pressed=true]'), 'Picker starts on the selected look');
+  };
+  await connect();
+  await openLooks();
   assert.equal(await page.locator('.look-card').count(), LOOKS.length);
   await press(15);
   await press(0);
@@ -161,7 +199,7 @@ async function choosing() {
   await press(13);
   await press(0);
   await page.waitForFunction(() => document.documentElement.dataset.look === 'panorama');
-  // Parallax is by itself in the last row, directly below Premiere.
+  // Parallax is directly below Premiere.
   await press(14);
   await press(13);
   assert.equal(await page.evaluate(() => document.activeElement.dataset.look), 'parallax');
@@ -174,8 +212,7 @@ async function choosing() {
   assert.equal(await page.evaluate(() => document.documentElement.dataset.look), 'parallax', 'The look stays after a reload');
   await page.locator('.parallax-showcase.has-stage').waitFor();
   await page.locator('body > canvas.case-stage[data-frame]').waitFor();
-  await page.evaluate(() => { window.padOn = true; window.dispatchEvent(new Event('gamepadconnected')); });
-  await page.waitForTimeout(250);
+  await connect();
   const front = page.locator('.parallax-case[aria-pressed=true]');
   const focused = page.locator('.parallax-case:focus');
   const firstId = await front.getAttribute('data-movie-id');
@@ -198,21 +235,73 @@ async function choosing() {
     const box = button.getBoundingClientRect();
     return box.left > x && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest('button') === button;
   }, left.x), 'Selected case moves to the right and is reachable at its displayed position');
+
+  // From the classic selection, switch groups, choose a 3D look, and use
+  // the on-screen dial. No clicks or manual focus changes after opening.
+  await openLooks();
+  const visibleLooks = () => page.locator('.look-card:visible').evaluateAll(cards => cards.map(card => card.dataset.look));
+  assert.deepEqual(await visibleLooks(), LOOKS.slice(0, 10));
+  await walk(12, '.look-jump', 5);
+  await press(0);
+  assert.deepEqual(await visibleLooks(), LOOKS.slice(10));
+  assert.ok(await hasFocus('.look-card[data-look=pressing]'));
+  await press(0);
+  await page.locator('#lookDialog').waitFor({ state: 'hidden' });
+  const sceneReady = async (name, movieId) => {
+    await page.locator('.home-hero.collection-ready .collection-stage[data-scene=' + name + '][data-frame]').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('gm-look-v1')), name);
+    assert.equal(await page.locator('.scene-dial button').nth(1).textContent(), name[0].toUpperCase() + name.slice(1));
+    assert.equal(await page.locator('.feature-switch[aria-pressed=true]').getAttribute('data-movie-id'), movieId);
+    assert.equal(await page.locator('.home-hero').getAttribute('data-movie-id'), movieId);
+  };
+  await sceneReady('pressing', nextId);
+  assert.ok(await hasFocus('#toolsMenu summary'), 'Closing the picker restores menu focus');
+  await press(1);
+  await walk(13, '.feature-switch', 2);
+  if (await hasFocus('.feature-switch[aria-pressed=true]')) await press(15);
+  assert.ok(await hasFocus('.feature-switch[aria-pressed=false]'));
+  const selectedId = await page.locator('.feature-switch:focus').getAttribute('data-movie-id');
+  assert.notEqual(selectedId, nextId);
+  await press(0);
+  await sceneReady('pressing', selectedId);
+  assert.ok(await hasFocus('.feature-switch[aria-pressed=true]'), 'Focus follows the new daily pick');
+  await walk(15, '.scene-dial button[aria-label="Previous 3D look"]', 6);
+  const dialCenter = '.scene-dial button[aria-label="Choose a 3D look"]';
+  const dialNext = '.scene-dial button[aria-label="Next 3D look"]';
+  await press(15);
+  assert.ok(await hasFocus(dialCenter));
+  await press(15);
+  assert.ok(await hasFocus(dialNext));
+  await press(0);
+  await sceneReady('orbit', selectedId);
+  assert.ok(await hasFocus(dialNext), 'Changing the scene keeps focus on the dial');
+  await press(14);
+  assert.ok(await hasFocus(dialCenter));
+  await press(0);
+  await page.waitForSelector('#lookDialog[open]');
+  assert.ok(await hasFocus('.look-card[data-look=orbit][aria-pressed=true]'));
+  await walk(12, '.look-jump', 2);
+  await press(0);
+  assert.deepEqual(await visibleLooks(), LOOKS.slice(0, 10));
+  assert.ok(await hasFocus('.look-card[data-look=cinema]'));
+  await walk(15, '.look-card[data-look=side]', 2);
+  await press(0);
+  await press(1);
+  await page.locator('#lookDialog').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('html').getAttribute('data-look'), 'side');
+  assert.equal(await page.locator('.scene-dial, .collection-stage').count(), 0, 'Classic layout removes the dial and canvas');
   // The side menu can be walked from top to bottom.
-  await page.evaluate(() => window.GosterLooks.use('side'));
-  await page.waitForTimeout(300);
   await page.focus('.topbar [data-shelf=home]');
   const seen = new Set();
   for (let i = 0; i < 12; i++) { await press(13); seen.add(await page.evaluate(() => document.activeElement?.dataset.shelf || '')); }
   for (const shelf of ['all', 'store', 'offline']) assert.ok(seen.has(shelf), 'Down reaches ' + shelf + ' in the side menu: ' + [...seen]);
   assert.deepEqual(page.errors, []);
   await page.close();
-  console.log('Looks chosen and kept with a simulated controller');
+  console.log('Simulated controller selected Parallax, Pressing and Orbit and reopened the 3D picker from the dial');
 }
 
 try {
-  // Controller polling requires a focused document. Don't race it against
-  // the twenty layout tabs opening in the same browser.
+  // Controller polling requires a focused document.
   await choosing();
   await sizes();
   await layouts();
