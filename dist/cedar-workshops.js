@@ -2,7 +2,7 @@
    a tabletop minilab and a key counter with a live switchboard. */
 (() => {
   'use strict';
-  function build({i,bay,worldZ,light,box:b,face:f,round,clue,block,materials:m,print,quad,T,mid,own,scene,texture,animate,circuit}) {
+  function build({i,bay,worldZ,light,box:b,face:f,round,clue,block,materials:m,print,quad,T,mid,own,scene,texture,animate,circuit,opaque,onRewind}) {
     const {ink,dark,metal,chromed,cloth,teal,oak,redSeat:red,mustard:gold}=m, paper='#f1e8d4', navy='#16304d', slate='#232526';
     const poster=(w,h,fn)=>print(w,h,c=>{
       const rect=(x,y,w,h,fill)=>{c.fillStyle=fill;c.fillRect(x,y,w,h)};
@@ -265,6 +265,7 @@
       block(0,5.47,5.912,.918);
       bay(1);
       block(0,5.47,2.548,.918);
+      opaque(0,5.47,2.548,.918,1.63);
       // Utility chase sits behind the island and carries the drain hoses.
       b(0,.824,5.968,2.522,1.424,.111,metal);
       b(0,1.555,5.973,2.557,.053,.157,chromed);
@@ -273,6 +274,7 @@
         for(let j=0;j<8;j++)b(x,1.254-j*.034,6.055,.566,.015,.017,ink);
       }
       block(0,5.978,2.566,.213);
+      opaque(0,5.978,2.566,.213,1.58);
       const sock=disc(0,.767,4.999,.246,c=>{
         // Only the sock is pressed to the glass, leaving a view into the basket.
         c.save();c.translate(151,175);c.rotate(.28);
@@ -320,6 +322,7 @@
         glass.position.set(mid+2.173,.76,27.4+z);glass.scale.setScalar(1.096);scene.add(glass);
       }
       let spin=0;
+      onRewind(()=>{spin=0;tumble(0);reflection.rotation.z=0;});
       const smooth=x=>(x=Math.min(1,Math.max(0,x)),x*x*(3-2*x));
       function tumble(t){
         const rotation=-Math.PI*6*smooth(t);
@@ -409,6 +412,7 @@
           const key=new T.Mesh(own(new T.BoxGeometry(.0115,.026,.053)),own(new T.MeshBasicMaterial({color:'#a03925'})));
           key.name='Third dryer start';key.position.set(mid+2.09175,1.276,worldZ(z+.032));scene.add(key);
           let press=0;
+          onRewind(()=>{press=0;});
           key.userData.press=still=>{press=still?0:.36;};
           animate((ms,dt,still,lit,customers)=>{
             const reach=customers.find(n=>n.id===1&&n.next<0)?.inspectReach||0;
@@ -513,6 +517,7 @@
         piece.rotation.x=-Math.PI*.5;scene.add(piece);scraps.push(piece);
       }
       let unfolded=8;
+      onRewind(()=>{unfolded=8;});
       animate((ms,dt,still,lit)=>{
         unfolded=Math.min(8,unfolded+dt);
         const show=still?Number(unfolded<7):smooth(unfolded/.81)*(1-smooth((unfolded-6.75)/.91));
@@ -777,6 +782,10 @@
       iris.name='Portrait iris';iris.rotation.y=-Math.PI/2;iris.position.set(mid-X-.163,1.473,worldZ(z));scene.add(iris);
       const release=new T.Mesh(own(new T.CylinderGeometry(.011,.011,.006,12)),own(new T.MeshBasicMaterial({color:0x949693})));
       release.position.set(mid-X-.005,1.564,worldZ(z-.068));scene.add(release);
+      onRewind(()=>{
+        shutterAge=4;shots=0;
+        release.position.y=1.564;flash.visible=false;iris.scale.setScalar(1);
+      });
       animate((now,dt,still,lit,customers,inside,sound)=>{
         if(shutterAge>=4)return;
         shutterAge=still?4:Math.min(4,shutterAge+dt);
@@ -988,6 +997,7 @@
       slip.name='Frame 06 matte';const output=worldZ(4.711);
       slip.position.set(mid-2.35,1.334,output+.218);slip.rotation.order='YXZ';slip.rotation.set(-Math.PI/2,Math.PI,0);scene.add(slip);
       let advance=0;
+      onRewind(()=>{advance=0;});
       animate((now,dt,still)=>{
         advance=still?0:Math.max(0,advance-dt);
         slip.position.z=output+Math.max(0,advance-.17)*.185;
@@ -1279,7 +1289,11 @@
       f(-1.69,2.549,5.734,2.215,.523,notice('ACE  HARDWARE','CEDAR RIVER','FAMILY OWNED SINCE 1968',vermilion));
       const panel=poster(432,648,(r,t,o)=>{
         r(0,0,432,648,'#5d625d');r(12,13,407,622,'#b5b6aa');
-        r(26,22,381,109,'#e1b237');t('CAUTION',216,62,50,360,slate);t('PANEL  27    /    240 V',216,108,24,350,slate);
+        r(26,22,381,109,'#e1b237');
+        t('CAUTION',110,62,32,151,slate);t('PANEL 27  /  240 V',110,101,16,151,slate);
+        r(191,29,210,94,slate);
+        t('CROSSING',270,65,28,138,paper,'Courier New');
+        t('ALL  SIX  LINES',270,97,14,132,'#ffdc78','Courier New');
         for(let k=0;k<6;k++){
           const a=158+k*74;
           r(37,a,176,66,'#222627');r(202,a,191,65,paper);
@@ -1294,6 +1308,23 @@
       b(-.382,1.556,5.832,.876,1.317,.184,metal);f(-.382,1.556,5.733,.829,1.252,panel);
       for(const x of [-.811,.047])b(x,1.556,5.724,.021,1.305,.037,m.alloy0);
       for(const y of [.91,2.202])b(-.382,y,5.724,.861,.024,.037,m.alloy0);
+      // The pencil message hangs from the lower lip of the panel. Two
+      // folds carry the bottom edge forward, clear of the service conduit.
+      const pencilled=poster(512,224,(r,t,o,c)=>{
+        r(0,0,512,224,'#ead9b1');
+        for(let y=48;y<224;y+=52)r(0,y,512,1,'#8d9b9c');
+        r(38,0,2,224,'#bf8d7c');
+        c.translate(265,97);c.rotate(-.043);
+        t('I left the instructions',0,-5,36,436,'#43403d','"Segoe Print", cursive');
+        t('in the top pizza box.',0,47,36,436,'#43403d','"Segoe Print", cursive');
+        t('Kit',153,98,37,97,'#43403d','"Segoe Print", cursive');
+      });
+      const fold=(top,base,v0,v1)=>quad([[-.411,...base],[-.032,...base],[-.032,...top],[-.411,...top]],
+        [[0,v1],[1,v1],[1,v0],[0,v0]],pencilled);
+      fold([.921,5.704],[.817,5.698],1,.37);
+      fold([.817,5.698],[.757,5.687],.37,0);
+      b(-.221,.911,5.7,.049,.021,.015,ink);
+      b(-.221,.924,5.696,.027,.007,.017,chromed);
       for(const y of [1.136,1.951])round(-.819,y,5.712,.021,.021,.123,metal);
       for(const x of [-.617,-.486]){
         round(x,.112,5.827,.035,.035,.79,metal);
@@ -1311,6 +1342,14 @@
         }
       })}));
       const lamp=own(new T.SphereGeometry(.022,10,7));
+      // A single green pilot in the stamped header. Keep it separate
+      // from the six amber branch indicators even at full daylight.
+      shaft(-.105,2.036,5.719,.062,.031,ink,'z',20);
+      shaft(-.105,2.036,5.701,.055,.017,chromed,'z',20);
+      const master=new T.Mesh(own(new T.SphereGeometry(.043,16,10)),
+        own(new T.MeshBasicMaterial({color:0x23332b})));
+      master.name='CROSSING pilot';
+      master.position.set(mid+.105,2.036,worldZ(5.692));master.scale.z=.57;scene.add(master);
       for(let k=0;k<6;k++){
         const y=1.817-k*.144;
         const sw=new T.Mesh(toggle,bakelite);
@@ -1323,6 +1362,7 @@
         light.position.set(mid+.73,y,worldZ(5.688));scene.add(light);indicators.push(light);
       }
       circuit((visits,energized)=>{
+        master.material.color.set(energized.size===6?0x75ffab:0x23332b);
         switches.forEach((s,i)=>{
           const on=energized.has(i);
           s.position.x=mid+(on?.491:.634);s.rotation.y=on?-.19:.19;

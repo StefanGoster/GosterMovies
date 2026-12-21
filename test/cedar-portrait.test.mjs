@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 
 // A small joint fixture in metres. Exercises the same solver without loading
 // a real customer's installation or depending on GPU support in CI.
-function rig() {
+function rig(driver=false) {
   const group = new T.Group(), scene = new T.Scene(), camera = new T.PerspectiveCamera();
   const bones = {};
   function joint(name,parent,x=0,y=0,z=0) {
@@ -50,6 +50,19 @@ function rig() {
   const ctx=new Proxy({},{get:(_,key)=>key==='measureText'?()=>({width:30}):()=>ctx});
   const window={},document={createElement:()=>({getContext:()=>ctx})};
   runInNewContext(readFileSync(new URL('../dist/cedar-people.js',import.meta.url),'utf8'),{window,document});
+  if(driver){
+    for(const name of ['returns','story','river']){
+      runInNewContext(readFileSync(new URL('../dist/cedar-'+name+'.js',import.meta.url),'utf8'),{window});
+    }
+    scene.fog=new T.FogExp2(0,.01);
+    const river=window.GosterCedarRiver.create({scene,THREE:T,own:x=>x,
+      texture:()=>new T.Texture(),sun:{value:1},light:false,
+      air:{color:new T.Color()},warm:{color:new T.Color()},shapes:{wagon:[]},
+      halo:{},spill:{},pool:{},showers:{},traffic:{value:new T.Vector4()},
+      cars:[],finishes:[],shiny:[],duskLight:{},ground:-.108});
+    river.dress(group,camera);
+    return {scene,river};
+  }
   const cast=window.GosterPeople.create({THREE:T,scene,own:x=>x,group,camera});
   const act=(id,frame,context={},browse=0,distance=2,steer=0,motion={})=>{
     camera.position.set(0,1.61,distance);
@@ -62,6 +75,36 @@ function rig() {
   };
   return act;
 }
+
+test('the real driver path lifts both shoes across the sill without snapping a joint',()=>{
+  const {scene,river}=rig(true);
+  const eye=new T.Vector3(-3.58,1.6,13.5), vertex=new T.Vector3();
+  for(const start of [15,41.02]){
+    const previous=new Map();
+    let crossings=0;
+    for(let i=0;i<=309;i++){
+      const t=start+i/120;
+      river.filming(t,false);river.update(t*1000,eye,false,null);
+      scene.updateMatrixWorld(true);
+      const actor=scene.getObjectByName('Cedar pedestrian 0');
+      for(const side of ['L','R']){
+        const ankle=actor.getObjectByName('foot'+side);
+        const position=ankle.getWorldPosition(new T.Vector3());
+        if(previous.has(side))assert.ok(position.distanceTo(previous.get(side))*120<4.3,'ankle speed at '+t);
+        previous.set(side,position);
+        for(const x of [-.055,.055])for(const z of [-.062,0,.13,.21]){
+          vertex.set(x,-.1294,z).applyMatrix4(ankle.matrixWorld);
+          if(vertex.x< -2.128&&vertex.x> -2.292&&vertex.z>12.25&&vertex.z<13.39){
+            assert.ok(vertex.y>.232,'sill at '+t);
+            crossings++;
+          }
+        }
+        assert.ok(position.y>.001,'ankle below grade at '+t);
+      }
+    }
+    assert.ok(crossings>0);
+  }
+});
 
 test('independent terrain heights, roll and a continuous far silhouette',()=>{
   const act=rig(),ground=(x,z)=>x*.12+z*.07;

@@ -2,6 +2,159 @@
    All moving parts share the cutscene clock, including the swept rain. */
 (() => {
   'use strict';
+  const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
+  // One rack for both views. Each hand lets go over a different sector so
+  // the other stays fixed on the rim. Angle and grip use the driver's view.
+  function steering(steer,side=1) {
+    const angle=12.6*Math.max(-.55,Math.min(.55,steer));
+    const span=2.28,phase=angle+side*span*.25;
+    const sector=Math.floor(phase/span),u=phase/span-sector;
+    const shift=ease((u-.28)/.44);
+    return {angle,grip:phase-span*(sector+shift),release:Math.sin(Math.PI*shift)};
+  }
+  function wheel({THREE:T,own,light,texture}) {
+    const rim=new T.Group();rim.name='Wagon steering wheel';
+    const grain=texture(1024,128,(c,w,h)=>{
+      const tint=c.createLinearGradient(0,0,0,h);
+      ['#292a31','#3c3d48','#1f2129','#090b11','#030609','#10131a','#292a31'].forEach((v,i)=>tint.addColorStop(i/6,v));
+      c.fillStyle=tint;c.fillRect(0,0,w,h);
+      for(let i=0;i<w;i+=10){
+        c.strokeStyle='#896f58';c.lineWidth=1.6;c.beginPath();c.moveTo(i,37);c.lineTo(i+7,30);c.stroke();
+      }
+      c.fillStyle='#07080a';for(const x of [71,452])c.fillRect(x,0,3,h);
+    });
+    const leather=own(new T.MeshBasicMaterial({map:grain}));
+    rim.add(new T.Mesh(own(new T.TorusGeometry(.162,.0165,light?12:22,96)),leather));
+    const pad=own(new T.SphereGeometry(.5,light?16:24,16)),p=pad.attributes.position;
+    const soften=v=>Math.sign(v)*Math.abs(2*v)**.32*.5;
+    for(let i=0;i<p.count;i++)p.setXYZ(i,soften(p.getX(i)),soften(p.getY(i)),soften(p.getZ(i)));
+    pad.computeVertexNormals();
+    const rubber=own(new T.MeshStandardMaterial({color:0x27262a,roughness:.79,emissive:0x090809}));
+    const horn=own(new T.MeshStandardMaterial({color:0x15161a,roughness:.71,emissive:0x070709}));
+    function part(mat,x,y,z,w,h,d,a=0){
+      const m=new T.Mesh(pad,mat);m.position.set(x,y,z);m.scale.set(w,h,d);m.rotation.z=a;rim.add(m);
+    }
+    for(const s of [-1,1]) {
+      part(rubber,s*.110,-.013,-.003,.114,.054,.036,s*.061);
+      part(horn,s*.115,-.011,.015,.047,.031,.009,s*.061);
+      part(rubber,s*.061,-.082,-.007,.038,.143,.036,s*.475);
+    }
+    part(rubber,0,0,.011,.176,.103,.053);
+    const emblem=texture(256,64,(c,w,h)=>{
+      c.fillStyle='#1d2c3d';c.fillRect(0,0,w,h);c.fillStyle='#d3d3c9';
+      c.textAlign='center';c.font='bold 38px Georgia';c.fillText('V O L V O',128,46,222);
+    });
+    const badge=new T.Mesh(own(new T.PlaneGeometry(.067,.014)),own(new T.MeshBasicMaterial({map:emblem})));
+    badge.position.set(0,.012,.038);rim.add(badge);
+    return rim;
+  }
+  // Near-field hands. Fingers curl from the back of the hand round the
+  // outer edge of the leather. The thumb opposes them on the inner edge.
+  function grips(T,own,group,column,light,texture) {
+    const matte=(color,emissive)=>own(new T.MeshStandardMaterial({color,emissive,roughness:.86}));
+    const skin=matte(0xba8a72,0x23130f),fold=matte(0x7d4326,0x160b05),cloth=matte(0xb4652d,0x2c1305);
+    let seed=371;
+    const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    // Skin grain, a sparse dusting of freckles and the corded cuff knit.
+    skin.map=texture(512,256,(ctx,w,h)=>{
+      ctx.fillStyle='#fbf5ef';ctx.fillRect(0,0,w,h);
+      for(let i=0;i<25000;i++){
+        ctx.fillStyle=i%2?'#6e271432':'#a761433c';
+        ctx.fillRect(rnd()*w,rnd()*h,i%113?.86:2,1.4);
+      }
+      for(let i=0;i<420;i++){
+        const x=rnd()*w,y=rnd()*h;
+        ctx.strokeStyle='#552f203e';ctx.lineWidth=.72;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+1,y+3,x+rnd()*4,y+4+rnd()*6);ctx.stroke();
+      }
+    });
+    cloth.map=texture(512,512,(ctx,w,h)=>{
+      ctx.fillStyle='#f8f3eb';ctx.fillRect(0,0,w,h);
+      for(let i=0;i<w;i+=4){ctx.fillStyle='#592b1f7d';ctx.fillRect(i,0,1.5,h);}
+      for(let i=0;i<h;i+=3){ctx.fillStyle='#3c130d41';ctx.fillRect(0,i,w,1);}
+    });
+    const thumb=matte(0xc79072,0x301910);
+    const round=own(new T.SphereGeometry(1,light?10:16,10));
+    const palm=new T.Group(),curl=new T.Group();palm.add(curl);
+    function oval(parent,material,x,y,z,w,h,d,slope=0){
+      const m=new T.Mesh(round,material);m.position.set(x,y,z);m.scale.set(w,h,d);m.rotation.y=slope;parent.add(m);
+    }
+    function contour(parent,points,r) {
+      const path=new T.CatmullRomCurve3(points.map(a=>new T.Vector3(...a)));
+      const tube=own(new T.TubeGeometry(path,12,r,light?6:10,false));
+      parent.add(new T.Mesh(tube,skin));oval(parent,skin,...points.at(-1),r,r,r);
+    }
+    // A tapered continuous dorsal surface. Four small ridges above the
+    // knuckles narrow to the tendons at the wrist, with a dip between them.
+    const points=[],faces=[],uv=[],tints=[],segments=light?32:52,rings=22;
+    const shape=new T.CatmullRomCurve3([
+      [ .031,.003,.015],[.033,.011,.031],[.026,.024,.041],[.016,.025,.042],
+      [ .015,.023,.039],[.026,.022,.034],[.038,.024,.029],[.045,.010,.014]
+    ].map(p=>new T.Vector3(...p)));
+    for(let j=0;j<=rings;j++){
+      const t=j/rings,section=shape.getPoint(t);
+      for(let k=0;k<=segments;k++){
+        const a=k/segments*Math.PI*2,c=Math.cos(a),s=Math.sin(a);
+        const y=section.z*Math.sign(s)*Math.abs(s)**.76;
+        const crest=(.5+.5*Math.cos((y/section.z-.75)*4*Math.PI));
+        const knuckle=Math.exp(-((t-.33)**2)/.014);
+        const gain=crest*(.0011+.0032*knuckle)*Math.max(0,c);
+        const x=section.x+section.y*Math.sign(c)*Math.abs(c)**.74+gain;
+        const z=.008+.087*t+Math.max(0,-c)*.015*(1-t)-y*.086;
+        points.push(x,y-.039*t*t,z);
+        const shade=.88+.12*crest-.13*knuckle*(1-crest);
+        tints.push(shade,shade-.16*knuckle,shade-.17*knuckle);
+        uv.push(k/segments,t);
+        if(j<rings&&k<segments){
+          const i=j*(segments+1)+k;
+          faces.push(i,i+1,i+segments+1,i+1,i+segments+2,i+segments+1);
+        }
+      }
+    }
+    const back=own(new T.BufferGeometry());
+    back.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    back.setAttribute('color',new T.Float32BufferAttribute(tints,3));
+    back.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    back.setIndex(faces);back.computeVertexNormals();
+    const complexion=own(skin.clone());complexion.vertexColors=true;
+    palm.add(new T.Mesh(back,complexion));
+    // Extend into the rotating cuff even during the hand-over-hand release.
+    oval(palm,skin,.043,-.033,.082,.021,.021,.022);
+    oval(palm,skin,.024,-.006,.037,.022,.039,.022,.26);
+    for(let i=0;i<4;i++){
+      const y=.03-i*.0205,r=.0107-i*.00046,dx=-y*y/.324;
+      contour(curl,[[dx+.007,y,.038],[dx+.025,y,.023],[dx+.027,y,.002],
+        [dx+.018,y,-.018],[dx+.003+i*.003,y,-.025]],r);
+      oval(curl,skin,dx+.024,y,.022,r*1.1,r,r*1.14);
+    }
+    contour(palm,[[.009,-.013,.062],[-.01,.005,.038],[-.022,.024,.021],[-.026,.047,.005]],.0123);
+    oval(palm,thumb,-.035,.047,.011,.003,.008,.006,.5);
+    // Rotationally symmetric cuffs, stitched bands and gathered fabric,
+    // sharing the same forearm mesh on both sides. Local +Y points to elbow.
+    const profile=[[.004,.009],[0,.032],[.005,.041],[.012,.042],[.015,.041],[.024,.042],[.028,.044],[.03,.041],[.037,.052],[.051,.055],[.064,.049],[.079,.054],[.105,.056],[.122,.054],[.139,.059],[.25,.065],[.42,.067]];
+    const sleeve=own(new T.LatheGeometry(profile.map(([y,r])=>new T.Vector2(r,y)),light?12:22));
+    const trim=own(new T.CylinderGeometry(.043,.043,.003,16));
+    const up=new T.Vector3(0,1,0),wrist=new T.Vector3();
+    const arms=[-1,1].map(s=>{
+      const mount=new T.Group(),hand=palm.clone(),coat=new T.Mesh(sleeve,cloth);
+      const welt=new T.Mesh(trim,fold);welt.position.y=.014;coat.add(welt);
+      mount.name=s<0?'Left steering grip':'Right steering grip';
+      mount.add(hand);hand.scale.x=s;column.add(mount);group.add(coat);
+      return {s,mount,hand,coat,elbow:new T.Vector3(s*.265,-.37,.069)};
+    });
+    return steer=>{
+      for(const {s,mount,hand,coat,elbow} of arms){
+        const {grip,release}=steering(steer,s);
+        mount.rotation.z=grip;
+        hand.position.set(s*(.162+.012*release),0,.069*release);
+        hand.children[0].rotation.y=-release*.58;
+        wrist.set(s*.043,-.034,.073).add(hand.position).applyQuaternion(mount.quaternion)
+          .applyQuaternion(column.quaternion).add(column.position);
+        coat.position.copy(wrist);
+        coat.quaternion.setFromUnitVectors(up,wrist.subVectors(elbow,coat.position).normalize());
+      }
+    };
+  }
   function create({THREE:T,own,texture,light}) {
     const group=new T.Group(), pi=Math.PI, tau=pi*2;
     group.name='Cedar River • night drive';
@@ -153,28 +306,14 @@
     }
     box(deck,ink,0,.04,.022,.134,.002,.004);
     // Stitched leather and a rotating horn pad, tilted independently of the dash.
-    const column=node(group,-.005,-.228,-.355);
-    column.rotation.x=-.33;
-    const wheel=node(column,0,0,0);
-    const leather=paint('#fff',texture(1024,128,(c,w,h)=>{
-      gradient(c,w,h,'#292a31','#3c3d48','#1f2129','#090b11','#030609','#10131a','#292a31');grain(c,w,h,23000);
-      for(let i=0;i<w;i+=10) {
-        c.strokeStyle='#896f58';c.lineWidth=1.6;c.beginPath();c.moveTo(i,37);c.lineTo(i+7,30);c.stroke();
-      }
-      c.fillStyle='#07080a';for(const x of [71,452])c.fillRect(x,0,3,h);
-    }));
-    piece(wheel,own(new T.TorusGeometry(.156,.0165,light?12:22,96)),leather,0,0,0);
+    const column=node(group,-.005,-.248,-.361);
+    column.rotation.x=-.305;
+    const rim=wheel({THREE:T,own,light,texture});column.add(rim);
+    const hands=grips(T,own,group,column,light,texture);
     for(const s of [-1,1]) {
-      beam(wheel,rubber,[s*.055,0,-.018],[s*.155,.021,0],.045,.029);
-      beam(wheel,trim,[s*.055,.02,-.007],[s*.15,.035,.007],.006,.014);
       beam(column,ink,[s*.062,-.012,-.053],[s*.196,.034,-.068],.013);
       beam(column,rubber,[s*.15,.018,-.063],[s*.212,.041,-.072],.026);
     }
-    box(wheel,vinyl,0,0,-.008,.16,.102,.044);
-    box(wheel,trim,0,.03,.015,.07,.017,.002);
-    face(wheel,paint('#fff',texture(256,64,(c,w,h)=>{
-      gradient(c,w,h,'#334356','#101e29');text(c,'V O L V O',128,32,38,'#c6c7be',222,'Georgia');
-    })),0,.03,.0165,.067,.014);
     // Night mirror. Defroster wires, distant sodium lamps, two silhouettes.
     const mirror=node(group,.174,.216,-.502);
     mirror.rotation.y=-.16;
@@ -220,10 +359,10 @@
       }
     });
     const glassMat=own(new T.ShaderMaterial({
-      transparent:true,depthWrite:false,uniforms:{beads:{value:drops},sweep:{value:0},time:{value:0}},
+      transparent:true,depthWrite:false,uniforms:{beads:{value:drops},sweep:{value:0},time:{value:0},rainfall:{value:0}},
       vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader:`
-      varying vec2 v; uniform sampler2D beads;uniform float sweep,time;
+      varying vec2 v; uniform sampler2D beads;uniform float sweep,time,rainfall;
       float wiped(vec2 d) {
         float r=length(d),a=atan(d.y,-d.x);
         float mask=smoothstep(.136,.144,r)*(1.-smoothstep(.53,.538,r))*smoothstep(.068,.083,a)*(1.-smoothstep(1.15,1.18,a));
@@ -237,7 +376,7 @@
         vec4 rain=texture2D(beads,v);
         vec4 fine=texture2D(beads,fract(v*1.83+vec2(.38,time*.011)));
         float haze=.037+.14*smoothstep(.36,.55,abs(v.y-.5));
-        float amount=(rain.a*.71+fine.a*.33)*(1.-.96*clear);
+        float amount=rainfall*(rain.a*.71+fine.a*.33)*(1.-.96*clear);
         gl_FragColor=vec4(mix(vec3(.085,.137,.19),mix(rain.rgb,fine.rgb,fine.a),amount/(haze+amount)),haze+amount);
         #include <colorspace_fragment>
       }`
@@ -264,12 +403,13 @@
         }
       }
       const velocity=Math.abs(speed),motion=Math.min(1,velocity*.15);
-      wheel.rotation.z=steer*12.6+Math.sin(seconds*2.7)*motion*.012;
+      rim.rotation.z=steering(steer).angle;hands(steer);
       mph(velocity*2.237);rpm(engine+.026*Math.sin(seconds*8.1));
       if(seconds<lastTick){stroke=0;pause=0;}
       const delta=Math.min(.15,Math.max(0,seconds-lastTick));lastTick=seconds;
+      glassMat.uniforms.rainfall.value=ease((wet-.38)/.42);
       if(pause>0)pause-=delta;
-      else if(wet>.08||stroke>0){
+      else if(wet>.38||stroke>0){
         stroke+=delta/(1.49-.46*wet);
         if(stroke>=1){stroke=0;pause=.18+3.35*(1-wet)**2;}
       }
@@ -281,5 +421,5 @@
     update(0);
     return {group,update};
   }
-  window.GosterCabin={create};
+  window.GosterCabin={create,wheel,steering};
 })();

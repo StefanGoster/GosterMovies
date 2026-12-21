@@ -8,6 +8,16 @@
     [11.6,14.38,'a65acf9e','My tires were still wet from crossing it.'],
     [17.46,20.58,'01bead3c','Gost’s car. With my keys in my pocket.'],
   ];
+  // Keep a single timebase for camera motion, gauges and engine pitch.
+  // Blend the two rate changes inside the parking shot over a full second.
+  function routeAt(t) {
+    const scale=(9.52-2.89)/9.52;
+    if(t<3.9)return 2.89+t*.42*scale;
+    if(t<7.6)return 2.89+(1.638+(t-3.9)*.4)*scale;
+    const u=t-7.6, bend=(9.52-3.118)/.94;
+    const ramp=x=>x<-.5?0:x>.5?x:.5*(x+.5)**2;
+    return Math.min(14.14,2.89+(3.118+.94*u)*scale+.94*(1-scale)*ramp(u-bend)+.43*ramp(u-6.9));
+  }
   function build({THREE:T,scene,own,texture,light,element,shell,sound,river,listen,skip,browse}) {
     const frame=element('div','cedar-movie'), supers=element('div','cedar-titles');
     const location=element('div','cedar-location','Cedar River, WA  •  October 31, 2026');
@@ -121,11 +131,10 @@
       line.hidden=idx===-1;
       // A bridge, the driver's seat, roadside compression, the turn,
       // then a match cut from the mystery slip to the light over the store.
-      const time=t<3.9?t*.42:t<7.6?1.638+(t-3.9)*.4:t<14.5?3.118+(t-7.6)*.94:9.604+(t-14.5)*1.37;
-      // Begin on the last bridge span, after the approach around the bend.
-      const route=time<9.52?2.89+time*(9.52-2.89)/9.52:Math.min(14.14,time);
+      const route=routeAt(t);
       const car=window.GosterCedarRiver.journey(route);
-      const power=window.GosterCedarRiver.powertrain(route,window.GosterCedarRiver.instruments(route));
+      const velocity=window.GosterCedarRiver.instruments(route)*(routeAt(t+.01)-routeAt(t-.01))/.02;
+      const power=window.GosterCedarRiver.powertrain(route,velocity);
       if(route<7.02)shifted=false;
       else if(!shifted&&route<7.71){shifted=true;sound?.street?.('downshift',.63);}
       if(t>=cooling){
@@ -147,10 +156,13 @@
         const dir=car.yaw, ahead=Math.cos(dir), left=Math.sin(dir), shake=.006*Math.sin(t*12)*(1-clamp((t-15)/2));
         const x=car.x-.28*left, z=car.z-.28*ahead;
         shot(62,x,1.129+shake,z,x+ahead*9,1.46,z-left*9);
-        const velocity=window.GosterCedarRiver.instruments(route);
         cabin.update(t,velocity,car.steer,car,river.wet,power.rpm);
       } else if(t<11.2) {
-        shot(31,17.36,.63+(t-7.6)*.085,16.45,car.x,1.12,car.z);
+        // Track the driver's window in car-local metres so neither mirror
+        // nor pillar wipes across the speaker as the road bends.
+        const c=Math.cos(car.yaw),s=Math.sin(car.yaw),along=.71-(t-7.6)*.124;
+        shot(27,car.x+along*c-1.94*s,1.19+.037*Math.sin(t-7.6),car.z-along*s-1.94*c,
+          car.x+.223*c-.37*s,1.07,car.z-.223*s-.37*c);
       } else if(t<20.58) {
         const u=t-17.96;
         shot(29,2.65-.31*u,1.58-.10*u,10.27+.16*u,1.14,.851,12.39);
@@ -165,5 +177,5 @@
     }
     return {start,stop,shoot,get running(){return running;},get at(){return t;}};
   }
-  window.GosterOpening={build};
+  window.GosterOpening={build,routeAt};
 })();

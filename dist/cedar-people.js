@@ -94,7 +94,7 @@
     return tex;
   }
 
-  function create({ THREE:T, scene, own, group, camera, light }) {
+  function create({ THREE:T, scene, own, group, camera, light, ground=-.108 }) {
     const { body, head, bones:original } = group.userData;
     if (!original?.thighL || !original.head || !body?.skeleton || !head || body.geometry.index.count < 300) return null;
     const people = new Map(), atlas=printSheet(T,own);
@@ -207,6 +207,56 @@
             y=1.718+(y-1.718)*.747;
             z*=.74+.16*root;x*=.72+.19*root;
           }
+        }
+        // The boot, sock and trouser panels are separate islands on this
+        // rig. Shape the original weighted shells around the ankle/knee
+        // line. Keep the sole contacts and the bend at the ball of the foot.
+        if(fitted&&id!==0&&layer===4){
+          const side=Math.sign(x),axis=.17+.012*ease((z-.03)/.15);
+          const toe=ease((z-.128)/.103),heel=1-ease((z+.026)/.057);
+          const upper=ease((y-.015)/.072);
+          const arch=ease((z-.017)/.046)*(1-ease((z-.067)/.049));
+          if(id===1){
+            // Short walking boot, narrow heel and raised instep.
+            x=side*(axis+(Math.abs(x)-axis)*(.89+.12*toe+.055*upper));
+            y+=.014*arch*(1-upper)+.045*upper*(1-toe);
+            z-=.021*toe;
+          }else if(id===2){
+            // Lightweight runner with a cut-away heel and low throat.
+            x=side*(axis+(Math.abs(x)-axis)*(.918+.106*heel-.042*toe));
+            y+=.007*heel*ease(y/.024)-.018*upper*(1-.58*heel)-.006*toe*ease(y/.04);
+            z-=.01*toe+.006*upper;
+          }else{
+            // Broad work shoe with a pronounced welt, rolled nose and
+            // padded ankle. Give the toe box more depth above the sole.
+            const welt=1-ease((y-.022)/.013);
+            x=side*(axis+(Math.abs(x)-axis)*(1.04+.076*welt+.07*toe));
+            y+=.011*ease(y/.031)+.011*toe*ease(y/.045)+.012*upper;
+            z+=toe*.008;
+          }
+          if(id!==2){
+            // Pull the runner's exposed heel cells in behind the leather
+            // heel counter. Keep the metatarsal bend and the ground plane.
+            const inset=ease((.143-z)/.05)*ease((.071-y)/.025);
+            x+=(side*.171-x)*.23*inset;
+            z+=.009*heel*inset;
+          }
+        }
+        if(fitted&&id!==0&&layer===5&&i<24038){
+          const side=Math.sign(x),centre=.183-.098*y;
+          const dx=Math.abs(x)-centre,dz=z+.014;
+          const ankle=1-ease((y-.138)/.168),leg=1-ease((y-.526)/.29);
+          // Straight denim, gathered athletic hems and a loose boot cut.
+          const rise=[0,.092,.049,-.006][id];
+          const taper=[0,-.204,-.102,.052][id]*leg+[0,-.063,-.25,.108][id]*ankle;
+          const crease=Math.sin(y*59+side*2.3+id*1.7+19*dx+26*z);
+          const knee=Math.exp(-(((y-.51+side*.031)*11)**2));
+          const fold=crease*(.059*knee+.065*ankle)+.035*Math.sin(39*y+side*id)*leg;
+          const band=ease((.171-y)/.051);
+          const hem=id===2?-.15*band:id===1?.091*band:.038*band;
+          x=side*(centre+dx*(1+taper+fold+hem));
+          z+=dz*(taper*.92+fold+hem)+ankle*[0,.016,.006,.004][id];
+          y+=rise*(1-ease((y-.108)/.345))+.006*crease*knee;
         }
         if(layer===8&&id===0) { x*=1.01; z*=1.01; }
         if(layer===9){
@@ -356,6 +406,87 @@
       }
       return dest;
     }
+    // Fit a corneal surface under each eyelid. The original eye-coordinate
+    // island gives the canthi, lash line and upper/lower lid heights in mm.
+    // Fit after the likeness morphs so the four faces can have different
+    // orbital spacing and tilt. The clerk and street-distance LOD retain
+    // their original face buffers.
+    const eyeRadius=.0152;
+    let globe;
+    function fitEyes(id,bone,full,blink){
+      const {eyeAt:field,eyeLids:lids}=face.attributes;
+      const iris=group.userData.eyes?.iris?.value;
+      if(!field||!lids||!iris||!full.morphAttributes.position?.[0])return;
+      const points=full.attributes.position.clone();
+      const closure=full.morphAttributes.position[0].clone();
+      const centres=[new T.Vector3(),new T.Vector3()],samples=[0,0],indices=[];
+      for(let i=0;i<field.count;i++){
+        if(lids.getZ(i)<.9||Math.abs(field.getY(i))>18||Math.abs(field.getX(i))>17)continue;
+        indices.push(i);
+        if(Math.hypot(field.getX(i),field.getY(i))>1.3)continue;
+        const k=points.getX(i)>0?1:0,c=centres[k];
+        c.x+=points.getX(i);c.y+=points.getY(i);c.z+=points.getZ(i);
+        samples[k]++;
+      }
+      if(!samples.every(Boolean))return;
+      centres.forEach((c,k)=>{c.divideScalar(samples[k]);c.z-=eyeRadius;});
+      for(const i of indices){
+        const x=points.getX(i),y=points.getY(i),z=points.getZ(i);
+        const c=centres[x>0?1:0],r2=(x-c.x)**2+(y-c.y)**2;
+        if(r2>=eyeRadius**2)continue;
+        const edge=Math.sqrt(eyeRadius**2-r2);
+        const h=field.getY(i),top=lids.getX(i)-(id===1?.61:.18),bottom=lids.getY(i);
+        const gap=Math.min(top-h,h-bottom);
+        // Seat the lash line on the sphere and fold the skin inward under
+        // it. On a blink the upper lid travels further than the lower.
+        const blend=ease((gap+3.1)/2.5)*ease(edge/.006);
+        const depth=c.z+edge;
+        const open=depth-Math.max(-.00115,gap*.00048);
+        const shut=depth+.00068+.00025*Math.min(1,Math.abs(h-bottom)*.3);
+        const front=Math.max(z,depth+.00056);
+        points.setZ(i,front+(open-front)*blend);
+        closure.setZ(i,closure.getZ(i)*(1-blend)+(shut-open)*blend/.85);
+      }
+      full.setAttribute('position',points);
+      full.morphAttributes.position[0]=closure;
+      // The iris UVs are fixed on the rotating globe. Reflections respond
+      // to the view normal independently of gaze and of the iris pigment.
+      if(!globe){
+        globe=own(new T.SphereGeometry(eyeRadius,56,40));
+        const p=globe.attributes.position,uv=globe.attributes.uv;
+        for(let i=0;i<p.count;i++)uv.setXY(i,.5+19.2*p.getX(i),.5-19.2*p.getY(i));
+      }
+      const pigment=basic(['#d3a888','#ceedec','#c6dee9','#ae855f'][id],.21);
+      pigment.map=iris;
+      pigment.onBeforeCompile=shader=>{
+        shader.uniforms.closeEye=blink;
+        shader.fragmentShader=shader.fragmentShader
+          .replace('#include <common>','#include <common>\nuniform float closeEye;')
+          .replace('#include <map_fragment>',`#include <map_fragment>
+            float radius=length(vMapUv-.5);
+            vec3 normalEye=normalize(vNormal);
+            float shadow=smoothstep(.02,.33,normalEye.y+.22*closeEye);
+            float white=smoothstep(.092,.117,radius);
+            diffuseColor.rgb*=mix(vec3(1.),vec3(.57,.58,.62)/diffuse,white);
+            diffuseColor.rgb*=1.-.49*shadow-.27*smoothstep(.14,.24,radius);
+            diffuseColor.rgb*=.72+.28*smoothstep(.004,.014,abs(radius-.101));
+          `)
+          .replace('#include <opaque_fragment>',`
+            vec3 reflected=reflect(-normalize(vViewPosition),normal);
+            vec3 windowDir=normalize(mat3(viewMatrix)*vec3(-.24,.16,-.96));
+            float light=1.-smoothstep(.025,.145,length(reflected-windowDir));
+            float sky=1.-smoothstep(.012,.089,length(reflected-vec3(-.22,.162,.962)));
+            float glass=1.-smoothstep(.04,.24,abs(reflected.y-.15));
+            outgoingLight+=(vec3(.594,.695,.844)*(light+.45*sky)+.015*glass)*(1.-closeEye);
+            #include <opaque_fragment>`);
+      };
+      pigment.customProgramCacheKey=()=>'Cedar articulated eyes';
+      return centres.map((c,k)=>{
+        const ball=mesh(bone,globe,pigment,c.x,c.y-1.563,c.z+.026);
+        ball.name=k?'Cedar eye L':'Cedar eye R';
+        return ball;
+      });
+    }
     function complexion(id,tint,blink,gaze,exposure) {
       const skin=own(head.material.clone());
       // Compensate warm street light on the original skin, preserve pore detail.
@@ -363,12 +494,12 @@
       skin.roughness=.527;
       skin.onBeforeCompile=shader=>{
         head.material.onBeforeCompile(shader);
-        Object.assign(shader.uniforms,{eyeBlink:blink,eyeGaze:gaze,portraitState:exposure,portraitSheet:{value:atlas},walker:{value:id},skinGrain:{value:pores}});
+        Object.assign(shader.uniforms,{eyeBlink:blink,eyeGaze:gaze,portraitState:exposure,portraitSheet:{value:atlas},walker:{value:id},skinGrain:{value:pores},fittedEyes:gaze.fitted});
         shader.vertexShader=shader.vertexShader
           .replace('#include <common>','#include <common>\nattribute vec3 faceRest; varying vec3 facePoint;')
           .replace('#include <begin_vertex>','#include <begin_vertex>\nfacePoint=faceRest;');
         shader.fragmentShader=shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform sampler2D portraitSheet,skinGrain;uniform vec4 portraitState; uniform float walker; varying vec3 facePoint;')
+          .replace('#include <common>', '#include <common>\nuniform sampler2D portraitSheet,skinGrain;uniform vec4 portraitState; uniform float walker, fittedEyes; varying vec3 facePoint;')
           .replace('#include <map_fragment>', `#include <map_fragment>
           {
             vec3 p=facePoint;
@@ -527,6 +658,7 @@
           ball*=mix(vec3(.98),white*(.92+.36*lightLeak),iris);
           ball+=vec3(.015,.017,.022)*falloff*lightLeak;
           ball*=1.-.31*(1.-falloff);
+          seen*=1.-fittedEyes;
           diffuseColor.rgb=mix(diffuseColor.rgb,mix(lid,ball,seen),here);
           `)
           .replace('eyeWet = here * seen;',`eyeWet = here * seen;
@@ -648,13 +780,23 @@
               diffuseColor.rgb*=1.+.23*cuticle;
               ridge+=bed*.00061-.00037*cuticle;
             } else if (part==4.) {
-              vec3 leather=walker==.0?vec3(.115,.057,.027):walker==2.?vec3(.36,.34,.29):vec3(.049,.041,.034);
-              vec3 rubber=walker==.0?vec3(.034,.024,.019):vec3(.39,.36,.32);
+              vec3 leather=walker==.0?vec3(.115,.057,.027):walker==2.?vec3(.51,.49,.42):walker==1.?vec3(.17,.086,.056):vec3(.069,.055,.047);
+              vec3 rubber=walker==2.?vec3(.39,.36,.32):vec3(.034,.024,.019);
               float dirty=1.-smoothstep(.009,.043,p.y+.012*(nap-.5));
               float side=smoothstep(.023,.044,abs(ax-.17));
               float unit=stitch(p.y-.016,.0095)*stitch(p.z-.019,.068)*side;
               float rim=unit*(1.-smoothstep(.13,.39,dot(cloth,vec3(.31))));
-              vec3 wear=mix(leather,rubber,1.-smoothstep(.026,.032,p.y));
+              float edge=walker==3.?.039:walker==2.?.028:walker==1.?.033:.029;
+              vec3 wear=mix(leather,rubber,1.-smoothstep(edge-.003,edge+.003,p.y));
+              if(walker==1.||walker==3.){
+                float thread=stitch(p.y-edge-.004,.00078)*(.68+.32*sin(1100.*(p.x+p.z)))*smoothstep(.096,.135,p.z);
+                wear+=thread*vec3(.21,.15,.09);
+                ridge+=thread*.0007;
+              }else if(walker==2.){
+                float overlay=stitch(p.y-.073+.29*(p.z-.094),.007)*side*smoothstep(.036,.052,p.z);
+                wear=mix(wear,vec3(.112,.039,.045),overlay);
+                ridge+=.00087*overlay;
+              }
               diffuseColor.rgb=cloth*wear*(1.-.49*rim-.32*dirty);
               diffuseColor.rgb+=dirty*dirty*vec3(.035,.021,.013)*(.12+.61*(1.-smoothstep(-.046,.03,p.z)))*nap;
               ridge+=.00078*rim;
@@ -662,12 +804,15 @@
               float value=clamp(.21+dot(cloth,vec3(12.)),.22,1.43);
               float twill=dot(vMapUv,vec2(3120.,-2910.));
               float knee=(1.-smoothstep(.025,.124,abs(p.y-.525+(nap-.5)*.031)))*smoothstep(.012,.075,p.z);
-              float cuff=1.-smoothstep(.009,.038,abs(p.y-.112+.012*sin(72.*ax)+.007*(nap-.5)));
+              float hem=walker==1.?.204:walker==2.?.161:walker==3.?.106:.112;
+              float cuff=1.-smoothstep(.009,.038,abs(p.y-hem+.012*sin(72.*ax)+.007*(nap-.5)));
               float wear=knee*.76+cuff*.53;
               value*=1.+mix(.095,.031,wear)*cos(twill)*(1.-smoothstep(1.25,3.,fwidth(twill)));
               value*=1.+.23*knee+cuff*(.17+.46*(nap-.48));
               ridge+=cuff*.00063*(nap-.45);
               diffuseColor.rgb=value*mix(jeansDye,vec3(.22,.212,.19),.103*wear)*(.77+.29*nap);
+              if(walker==2.&&p.y>.119&&p.y<.192)diffuseColor.rgb*=.64+.102*cos(p.x*1038.);
+              if(walker==1.)diffuseColor.rgb+=vec3(.12,.085,.056)*stitch(p.y-hem-.014,.00084);
             } else if(part==10.) {
               vec3 ribDye=walker==1.?vec3(.44,.42,.35):walker==2.?vec3(.09,.088,.085):walker==3.?vec3(.31,.23,.16):vec3(.83,.72,.62);
               float arc=atan(p.x,p.z+.025)*106.;
@@ -885,6 +1030,42 @@
       lockMap=own(new T.CanvasTexture(c));lockMap.wrapS=lockMap.wrapT=T.RepeatWrapping;
       return lockMap;
     }
+    // Short leather heel and a longer work-shoe sole. Keep the tread
+    // behind the toe joint so it follows the loaded foot through toe-off.
+    function bootHeels(id,bones){
+      if(!fitted||id!==1&&id!==3)return;
+      const short=id===1;
+      const profile=short?[[.002,.68],[.003,.91],[.005,.995],[.011,1],[.013,.966],[.034,.966],
+        [.036,1.014],[.039,1.014],[.041,.98],[.052,.923],[.066,.768],[.068,.10]]:
+        [[.002,.63],[.003,.91],[.006,1.01],[.013,1.01],[.015,.966],[.018,.966],[.02,1.01],
+        [.038,1.01],[.04,.975],[.042,1.035],[.046,1.035],[.05,.995],[.066,.84],[.07,.10]];
+      const signPower=v=>Math.sign(v)*Math.abs(v)**.71;
+      const sole=surface(profile.length-1,44,(i,j)=>{
+        const [y,r]=profile[Math.round(i*(profile.length-1))],a=j*Math.PI*2;
+        const x=signPower(Math.sin(a)),z=signPower(Math.cos(a));
+        const arch=short?.019*ease((z-.01)/.85):.009*ease((z-.31)/.55);
+        const tread=!short&&y<.014?.004*Math.pow(Math.sin(a*11),6):0;
+        return [(r*(short?.043:.053)-tread)*x,y-.1294+arch,
+          (short?.025:.034)+(r*(short?.092:.102)-tread)*z];
+      });
+      const rubber=basic(short?'#352824':'#1b1918',.86);
+      rubber.side=T.DoubleSide;
+      rubber.onBeforeCompile=shader=>{
+        shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 outsole;')
+          .replace('#include <begin_vertex>','#include <begin_vertex>\noutsole=position;');
+        shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 outsole;')
+          .replace('#include <map_fragment>',`#include <map_fragment>
+            float h=outsole.y+.1294;
+            diffuseColor.rgb+=vec3(.023,.016,.012)*(1.-smoothstep(.004,.016,h));
+            float welt=smoothstep(.024,.045,h);
+            float grain=fract(71.*sin(1474.*outsole.x+677.*outsole.z+375.*h));
+            diffuseColor.rgb*=.91+.09*sin(2267.*h);
+            diffuseColor.rgb+=welt*vec3(.037,.015,.008)*(.75+.25*grain);
+          `);
+      };
+      rubber.customProgramCacheKey=()=>'Cedar heel blocks';
+      for(const side of ['L','R'])mesh(bones['foot'+side],sole,rubber);
+    }
     function hair(id,bone) {
       const vertices=[],colors=[],indices=[],sparse=[];
       let lockIndex=0;
@@ -1044,6 +1225,31 @@
         const half=.073-.003*t+.0012*r();
         addLock([side*.069,.188,z],[side*(.077-.004*t),.147,z+.001],
           [side*half,edge,z+.002*r()],.00024+.00037*r(),.71+r()*.81);
+      }
+      // Interleave fine, swept strands with the clumps. Turn the loose
+      // ends into the temples and curve outward at the coat collar.
+      if(id===1||id===2)for(const s of [-1,1])for(let i=0;i<filaments;i++){
+        const t=(i+r())/filaments,spread=.007*Math.sin(24*t)+.002*r();
+        if(id===1){
+          const z=-.052+.121*t,flow=.027*t*t-.006;
+          addLock([s*.065,.193,z*.69],[s*(.101+.009*r()),.153,z+flow],
+            [s*(.094+spread+.009*r()),.024+.049*r(),z-.011+flow],
+            .00014+.00051*r(),.77+.87*r(),[s*(.093+.012*r()),.082,z+.005+flow]);
+        }else{
+          const x=s*(.012+.073*t),z=.114-.079*t*t;
+          addLock([-.019,.225,.038],[x-.025,.263,z-.011],
+            [x-s*.006,.184-.07*t*t+.007*r(),z-.009+spread],
+            .00021+.00064*r(),.68+.95*r(),[x+s*.009,.174+.023*r(),z+.023]);
+        }
+      }
+      // Tuck all bob roots under the measured inner radius of the hat
+      // while leaving the strands free below its rolled edge.
+      if(id===1)for(let j=0;j<vertices.length;j+=3){
+        const tuck=ease((vertices[j+1]-.133)/.013);
+        const radius=Math.hypot(vertices[j]/.081,(vertices[j+2]-.022)/.095);
+        if(radius<=1)continue;
+        const f=1+(1/radius-1)*tuck;
+        vertices[j]*=f;vertices[j+2]=.022+(vertices[j+2]-.022)*f;
       }
       const g=own(new T.BufferGeometry());
       g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
@@ -1379,7 +1585,7 @@
         part.bind(skeleton,new T.Matrix4());part.boundingSphere=localSphere;
         part.receiveShadow=!light;outer.add(part);return part;
       };
-      const blink={value:0},gaze={value:[0,0]},exposure={value:new T.Vector4()};
+      const blink={value:0},gaze={value:[0,0],fitted:{value:0}},exposure={value:new T.Vector4()};
       const shaped=portrait(id);
       const full=geometry(face,shaped,face.index,true),reduced=geometry(face,shaped,lowFace,true);
       const sculpted=sculptNormals(shaped);
@@ -1426,6 +1632,7 @@
       full.setAttribute('normal',sculpted);reduced.setAttribute('normal',sculpted);
       const {walkingCoat,distantCoat}=tailor(id);
       const figure=skinned(walkingCoat,wardrobe(id,coatColor,denim,hat,tint,exposure));
+      const eyes=fitEyes(id,bones.head,full,blink);
       const skull=skinned(full,complexion(id,tint,blink,gaze,exposure));
       // Reuse the fitted lower jaw, tooth row and mouth interior. Shape
       // offsets follow the corresponding lip line of each portrait.
@@ -1442,6 +1649,7 @@
         mouth=skinned(g,dental.material);
       }
       bones.head.scale.set(jaw/width,height,.973+.025*(id%3));
+      bootHeels(id,bones);
       const locks=details(id,bones.head);
       const trim=fastenings(id,bones.chest);
       const lead=id===2?headphoneLead(bones,trim):null;
@@ -1459,20 +1667,40 @@
         if(digit)b.rotation.z=(digit[3]==='L'?-1:1)*(digit[1]==='thumb'?.08:.18);
       }
       scene.add(outer);
-      return {outer,bones,blink,gaze,width,exposure,mouth,full,reduced,figure,skull,walkingCoat,distantCoat,trim,locks,lead};
+      return {outer,bones,blink,gaze,eyes,width,exposure,mouth,full,reduced,figure,skull,walkingCoat,distantCoat,trim,locks,lead};
     }
     // Curl about the umbrella handle, from the knuckles towards the tips.
     const gripAngles={index:[-.71,-1.25,-.47],middle:[-.40,-1.43,-.5],
       ring:[-.18,-1.43,-.48],small:[-.54,-1.38,-.47],thumb:[.16,-.03,-.23]};
-    // Left palm positions measured on the moving pull. Keys are seconds
-    // from the start of the exit, played backwards when climbing back in.
-    const pull=[
-      [-.12,.596,.178,-.039,-2.05,-.222,-.707,1.187,.08,.117],
-      [.05,.716,.187,.01,-2.07,-.104,-.558,1.144,-.057,.166],
-      [.18,.614,.171,.36,-1.921,.02,-.556,1.012,.123,.107],
-      [.28,.122,.118,.218,-1.652,-.297,-.703,1.129,.202,-.089],
-      [.39,-.072,.01,-.515,-1.478,-.351,-.702,1.493,.234,.42]
-    ];
+    let eye=camera?.position, wetness=0;
+    function carPoint(car,x,y,z){
+      const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
+      return [car.x+c*x+s*z,ground+y,car.z-s*x+c*z];
+    }
+    // Fit the heel of the palm to the hardware. Keep the finger joints free
+    // to close around the grip. Work in each bone's local frame so body roll,
+    // hinge motion and the hand's anisotropic parent scale are all included.
+    function alignPalm(b,side,target,amount){
+      const palm=b['hand'+side], joints=[palm,b['fore'+side],b['arm'+side]];
+      const sign=side==='L'?1:-1;
+      const rest=joints.map(j=>j.quaternion.clone());
+      for(let i=0;i<16;i++){
+        palm.updateWorldMatrix(true,false);
+        tip.set(sign*.043,-.077,.046).applyMatrix4(palm.matrixWorld);
+        if(tip.distanceToSquared(goal.fromArray(target))<.000009)break;
+        for(const joint of joints){
+          inv.copy(joint.matrixWorld).invert();
+          tip.set(sign*.043,-.077,.046).applyMatrix4(palm.matrixWorld).applyMatrix4(inv).normalize();
+          goal.fromArray(target).applyMatrix4(inv).normalize();
+          aim.setFromUnitVectors(tip,goal);
+          delta.identity().slerp(aim,joint===palm?.16:.89);
+          joint.quaternion.multiply(delta);
+          joint.updateWorldMatrix(false,false);
+          if(joint!==palm)palm.updateWorldMatrix(true,false);
+        }
+      }
+      joints.forEach((j,i)=>j.quaternion.slerp(rest[i],1-amount));
+    }
     // The fitted hip, knee and ankle offsets are measured on the source rig.
     // Roll the sole about a point in the contact patch, then solve the leg to
     // that moving ankle. Cancel pelvis yaw and thigh roll on the planted foot.
@@ -1596,7 +1824,7 @@
       if (!looks[id]) return false;
       // Keep the same rig in the distance. At the old proxy boundary a
       // coarse head and torso replaced even the silhouette in one frame.
-      const distance=camera?Math.hypot(x-camera.position.x,z-camera.position.z):0;
+      const distance=eye?Math.hypot(x-eye.x,z-eye.z):0;
       const far=ease((distance-(light?12:22))/4);
       const slot=context.slot??id;
       if (!people.has(slot)){
@@ -1607,7 +1835,7 @@
       const actor=people.get(slot);
       const {outer,bones:b,blink,gaze,width,full,reduced,figure,skull,walkingCoat,distantCoat}=actor;
       const limit=(light?3.5:6.2)+(actor.near?.56:0);
-      const near=actor.near=!!context.phone||!camera||(camera.position.x-x)**2+(camera.position.z-z)**2 < limit**2;
+      const near=actor.near=!!context.phone||!eye||distance<limit;
       const length=strides[id],stride=dist/(length*scale), phi=stride*Math.PI*2;
       const step=actor.previous===undefined?0:Math.max(0,Math.min(.15,seconds-actor.previous));
       const cut=actor.previous===undefined||seconds<actor.previous||seconds-actor.previous>.45;
@@ -1652,11 +1880,11 @@
       // Eyes lead the neck during a short glance. Ignore anyone behind us,
       // and let the gaze drift back to the pavement after a few steps.
       let attention=0,turn=0,lift=0;
-      if(camera&&near&&!drive&&visible) {
-        const dx=camera.position.x-x,dz=camera.position.z-z,range=Math.hypot(dx,dz);
+      if(eye&&near&&!drive&&visible) {
+        const dx=eye.x-x,dz=eye.z-z,range=Math.hypot(dx,dz);
         const towards=Math.atan2(dx,dz)-heading;
         turn=Math.atan2(Math.sin(towards),Math.cos(towards));
-        lift=Math.atan2(y+1.682*scale-camera.position.y,Math.max(.5,range));
+        lift=Math.atan2(y+1.682*scale-eye.y,Math.max(.5,range));
         const side=Math.max(0,Math.min(1,(1.38-Math.abs(turn))/.54));
         const time=Math.sin(seconds*1.33+id);
         attention=context.talking?1:side*Math.max(0,Math.min(1,(3.65-range)/1.3))*Math.max(0,Math.min(1,(time+.63)*1.3));
@@ -1701,6 +1929,17 @@
       };
       gaze.value[0]=(.116*focus(seconds,.88+id*.043,2.39)+.048*focus(seconds,.49,1.34))*(1-actor.watch)+actor.turn*.47;
       gaze.value[1]=-.042-.078*carry-actor.lift*.54+.042*focus(seconds-.036,1.02+id*.09,1.97)-.044*inspect;
+      if(actor.eyes){
+        gaze.fitted.value=near?1:0;
+        const converge=Math.min(.067,.032/Math.max(.42,distance))*(.19+.81*actor.watch);
+        for(let i=0;i<2;i++){
+          const ball=actor.eyes[i];
+          ball.visible=near;
+          const yaw=Math.max(-.46,Math.min(.46,gaze.value[0]*.77+(i?-converge:converge)));
+          const pitch=Math.max(-.26,Math.min(.26,-gaze.value[1]*.69));
+          ball.rotation.set(pitch,yaw,0,'YXZ');
+        }
+      }
       const mood=skull.morphTargetInfluences;
       if(mood?.length>=4){
         const reaction=actor.watch*(.65+.35*Math.sin(seconds*2.27+id));
@@ -1773,6 +2012,36 @@
           }
         }
       }
+      if(id===0&&context.car&&doorTime>=0&&doorTime<2.58){
+        // Plant the outside shoe while still seated. The trailing shoe
+        // crosses the sill later. Solving from the actual pelvis height
+        // avoids straightening either knee below the parking surface.
+        for(const side of ['L','R']){
+          const lead=side==='L',t=doorTime;
+          const contact=lead?left:right;
+          const sweep=lead?ease((t-.24)/.51):ease((t-.4)/.61);
+          const back=lead?ease((t-.068)/.60):ease((t-.27)/.76);
+          const arc=lead?ease((t-.066)/.226):ease((t-.32)/.27);
+          const plant=lead?ease((t-.506)/.29):ease((t-.827)/.32);
+          // Anchor the heel in world space, then solve in the hip frame.
+          // Take each foot to sill height before it crosses the rocker.
+          const pivot=lead?ease((t-1.44)/.43):ease((t-1.16)/.28);
+          const advance=lead?ease((t-1.99)/.36):ease((t-2.17)/.39);
+          const lift=(lead?.141:.144)*(1-arc)+.38*arc*(1-plant)
+            +.05*Math.sin(Math.PI*pivot)+.044*Math.sin(Math.PI*advance);
+          const mark=lead?-1.946-.844*sweep+.153*pivot:-1.638-.902*sweep+.015*pivot;
+          const depth=lead?12.552+.688*back-.056*pivot:12.556+.804*back+.129*pivot;
+          const targetX=(mark-x)*Math.cos(heading)-(depth-z)*Math.sin(heading);
+          const targetZ=(mark-x)*Math.sin(heading)+(depth-z)*Math.cos(heading);
+          contact.localX+=(targetX/(width*scale)-contact.localX)*(1-advance);
+          contact.localZ+=(targetZ/scale-contact.localZ)*(1-advance);
+          contact.height=(ground-y+lift)/scale;
+          contact.raise=0;
+          const planting=lead?ease((t-.58)/.175):ease((t-.92)/.24);
+          contact.swivel=(3.14-1.17*pivot-heading)*(1-advance)*planting;
+          footfall(b,side,lead?1:-1,lead?stride%1:(stride+.5)%1,length,weight*advance,contact);
+        }
+      }
       if(context.phone){
         b.head.rotation.set(.065,.07,-.081);
         b.armR.rotation.set(-.33,0,.21);
@@ -1796,40 +2065,63 @@
         blend('spine',-.051,-rack*.047,rack*.069);
         for(const side of ['L','R']) {
           const sign=side==='L'?1:-1;
-          blend('thigh'+side,-1.96,0,-sign*.061);
-          blend('shin'+side,1.79,0,0);
-          blend('foot'+side,.4,0,0);
-          blend('toe'+side,-.03,0,0);
+          const fold=context.car?1-ease((doorTime-(sign===1?.01:.17))/.15):drive;
+          for(const [name,x,z] of [['thigh',-1.96,-sign*.061],['shin',1.79,0],['foot',.4,0],['toe',-.03,0]]){
+            const r=b[name+side].rotation;
+            r.set(r.x+(x-r.x)*fold,r.y*(1-fold),r.z+(z-r.z)*fold);
+          }
           const height=sign*Math.sin(rack),inward=1-Math.cos(rack);
           blend('arm'+side,.146-.14*height,sign*.01,-sign*(.195+.062*inward));
           blend('fore'+side,-1.543-.24*height,-sign*(.433+.23*inward),-sign*.707);
           blend('hand'+side,-.114+.18*height,-sign*.251,sign*.455+rack*.63);
         }
       }
-      if(id===0){
-        const smoothStep=x=>{const a=Math.min(1,Math.max(0,x));return a*a*(3-2*a);};
-        const reaching=smoothStep((doorTime+.55)/.43)*(1-smoothStep((doorTime-.36)/.23));
-        if(reaching>0){
-          let i=1;
-          while(i<pull.length-1&&doorTime>pull[i][0])i++;
-          const a=pull[i-1],bKey=pull[i],weight=smoothStep((doorTime-a[0])/(bKey[0]-a[0]));
-          const turn=(v,k)=>v+(a[k]+weight*(bKey[k]-a[k])-v)*reaching;
-          for(const [name,k] of [['armL',1],['foreL',4],['handL',7]]){
-            const rot=b[name].rotation;
-            rot.set(turn(rot.x,k),turn(rot.y,k+1),turn(rot.z,k+2));
+      if(id===0&&context.car){
+        const t=doorTime, car=context.car;
+        const inside=ease((t+.58)/.44)*(1-ease((t-.47)/.25));
+        const latch=ease((t-1.03)/.3)*(1-ease((t-2.07)/.32));
+        const angle=window.GosterCedarRiver.doorPose(t);
+        const pivot=(x,y,z)=>{
+          const dx=x-.799,dz=z+.827;
+          return carPoint(car,.799+dx*Math.cos(angle)+dz*Math.sin(angle),y,
+            -.827+dz*Math.cos(angle)-dx*Math.sin(angle));
+        };
+        // Duck through the upper jamb, then shift weight toward the outside
+        // hand before moving the door. Eyes lead the shoulder to the latch.
+        const duck=ease((t-.04)/.38)*(1-ease((t-.78)/.43));
+        b.spine.rotation.x+=.364*duck+.51*latch;
+        b.chest.rotation.y+=.15*latch;
+        b.chest.rotation.x=.20*duck+.19*latch;
+        b.neck.rotation.x+=.087*duck+.09*latch;
+        b.head.rotation.x+=.25*inside+.12*latch;
+        b.head.rotation.y+=.25*inside-.14*latch;
+        for(const side of ['L','R']){
+          const sign=side==='L'?-1:1;
+          const wheel=window.GosterCabin?.steering?.(car.steer,sign);
+          const hands=1-ease((t+(sign<0?.58:.09))/.4);
+          if(wheel&&hands>.001&&near){
+            const v=.162*sign*Math.sin(wheel.grip),u=.162*sign*Math.cos(wheel.grip);
+            const target=carPoint(car,.419+.30*v-.019,.835+.954*v,-.37+u);
+            alignPalm(b,side,target,hands*(1-.58*wheel.release));
           }
-          if(context.returning){
-            const tug=Math.sin(Math.PI*ease((doorTime+.12)/.57))*reaching;
-            b.handL.rotation.y-=.259*tug;
-            b.handL.rotation.x+=.133*tug;
-            b.armL.rotation.y+=.045*tug;
-            b.chest.rotation.y-=.053*tug;
-            b.spine.rotation.z+=.059*tug;
+          for(const digit of ['index','middle','ring','small']){
+            const close=Math.max(hands,sign<0?Math.max(inside,latch):0);
+            b[digit+'1'+side].rotation.z=sign*(.18+.18*close);
+            b[digit+'2'+side].rotation.z=sign*(.18+.96*close);
+            b[digit+'3'+side].rotation.z=sign*(.18+.52*close);
           }
         }
-        for(const digit of ['index','middle','ring','small']){
-          b[digit+'2L'].rotation.z=-.18-drive*(1.21-.81*reaching);
-          b[digit+'2R'].rotation.z=.18+drive*1.21;
+        if(inside>.001||latch>.001){
+          const weight=Math.max(inside,latch);
+          const target=inside>0?pivot(.333,.805,-.627):pivot(.021,.878,-.865);
+          // A bent elbow keeps the palm on the near face of the handle.
+          const start=inside>0?[.15,.13,-.28,-1.47,-.22,-.54,.76,.18,.24]:
+            [.06,.12,-.29,-1.01,.04,-.52,.23,.06,-.06];
+          for(const [name,k] of [['armL',0],['foreL',3],['handL',6]]){
+            const r=b[name].rotation;
+            r.set(r.x+(start[k]-r.x)*weight,r.y+(start[k+1]-r.y)*weight,r.z+(start[k+2]-r.z)*weight);
+          }
+          alignPalm(b,'L',target,weight);
         }
       }
       if(near){
@@ -1855,9 +2147,59 @@
         }
         canopy.rotation.set(-.129+.011*sway,0,.163+.015*sway);
       } else if(actor.umbrella)actor.umbrella.visible=false;
+      // Share the animated skeleton, including its world transform. The
+      // reflected pass needs only the plane transform and the reduced meshes.
+      if(!light&&wetness>.12&&distance<28&&z<27.4&&z>8.4){
+        if(!actor.reflection){
+          const reflected=actor.reflection=new T.Group();
+          reflected.name='Pavement reflection '+slot;
+          reflected.scale.y=-1;reflected.position.y=2*ground;
+          for(const [mesh,geometry] of [[figure,distantCoat],[skull,reduced]]){
+            const copy=new T.SkinnedMesh(geometry,mesh.material);
+            copy.bindMode='detached';copy.bind(mesh.skeleton,new T.Matrix4());
+            copy.frustumCulled=false;reflected.add(copy);
+          }
+          scene.add(reflected);
+        }
+        actor.reflection.visible=true;
+        // Rigid headwear and the moving canopy inherit the source matrices
+        // without a second character simulation or duplicate textures.
+        const follow=(name,source)=>{
+          if(!source)return;
+          let proxy=actor[name];
+          if(!proxy){
+            if(name==='rainMirror'){
+              proxy=actor[name]=new T.Group();
+              for(const child of source.children)proxy.add(child.clone());
+            }else proxy=actor[name]=source.clone();
+            proxy.matrixAutoUpdate=false;
+            actor.reflection.add(proxy);
+          }
+          proxy.visible=source.visible;
+          if(proxy.visible){
+            source.updateWorldMatrix(true,false);
+            proxy.matrix.copy(source.matrixWorld);
+            proxy.matrixWorldNeedsUpdate=true;
+            if(source.isMesh)proxy.geometry=source.geometry;
+            if(name==='rainMirror'){
+              const panels=source.userData.panels;
+              const twin=proxy.children[source.children.indexOf(panels)];
+              if(twin){twin.position.copy(panels.position);twin.scale.copy(panels.scale);}
+            }
+          }
+        };
+        follow('hairMirror',actor.locks?.part);
+        follow('rainMirror',actor.umbrella);
+      }
       return true;
     }
-    return {begin(){for(const p of people.values())p.outer.visible=false;},person,end(){}};
+    return {begin(pos,wet=0){
+      eye=pos??camera?.position;wetness=wet;
+      for(const p of people.values()){
+        p.outer.visible=false;
+        if(p.reflection)p.reflection.visible=false;
+      }
+    },person,end(){}};
   }
   window.GosterPeople={create,strides};
 })();

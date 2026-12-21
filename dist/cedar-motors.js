@@ -201,15 +201,18 @@
     porsche:[1.197,-1.245,.329,.763],
     lexus:[1.421,-1.257,.322,.748]
   };
-  function engineBay(c,name,original=false){
+  function engineBay(c,name,original=false,travelling=false){
     const [front,rear,r,w]=liners[name];
     const rubber='#090a0a';
     for(const x of [front,rear]){
       // The factory pickup carpet reaches farther into the front footwell.
       const clearance=original&&name==='pickup'&&x===front?.27:0;
-      c.block(rubber,x+clearance/2,r+.092,0,2*r+.15-clearance,.435,w*1.43);
+      // A rolling 240 needs a narrower crossmember than the static display.
+      // Keep the rolled lip, but tuck the flat backing inside the tyre sweep.
+      const steering=travelling&&x===front;
+      c.block(rubber,x+clearance/2,r+.092,0,2*r+.15-clearance,.435,steering?.814:w*1.43);
       if(name==='volvo240'||name==='taxi'||name==='bmw'||name==='lexus'){
-        c.pad(rubber,x,1.68*r,0,2*r+.122,1.29*r,1.81*w);
+        c.pad(rubber,x,1.68*r,0,2*r+.122,1.29*r,steering?.814:travelling?.996:1.81*w);
       }
       // The 240's outer front flare overlaps the radiator cutout. The
       // wider return closes a slit straight through to the far headlamp.
@@ -865,7 +868,7 @@
     const [,belt,dash,seat,back,top,track]=cabins[name];
     const sports=name==='porsche', volvo=name==='volvo240';
     const c=make(model,'Passenger compartment');
-    engineBay(c,name);
+    engineBay(c,name,false,travelling);
     const {pad,block,ring,oval}=c;
     const [, , , ,leather,trim]=trimSpec[name],charcoal='#17181b';
     const piping=sports?'#dbb68c':volvo?'#c7b696':name==='lexus'?'#d8c4a5':'#888682';
@@ -1117,26 +1120,28 @@
     // 1990s four-spoke squib, wagon safety pad, and fleet wheel with
     // two broad horn switches. Keep their upper profile under the dials.
     const bmw=name==='bmw',taxi=name==='taxi';
-    const grip=volvo?.94:taxi?1.06:bmw?1.18:1;
-    ring(volvo?'#37312a':'#191819',hub,y,-track,grip,1,1,0,0,-.305);
-    for(const side of [-1,1]){
-      const slope=bmw?-.165:taxi?.232:volvo?.049:.123;
-      const center=bmw?-.004:taxi?.003:volvo?-.014:.008;
-      pad('#2c2b2a',hub+center*.3,y+center,-track+side*.096,.041,volvo?.066:bmw?.033:.04,.128,side*slope,0,-.305);
-      if(taxi||volvo){
-        pad('#171719',hub-.023+center*.3,y+center,-track+side*.117,.009,volvo?.033:.024,.058,side*slope,0,-.305);
-        block('#757066',hub-.028+center*.3,y+center,-track+side*.117,.002,.002,.025,side*slope,0,-.305);
-      }else block(sports?chrome:'#434443',hub-.022,y+center+.002,-track+side*.103,.008,.012,.074,side*slope,0,-.305);
-      if(bmw||volvo)pad('#262527',hub-.022,y-.074,-track+side*(bmw?.071:.058),.032,.133,.039,-side*(bmw?.69:.481),0,-.305);
+    if(!travelling){
+      const grip=volvo?.94:taxi?1.06:bmw?1.18:1;
+      ring(volvo?'#37312a':'#191819',hub,y,-track,grip,1,1,0,0,-.305);
+      for(const side of [-1,1]){
+        const slope=bmw?-.165:taxi?.232:volvo?.049:.123;
+        const center=bmw?-.004:taxi?.003:volvo?-.014:.008;
+        pad('#2c2b2a',hub+center*.3,y+center,-track+side*.096,.041,volvo?.066:bmw?.033:.04,.128,side*slope,0,-.305);
+        if(taxi||volvo){
+          pad('#171719',hub-.023+center*.3,y+center,-track+side*.117,.009,volvo?.033:.024,.058,side*slope,0,-.305);
+          block('#757066',hub-.028+center*.3,y+center,-track+side*.117,.002,.002,.025,side*slope,0,-.305);
+        }else block(sports?chrome:'#434443',hub-.022,y+center+.002,-track+side*.103,.008,.012,.074,side*slope,0,-.305);
+        if(bmw||volvo)pad('#262527',hub-.022,y-.074,-track+side*(bmw?.071:.058),.032,.133,.039,-side*(bmw?.69:.481),0,-.305);
+      }
+      if(!bmw&&!volvo)for(const s of sports?[-1,1]:[0])
+        pad('#28282b',hub-.031,y-.109,-track+s*.034,.033,.118,taxi?.057:.033,s*-.212,0,-.305);
+      if(bmw){
+        c.disc('#272629',hub-.018,y-.002,-track,.117,.066,.117,0,0,Math.PI/2-.305);
+        c.disc('#181719',hub-.048,y+.008,-track,.077,.008,.077,0,0,Math.PI/2-.305);
+      }else pad('#282829',hub-.019,y,-track,.068,volvo?.109:.111,sports?.117:volvo?.185:taxi?.145:.162,0,0,-.305);
+      labels.dial(hub-.057,y+.003,-track,.042,-1,.307);
+      labels.print(hub-.064,y-.025,-track,.054,.007,1435,249,1605,266,.307);
     }
-    if(!bmw&&!volvo)for(const s of sports?[-1,1]:[0])
-      pad('#28282b',hub-.031,y-.109,-track+s*.034,.033,.118,taxi?.057:.033,s*-.212,0,-.305);
-    if(bmw){
-      c.disc('#272629',hub-.018,y-.002,-track,.117,.066,.117,0,0,Math.PI/2-.305);
-      c.disc('#181719',hub-.048,y+.008,-track,.077,.008,.077,0,0,Math.PI/2-.305);
-    }else pad('#282829',hub-.019,y,-track,.068,volvo?.109:.111,sports?.117:volvo?.185:taxi?.145:.162,0,0,-.305);
-    labels.dial(hub-.057,y+.003,-track,.042,-1,.307);
-    labels.print(hub-.064,y-.025,-track,.054,.007,1435,249,1605,266,.307);
     const consoleX=dash-.259;
     block(soot,dash-.221,belt-.232,0,.074,.228,.231);
     block('#464546',consoleX,belt-.161,0,.011,.066,.213);
@@ -1368,7 +1373,7 @@
     return (route,mirror,live)=>{
       wipe?.(route);
       const t=Math.min(route-15,43.6-route);
-      const angle=-.817*ease(-.12,.55,t)*(1-ease(.95,1.58,t));
+      const angle=window.GosterCedarRiver?.doorPose(t)??0;
       door.parent.rotation.y=angle;
       driver.visible=!live && t<0;
       const turn=ease(-.64,-.05,t);
@@ -1376,7 +1381,7 @@
       driver.position.set(.037*turn,0,-.009*turn);
       if(mirror){
         mirror.hinge.rotation.y=angle;
-        mirror.driver.visible=t<0;
+        mirror.driver.visible=!live&&t<0;
         mirror.driver.position.copy(driver.position);
         mirror.driver.quaternion.copy(driver.quaternion);
       }
@@ -2127,7 +2132,16 @@
         }
       }
       const wipe=name==='volvo240'?wipers(T,own,model,reflections.showers,travelling):null;
-      if(door) return prepareDriver(make,model,door,wipe);
+      if(door) {
+        if(window.GosterCabin?.wheel){
+          const column=new T.Group();
+          column.position.set(.419,.835,-.37);
+          column.rotation.set(0,-Math.PI/2,-.305,'ZYX');
+          column.add(window.GosterCabin.wheel({THREE:T,own,light,texture}));
+          model.add(column);
+        }
+        return prepareDriver(make,model,door,wipe);
+      }
       const [,belt,dash,seat,,top,track]=cabins[name];
       return {name,belt,dash,seat,top,track,accessory:labels.accessory,eyeLift:interior&&name==='civic'?.07:0,title:({
         porsche:'Gost’s 911',volvo240:'Volvo 240',bmw:'BMW',pickup:'4 × 4 pickup',

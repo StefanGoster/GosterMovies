@@ -51,14 +51,19 @@
     const cube=own(new T.BoxGeometry(1,1,1)),pane=own(new T.PlaneGeometry());
     const steel=own(new T.MeshStandardMaterial({color:0x767978,roughness:.35,metalness:.5}));
     const windowPane=own(new T.MeshStandardMaterial({color:0x384446,roughness:.085,transparent:true,opacity:.23,depthWrite:false,side:T.DoubleSide}));
-    const activities=[];
+    const activities=[],resets=[];
     let last,player=-1,panel,litCount=0,restored=false,tick=0;
     // The circuit order is the order the player found the shops in.
     // All timing lives on the scene clock, so pause and teardown are safe.
     const energized=new Set();
     function rewind(){
       visits.clear();energized.clear();restored=false;litCount=tick=0;
+      if(circuit)circuit.value=0;
       panel?.(visits,energized);
+      // Rewind can be triggered from the other side of the lot, where
+      // distance culling would otherwise leave props in their last pose.
+      for(const reset of resets)reset();
+      for(const {fn,room} of activities)fn(last??0,0,true,room.lit.value,[],false);
     }
     function slide(room,i) {
       const door=new T.Group();
@@ -90,7 +95,7 @@
     // All furniture in a room shares one indexed buffer and one pool of
     // finish colours. Labels are individual surfaces and are frustum culled.
     for (let i=0;i<6;i++) {
-      const room={i,name:names[i],travel:0,solids:[],contacts:[],items:[],lit:{value:1}},mid=centre(i);
+      const room={i,name:names[i],travel:0,solids:[],contacts:[],items:[],opaque:[],lit:{value:1}},mid=centre(i);
       rooms.push(room);slide(room,i);
       room.interior=new T.Group();
       room.interior.name='Inside '+names[i];
@@ -327,8 +332,12 @@
         if (!title)return;
         prompts[id]=label; actions.set(id,{title,body,i,action});
       }
+      function opaque(x,z,w,d,height) {
+        room.opaque.push(new T.Box3(new T.Vector3(mid-x-w/2,0,worldZ(z)-d/2),
+          new T.Vector3(mid-x+w/2,height,worldZ(z)+d/2)));
+      }
       const ctx={i,bay,worldZ,light,box,face,round,block,clue,materials:paints,print,quad,own,texture,T,mid,scene:room.interior,
-        circuit:fn=>{panel=fn;},animate:fn=>activities.push({room,fn})};
+        opaque,onRewind:fn=>resets.push(fn),circuit:fn=>{panel=fn;},animate:fn=>activities.push({room,fn})};
       if(i<3)window.GosterDining?.build(ctx);
       else window.GosterWorkshops?.build(ctx);
       bay(0);
@@ -349,6 +358,7 @@
       }
     }
 
+    const sight=new T.Ray(),contact=new T.Vector3();
     function hit(ray,reach) {
       const {origin:o,direction:v}=ray,room=rooms[here(o.x,o.z)];
       if(!room)return '';
@@ -360,6 +370,13 @@
         const error=Math.hypot(x-v.x*d,y-v.y*d,z-v.z*d)/item.radius;
         const score=error+d*.19;
         if(error>1||score>=best)continue;
+        // Aim assist expands a button's hit radius. Trace to the actual
+        // control so an off-centre ray cannot slip around the cabinet.
+        if(room.opaque.length){
+          sight.origin.copy(o);sight.direction.set(x,y,z).normalize();
+          const distanceSq=x*x+y*y+z*z;
+          if(room.opaque.some(box=>sight.intersectBox(box,contact)&&o.distanceToSquared(contact)<distanceSq))continue;
+        }
         best=score;id=item.id;
       }
       return id;
@@ -386,11 +403,12 @@
           'He held his house key so tight the teeth left a mark.'
         ];
         return ['Breaker 27  /  The borrowed light',
-          'The switches click in the order you came. On the tape, a boy crosses the bridge, one light at a time. '+names[firstShop]+' was first. '+memory[firstShop]];
+          'The switches click in the order you came. On the tape, a boy crosses the bridge, one light at a time. '+names[firstShop]+' was first. '+memory[firstShop]+
+          ' Under CROSSING, a note in his hand. “I left the instructions in the top pizza box.”'];
       }
       const progress=first?'  ·  '+visits.size+' / 6':'';
       return [a.title+progress,(line||a.body)+(first?' On the back, '+stamps[a.i]+'.':'')+
-        (visits.size===6?' Follow the hum to the breaker at Ace.':'')];
+        (visits.size===6&&!restored?' Follow the hum to the breaker at Ace.':'')];
     }
     function update(now,p,still,sound,customers=[]) {
       const dt=Math.min(.12,Math.max(0,(now-(last??now))/1000)); last=now;

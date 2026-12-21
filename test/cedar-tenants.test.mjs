@@ -67,7 +67,7 @@ function connectedToDoor(shops,i,from){
 test('each circuit is reachable from the floor, repeat finds count once and the first shop matters',()=>{
   const shops=fixture();
   const stops=[
-    [2,'acetate',.683,1.37,7.64,-.715,7.3],[0,'arcade',2.37,1.49,9.17,.82,9.17],
+    [2,'sleeve',.683,1.37,7.64,-.715,7.3],[0,'arcade',2.37,1.49,9.17,.82,9.17],
     [1,'order27',-.92,1.31,16.07,-.84,15],[3,'cycle',0,1.368,10.96,0,9.55],
     [4,'minilab',1.64,1.471,16.858,1.29,14.98],[5,'fuse',-.382,1.543,17.597,-.381,16.4]
   ];
@@ -96,6 +96,73 @@ test('each circuit is reachable from the floor, repeat finds count once and the 
   assert.equal(shops.collected,0);
   assert.equal(shops.power,false);
   assert.doesNotMatch(shops.inspect('fuse',null,true)[0],/borrowed light/);
+});
+
+test('a washer only offers its controls on the service side of the island',()=>{
+  const shops=fixture();
+  for(const [y,id] of [[1.368,'cycle'],[.79,'laundry']]){
+    for(const [x,z,front] of [[-.15,39.93,false],[1.69,39.56,false],[-.15,37.19,true]]){
+      const from=new THREE.Vector3(x,1.62,z);
+      assert.ok(shops.allows(x,z));
+      const ray=new THREE.Ray(from,new THREE.Vector3(-.15,y,38.36).sub(from).normalize());
+      assert.equal(shops.hit(ray,2.62),front?id:'');
+    }
+  }
+});
+
+test('the sleeve and turntable move independently and rewind clears the entire circuit',()=>{
+  const scene=new THREE.Scene(),scores=[],circuit={value:0};
+  const shops=build({THREE,scene,own:x=>x,texture:(w,h)=>{
+    const map=new THREE.Texture();
+    if(w===480&&h===640)scores.push(map);
+    return map;
+  },materials:{},riverHour:{value:12},circuit,sun:{value:1},light:false});
+  const get=name=>scene.getObjectByName(name);
+  const score=scores.find(map=>map.repeat.y===.25);
+  const sleeve=get('Test pressing sleeve'),disc=get('Tower test pressing'),pilot=get('CROSSING pilot');
+  const origin=sleeve.position.clone(),off=pilot.material.color.getHex();
+  let time=0;
+  const advance=(x,count)=>{for(let i=0;i<count;i++)shops.update(time+=100,{x,z:38},false);};
+  const use=(x,z,target,id)=>{
+    const eye=new THREE.Vector3(x,1.62,z);
+    assert.ok(shops.allows(x,z));
+    const ray=new THREE.Ray(eye,target.clone().sub(eye).normalize());
+    assert.equal(shops.hit(ray,2.62),id);
+    shops.inspect(id);
+  };
+  advance(6,1);
+  use(6.865,34.70,new THREE.Vector3(5.467,1.37,35.04),'sleeve');
+  advance(6,21);
+  assert.ok(sleeve.position.y>origin.y+.12);
+  assert.equal(disc.rotation.x,0);
+  use(5.945,42.38,disc.position,'acetate');
+  advance(6,21);
+  assert.equal(disc.rotation.x,Math.PI);
+  advance(6,21);
+  assert.ok(sleeve.position.equals(origin));
+  assert.equal(shops.collected,1);
+  shops.inspect('arcade');shops.inspect('order27');advance(18,4);
+  assert.equal(score.offset.y,.25);
+  shops.inspect('portrait');advance(-6,26);
+  assert.ok(get('Passport proof 2').visible);
+  shops.inspect('cycle');shops.inspect('fuse');
+  advance(-12,18);
+  assert.equal(pilot.material.color.getHex(),off);
+  advance(-12,7);
+  assert.notEqual(pilot.material.color.getHex(),off);
+  assert.equal(circuit.value,1);
+  assert.match(shops.inspect('fuse')[1],/pizza box/);
+  shops.rewind();
+  assert.equal(pilot.material.color.getHex(),off);
+  assert.equal(circuit.value,0);
+  assert.equal(shops.collected,0);
+  assert.equal(disc.rotation.x,0);
+  assert.equal(score.offset.y,.75);
+  assert.equal(get('Passport proof 1').visible,false);
+  assert.equal(get('Passport proof 2').visible,false);
+  assert.ok(Math.abs(get('03 red sock').rotation.z)<1e-6);
+  advance(6,20);
+  assert.equal(disc.rotation.x,0);
 });
 
 test('the market leaves clear both shoulders before the gap permits passage',()=>{

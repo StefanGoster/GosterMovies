@@ -10,6 +10,13 @@ For a fresh review copy, use `git clone --branch codex/playback-reliability http
 
 ## Cedar River and Side B
 
+### The Volvo and the people of Cedar River
+
+- The driver uses the moving door pivot and two independent shoe paths. Recheck both sides of the turn at route seconds 15–17.58 and 41.02–43.6. The driver's rig test samples the real path with synthetic bones at 120 Hz. Compare the finished model at the sill and the two handle grips as well.
+- Actor detail follows the active view. Close eyes rotate under the lids. Wardrobe changes use existing licensed geometry with adjusted cuts, footwear profiles and fitted heels. The film uses separate cockpit arms, sharing the wheel and steering timing with the external model.
+- Use the empty sleeve at the record bins to locate the pressing at the rear. The six shops power the labelled CROSSING lamp. When the projector is running, knock on its case twice within eight seconds for the hidden card.
+- Exercise test/cedar-driver.test.mjs, test/cedar-portrait.test.mjs, test/cedar-vehicle.test.mjs and test/cedar-wardrobe.test.mjs alongside the shop and event suites. PC Chrome tests use simulated controls. Physical input and listening checks remain open.
+
 ### Detour screening and return visits
 
 - Skip lands beside the car with the ticket lead. Browse movies opens the shelves. Pausing keeps your seat. Look and swipe now agree while walking. Reduced motion keeps appointments and the town clock running.

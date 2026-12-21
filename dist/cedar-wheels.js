@@ -62,7 +62,9 @@
       return { pivot, z, front: x === front, length: 0 };
     });
     // The static display cars have a dark underbody behind their open arches.
-    const liner=own(new THREE.BoxGeometry(.89,.53,1.02));
+    // The front tyres sweep inwards by .19 m at the inner steering lock.
+    // Leave the moving tread room through full pitch and both steering stops.
+    const liner=own(new THREE.BoxGeometry(.89,.53,.814));
     const hollow=own(new THREE.MeshBasicMaterial({color:'#070809'}));
     for(const x of [front,rear]){
       const well=new THREE.Mesh(liner,hollow);
@@ -76,12 +78,17 @@
     let previous, mirror;
     const driver=window.GosterMotors?.fitDriver(model);
     const tilt=new THREE.Quaternion(),axis=new THREE.Vector3(0,0,1);
-    let reflectionBody;
+    const helm=model.getObjectByName('Wagon steering wheel');
+    let reflectionBody,reflectedHelm;
     model.name='Suspended wagon';
     function update(distance, steer = 0, route = 0, live = false, pitch = 0) {
       model.rotation.z=pitch;
       if(reflectionBody)reflectionBody.rotation.z=pitch;
       driver?.(route,mirror,live);
+      if(helm){
+        helm.rotation.z=window.GosterCabin.steering(steer).angle;
+        if(reflectedHelm)reflectedHelm.rotation.z=helm.rotation.z;
+      }
       const delta = distance - (previous ?? 0);
       const tangent = Math.tan(Math.max(-.55, Math.min(.55, steer)));
       for (const wheel of wheels) {
@@ -100,6 +107,7 @@
     }
     update.mirror = reflected => {
       reflectionBody=reflected?.getObjectByName('Suspended wagon');
+      reflectedHelm=reflected?.getObjectByName('Wagon steering wheel');
       for (const wheel of wheels) wheel.mirror = reflected?.getObjectByName(wheel.pivot.name);
       if(driver&&reflected) mirror={driver:reflected.getObjectByName('Driver at wheel'),hinge:reflected.getObjectByName('Left front hinge')};
     };

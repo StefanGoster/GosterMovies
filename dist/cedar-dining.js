@@ -2,7 +2,7 @@
    metres from each storefront. Prints are created once, alongside the shell. */
 (() => {
   'use strict';
-  function build({i,bay,box:b,face:f,round:r,block,clue,materials,print,quad,animate,scene,mid,worldZ,own,T,texture}) {
+  function build({i,bay,box:b,face:f,round:r,block,clue,materials,print,quad,animate,scene,mid,worldZ,own,T,texture,onRewind}) {
     const {metal,dark,alloy0,warm,beam,timber,ink,cloth,chromed,oak,redSeat:red,mustard:gold,plaster,teal}=materials;
     const taco=i===1, music=i===2, seat=taco?teal:red, trim=taco?gold:oak;
     const paper='#ffefcc', black='#1c191c', yellow='#ffd039', wine='#a6221c', pine='#005743';
@@ -98,7 +98,8 @@
       c.fillStyle=g;c.fillRect(0,0,w,h);
     },[0,0,0,0]);
     const shade=(x,z,w,d=w,y=.884)=>f(x,y,z,w,d,contact,'top');
-    let lidAge=20,slipAge=7,arcadeRead=false,flipTime=Infinity;
+    let lidAge=20,slipAge=7,arcadeRead=false,sleeveAge=6;
+    onRewind(()=>{lidAge=20;slipAge=7;arcadeRead=false;sleeveAge=6;});
     const ease01=v=>(v=Math.min(1,Math.max(0,v)),v*v*(3-2*v));
     // Upholstered seats have a large rolled sitting edge and a narrow
     // welt on the outside. Reuse the vinyl finish for the cushion field.
@@ -328,7 +329,7 @@
           arcadeRead=true;sound?.street?.('tune');return line;
         });
         bay(2);
-        clue('piebox','Lift the top box',.66,1.33,3.87,.45,'A delivery upstairs','A note has left an imprint on the lid. “Upstairs at the theater. Knock twice after the picture starts.”',()=>{
+        clue('piebox','Lift the top box',.66,1.33,3.87,.45,'Special delivery  /  Side B','A note has left an imprint on the lid. “At the screening east of the detour. Knock twice on the projector case once the picture starts.”',()=>{
           lidAge=0;
         });
       }
@@ -336,7 +337,7 @@
       restaurant();
     } else {
       bay(1);
-      clue('acetate','Read the test pressing',.683,1.37,1.64,.42,'One copy  /  Do not sell','The needle keeps falling into the same groove. Side B has a fingerprint in the soft black lacquer. It fits your thumb.',()=>{flipTime=0;});
+      clue('sleeve','Lift the empty sleeve',.683,1.37,1.64,.42,'Hold for Kit  /  One copy','No record inside. A pencil arrow points to the turntable on the returns counter at the back. “Turn it over. You left something on Side B.”',()=>{sleeveAge=0;});
       bay(0);
       clue('wallshow','Read the show bill',2.91,2.18,4.26,.52,'All ages  /  October 31','Under the band names someone has written “Dad, you can bring your work. There’s a projector here.”');
       records();
@@ -687,7 +688,7 @@
             c.fillStyle='#976434';for(const y of [19,455])c.fillRect(8,y,496,3);
             c.translate(252,213);c.rotate(-.077);c.textAlign='center';
             c.font='bold 43px "Segoe Print", cursive';c.fillStyle='#372221';
-            ['Upstairs at','the theater.','Knock twice after','the picture starts.'].forEach((line,k)=>c.fillText(line,0,65*k-59,434));
+            ['East of the detour.','Knock twice on the','projector case when','the picture starts.'].forEach((line,k)=>c.fillText(line,0,65*k-59,434));
             c.fillRect(-181,30,191,3);
           });
           for(const outside of [true,false]){
@@ -875,6 +876,7 @@
         },[0,0,143,191]);
         scores.map.repeat.y=.25;
         let visits=0,present=false;
+        onRewind(()=>{visits=0;present=false;});
         animate((ms,dt,still,lit,customers,inside)=>{
           if(inside&&!present)visits++;
           present=inside;
@@ -1162,20 +1164,30 @@
             const k=(j*7+row*5+tagIndex*2)%24;
             b(a,y,d+.093,.302,.281,.141,'#37312d');
             const rise=test?.127:rand()*.048;
-            b(a,y+rise,d+.012,.302,.302,.012,cloth);
-            if(tagIndex===2&&j===0&&row===0){
+            if(!test)b(a,y+rise,d+.012,.302,.302,.012,cloth);
+            if(test||tagIndex===2&&j===0&&row===0){
               // The first jacket hinges on its bottom hem. Follow the DJ's
               // actual reach instead of firing an independent timer.
               const g=own(new T.PlaneGeometry(.304,.304).translate(0,.152,0));
               const st=g.attributes.uv;
-              for(let m=0;m<st.count;m++)st.setXY(m,(k%6+.006+.988*st.getX(m))/6,1-(Math.floor(k/6)+.994-.988*st.getY(m))/4);
+              const artIndex=test?17:k;
+              for(let m=0;m<st.count;m++)st.setXY(m,(artIndex%6+.006+.988*st.getX(m))/6,1-(Math.floor(artIndex/6)+.994-.988*st.getY(m))/4);
               const cover=new T.Mesh(g,own(new T.MeshBasicMaterial({map:records.map,side:T.DoubleSide})));
-              cover.name='First record sleeve';
-              cover.position.set(mid-a,1.006,worldZ(d-.027));
+              cover.name=test?'Test pressing sleeve':'First record sleeve';
+              const baseY=test?y+rise-.152:1.006,baseZ=worldZ(d-.027);
+              cover.position.set(mid-a,baseY,baseZ);
               cover.rotation.order='YXZ';cover.rotation.y=Math.PI;cover.rotation.x=-.084;
               scene.add(cover);
               let tilt=0,velocity=0;
               animate((ms,dt,still,lit,customers)=>{
+                if(test){
+                  sleeveAge=Math.min(6,sleeveAge+dt);
+                  const lift=still?Number(sleeveAge<5.4):ease01(sleeveAge/.54)*(1-ease01((sleeveAge-5.37)/.63));
+                  cover.position.set(mid-a,baseY+.134*lift,baseZ-.042*lift);
+                  cover.rotation.x=-.084+.319*lift;
+                  cover.material.color.setScalar(.31+.64*lit);
+                  return;
+                }
                 const reach=customers.find(v=>v.id===2&&v.next<0)?.inspectReach||0;
                 const target=still?0:ease01((reach-.88)/.12);
                 // Fingertips drive the outward stroke. Card stock has a
@@ -1245,7 +1257,12 @@
       r(.205,1.226,4.160,.183,.183,.024,ink,32);
       // Keep the label and lacquer on one moving disc. Handling the test
       // pressing stops the motor, parks the arm and exposes the B side.
-      clue('acetate','Read the test pressing',.205,1.253,4.16,.255);
+      clue('acetate','Turn the test pressing over',.205,1.253,4.16,.255,'One copy  /  Do not sell','',sound=>{
+        if(flipTime<1.96)return 'The needle lifts clear. Wait for the arm to settle.';
+        flipTime=0;sound?.lift?.();
+        return sideB?'Side A. A boy laughs, then whispers, “His hands used to be bigger than mine.”':
+          'The needle keeps falling into the same groove. Side B has a fingerprint in the soft black lacquer. It fits your thumb.';
+      });
       const arm=new T.Group();
       arm.name='Tower tonearm';arm.position.set(mid-.448,1.276,worldZ(4.263));scene.add(arm);
       function piece(w,h,d,y,z,color){
@@ -1287,7 +1304,13 @@
         face.rotation.x=side?Math.PI/2:-Math.PI/2;
         pressing.add(face);
       }
-      let travel=2.8,sideB=false;
+      let travel=2.8,sideB=false,flipTime=Infinity;
+      const platterZ=pressing.position.z;
+      onRewind(()=>{
+        flipTime=Infinity;travel=2.8;sideB=false;
+        pressing.position.set(mid-.205,1.252,platterZ);pressing.rotation.x=0;
+        for(const side of pressing.children)side.rotation.z=0;
+      });
       const clamp=t=>Math.max(0,Math.min(1,t));
       function setArm(turn,lift){
         arm.rotation.order='YXZ';
@@ -1300,9 +1323,10 @@
           flipTime=still?1.96:Math.min(1.96,flipTime+dt);
           const raised=ease01((flipTime-.66)/.33)*(1-ease01((flipTime-1.56)/.4));
           pressing.position.y=1.252+.219*raised;
-          pressing.position.z=27.4+12+4.16-.151*raised;
-          if(!sideB)pressing.rotation.x=Math.PI*ease01((flipTime-.96)/.62);
-          if(flipTime===1.96){sideB=true;travel=0;}
+          pressing.position.z=platterZ-.151*raised;
+          const turn=ease01((flipTime-.96)/.62);
+          pressing.rotation.x=Math.PI*(sideB?1-turn:turn);
+          if(flipTime===1.96){sideB=!sideB;travel=0;}
         }
         if(!still&&lit>.1&&!changed)travel=Math.min(43,travel+dt);
         const playing=travel<43&&!changed;

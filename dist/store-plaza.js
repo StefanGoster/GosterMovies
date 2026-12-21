@@ -3131,7 +3131,11 @@
           motors?.fit(car,name,true);
           river.vehicle(car, size.x);
         }
+        // A reflected door is cut lazily on the same side of the low shell.
+        // Reflecting Y leaves both its local hinge and signed yaw unchanged.
+        let opposite;
         for (const [x, z, angle, , color = '#ffffff'] of parked.filter((car) => car[3] === name)) for (const flip of mirrored ? [1, -1] : [1]) {
+          if(flip>0)opposite=null;
           // In the phone renderer, the parked cars use their low mesh on
           // the other side of the road. Swap the whole shell and matching
           // light inserts together, with hysteresis as the viewer walks.
@@ -3156,8 +3160,16 @@
             container.add(copy);
             if (flip > 0) {
               const info=motors?.fit(copy,name);
-              if(detail && info)cabins.push({...info,x,z,angle,ground:GROUND,door:window.GosterAxles?.doors?.(THREE,own,copy,info)});
-            }
+              if(detail && info){
+                const forSide=window.GosterAxles?.doors?.(THREE,own,copy,info);
+                const pair=opposite={info};
+                cabins.push({...info,x,z,angle,ground:GROUND,door:side=>{
+                  const leaf=forSide?.(side),reflection=pair.forSide?.(side);
+                  if(!leaf||!reflection)return leaf;
+                  return {...leaf,set(turn){leaf.set(turn);reflection.set(turn);}};
+                }});
+              }
+            }else if(opposite)opposite.forSide=window.GosterAxles?.doors?.(THREE,own,copy,opposite.info);
             if (name === 'porsche' && flip > 0) river?.ticket(window.GosterWindshield?.build({ THREE, scene, own, texture, light, car: copy }));
             const front = frontPlate;
             if (front) {

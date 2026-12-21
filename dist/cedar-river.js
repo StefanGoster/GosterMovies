@@ -67,10 +67,16 @@
       x = backing ? -3.84 + 2.42*Math.sin(angle) : 1 - 2.42*Math.sin(angle);
       z = 15.79 + 2.42*Math.cos(angle) - Math.max(0,v-Math.PI*.5*2.42);
       yaw = backing ? angle : Math.PI-angle;
-      const progress=v/(Math.PI*.5*2.42);
-      steer=(backing?1:-1)*.55*ease(-.01,.12,progress)*(1-ease(.9,1.05,progress));
     }
-    return {x,z,yaw,steer,braking:t>8 && t<15 || t>49 && t<=51, reverse:backing && !out, parked:t>=stop && !backing, turn:bend && t<14};
+    // Take up steering play before the tight arcs. Unwind while rolling
+    // straight so the hand-over-hand action has time to complete.
+    if(t>9.02&&t<12.36)steer=-.55*ease(9.02,9.96,t)*(1-ease(10.81,11.78,t));
+    if(t>47.31&&t<=50)steer=.55*ease(47.31,48.21,t)*(1-ease(49.05,50,t));
+    return {x,z,yaw,steer,braking:false, reverse:backing && !out, parked:t>=stop && !backing, turn:bend && t<14};
+  }
+  // The same hinge drives the inner pull, exterior latch and reflected leaf.
+  function doorPose(t){
+    return -.817*ease(-.12,.56,t)*(1-ease(1.36,2.06,t));
   }
 
   // Predict in path time, since both steering and wheel travel are keyed to
@@ -143,7 +149,7 @@
     ['dj','Talk to Jules',0,0,0,.38],
     ['runner','Talk to Sam',0,0,0,.38],
   ];
-  const prompts = { ...Object.fromEntries(stops.map(([id,label])=>[id,label])),takeCan:'Take the cold drink' };
+  const prompts = { ...Object.fromEntries(stops.map(([id,label])=>[id,label])),takeCan:'Take the cold drink',projector:'Knock on the projector case' };
   // Physical boundaries in metres. Keep the open path through both rows.
   const barriers = [
     [5.5,8.25,10.2,15.6],[-11,-8.24,10.4,16.1],[9.9,11.9,10.02,15.55],
@@ -374,10 +380,10 @@
       const a = x-p.x, b = z-p.z, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
       return Math.abs(c*a-s*b)<2.61+margin && Math.abs(s*a+c*b)<1.17+margin;
     };
-    let rate=1, yielding=false, brakeCue=false;
+    let rate=1, yielding=false, brakeCue=false, lastX, lastZ, driverPace=1;
     let route = 0, car = null, delay = 0, nextNoise = 0;
     const doorSpace=(t,x,z)=>{
-      if (!real || t<14.45 || t>44.15 || t>16.58 && t<42.02) return false;
+      if (!real || t<14.45 || t>44.15 || t>17.06 && t<41.54) return false;
       const dx=-2.247-x,dz=z-12.251;
       return dx>-.12 && dz>-.16 && Math.hypot(dx,dz)<1.19;
     };
@@ -398,9 +404,22 @@
         return overlaps(p,n.x+Math.sin(n.heading)*stride,n.z+Math.cos(n.heading)*stride,.19)||
           overlaps(p,n.x,n.z,.12);
       });
-      const occupiedAhead=(p,ahead)=>overlaps(p,pos.x,pos.z,.15)||obstructed(p,ahead);
-      const nextRate=filmTime!==null||!loaded?1:approachRate(route,rate,dt,occupiedAhead);
-      const next=route+(loaded?dt*(rate+nextRate)*.5:0);
+      // Ignore camera cuts. Sweep each actual walking velocity across the
+      // approach, including someone waiting between the two fast lanes.
+      const vx=dt&&lastX!==undefined?(pos.x-lastX)/dt:0;
+      const vz=dt&&lastZ!==undefined?(pos.z-lastZ)/dt:0;
+      const pedestrian=Math.hypot(vx,vz)<6.1;
+      lastX=filmTime===null?pos.x:undefined;lastZ=pos.z;
+      const occupiedAhead=(p,ahead)=>{
+        const horizon=Math.min(1.52,ahead/Math.max(.34,rate));
+        return overlaps(p,pos.x,pos.z,.15)||obstructed(p,ahead)||
+          (pedestrian&&overlaps(p,pos.x+vx*horizon,pos.z+vz*horizon,.33))||
+          (p.x>35&&p.x<57.5&&Math.abs(pos.z-17.5)<1.4&&
+            Math.abs(p.x-pos.x)<3.36&&rate>.22);
+      };
+      const inBay=route>=14&&route<44.8;
+      const nextRate=filmTime!==null||!loaded||inBay?1:approachRate(route,rate,dt,occupiedAhead);
+      const next=route+(loaded?dt*(inBay?1:(rate+nextRate)*.5):0);
       const held=obstructed(journey(next),dt)||overlaps(journey(next),pos.x,pos.z,.09)||doorSpace(next,pos.x,pos.z)||meetingDriver(next,pos);
       if (filmTime!==null) route=filmTime;
       else if (!held) {
@@ -408,6 +427,8 @@
         if (route>=64 && !delay) delay=weather(hour).open ? 17+seconds%27 : 175+seconds%86;
         if (delay && route>=64+delay) { route=0;delay=0; }
       }
+      // The path can pause, but the planted leg must finish accepting weight.
+      driverPace+=Math.max(-dt*4.1,Math.min(dt*2.7,(filmTime===null&&held?0:1)-driverPace));
       const intent=filmTime===null&&held?0:nextRate;
       const slowing=intent<rate-.0001;
       if(slowing&&!yielding)nextNoise=seconds;
@@ -422,12 +443,14 @@
       if(!car||interior)sound?.traffic?.();
       if (!car) return;
       const {x,z,yaw,reverse,parked,turn}=car;
-      const braking=car.braking=car.braking||(!parked&&yielding);
+      const heldBrake=route>=14&&route<14.86||route>=50&&route<=50.8;
       car.rate=rate;
       if(before)travel+=rearTravel(before,car);
       const speed=instruments(route)*rate;
       const acceleration=dt&&before?(speed-(before.speed??speed))/dt:0;
       car.speed=speed;
+      const braking=car.braking=heldBrake||(!parked&&(yielding||
+        (acceleration<-.36&&before&&Math.abs(route-previousRoute)<.23)));
       const aim=(reverse?-1:1)*Math.max(-.017,Math.min(.012,acceleration*.0032));
       // Damped suspension. Integrate small substeps even at low frame rates.
       let remaining=dt;
@@ -454,7 +477,7 @@
       // vector tells the pavement shader that both beams are off.
       const beam=parked?.92:.947+.053*beams;
       traffic.value.set(x,z,beam*Math.cos(yaw),-beam*Math.sin(yaw));
-      const shutDoor=(previousRoute<16.38 && route>=16.38) || (previousRoute<43.72 && route>=43.72);
+      const shutDoor=(previousRoute<17.06 && route>=17.06) || (previousRoute<43.72 && route>=43.72);
       if (dt && (shutDoor || seconds>=nextNoise)) {
         const d = Math.hypot(x-pos.x,z-pos.z);
         if (d<15) {
@@ -532,7 +555,7 @@
     }
     let rider = null, cast = null;
     function dress(group,camera) {
-      cast=window.GosterPeople?.create({THREE:T,scene,own,group,light,camera});
+      cast=window.GosterPeople?.create({THREE:T,scene,own,group,light,camera,ground});
     }
     const locals = [
       ['#bc7327','#252c38','#33251e','#b68364','#172732'],
@@ -696,7 +719,7 @@
       }
       const dx=pos.x-n.x,dz=pos.z-n.z,nearest=Math.hypot(dx,dz);
       const visible=sight(n,pos);
-      const talking=seconds<n.chat&&nearest<3.4&&visible, waiting=seconds<n.wait;
+      const talking=seconds<n.chat&&nearest<4.1&&visible, waiting=seconds<n.wait;
       if(talking&&waiting){n.wait+=dt;n.arrived+=dt;}
       n.inspectReach=0;
       const [tx,tz]=n.route[n.goal],mag=Math.hypot(tx-n.x,tz-n.z)||1;
@@ -743,9 +766,12 @@
       if(Math.abs(angle)>.93)desired*=Math.max(0,Math.cos(angle));
       n.speed+=Math.max(-dt*3.4,Math.min(dt*2.25,desired-n.speed));
       let remaining=Math.min(n.speed*dt,gap);
-      while(remaining>0){
+      // A reversal at the spawn point has no remaining distance. Retire
+      // reached goals even at zero speed, with a bound for repeated points.
+      for(let budget=n.route.length+(n.aside?.points.length||0);budget>0;budget--){
         const [a,b]=n.aside?.points[0]||n.route[n.goal], dist=Math.hypot(a-n.x,b-n.z);
-        const step=Math.min(dist,remaining);
+        if(remaining<=0&&dist>1e-6)break;
+        const step=dist<1e-6?dist:Math.min(dist,remaining);
         if(dist>0){n.x+=(a-n.x)*step/dist;n.z+=(b-n.z)*step/dist;}
         n.travel+=step;remaining-=step;
         if(step<dist)break;
@@ -767,9 +793,11 @@
         });
     }
     function riderAt(t){
-      const foot=clamp((t-1.53)/3.06),path=clamp((t-4.48)/2.35);
-      const edge=ease(0,1,t),level=ease(.835,.96,foot);
-      const x=-1.79-.954*edge-2.287*path, z=12.944+.105*edge+.438*ease(.6,1.04,t)-3.853*foot-.07*path;
+      const foot=clamp((t-2.32)/3.08),path=clamp((t-5.29)/2.35);
+      const edge=ease(.21,1.14,t),level=ease(.835,.96,foot);
+      const lean=ease(1.49,2,t)*(1-ease(2.22,2.57,t));
+      const x=-1.79-.954*edge-2.287*path+.158*lean;
+      const z=12.944+.332*ease(.32,1.03,t)+.211*ease(.91,1.29,t)-3.853*foot-.07*path-.13*ease(1.01,1.32,t);
       return {x,z,edge,level,foot,path};
     }
     function meetingDriver(next,pos){
@@ -781,12 +809,12 @@
     }
     function people(dt,still,pos) {
       for (const batch of populations.values()) batch.count=0;
-      cast?.begin();
+      cast?.begin(pos,showers.value);
       rider=null;
       if (car && !interior && (route<15 || route>43.6)) {
         // Anchor the same person to the steering wheel through both turns.
         const {x,z,yaw}=car, c=Math.cos(yaw), s=Math.sin(yaw);
-        const seated=cast?.person(0,x+.106*c-.37*s,ground-.378,z-.106*s-.37*c,yaw+Math.PI/2,0,0,false,.906,seconds,1,Math.min(route-15,43.6-route),0,{steering:car.steer,returning:route>30,still});
+        const seated=cast?.person(0,x+.106*c-.37*s,ground-.378,z-.106*s-.37*c,yaw+Math.PI/2,0,0,false,.906,seconds,1,Math.min(route-15,43.6-route),0,{steering:car.steer,car,returning:route>30,still});
         if(seatedProxy) seatedProxy.visible=!seated;
       }
       if (car && !interior && route>=15 && route<=43.6) {
@@ -796,14 +824,18 @@
         // leave the same space for the leaf to swing clear of the shoulder.
         const {x,z,edge,level,foot,path}=riderAt(t);
         const groundY=ground+level*(-ground);
-        const heading= Math.PI+.5*Math.PI*ease(4.14,4.93,t)+.5*Math.PI*ease(6.67,7.25,t);
-        const rise=ease(.45,1,t), seated=1-ease(.06,.86,t);
-        const facing=heading+(outward?.52*Math.sin(Math.PI*edge):Math.PI*ease(.13,1.25,t)*(1-ease(6.77,7.36,t)));
-        const height=groundY-.378*(1-rise);
+        const rise=ease(.62,1.19,t), seated=1-ease(.32,1.04,t);
+        const turn=ease(1.01,1.41,t);
+        const heading=Math.PI+.81*ease(.03,.48,t)*(1-turn)-.445*turn-.854*ease(1.38,2.04,t);
+        const walkYaw=Math.PI+.5*Math.PI*ease(4.95,5.74,t)+.5*Math.PI*ease(7.48,8.06,t);
+        const direction=outward?walkYaw:walkYaw-Math.PI+Math.PI*ease(7.58,8.17,t);
+        const facing=heading+(direction-heading)*ease(2.06,2.69,t);
+        const brace=ease(.11,.38,t)*(1-ease(.68,1.12,t));
+        const height=groundY-.378*(1-rise)+.157*brace;
         const d=edge*.97+foot*3.853+path*2.287;
-        const moving=ease(1.31,1.73,t)*(1-ease(6.55,7.08,t));
+        const moving=driverPace*ease(2.25,2.65,t)*(1-ease(7.36,7.89,t));
         rider=[x,height+1.24,z];
-        person(0,x,height,z,facing,outward?d:14.22-d,moving,false,.906+.08*rise,seated,t,0,{returning:!outward,still,rain:showers.value,ground:(x,z)=>z>10.04?ground:ground*(1-ease(10.04,10.4,20.08-z))});
+        person(0,x,height,z,facing,outward?d:14.22-d,moving,false,.906+.08*rise,seated,t,0,{car,returning:!outward,still,rain:showers.value,ground:(x,z)=>z>10.04?ground:ground*(1-ease(10.04,10.4,20.08-z))});
       }
       for (const npc of towns) advance(npc,dt,pos,still);
       runScreen(still,pos);
@@ -835,6 +867,11 @@
     function hit(ray,reach) {
       atDryer=false;
       const o=ray.origin,v=ray.direction;
+      if(festival?.rig.visible){
+        const casework=festival.casework;
+        point.copy(casework.position).add(festival.rig.position);
+        if(point.distanceTo(o)<=Math.min(1.72,reach)&&ray.distanceSqToPoint(point)<.235**2)return 'projector';
+      }
       if(dryer&&o.z>27.4&&o.x> -3.3&&o.x<dryer.position.x&&v.x>.05){
         const t=(dryer.position.x-o.x)/v.x;
         const dy=o.y+t*v.y-dryer.position.y,dz=o.z+t*v.z-dryer.position.z;
@@ -918,7 +955,7 @@
       [3,1.07,2.49,.98,'#365c46','#30353c','#912d29','#cfad91'],
       [2,1.74,2.75,1.01,'#826330','#354556','#252d37','#ffe2cb'],
     ];
-    let festival=null;
+    let festival=null,knockUntil=-1,spliceUntil=-1;
     function atScreen(x,z){
       if(!festival?.rig.visible)return false;
       x-=showX;z-=showZ;
@@ -980,7 +1017,8 @@
         rod(px+.154*Math.sin(a),.53,pz+.154*Math.cos(a),.028,1.104,.028).rotation.set(-.284,a,0,'YXZ');
       }
       rod(px,1.09,pz,.38,.042,.47);
-      rod(px,1.232,pz,.261,.27,.382,black);
+      const casework=rod(px,1.232,pz,.261,.27,.382,black);
+      casework.name='Projector case';
       for(let j=0;j<8;j++)rod(px,1.157+j*.019,pz+.194,.135,.006,.005);
       const disc=own(new T.CylinderGeometry(1,1,1,28));
       const privateTable=new T.Group();rig.add(privateTable);
@@ -1028,7 +1066,7 @@
       wash.rotation.x=-Math.PI/2;wash.scale.set(5.9,2.58,1);
       const guests=[];
       const feet=watchers.map(([,x,z])=>shadow(x,z,1.1,.68));
-      return {rig,seats,guests,face,lamp,reels,wash,feet,privateTable};
+      return {rig,seats,guests,face,lamp,reels,wash,feet,privateTable,casework};
     }
     function runScreen(still,pos){
       const feature=returns.screening;
@@ -1039,7 +1077,7 @@
       for(const foot of feet)foot.visible=false;
       rig.visible=true;
       const live=feature.projecting;
-      const frame=live&&evidence?(still?1:Math.floor(seconds/7)%2):0;
+      const frame=live&&seconds<spliceUntil?2:live&&evidence?(still?1:Math.floor(seconds/7)%2):0;
       const key=[feature.invited,feature.operator,frame,journeyLog.ending].join('/');
       if(festival.key!==key){
         festival.key=key;
@@ -1048,7 +1086,12 @@
         c.fillStyle='#111817';c.fillRect(0,0,w,h);
         c.textAlign='center';c.fillStyle='#eedcac';
         c.font='600 25px monospace';c.fillText('CEDAR RIVER    •    31 OCT 1999',w/2,83);
-        if(frame){
+        if(frame===2){
+          c.font='italic 54px Georgia';c.fillText('Two knocks meant',w/2,194);
+          c.font='bold 68px Georgia';c.fillText('“I made it home.”',w/2,283);
+          c.fillRect(w*.26,333,w*.48,2);
+          c.font='24px monospace';c.fillText(feature.operator==='kit'?'FOR PAPA    /    KIT':'FOR KIT    /    PAPA',w/2,408);
+        }else if(frame){
           c.drawImage(evidence,(w-h)/2,0,h,h);
         }else{
           c.font='italic 86px Georgia';c.fillText(live?'The other side':'Side B',w/2,237);
@@ -1135,6 +1178,20 @@
       consequence?.(id);
     }
     function act(id,still,sound,shelved) {
+      if(id==='projector'){
+        sound?.knockOn?.();
+        if(!returns.screening?.projecting){
+          knockUntil=-1;
+          return ['House lights','Cold metal. Wait for the reels to start, then knock twice.'];
+        }
+        // Both knocks use game time. A pause cannot eat the second tap.
+        if(seconds>knockUntil){
+          knockUntil=seconds+8;
+          return ['One knock','A click from inside the case. Knock once more.'];
+        }
+        knockUntil=-1;spliceUntil=seconds+15;
+        return ['Two knocks  /  A splice in the leader','A title card fills the screen. “I made it home.” Two little dents in the case, just the width of a child’s knuckles.'];
+      }
       if(id==='takeCan'){
         const name=vending?.drink;
         if(!vending?.take?.())return ['Sold out','The tray is empty.'];
@@ -1146,6 +1203,8 @@
         returns.rewind();
         journeyLog=window.GosterCedarStory.visit();
         knows=call=found=false;glowUntil=-1;evidence=null;lastCall=-100;
+        knockUntil=spliceUntil=-1;
+        if(festival){festival.rig.visible=false;festival.seen?.clear();}
         setHour(18.35,still);vending?.reset();consequence?.('');stamp?.(null);sound?.slide();
         return ['Rewind  /  Sunday, Oct 31','The car is cold again. What if you start somewhere else?'];
       }
@@ -1220,7 +1279,10 @@
       if (id==='hardware') return ['Key cutting  /  While you wait','One key still hanging. A little red plastic tag says SIDE B. It looks just like the one in your pocket.'];
       if (id==='pizza') return ['A booth for two','One slice is missing. The napkin says “Kit, look into the camera just once so I can remember you.”'];
       if (id==='taco') return ['Order 27  /  To go','Two paper cups tied with red thread. A child’s telephone. Someone on the other side has drawn a bridge in ketchup.'];
-      if (id==='tower') return ['Cedar River Plaza  /  est. 1986','Someone scratched a message by the photo shop. “Pick up 911 before midnight.”'];
+      if (id==='tower') return ['Cedar River Plaza  /  est. 1986',found?
+        'Envelope 911 is crossed out. The pickup signature is yours. Under it, a new instruction. “Show Gost the print.”':
+        call?'The night clerk left a blue tick beside Kodak. “911 ready. Pickup any hour.”':
+        'Someone scratched a message by the photo shop. “911. Check the red car. Answer the payphone between 10 pm and 6 am.”'];
       if (id==='bridge') return ['DOT  /  River crossing','No through traffic. The detour adds twenty-seven miles. An old coupe cuts two tracks in the moss.'];
       if (id==='press' && journeyLog.ending==='warn') return ['Monday  /  Nov 1','Last car takes detour. All safe. Page B6 is here now. You are in the picture.'];
       if (id==='press') {
@@ -1308,5 +1370,5 @@
       get recommended() {return journeyLog.read?journeyLog.receipt(false)?.film:null;},
       get state() { return {hour, label:label(), trail:returns.progress, seconds, route, loaded, open:weather(hour).open, car:car&&{...car}, pedestrians:towns.filter(p=>p.next<0).length+(rider?1:0)}; }};
   }
-  window.GosterCedarRiver = {create, weather, journey, instruments, rearTravel, powertrain, approachRate, bounds, prompts, road, crossing, phoneHours};
+  window.GosterCedarRiver = {create, weather, journey, instruments, rearTravel, powertrain, approachRate, bounds, prompts, road, crossing, phoneHours, doorPose};
 })();
