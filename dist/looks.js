@@ -25,15 +25,27 @@
     helix: ['Helix', 'Spin a tower of prints in a cobalt studio.', 'scene'],
     folio: ['Folio', 'Leaf through an illustrated film journal.', 'scene'],
     marquee: ['Marquee', 'Walk the poster line outside a neon cinema.', 'scene'],
+    drift: ['Drift', 'Float through a cloud of silver DVDs.', 'world'],
+    bloom: ['Bloom', 'Open a flower made of light.', 'world'],
+    metro: ['Metro', 'Catch a midnight train of films.', 'world'],
+    prism: ['Prism', 'Split the light through crystal.', 'world'],
+    motor: ['Motor', 'Load a mechanical disc changer.', 'world'],
+    ripple: ['Ripple', 'Unfurl film sails underwater.', 'world'],
+    vault: ['Vault', 'Turn the rings of a brass iris.', 'world'],
+    polaroid: ['Instant', 'Pull a print from the camera.', 'world'],
+    fold: ['Fold', 'Unfold a paper sculpture.', 'world'],
+    drive: ['Night Drive', 'Fly through a city of billboards.', 'world'],
   };
   const threeD = Object.keys(LOOKS).filter(name => LOOKS[name][2] === 'scene');
+  const worlds = Object.keys(LOOKS).filter(name => LOOKS[name][2] === 'world');
   const root = document.documentElement;
   const known = (name) => (Object.hasOwn(LOOKS, name) ? name : 'cinema');
   let chosen = 'cinema';
   try { chosen = known(localStorage.getItem(KEY)); } catch { /* The standard look is used. */ }
   function setLook() {
     root.dataset.look = chosen;
-    root.toggleAttribute('data-scene', threeD.includes(chosen));
+    root.toggleAttribute('data-world', worlds.includes(chosen));
+    root.toggleAttribute('data-scene', worlds.includes(chosen) || threeD.includes(chosen));
   }
   setLook();
 
@@ -42,7 +54,7 @@
   let previousPick;
   let stage, loadingStage, kind;
   function syncStage() {
-    const desired = root.hasAttribute('data-scene') ? 'collection' : chosen === 'parallax' ? 'parallax' : null;
+    const desired = worlds.includes(chosen) ? 'world' : threeD.includes(chosen) ? 'collection' : chosen === 'parallax' ? 'parallax' : null;
     if (kind !== desired || stage?.disposed) {
       stage?.dispose();
       stage = null;
@@ -51,7 +63,7 @@
     if (!desired || !document.querySelector('script[data-pc-host]')) return;
     if (stage) stage.sync();
     else if (!loadingStage) {
-      loadingStage = (desired === 'collection' ? import('./collection.js') : import('./parallax-room.js'))
+      loadingStage = (desired === 'world' ? import('./worlds.js') : desired === 'collection' ? import('./collection.js') : import('./parallax-room.js'))
         .then(module => { if (kind === desired) stage = module.startStage(); })
         .catch(() => { /* The standard cover and buttons still work. */ })
         .finally(() => {
@@ -108,7 +120,7 @@
     dressCases(screen);
     const lineup = screen.querySelector('.home-feature-switcher');
     if (lineup) {
-      const index = threeD.indexOf(chosen);
+      const index = (worlds.includes(chosen) ? worlds : threeD).indexOf(chosen);
       let dial = lineup.querySelector('.scene-dial');
       if (index < 0) dial?.remove();
       else {
@@ -123,7 +135,8 @@
             b.setAttribute('aria-label', dir < 0 ? 'Previous 3D look' : dir ? 'Next 3D look' : 'Choose a 3D look');
             b.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + icon + '"/></svg>';
             b.onclick = () => {
-              if (dir) use(threeD[(threeD.indexOf(chosen) + dir + threeD.length) % threeD.length]);
+              const options = worlds.includes(chosen) ? worlds : threeD;
+              if (dir) use(options[(options.indexOf(chosen) + dir + options.length) % options.length]);
               else {
                 b.focus({preventScroll:true});
                 document.getElementById('lookOpen').click();
@@ -229,37 +242,48 @@
     const choices = dialog.querySelector('.look-choices');
     const hint = dialog.querySelector('.dialog-copy');
     const classicHint = hint.textContent;
-    const jump = document.createElement('button');
-    jump.className = 'look-jump';
-    jump.type = 'button';
-    function showGroup(spatial) {
-      choices.classList.toggle('spatial', spatial);
-      jump.textContent = spatial ? 'Classic looks' : '3D looks';
-      dialog.querySelector('.eyebrow').textContent = spatial ? '3D COLLECTION' : 'DISPLAY';
-      hint.textContent = spatial ? 'Drag the artwork on Home or select a numbered film. Your look stays on this device.' : classicHint;
+    const groups = document.createElement('div');
+    groups.className = 'look-groups';
+    groups.setAttribute('role', 'group');
+    groups.setAttribute('aria-label','Look categories');
+    const category = name => worlds.includes(name) ? 'world' : threeD.includes(name) ? 'scene' : 'classic';
+    function showGroup(type) {
+      choices.classList.toggle('spatial', type !== 'classic');
+      for (const b of groups.children) b.setAttribute('aria-pressed', String(b.dataset.group === type));
+      for (const card of choices.children) card.hidden = category(card.dataset.look) !== type;
+      hint.textContent = type === 'world' ? 'Full-page 3D. Drag the artwork or explore the shelves.' :
+        type === 'scene' ? 'Drag the artwork on Home or select a numbered film.' : classicHint;
       choices.scrollTop = 0;
     }
-    jump.onclick = () => {
-      showGroup(!choices.classList.contains('spatial'));
-      choices.querySelector(choices.classList.contains('spatial') ? '.look-card[data-spatial]' : '.look-card:not([data-spatial])').focus();
-    };
-    dialog.querySelector('.icon-button').before(jump);
+    for (const [type, label] of [['classic','Classic'],['scene','3D looks'],['world','Worlds']]) {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.textContent = label;
+      tab.dataset.group = type;
+      if (type === 'scene') tab.className = 'look-jump';
+      tab.onclick = () => {
+        showGroup(type);
+        (choices.querySelector('.look-card[aria-pressed=true]:not([hidden])') || choices.querySelector('.look-card:not([hidden])')).focus();
+      };
+      groups.append(tab);
+    }
+    dialog.querySelector('.icon-button').before(groups);
     for (const [name, look] of Object.entries(LOOKS)) {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'look-card';
       card.dataset.look = name;
       card.setAttribute('aria-pressed', String(name === chosen));
-      const preview = look[2] === 'scene'
-        ? '<img loading="lazy" alt="" width="480" height="270" src="scene-' + name + '.webp">'
+      const preview = category(name) !== 'classic'
+        ? '<img loading="lazy" alt="" width="480" height="270" src="' + look[2] + '-' + name + '.webp">'
         : drawing(look);
       card.innerHTML = preview + '<strong></strong><span></span>';
       card.querySelector('strong').textContent = look[0];
       card.querySelector('span').textContent = look[1];
-      card.toggleAttribute('data-spatial', threeD.includes(name));
+      card.toggleAttribute('data-spatial', category(name) !== 'classic');
       card.onclick = () => {
         use(name);
-        if (threeD.includes(name)) dialog.close();
+        if (category(name) !== 'classic') dialog.close();
       };
       choices.append(card);
     }
@@ -274,7 +298,7 @@
     open.onclick = () => {
       returnTo = document.activeElement?.closest('.scene-dial button');
       menu.open = false;
-      showGroup(threeD.includes(chosen));
+      showGroup(category(chosen));
       dialog.showModal();
       choices.querySelector('[aria-pressed=true]').focus();
     };

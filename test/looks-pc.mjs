@@ -14,7 +14,8 @@ const host = await startHost({ port: 0, directory, testing: {
 }, config: { sources: [] } });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--enable-unsafe-swiftshader'] });
 const LOOKS = ['cinema', 'glass', 'side', 'magazine', 'rental', 'blackout', 'premiere', 'panorama', 'lineup', 'parallax',
-  'pressing', 'orbit', 'splice', 'alcove', 'passage', 'tuner', 'mirage', 'helix', 'folio', 'marquee'];
+  'pressing', 'orbit', 'splice', 'alcove', 'passage', 'tuner', 'mirage', 'helix', 'folio', 'marquee',
+  'drift', 'bloom', 'metro', 'prism', 'motor', 'ripple', 'vault', 'polaroid', 'fold', 'drive'];
 
 async function open(options, { tv = false, look, art = false, webgl = false } = {}) {
   const page = await browser.newPage(options);
@@ -189,6 +190,10 @@ async function choosing() {
   await connect();
   await openLooks();
   assert.equal(await page.locator('.look-card').count(), LOOKS.length);
+  const groups = ['classic', 'scene', 'world'];
+  const tabs = page.locator('.look-groups button:visible');
+  assert.deepEqual(await tabs.evaluateAll(ns => ns.map(n => n.dataset.group)), groups);
+  assert.deepEqual(await tabs.allTextContents(), ['Classic', '3D looks', 'Worlds']);
   await press(15);
   await press(0);
   await page.waitForFunction(() => document.documentElement.dataset.look === 'glass');
@@ -241,14 +246,28 @@ async function choosing() {
   await openLooks();
   const visibleLooks = () => page.locator('.look-card:visible').evaluateAll(cards => cards.map(card => card.dataset.look));
   assert.deepEqual(await visibleLooks(), LOOKS.slice(0, 10));
-  await walk(12, '.look-jump', 5);
-  await press(0);
-  assert.deepEqual(await visibleLooks(), LOOKS.slice(10));
-  assert.ok(await hasFocus('.look-card[data-look=pressing]'));
+  const changeGroup = async group => {
+    // Up reaches the nearest category tab or the close button to its right.
+    await walk(12, '#lookDialog .dialog-header button', 5);
+    const from = await page.evaluate(() => document.activeElement.dataset.group);
+    const index = groups.indexOf(group);
+    const direction = index < (from ? groups.indexOf(from) : groups.length) ? 14 : 15;
+    const tab = '.look-groups button[data-group=' + group + ']';
+    await walk(direction, tab, 3);
+    await press(0);
+    assert.equal(await page.locator(tab).getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await visibleLooks(), LOOKS.slice(index * 10, index * 10 + 10));
+    assert.ok(await hasFocus('.look-card[data-look=' + LOOKS[index * 10] + ']'));
+  };
+  await changeGroup('scene');
   await press(0);
   await page.locator('#lookDialog').waitFor({ state: 'hidden' });
   const sceneReady = async (name, movieId) => {
     await page.locator('.home-hero.collection-ready .collection-stage[data-scene=' + name + '][data-frame]').waitFor();
+    if (LOOKS.indexOf(name) >= 20) {
+      await page.locator('body > canvas.world-screen[data-world=' + name + '][data-frame]').waitFor();
+      assert.equal(await page.locator('canvas.world-screen').count(), 1, 'One shared viewport draws the world');
+    }
     assert.equal(await page.evaluate(() => localStorage.getItem('gm-look-v1')), name);
     assert.equal(await page.locator('.scene-dial button').nth(1).textContent(), name[0].toUpperCase() + name.slice(1));
     assert.equal(await page.locator('.feature-switch[aria-pressed=true]').getAttribute('data-movie-id'), movieId);
@@ -280,16 +299,29 @@ async function choosing() {
   await press(0);
   await page.waitForSelector('#lookDialog[open]');
   assert.ok(await hasFocus('.look-card[data-look=orbit][aria-pressed=true]'));
-  await walk(12, '.look-jump', 2);
+  await changeGroup('world');
   await press(0);
-  assert.deepEqual(await visibleLooks(), LOOKS.slice(0, 10));
-  assert.ok(await hasFocus('.look-card[data-look=cinema]'));
+  await page.locator('#lookDialog').waitFor({ state: 'hidden' });
+  await sceneReady('drift', selectedId);
+  assert.ok(await hasFocus(dialCenter), 'Selecting a world restores the dial');
+  await press(15);
+  assert.ok(await hasFocus(dialNext));
+  await press(0);
+  await sceneReady('bloom', selectedId);
+  assert.ok(await hasFocus(dialNext), 'Changing worlds keeps focus on the dial');
+  await press(14);
+  assert.ok(await hasFocus(dialCenter));
+  await press(0);
+  await page.waitForSelector('#lookDialog[open]');
+  assert.deepEqual(await visibleLooks(), LOOKS.slice(20));
+  assert.ok(await hasFocus('.look-card[data-look=bloom][aria-pressed=true]'));
+  await changeGroup('classic');
   await walk(15, '.look-card[data-look=side]', 2);
   await press(0);
   await press(1);
   await page.locator('#lookDialog').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('html').getAttribute('data-look'), 'side');
-  assert.equal(await page.locator('.scene-dial, .collection-stage').count(), 0, 'Classic layout removes the dial and canvas');
+  assert.equal(await page.locator('.scene-dial, .collection-stage, .world-screen').count(), 0, 'Classic layout removes the dial and canvas');
   // The side menu can be walked from top to bottom.
   await page.focus('.topbar [data-shelf=home]');
   const seen = new Set();
@@ -297,7 +329,7 @@ async function choosing() {
   for (const shelf of ['all', 'store', 'offline']) assert.ok(seen.has(shelf), 'Down reaches ' + shelf + ' in the side menu: ' + [...seen]);
   assert.deepEqual(page.errors, []);
   await page.close();
-  console.log('Simulated controller selected Parallax, Pressing and Orbit and reopened the 3D picker from the dial');
+  console.log('Simulated controller selected Parallax, Pressing, Orbit, Drift and Bloom, then returned to Classic via the dial');
 }
 
 try {

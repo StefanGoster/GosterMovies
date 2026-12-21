@@ -53,6 +53,11 @@ const allowed = new Set([
   'parallax-gallery.webp',
   'collection.css',
   'collection.js',
+  'worlds.css',
+  'worlds.js',
+  'world-cases.js',
+  ...['drift','bloom','metro','prism','motor','ripple','vault','polaroid','fold','drive']
+    .flatMap(name => ['world-' + name + '.js', 'world-' + name + '.webp']),
   ...['pressing', 'orbit', 'splice', 'alcove', 'passage', 'tuner', 'mirage', 'helix', 'folio', 'marquee']
     .flatMap(name => ['scene-' + name + '.js', 'scene-' + name + '.webp']),
   'offline.js',

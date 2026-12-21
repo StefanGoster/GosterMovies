@@ -16,10 +16,11 @@ const scenes = {
   marquee: () => import('./scene-marquee.js'),
 };
 
-function releases(scene, items) {
+export function releases(scene, items = []) {
   const resources = new Set(items.map(item => item.map));
   for (const item of items) item.cancel();
   scene?.traverse(object => {
+    if (object.isInstancedMesh) resources.add(object);
     if (object.geometry) resources.add(object.geometry);
     for (const mat of [object.material].flat()) {
       if (!mat || resources.has(mat)) continue;
@@ -67,12 +68,15 @@ function print(button, index, redraw) {
 const clamp = n => Math.max(-1, Math.min(1, n));
 const wrap = (n, count) => ((n % count) + count) % count;
 
-export function startStage() {
-  const canvas = document.createElement('canvas');
+export function startStage(world = null) {
+  // Worlds share the same camera controls but draw into one fixed viewport.
+  // A layout element receives pointer input at the actual sculpture bounds.
+  const surface = document.createElement('canvas');
+  const canvas = world ? document.createElement('div') : surface;
   const options = { alpha: true, antialias: true, powerPreference: 'low-power' };
-  const context = canvas.getContext('webgl2', options);
+  const context = surface.getContext('webgl2', options);
   if (!context) return null;
-  const renderer = new T.WebGLRenderer({ ...options, canvas, context });
+  const renderer = new T.WebGLRenderer({ ...options, canvas:surface, context });
   canvas.className = 'collection-stage';
   canvas.setAttribute('aria-hidden', 'true');
   const events = new AbortController();
@@ -85,7 +89,7 @@ export function startStage() {
   let buttons = [], hero, items = [], key, scene, camera, pose, targets, drag, visible = true;
   let frame = 0, last = 0, count = 0, active = 0, cursor = 0, goal = 0, hover = -1;
   let x = 0, y = 0, tx = 0, ty = 0, width = 0, height = 0;
-  const paused = () => !visible || !pose || events.signal.aborted || document.hidden || player?.open || store?.hidden === false;
+  const paused = () => (!world && (!visible || !pose)) || events.signal.aborted || document.hidden || player?.open || store?.hidden === false;
   function redraw() {
     if (!frame && !paused()) frame = requestAnimationFrame(draw);
   }
@@ -99,7 +103,8 @@ export function startStage() {
   function updateStage() {
     const name = document.documentElement.dataset.look;
     const next = document.querySelector('#homeScreen .home-hero');
-    if (!next || !Object.hasOwn(scenes, name)) return;
+    world?.select(name);
+    if (!next || (!world && !Object.hasOwn(scenes, name))) return;
     if (hero !== next) {
       hero = next;
       drag = null;
@@ -137,7 +142,7 @@ export function startStage() {
     last = 0;
     items = [];
     buttons.forEach((button, i) => items.push(print(button, i, redraw)));
-    scenes[name]().then(module => {
+    (world ? world.load(name) : scenes[name]()).then(module => {
       if (events.signal.aborted || selection !== key || pose) return;
       pose = module.createScene({scene, camera, items});
       canvas.dataset.scene = name;
@@ -159,12 +164,12 @@ export function startStage() {
     frame = 0;
     if (paused()) return;
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h) return;
+    if (!world && (!w || !h)) return;
     try {
-      if (width !== w || height !== h) {
+      if (w && h && camera && (width !== w || height !== h)) {
         width = w; height = h;
         const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(2100000 / (w * h)));
-        renderer.setDrawingBufferSize(w, h, ratio);
+        if (!world) renderer.setDrawingBufferSize(w, h, ratio);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
       }
@@ -176,8 +181,14 @@ export function startStage() {
       };
       x = approach(x, tx, 90); y = approach(y, ty, 90);
       cursor = approach(cursor, goal, drag ? 32 : 122);
-      pose({aspect: camera.aspect, x, y, cursor, active, hover, reduced: reduced.matches});
-      renderer.render(scene, camera);
+      const state = {aspect: camera?.aspect, x, y, cursor, active, hover, reduced: reduced.matches};
+      if (world) {
+        world.render({time,dt,scene,camera,pose,state,canvas});
+        if (!pose || !w || !h) return;
+      } else {
+        pose(state);
+        renderer.render(scene, camera);
+      }
       canvas.dataset.frame = ++count;
       hero.classList.add('collection-ready');
       if (cursor !== goal || x !== tx || y !== ty) redraw();
@@ -186,7 +197,7 @@ export function startStage() {
 
   // Use actual intersections, so a tilted cover is clickable at its visible edges.
   function pick(event) {
-    if (paused()) return -1;
+    if (paused() || !pose) return -1;
     const rect = canvas.getBoundingClientRect();
     ndc.set(2*(event.clientX - rect.left)/rect.width - 1, 1 - 2*(event.clientY - rect.top)/rect.height);
     ray.setFromCamera(ndc, camera);
@@ -309,7 +320,7 @@ export function startStage() {
   listen(reduced, 'change', reset);
   listen(document, 'visibilitychange', reset);
   listen(window, 'gostermovies:navigate', sync);
-  listen(canvas, 'webglcontextlost', dispose);
+  listen(surface, 'webglcontextlost', dispose);
   const resize = new ResizeObserver(redraw);
   resize.observe(canvas);
   const intersection = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; redraw(); });
@@ -324,10 +335,12 @@ export function startStage() {
     resize.disconnect(); intersection.disconnect(); visibility.disconnect();
     hero?.classList.remove('collection-ready');
     canvas.remove();
+    world?.dispose();
     releases(scene, items);
     renderer.dispose();
     if (!context.isContextLost()) renderer.forceContextLoss();
   }
+  world?.setup({surface,renderer,redraw,signal:events.signal,reduced});
   sync();
   return {sync, dispose, get disposed() { return events.signal.aborted; }};
 }

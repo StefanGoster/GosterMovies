@@ -1,6 +1,6 @@
 # GosterMovies in three dimensions
 
-Open **… → Choose a look → 3D looks**. Choose a preview to apply it to this browser. On Home, use the arrows beside the current look to compare the same films in different settings. Select the name between those arrows to reopen the previews. **Classic looks** takes you back to the original ten choices, including Cinema and Parallax.
+Open **… → Choose a look → 3D looks**. Choose a preview to apply it to this browser. On Home, use the arrows beside the current look to compare the same films in different settings. Select the name between those arrows to reopen the previews. **Classic** takes you back to the original ten choices, including Cinema and Parallax. [Worlds](WORLDS.md) adds ten full-page scenes with 3D shelves.
 
 Drag left or right on the artwork to change films. A short swipe advances one pick. You can still scroll the page vertically. Tap an exposed cover to bring it forward, then tap the front cover for details. Playback has its own button. The numbered film buttons work with a keyboard, touch or a TV controller.
 
@@ -25,4 +25,4 @@ The world moves behind a stable layer of HTML text and controls. The ten Three.j
 
 The library, search and details share the selected materials. No graphics effect is applied to playback. Reduced motion keeps the sets still and makes selection changes immediate. With WebGL2 unavailable, the poster and all HTML controls remain usable.
 
-Run `npm run test:collection` for interactive, touch, artwork, context recovery and framing tests. Run `npm run test:looks` for all twenty choices and simulated controller navigation. Run `npm run test:parallax` and `node test/daily-home-pc.mjs` for the existing gallery and daily rotation. Tests use temporary hosts. Check actual iPad and TV hardware separately.
+Run `npm run test:collection` for interactive, touch, artwork, context recovery and framing tests. Run `npm run test:looks` for all thirty choices and simulated controller navigation. Run `npm run test:parallax` and `node test/daily-home-pc.mjs` for the existing gallery and daily rotation. Tests use temporary hosts. Check actual iPad and TV hardware separately.
