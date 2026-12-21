@@ -75,6 +75,8 @@ const allowed = new Set([
   'cedar-wheels.js',
   'cedar-people.js',
   'cedar-staff.js',
+  'cedar-service.js',
+  'store-graphics.js',
   'cedar-props.js',
   'cedar-windshield.js',
   'cedar-returns.js',

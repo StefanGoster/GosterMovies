@@ -84,6 +84,7 @@
     function update(distance, steer = 0, route = 0, live = false, pitch = 0, car) {
       model.rotation.z=pitch;
       if(reflectionBody)reflectionBody.rotation.z=pitch;
+      if(car)car.pitch=pitch;
       driver?.(route,mirror,live,car);
       if(helm){
         helm.rotation.z=window.GosterCabin.steering(steer).angle;

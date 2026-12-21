@@ -163,8 +163,8 @@
     contact(3.537,4.758,.004,.126,-1.28);
     contact(4.3,4.68,.633,.171);
     contact(5.98,4.12,.188,.19,-.25);contact(6.62,4.15,.169,.183,.3);
-    contact(6.27,4.32,.388,.285);contact(4.95,4.60,.449,.22);
-    contact(5.72,4.76,.654,.089);contact(5.28,4.78,.138,.027,-.12);
+    contact(6.27,4.32,.388,.285);contact(4.95,4.641,.461,.291);
+    contact(5.72,4.76,.654,.089);contact(5.28,4.78,.145,.055,-.12);
     ctx.restore();
   }
 
@@ -451,8 +451,13 @@
     for (const [w, h] of [[0.1, 0.0025], [0.0025, 0.08]]) slab(scanner, w, 0.0008, h, 0.0004, red, 0, 0.0752, 0);
     // A small folded card instead of a box in the way of the candy.
     const card = texture(256, 128, (ctx, w, h) => { ctx.fillStyle = '#f5c322'; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = '#12306b'; ctx.lineWidth = 7; ctx.strokeRect(9, 9, w - 18, h - 18); ctx.fillStyle = '#12306b'; ctx.textAlign = 'center'; ctx.font = 'italic 900 40px Arial'; ctx.fillText('BE KIND.', w / 2, 58); ctx.fillText('REWIND.', w / 2, 100); });
-    const tent = at(5.28, 1.184, 4.78, -0.12), paper = own(new THREE.MeshStandardMaterial({ map: card, roughness: 0.8, side: THREE.DoubleSide }));
-    for (const s of [1, -1]) { const side = put(tent, new THREE.PlaneGeometry(0.15, 0.085), paper, 0, 0.04, s * 0.016, -0.36 * s); if (s < 0) side.rotation.set(-0.36, Math.PI, 0); }
+    const tent = at(5.28, 1.183, 4.78, -0.12), paper = own(new THREE.MeshStandardMaterial({ map: card, roughness: 0.8, side: THREE.DoubleSide }));
+    tent.name='Rewind tent card';
+    const half=.085/2;
+    for(const s of [1,-1]){
+      const side=put(tent,new THREE.PlaneGeometry(.15,half*2),paper,0,half*Math.cos(.36),s*half*Math.sin(.36));
+      side.rotation.set(-.36*s,s<0?Math.PI:0,0);
+    }
   }
 
   window.GosterStoreCases = Object.freeze({ pile, computer, desk, cover, checkoutSurface, TITLES });

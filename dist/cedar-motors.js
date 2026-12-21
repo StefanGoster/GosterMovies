@@ -928,6 +928,7 @@
 
   // Two continuous lengths of webbing. The upper run turns over the
   // shoulder; the lap run stays below the diagonal and returns to the sill.
+  const harnesses=new WeakMap();
   function restraint(T,own,make,model){
     const mount=make(model,'Driver belt anchors');
     mount.pad('#302e2d',-.173,1.212,-.644,.065,.074,.052);
@@ -957,24 +958,34 @@
     const mesh=new T.Mesh(geo,material);mesh.name='Driver three-point webbing';model.add(mesh);
     const sample=new T.Vector3(),tangent=new T.Vector3(),width=new T.Vector3();
     const anchor=[-.173,1.201,-.61],foot=[-.012,.486,-.614];
-    const shoulder=[[-.071,1.113,-.559],[.069,1.076,-.503],[.146,1.05,-.477],[.188,.972,-.431],
+    const shoulder=[[-.071,1.087,-.605],[.058,1.047,-.586],[.157,1.013,-.548],[.207,.965,-.479],
       [.205,.9,-.377],[.236,.79,-.305],[.244,.723,-.255],[.199,.675,-.181]];
     const lap=[[.098,.604,-.607],[.175,.66,-.561],[.229,.695,-.483],[.257,.719,-.374],
       [.246,.70,-.271],[.213,.671,-.203],[.157,.635,-.152]];
-    const run=(i,from,via,to,s)=>{
+    const run=(i,from,via,to,s,guide)=>{
       // Take up the excess from the tongue end, preventing slack from
       // projecting across the empty seat. Recompute only on belt motion.
       const start=new T.Vector3(...from),end=new T.Vector3(...to);
       const pts=via.map((p,j)=>{
         const a=(j+1)/(via.length+1),goal=new T.Vector3(...p);
-        return start.clone().lerp(end,a).lerp(goal,ease(.03+.54*a,.52+.45*a,s));
+        if(guide&&!i){
+          goal.addScaledVector(guide,[.23,.69,.82,.55,.28,.1,.04,0][j]);
+          if(j<3)goal.z-=Math.max(0,guide.z)*.76;
+        }
+        // Feed the lap section of the strap through the moving plate.
+        if(i){
+          const floor=goal.y;
+          goal.lerp(end,1-ease(.04,.93,s));
+          goal.y=Math.min(goal.y,floor+.027);
+        }
+        return start.clone().lerp(end,a).lerp(goal,ease(.015+.31*a,.35+.51*a,s));
       });
       const path=new T.CatmullRomCurve3([start,...pts,end]);
       for(let j=0;j<=N;j++){
         const u=j/N;
         path.getPoint(u,sample);path.getTangent(u,tangent);
         if(i)width.set(1-s,s,-.37*s);
-        else width.set(1-s*ease(0,.18,u),.64*s*ease(.21,.55,u),s*ease(0,.18,u));
+        else width.set(1-s,.64*s*ease(.21,.55,u),s);
         width.addScaledVector(tangent,-width.dot(tangent)).normalize();
         for(let k=0;k<stride;k++){
           const w=edge[k];
@@ -983,11 +994,13 @@
       }
     };
     let previous;
-    return {plate,update({belt,tongue}){
-      if(previous===belt)return;
+    const offset=new T.Vector3();
+    return {plate,update({belt,tongue},guide){
+      if(previous===belt&&(!guide||offset.distanceToSquared(guide)<.000001))return;
       previous=belt;
+      if(guide)offset.copy(guide);
       plate.position.set(...tongue);plate.rotation.y=(1-belt)*Math.PI*.5;
-      run(0,anchor,shoulder,tongue,belt);run(1,foot,lap,tongue,belt);
+      run(0,anchor,shoulder,tongue,belt,guide);run(1,foot,lap,tongue,belt);
       pos.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingSphere();
     }};
   }
@@ -1015,8 +1028,12 @@
     });
     const parts=[selector,plate,...pedals];
     let reflection,images;
-    return (t,braking,body)=>{
-      const state=controls(t,braking);
+    const guide=new T.Vector3(),rest=new T.Vector3(.055,1.061,-.539);
+    let current;
+    const follow=(x,y,z)=>update(current,guide.set(x,y,z).sub(rest));
+    return (t,car,body)=>{
+      const state=current=controls(t,car?.braking);
+      if(car&&state.belt>0)harnesses.set(car,follow);
       update(state);
       stem.set(...state.knob).sub(selector.position).normalize();
       selector.quaternion.setFromUnitVectors(axis,stem);
@@ -1063,7 +1080,14 @@
       for(let j=-2;j<=2;j++)block('#46464a',dash-.12+j*.003,base+.065+j*.012,z,.004,.004,padWidth-.015);
     }
     if(travelling){
+      // Bridge the 33.5 mm gap between the floor pan and lower
+      // firewall. The overlap stays behind the depressed pedals.
       block('#1d1d1d',dash+.083,.213,0,.099,.303,width);
+      block('#19191a',dash+.041,.064,0,.101,.054,width+.071);
+      for(const side of [-1,1]){
+        block('#212021',dash-.137,.207,side*width*.5,.487,.312,.046);
+        block('#1a1919',dash-.049,.203,side*.113,.264,.281,.028);
+      }
       block('#222225',(dash+seat)/2,.255,0,dash-seat,.34,.218);
       block('#2a2828',.715,.371,-.37,.045,.046,.431);
     }
@@ -1084,7 +1108,14 @@
       const rim=tail+(sports?.225:.162);
       block('#28282a',rim,shelf+finish*.5-.016,0,.039,finish-.012,width*.804);
       pad('#151618',rim,glassBase-.023,0,.042,.016,width*.804);
-      for(const side of [-1,1])pad('#232324',rim+.056,shelf+finish*.316,side*width*.42,.13,finish*.68,.088);
+      for(const side of [-1,1]){
+        pad('#232324',rim+.056,shelf+finish*.316,side*width*.42,.13,finish*.68,.088);
+        if(volvo){
+          // Continuous tapered parcel-shelf return under the C-pillar.
+          pad('#292826',rim+.063,shelf+finish*.335,side*width*.443,.158,finish*.80,.125);
+          block('#262422',rim+.033,shelf+.007,side*width*.412,.168,.025,.17);
+        }
+      }
       block('#222224',back-.024,shelf-.016,0,.127,.039,width*.99);
       for(const side of [-1,1]){
         const z=side*inset;
@@ -1112,12 +1143,20 @@
         pad(leather,back+.221,seatBase+.042,z,sports?.31:.402,.077,.38*width);
         for(let i=-2;i<=2;i++){
           const w=z+i*.053;
-          pad(leather,back+.158,backY-.02,w,.021,height*.745,.051,0,0,.242);
-          pad(leather,back+.258,seatBase+.078,w,sports?.21:.29,.012,.051);
+          const cloth=volvo&&i%2?'#907e6a':leather;
+          pad(cloth,back+.158,backY-.02,w,.021,height*.745,.051,0,0,.242);
+          pad(cloth,back+.258,seatBase+.078,w,sports?.21:.29,.012,.051);
+          if(volvo&&!light){
+            block('#655649',back+.169,backY-.018,w-.023,.002,height*.63,.002,0,0,.242);
+            block('#655649',back+.258,seatBase+.084,w-.023,.244,.001,.002);
+          }
         }
         if(!sports){
           for(const d of [-.062,.062])c.disc(chrome,back+.009,belt+.077,z+d,.012,.093,.012);
           pad(leather,back+.012,belt+.135,z,.125,.124,.241,0,0,.12);
+          if(volvo)for(const s of [-1,1]){
+            pad('#726250',back+.013,belt+.135,z+s*.093,.119,.126,.004,0,0,.12);
+          }
         }
         pad('#242327',back+.212,seatBase+.088,side*.118,.058,.049,.041,0,0,-.28);
         pad('#932719',back+.213,seatBase+.11,side*.118,.038,.009,.031,0,0,-.28);
@@ -1331,7 +1370,7 @@
       for(const s of [-1,1])block('#292a2d',dash-.247,belt-.074,z+w*.212*s,.009,.064,.007);
       block(chrome,dash-.251,belt-.069,z,.008,.007,.024);
     }
-    const hub=dash-(travelling?.251:sports?.374:.323),y=belt-(travelling?.105:.078),clockY=belt-.033;
+    const hub=dash-(travelling?.354:sports?.374:.323),y=belt-(travelling?.105:.078),clockY=belt-.033;
     const pod=sports?.379:.336;
     pad(skin,dash-.074,clockY-.012,-track,.279,.174,pod+.032);
     block(soot,dash-.202,clockY-.011,-track,.043,.138,pod);
@@ -1495,7 +1534,9 @@
     }
     labels.finish();
     if(volvo && !travelling){
-      const z=-.415,stash=back-.155;
+      // The red parcel and torch are clues on top of the shelf. Centre
+      // them between the headrests so the quarter glass stays clear.
+      const z=-.093,stash=back-.155;
       // Contents of the wagon clue, on the parcel shelf.
       pad('#87281d',stash-.042,shelf+.027,z,.177,.054,.088,0,.28,.02);
       pad('#84241f',stash-.002,shelf+.023,z+.045,.071,.047,.038,0,-.54,.06);
@@ -1607,7 +1648,7 @@
     latch(skinning,.021,-1,true);
     skinning.finish();
     return (route,mirror,live,car)=>{
-      rig(route,car?.braking,mirror?.body);
+      rig(route,car,mirror?.body);
       wipe?.(route);
       const t=Math.min(route-15,43.6-route);
       const angle=window.GosterCedarRiver?.doorPose(t)??0;
@@ -2300,7 +2341,20 @@
           if(!buckets[i].length)continue;
           const glass=i%2===1;
           const piece=new T.Mesh(subset(buckets[i]),glass?windowLook:mesh.material);
-          if(glass){paneBasis(piece.geometry);piece.name='Cabin glass';glazed=true;}
+          if(glass){
+            // Reduce the deep recessed reveal of the rear door and small
+            // quarter pane. Keep the body, seal and other shell LODs intact.
+            if(name==='volvo240'&&!travelling&&pos.count===13601){
+              const fitted=pos.clone();
+              for(const j of new Set(buckets[i])){
+                const x=pos.getX(j),z=pos.getZ(j);
+                if(x<-.18&&x> -1.202&&Math.abs(z)>.59)
+                  fitted.setZ(j,z+.005*Math.sign(z));
+              }
+              piece.geometry.setAttribute('position',fitted);
+            }
+            paneBasis(piece.geometry);piece.name='Cabin glass';glazed=true;
+          }
           (i>=2?door:model).add(piece);
         }
       }
@@ -2374,7 +2428,7 @@
       if(door) {
         if(window.GosterCabin?.wheel){
           const column=new T.Group();
-          column.position.set(.419,.835,-.37);
+          column.position.set(.316,.835,-.37);
           column.rotation.set(0,-Math.PI/2,-.305,'ZYX');
           column.add(window.GosterCabin.wheel({THREE:T,own,light,texture}));
           model.add(column);
@@ -2505,5 +2559,6 @@
       }
     };
   }
-  window.GosterMotors=Object.freeze({create, controls, cabins, doorIndices, receive, fitDriver:model=>moving.get(model)?.()});
+  window.GosterMotors=Object.freeze({create, controls, cabins, doorIndices, receive,
+    guideFor:car=>harnesses.get(car),fitDriver:model=>moving.get(model)?.()});
 })();

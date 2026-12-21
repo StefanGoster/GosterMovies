@@ -13,6 +13,21 @@
   )>=.247;
   // One footprint for the shelving, the contact shadows and the walking path.
   const gondolas=[[2.456,3.28],[-2.26,3.62],[2.29,6.84],[-2.26,6.84]];
+  // Art's four key presses. The pump ticket on the counter is a clue
+  // from a different sale. These prices come from today's flyers.
+  const coffee=59,cans=100,cash=200,due=coffee+cans;
+  const amount=cents=>(cents/100).toFixed(2);
+  function sale(t,still){
+    const stroke=(a,b)=>{
+      if(still)return Number(t>=(a+b)/2);
+      const k=Math.max(0,Math.min(1,(t-a)/(b-a)));return k*k*(3-2*k);
+    };
+    const phase=t<2.72?0:t<3.37?1:t<4.02?2:t<4.67?3:t<5.18?4:5;
+    return {label:['READY','COFFEE','2 CANS','TOTAL','CASH','CHANGE'][phase],
+      value:amount([0,coffee,cans,due,cash,cash-due][phase]),
+      drawer:stroke(4.69,5.08)-stroke(6.21,6.68),
+      paper:stroke(4.89,5.94),tear:stroke(6.84,7.26)};
+  }
   function allows(x,z){
     if(x<19.45 && z>8.38)return null;
     if(z<=-1.67||z>14.05||x<19.45||x>front+length)return false;
@@ -796,12 +811,16 @@
         for(const y of [.305,.776])box(u,y,.94,.421,.015,.023,metal);
       }
       // A faded ivory till, dot-matrix paper and the customer's LED display.
+      let display='READY',paintDisplay;
       const register=label(768,512,(r,t,c)=>{
-        blend(c,0,0,768,192,['#3c4340','#151921','#242728'],true);
-        r(12,12,744,168,'#0b231e');
-        t('12.40',502,104,409,124,'#80e2a8','Courier New');
-        t('TOTAL',145,115,169,47,'#71ce96','Courier New');
-        for(let n=0;n<25;n++)r(12,12+n*7,744,1,'#021112aa');
+        paintDisplay=({label,value})=>{
+          blend(c,0,0,768,192,['#3c4340','#151921','#242728'],true);
+          r(12,12,744,168,'#0b231e');
+          t(value,502,104,409,124,'#80e2a8','Courier New');
+          t(label,145,115,215,47,'#71ce96','Courier New');
+          for(let n=0;n<25;n++)r(12,12+n*7,744,1,'#021112aa');
+        };
+        paintDisplay(sale(0));
         blend(c,0,194,768,318,['#a5977e','#c8bfa5','#d1c6a8','#afa28c'],true);
         t('N C R',104,262,121,42,navy);
         r(445,232,286,129,'#958769');r(451,238,275,117,'#615746');
@@ -811,11 +830,27 @@
       top(-2.99,1.002,offset+.518,.792,.703,patch);
       housing(-2.99,.518,.492,.471,.009,[[1.002,.009],[1.009,0],[1.119,0],[1.127,.004]],rubber);
       box(-2.99,1.127,.518,.485,.005,.456,lip);
-      box(-2.99,1.063,.278,.467,.095,.014,dark);
-      for(const s of [-1,1])box(-2.99+s*.074,1.064,.259,.014,.024,.028,metal);
-      box(-2.99,1.064,.247,.166,.019,.014,chromed);
-      box(-2.823,1.063,.269,.025,.025,.009,chromed);
-      box(-2.823,1.063,.263,.004,.015,.004,ink);
+      const drawer=new T.Group(),unit=own(new T.BoxGeometry(1,1,1));
+      drawer.name='Food Mart cash drawer';scene.add(drawer);
+      const closed=point(-2.99,1.063,.278);
+      function tray(u,h,d,w,l,b,m){
+        const p=new T.Mesh(unit,m);p.position.set(d,h,u);p.scale.set(b,l,w);drawer.add(p);
+      }
+      tray(0,0,0,.467,.095,.014,dark);
+      for(const s of [-1,1]){
+        tray(s*.074,.001,-.019,.014,.024,.028,metal);
+        tray(s*.226,-.006,.107,.008,.064,.202,metal);
+      }
+      tray(0,.001,-.031,.166,.019,.014,chromed);
+      tray(.167,0,-.009,.025,.025,.009,chromed);
+      tray(.167,0,-.015,.004,.015,.004,ink);
+      tray(0,-.035,.107,.45,.009,.203,rubber);
+      for(let k=0;k<5;k++){
+        const x=(k-2)*.088;
+        if(k)tray(x-.044,-.007,.106,.005,.049,.196,lip);
+        tray(x,-.024,.104,.067,.013,.154,teal);
+        tray(x,-.014,.099,.008,.008,.139,metal);
+      }
       housing(-2.99,.51,.475,.435,.014,[[1.13,.003],[1.14,0],[1.181,0],[1.193,.007],[1.196,.016]],abs);
       housing(-2.99,.599,.441,.218,.017,[[1.19,0],[1.216,0],[1.329,.007,.006],[1.348,.014,.006],[1.355,.028,.006]],abs);
       box(-2.99,1.254,.709,.394,.142,.008,lip);
@@ -859,17 +894,43 @@
       box(-2.867,1.368,.569,.129,.006,.042,metal);
       box(-2.867,1.371,.569,.097,.004,.015,ink);
       for(let k=0;k<18;k++)box(-2.909+k*.005,1.374,.576,.0028,.007,.004,chromed);
-      const strip=label(176,240,(r,t)=>{
-        r(0,0,176,240,'#f9edcf');t('FOOD MART',88,37,148,25,navy,'Courier New');
-        t('REG 02  /  031',88,78,146,15,navy,'Courier New');
-        t('PUMP 03',88,133,149,19,navy,'Courier New');t('TOTAL $12.40',88,177,148,18,navy,'Courier New');
-        for(let i=0;i<14;i++)r(11+i*11,105,7,2,navy);
+      const strip=label(320,448,(r,t)=>{
+        r(0,0,320,448,'#f9edcf');t('FOOD MART',160,39,271,43,navy,'Courier New');
+        t('REG 02   OCT 31 1999',160,83,264,21,navy,'Courier New');
+        for(const [k,[title,cents]] of [['COFFEE',coffee],['2 CANS',cans],['TOTAL',due],['CASH',cash],['CHANGE',cash-due]].entries())
+          t(title.padEnd(10)+'$'+amount(cents),160,133+k*48,278,27,navy,'Courier New');
+        for(let i=0;i<20;i++)r(19+i*14,203,8,2,navy);
+        t('THANK YOU',160,386,218,26,navy,'Courier New');
       });
-      const curl=(u,v)=>point(-2.867+(u-.5)*.079,1.367+.097*v-.028*v*v,.568-.035*v*v);
-      for(let n=0;n<10;n++){
-        const a=n/10,l=(n+1)/10,coords=[[0,a],[1,a],[1,l],[0,l]];
-        quad(coords.map(([u,v])=>curl(u,v)),coords,strip,false);
-        quad(coords.map(([u,v])=>curl(1-u,v)),uv,cloth,false);
+      const ribbon=own(new T.PlaneGeometry(.079,.109,1,12)),paperSlip=new T.Mesh(ribbon,strip);
+      paperSlip.name='Food Mart thermal slip';scene.add(paperSlip);
+      // The printed face points towards the customer (+X). Plain paper
+      // faces Art so he never sees a mirror image of the sale.
+      paperSlip.add(new T.Mesh(ribbon,own(new T.MeshBasicMaterial({color:'#e9dbbb',side:T.BackSide}))));
+      const mouth=point(-2.867,1.372,.568);
+      let feed=-1;
+      function ring(t,still){
+        const result=sale(t,still);
+        if(result.label!==display){
+          display=result.label;paintDisplay?.(result);
+          if(register.map)register.map.needsUpdate=true;
+        }
+        drawer.position.fromArray(closed);drawer.position.x-=result.drawer*.153;
+        paperSlip.visible=result.paper>0&&result.tear<1;
+        if(!paperSlip.visible)return;
+        paperSlip.position.fromArray(mouth);
+        paperSlip.position.y+=result.tear*.041;paperSlip.position.x-=result.tear*.036;
+        paperSlip.rotation.z=result.tear*.47;
+        if(feed===result.paper)return;
+        // Unroll from the leading edge, exposing more lines at the cutter.
+        feed=result.paper;
+        const {position,uv}=ribbon.attributes;
+        for(let i=0;i<position.count;i++){
+          const v=(1-Math.floor(i/2)/12)*feed;
+          position.setXYZ(i,-.035*v*v,.119*v-.022*v*v,(.5-i%2)*.079);
+          uv.setY(i,1-feed+v);
+        }
+        uv.needsUpdate=position.needsUpdate=true;ribbon.computeBoundingSphere();
       }
       box(-2.99,1.272,.493,.398,.112,.013,dark);
       face(-2.99,1.272,offset+.485,.366,.088,register,crop(1,1,766,189,768,512));
@@ -928,8 +989,10 @@
           quad([penny(j,1.019),penny(j+1,1.019),b,a],uv,copper,false);
         }
       }
+      ring(0,false);
+      return ring;
     }
-    checkout(1);
+    const ring=checkout(1);
     const stamp=label(512,256,(r,t)=>{r(0,0,512,256,'#1b334c');r(9,9,494,238,'#ece1b2');t('HOT COFFEE',256,62,471,65,navy);t('59¢',256,164,363,129,'#b42b1d');});
     wall(-3.106,1.487,-.135,1.249,.678,stamp);
     wall(2.882,1.467,-.146,1.61,.503,sign('TWO FOR $1.49','#f9be53',512,128));
@@ -1087,7 +1150,8 @@
     box(-5.137,1.037,8.08,.03,.037,.159,dark);
     box(-5.14,2.314,7.7,.38,.045,1.504,metal);
     let slide=0,last;
-    return {update(now,p,still,sound){
+    return {update(now,p,still,sound,work=0){
+      ring(work,still);
       const want=Math.abs(p.x-front)<2.136&&Math.abs(p.z-middle)<1.267;
       const dt=Math.min(.123,(now-(last??now))/1000);last=now;
       if(want&&!slide)sound?.slide();

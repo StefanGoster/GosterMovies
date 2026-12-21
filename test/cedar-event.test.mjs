@@ -86,6 +86,74 @@ test('reduced motion still advances schedules, including after a manual wait',()
 });
 
 function screeningSave(c){return JSON.stringify({v:1,ending:'send',previous:'',c,open:false,night:{ending:'send',trace:'watch'}});}
+test('ten reel ports stay open through both beveled flanges, including mid-spin',()=>{
+  const {scene,step,river}=build(screeningSave('00000000111'));
+  step(0);river.act('projector',false,null);
+  river.update(100,new THREE.Vector3(22.5,1.512,14.73),false,null);
+  scene.updateMatrixWorld(true);
+  const plates=scene.getObjectsByProperty('name','Projector reel flange');
+  assert.equal(plates.length,4);
+  for(const axle of new Set(plates.map(p=>p.parent))){
+    assert.ok(axle.rotation.x>0);
+    const through=(a,r)=>{
+      const origin=axle.localToWorld(new THREE.Vector3(-.08,r*Math.sin(a),-r*Math.cos(a)));
+      return new THREE.Raycaster(origin,new THREE.Vector3(1,0,0),0,.16).intersectObject(axle).length;
+    };
+    for(let j=0;j<5;j++){
+      assert.equal(through(j*2*Math.PI/5,.095),0);
+      assert.ok(through(j*2*Math.PI/5,.148)>=2);
+    }
+  }
+});
+test('the moving lens projects the visitor only between the film and machine',()=>{
+  const {scene,step,river}=build(screeningSave('00000000111'));
+  step(0);river.act('projector',true,null);
+  const mask=scene.getObjectByName('Projector silhouettes');
+  const centroid=()=>{
+    assert.ok(mask.visible);
+    const {width,data}=mask.material.map.image;
+    let weight=0,x=0;
+    for(let i=0;i<data.length;i+=4){weight+=data[i+3];x+=data[i+3]*((i/4)%width);}
+    return x/weight;
+  };
+  step(100,22.3,11.8);const left=centroid();
+  step(200,22.95,11.8);assert.ok(centroid()>left+42);
+  for(const [x,z] of [[22.72,14.8],[22.72,10.3],[20.1,12.1]]){
+    step(300,x,z);assert.equal(mask.visible,false);
+  }
+});
+test('the crowd clips only the outer edge of the lit fabric and clears on rewind',()=>{
+  const {scene,step,river,dress}=build(screeningSave('00000000111'));
+  dress();step(0);
+  const mask=scene.getObjectByName('Projector silhouettes');
+  assert.equal(mask.visible,false);
+  river.act('projector',true,null);
+  step(100,22.66,15.28);
+  assert.equal(mask.visible,true);
+  const {width,data}=mask.material.map.image;
+  const ink=[];
+  for(let i=0;i<data.length;i+=4)if(data[i+3])ink.push((i/4)%width);
+  assert.ok(ink.length>0&&Math.min(...ink)>.88*width);
+  river.act('car',true,null);
+  step(200,22.66,15.28);
+  assert.equal(mask.parent.visible,false);
+});
+test('either saved seat can be selected on a private or public night from a clear approach',()=>{
+  for(const cut of ['00000000000','00000000111']){
+    const {river,step,dress}=build(screeningSave(cut));dress();step(0);
+    for(const [i,x,z] of [[0,21.89,12.44],[1,22.91,12.46]]){
+      const from=new THREE.Vector3(x,1.512,z-.854);
+      const ray=new THREE.Ray(from,new THREE.Vector3(x,.35,z).sub(from).normalize());
+      assert.equal(river.atScreen(from.x,from.z),false);
+      assert.equal(river.hit(ray,.7),'');
+      const id=river.hit(ray,2.2);
+      assert.equal(id,'seat'+i);assert.match(river.prompt(id),/Sit in/);
+      const {eye,target}=river.screenSeat(id);
+      assert.ok(eye.y<1.2&&Math.abs(eye.x-x)<1e-5&&eye.z>z&&target.z<11);
+    }
+    river.act('car',true,null);step(100);assert.equal(river.screenSeat('seat0'),null);
+  }
+});
 test('Kit arrives for a private show, waits for a clear path and operates the switch',()=>{
   const {river,step,cast,dress}=build(screeningSave('00000000000'));
   dress();step(0);

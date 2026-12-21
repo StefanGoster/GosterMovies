@@ -95,6 +95,7 @@
   }
 
   function build({ THREE, scene, own, box, sheet, texture, pictured, basic, plaque, material, mats, dice, loose }) {
+    stationery({THREE,scene,own,texture});
     const random = dice(88), { steel, black, blue, navy, yellow, red, cream, white, rack, pale, shadowMaterial } = mats;
     const lit = (map, strength = 1.1) => own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#ffffff').multiplyScalar(strength) }));
     const turnX = (mesh, angle) => { mesh.rotation.order = 'YXZ'; mesh.rotation.x = angle; return mesh; };
@@ -221,10 +222,7 @@
     box(tx, 0.44, tz + 0.203, 0.44, 0.12, 0.014, navy);
     plaque('RETURNS', tx, 0.44, tz + 0.213, 0.42, 0.1, 0, true);
 
-    // Desk phone, counter mat, pens and a membership card holder.
     const top = 1.184;
-    // The phone stands in store-cases.js.
-    box(4.95, top + 0.004, 4.6, 0.46, 0.006, 0.24, black);
 
     // Blank tapes, film and popcorn for the way home, in a stepped wire stand.
     const stock = [['tdk', 'TDK', '#e8e6de', '#c22a2a'], ['maxell', 'maxell', '#15161a', '#d8b04a'], ['film', 'Kodak', '#f2b61c', '#c8201c'], ['popcorn', 'POPCORN', '#c8242a', '#fff3cf']].map(([photo, name, back, ink]) =>
@@ -294,6 +292,111 @@
       sheet(x, y, 8.04, 0.27, 0.35, notices[kind], Math.PI).rotation.z = (i % 2 ? 1 : -1) * 0.03);
   }
 
+  // Build this set with the counter, including when no local scans exist.
+  // All dimensions are relative to the laminate, not the optional models.
+  function stationery({THREE:T,scene,own,texture}){
+    const desk=new T.Group();
+    desk.name='Counter stationery';desk.position.set(5.135,1.187,4.727);scene.add(desk);
+    const mat=(color,roughness=.62,metalness=0,extra={})=>own(new T.MeshStandardMaterial({color,roughness,metalness,...extra}));
+    const put=(parent,geo,m,x,y,z)=>{
+      const p=new T.Mesh(own(geo),m);
+      p.position.set(x,y,z);p.castShadow=p.receiveShadow=true;parent.add(p);return p;
+    };
+    const brass=mat('#c4a65e',.34,.69),steel=mat('#c3bcb3',.33,.68),ink=mat('#1a2542',.36);
+    const paper=mat('#e5d6ad',.88),black=mat('#272722',.72);
+    const grain=texture(512,256,(c,w,h)=>{
+      c.fillStyle='#393a36';c.fillRect(0,0,w,h);
+      c.lineWidth=2;c.strokeStyle='#1d1e1b';c.strokeRect(5,5,w-10,h-10);
+      for(let j=0;j<19600;j++){
+        c.fillStyle=j%3?'#e5d19d14':'#07090248';c.fillRect(j*57.3%w,j*j*1.537%h,1.7,1.2);
+      }
+    });
+    put(desk,new T.BoxGeometry(.466,.004,.296),mat('#bab6af',.83,0,{map:grain,bumpMap:grain,bumpScale:.00023}),
+      -.185,-.002,-.086).name='Writing mat';
+    const contact=(parent,x,y,z,w,d,round=false)=>{
+      const map=texture(256,256,(c,w,h)=>{
+        c.fillStyle='#281907';c.shadowColor='#281907';
+        for(const blur of [30,10,4]){
+          c.shadowBlur=blur;c.beginPath();
+          if(round)c.arc(w/2,h/2,69,0,2*Math.PI);
+          else c.rect(29,29,198,198);
+          c.fill();
+        }
+      });
+      const p=put(parent,new T.PlaneGeometry(w,d),own(new T.MeshBasicMaterial({
+        map,transparent:true,depthWrite:false,opacity:.60})),x,y,z);
+      p.rotation.x=-Math.PI/2;p.castShadow=false;
+      return p;
+    };
+    contact(desk,0,.00023,0,.135,.135,true);
+    const enamel=texture(768,256,(c,w,h)=>{
+      c.fillStyle='#152e52';c.fillRect(0,0,w,h);
+      for(let i=0;i<10000;i++){
+        c.fillStyle=i%2?'#fff4d112':'#110e1b22';c.fillRect(i*77.1%w,i*i*1.73%h,1.8,.94);
+      }
+      for(const y of [148,152,189]){c.fillStyle='#d5aa56';c.fillRect(0,y,w,1.6);}
+    });
+    const profile=[[0,0],[.033,0],[.035,.0005],[.037,.002],[.038,.005],[.039,.091],[.039,.094],[.038,.096],[.037,.096],[.036,.095],[.036,.093],[.035,.007],[.033,.005],[0,.005]];
+    const shell=new T.LatheGeometry(profile.map(p=>new T.Vector2(...p)),64);
+    const tones=[];
+    for(let i=0;i<shell.attributes.position.count;i++){
+      const j=i%profile.length,k=j===13?.10:j>=11?.17:j===10?.7:1;
+      tones.push(k,k,k);
+    }
+    shell.setAttribute('color',new T.Float32BufferAttribute(tones,3));
+    put(desk,shell,mat('#ffffff',.41,.16,{map:enamel,vertexColors:true,bumpMap:enamel,bumpScale:.00035}),0,0,0).name='Pencil cup';
+    put(desk,new T.TorusGeometry(.03765,.00183,12,64),steel,0,.095,0).rotation.x=Math.PI/2;
+    const wood=mat('#d0a16b',.84),rubber=mat('#cd7060',.9);
+    const shaft=(group,from,to,r,m,r2=r,sides=20)=>
+      put(group,new T.CylinderGeometry(r2,r,to-from,sides),m,0,(from+to)/2,0);
+    // Put each point on the inner floor, then solve the slant for the
+    // outer face of the barrel tangent to the inside of the rolled lip.
+    for(const [name,angle,foot,length,color] of [
+      ['No. 2 pencil',.44,.008,.179,'#e4a12c'],['HB pencil',2.63,.014,.16,'#315748'],['Ballpoint',4.46,.009,.151,'#dbb675']
+    ]){
+      const pen=new T.Group(),ball=name==='Ballpoint',r=ball?.0046:.004;
+      pen.name=name;desk.add(pen);
+      pen.position.set(foot*Math.cos(angle),.005,foot*Math.sin(angle));
+      const tilt=Math.atan2(.03582-foot,.09)-Math.asin(r/Math.hypot(.03582-foot,.09));
+      pen.rotation.set(0,-angle,-tilt,'YXZ');
+      const paint=mat(color,.46);
+      if(ball){
+        shaft(pen,0,.016,0,steel,r);
+        shaft(pen,.016,length-.044,r,paint);
+        shaft(pen,length-.044,length-.003,.0055,ink,.005);
+        shaft(pen,length-.003,length,.0045,steel,.004);
+        put(pen,new T.BoxGeometry(.0024,.033,.0012),ink,0,length-.021,.0058);
+      }else{
+        shaft(pen,0,.0036,0,black,.001);
+        shaft(pen,.0036,.016,.001,wood,r,6);
+        const body=shaft(pen,.016,length-.02,r,paint,r,6);
+        body.material.flatShading=true;body.rotation.y=Math.PI/2;
+        shaft(pen,length-.02,length-.007,.00413,brass);
+        for(const d of [.009,.011,.016,.018])shaft(pen,length-d,length-d+.00052,.00432,steel);
+        shaft(pen,length-.007,length,.00382,rubber,.00357);
+      }
+    }
+    const pad=new T.Group();desk.add(pad);pad.position.set(-.193,0,-.083);pad.rotation.y=.107;
+    contact(pad,0,.0002,0,.254,.293).name='Writing pad contact';
+    put(pad,new T.BoxGeometry(.198,.004,.228),black,0,.002,0);
+    put(pad,new T.BoxGeometry(.178,.006,.206),paper,0,.007,.004);
+    const rules=texture(512,608,(c,w,h)=>{
+      c.fillStyle='#fff7dc';c.fillRect(0,0,w,h);
+      c.fillStyle='#97acb6';for(let j=84;j<h;j+=25)c.fillRect(0,j,w,1);
+      c.fillStyle='#db9c86';c.fillRect(62,0,1,h);
+      c.fillStyle='#495269';c.font='italic 31px Georgia';c.fillText('Friday holds',78,72);
+    });
+    put(pad,new T.PlaneGeometry(.178,.206),mat('#c4bdaa',.88,0,{map:rules}),0,.0101,.004).rotation.x=-Math.PI/2;
+    const loose=new T.Group();pad.add(loose);loose.position.set(.007,.0101+.0053,.025);
+    loose.rotation.set(0,-.63,Math.PI/2,'YXZ');
+    shaft(loose,-.069,-.054,.00045,steel,.0053);
+    shaft(loose,-.054,.03,.0053,mat('#c69339',.43));shaft(loose,.03,.067,.0053,ink);
+    put(loose,new T.BoxGeometry(.0016,.033,.003),brass,.0056,.048,0);
+    const trace=new T.Group();trace.rotation.y=-.63;trace.position.set(.007,.01029,.025);pad.add(trace);
+    contact(trace,0,0,0,.152,.015);
+    return desk;
+  }
+
   // Scanned furnishings (Poly Haven, CC0) that this PC may have. They arrive
   // after the room is open, and nothing is missing without them.
   const TOP = 1.184, HALF = Math.PI / 2;
@@ -301,17 +404,35 @@
     ['boombox', -7.4, 1.99, 4.1, HALF], ['wet', -1.75, 0.004, 6.45, 0.5], ['plant', -7.2, 0, 7.55, 0.4, 1.15], ['plant', 7.25, 0, 7.5, 2.2, 1.05], ['succulent', 3.2, TOP, 3.8, 0.6, 0.8],
     ['extinguisher', -7.63, 0.72, 7.75, HALF], ['alarm', -7.725, 1.5, 7.75, HALF, 1.15], ['camera', -7.55, 3.02, -5.76, 1.04], ['camera', 7.5, 2.95, 2.75, -2.3], ['clock', 7.71, 2.77, 3.4, -HALF, 1.5],
     ['stool', 5.75, 0, 2.95, 0.3], ['carton', 7.15, 0, 2.75, 0.12], ['carton', 7.2, 0.335, 2.78, -0.2, 0.92], ['crate', 6.6, 0, 2.62, 1.6], ['carton', -4.6, 0, -5.2, 0.2, 0.9],
-    ['stapler', 4.72, TOP, 4.4, 0.5], ['cup', 5.16, TOP, 4.72, 0], ['pen', 5.15, TOP + 0.075, 4.72, 0.5, 1, 1.35], ['pencil', 5.17, TOP + 0.085, 4.715, 2.4, 1, 1.3], ['pencil', 5.155, TOP + 0.085, 4.73, 4.2, 1, 1.38], ['pen', 4.98, TOP + 0.016, 4.58, 0.9],
-    ['pad', 4.9, TOP + 0.007, 4.6, 0.12, 0.8], ['notes', 4.62, TOP, 4.25, 0.3],
+    ['stapler', 4.72, TOP, 4.4, 0.5], ['notes', 4.62, TOP, 4.25, 0.3],
   ];
   async function dress({ THREE, scene, own }, ready, gone) {
     const group = await window.GosterStoreModels?.arrange(THREE, 'props-in', SPOTS, own);
     if (!group || gone()) return;
+    // Optional scans have different origins. Measure the base in each
+    // prop's own heading and add a contact only when that scan is here.
+    const contact=scene.getObjectByName('Writing pad contact');
+    for(const name of ['stapler','notes']){
+      const holder=group.getObjectByName(name)?.parent;
+      if(!holder||!contact)continue;
+      const yaw=holder.rotation.y;
+      holder.rotation.y=0;
+      const bounds=new THREE.Box3().setFromObject(holder,true);
+      holder.rotation.y=yaw;
+      if(bounds.isEmpty())continue;
+      const size=bounds.getSize(new THREE.Vector3()),centre=bounds.getCenter(new THREE.Vector3());
+      centre.sub(holder.position);
+      holder.position.y+=1.183-bounds.min.y;
+      const shade=contact.clone();
+      shade.name=name+' contact';shade.scale.set(size.x*1.19/.254,size.z*1.22/.293,1);
+      shade.position.set(centre.x,1.1832-holder.position.y,centre.z);
+      holder.add(shade);
+    }
     await ready(group);
     if (!gone()) scene.add(group);
   }
 
-  window.GosterStoreProps = Object.freeze({ build, display, dress,
+  window.GosterStoreProps = Object.freeze({ build, display, dress, stationery,
     // Floor space that nobody can walk through.
     blocks: [[-7.75, -7.0, 3.72, 4.48], [3.28, 3.96, 7.02, 7.95], [-4.85, -3.03, -5.45, -4.88], [-1.95, -1.55, 6.27, 6.63], [-7.75, -6.85, 7.2, 8.05], [6.9, 7.75, 7.15, 8.05]] });
 })();

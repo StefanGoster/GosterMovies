@@ -15,7 +15,7 @@
   // Large prints after the bank: framed posters and whatever is in the hand.
   const FRAMES = 12;
   const MAX_IMAGE_LOADS = 3;
-  const MAX_FRAME_PIXELS = 3200000;
+  const graphics = window.GosterGraphics;
   let threePromise;
 
   function loadThree() {
@@ -78,6 +78,10 @@
     const pendingCells = [];
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const coarsePointer = window.matchMedia('(pointer: coarse)');
+    const choice = options.graphics || { value: { preset: 'Auto' } };
+    const governor = graphics.governor(coarsePointer.matches);
+    const plan = () => graphics.profile(choice.value, coarsePointer.matches, governor.step);
+    let filterLevel = Math.min(plan().filter, renderer.capabilities.getMaxAnisotropy() || 1), keyLight;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(61, 1, 0.11, 150);
     const target = new THREE.Vector3();
@@ -554,7 +558,7 @@
       draw(context, w, h);
       const result = own(new THREE.CanvasTexture(source), dynamic);
       result.colorSpace = THREE.SRGBColorSpace;
-      result.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), coarsePointer.matches ? 4 : 8);
+      result.anisotropy = filterLevel;
       return result;
     }
 
@@ -736,17 +740,19 @@
       }));
 
       const fineFloors = !coarsePointer.matches;
+      const finishMap = (map,strength) => ({ map,
+        ...window.GosterStoreMaterials.relief(THREE,own,map,strength,fineFloors?768:320) });
       const twice = (draw, size) => fineFloors ? texture(size * 2, size * 2, (ctx) => { ctx.scale(2, 2); draw(ctx, size, size); }) : texture(size, size, draw);
       const carpet = twice(paint.carpet, 1024);
       carpet.wrapS = carpet.wrapT = THREE.RepeatWrapping;
       carpet.repeat.set(5.2, 4.65);
       const floor = { fine: 0.1, broad: 0.42, scuff: 0, grunge: 0, scale: 0.55 };
-      sheet(0, 0, -0.95, 15.6, 13.95, aged('#ffffff', 1, { map: carpet, envMapIntensity: 0.4 }, floor), 0, -Math.PI / 2);
+      sheet(0, 0, -0.95, 15.6, 13.95, aged('#ffffff', 1, { ...finishMap(carpet,.62), envMapIntensity: 0.4 }, floor), 0, -Math.PI / 2);
       const tiles = twice(paint.vinyl, 512);
       tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping;
       // Whole tiles of one foot, so no row is cut at the carpet or the wall.
       tiles.repeat.set(26, 3.5);
-      sheet(0, 0, 7.08, 15.6, 2.12, aged('#ffffff', 0.24, { map: tiles }, { ...floor, scuff: 0.4, broad: 0.3 }), 0, -Math.PI / 2);
+      sheet(0, 0, 7.08, 15.6, 2.12, aged('#ffffff', 0.41, finishMap(tiles,.93), { ...floor, scuff: 0.4, broad: 0.3 }), 0, -Math.PI / 2);
       box(0, 0.004, 6.02, 15.6, 0.012, 0.07, steel);
 
       // Low suspended ceiling. Its fluorescent grid is the main light.
@@ -754,7 +760,7 @@
       ceilingMap.wrapS = ceilingMap.wrapT = THREE.RepeatWrapping;
       ceilingMap.repeat.set(6.5, 6.75);
       sheet(0, 3.32, 0.1, 15.65, 16.2,
-        aged('#ffffff', 0.96, { map: ceilingMap, emissive: '#ffd9ab', emissiveMap: ceilingMap, emissiveIntensity: 0.13 }, { scuff: 0, grunge: 0 }),
+        aged('#ffffff', 0.96, { ...finishMap(ceilingMap,.78), emissive: '#ffd9ab', emissiveMap: ceilingMap, emissiveIntensity: 0.13 }, { scuff: 0, grunge: 0 }),
         0, Math.PI / 2);
       for (const x of [-5.5, -2.75, 0, 2.75, 5.5]) for (const z of [-6.1, -2.8, 0.5, 3.8, 6.6]) {
         box(x, 3.285, z, 1.72, 0.045, 0.69, rack);
@@ -774,7 +780,9 @@
       const overhead = new THREE.DirectionalLight('#ffdcb0', 1.15);
       overhead.position.set(-1.4, 9, 2.2);
       overhead.castShadow = true;
-      overhead.shadow.mapSize.set(coarsePointer.matches ? 1024 : 2048, coarsePointer.matches ? 1024 : 2048);
+      keyLight = overhead;
+      const mapSize = Math.min(plan().shadow,renderer.capabilities.maxTextureSize);
+      overhead.shadow.mapSize.set(mapSize, mapSize);
       Object.assign(overhead.shadow.camera, { left: -8.4, right: 8.4, top: 8.8, bottom: -8.8, near: 7.1, far: 12.5 });
       // Fixtures above 2.2 metres stay out of it: tube light is too even there.
       overhead.shadow.radius = 5;
@@ -996,7 +1004,7 @@
       counterBox(4.92, 1.10, 5.25, 4.0, 0.12, 1.36, blue, 0, true);
       const grain = texture(2304,768,(ctx,w,h)=>window.GosterStoreCases.checkoutSurface(ctx,w,h,paint.maple));
       counterBox(4.92, 1.168, 5.25, 3.94, 0.028, 1.29, material('#6f5138', 0.4));
-      counterSheet(4.92, 1.183, 5.25, 3.94, 1.29, material('#a7a4a0', 0.47, { map: grain }), 0, -Math.PI / 2);
+      counterSheet(4.92, 1.183, 5.25, 3.94, 1.29, material('#a7a4a0', 0.53, finishMap(grain,.82)), 0, -Math.PI / 2);
       counterBox(4.92, 0.99, 5.87, 3.88, 0.035, 0.018, yellow);
       counterTicket(5.25, 0.58, 5.868, 1.72, 0.54);
       counterPlaque('VIDEO RETURN', 3.55, 0.94, 5.892, 0.83, 0.12);
@@ -1362,6 +1370,10 @@
       refreshDome=now=>{
         if(!walk.on||camera.position.z> -2)return;
         for(const d of domes){
+          if(!mirrorSize){d.mesh.material=chrome;d.stamp=-Infinity;continue;}
+          if(d.target && d.target.width!==mirrorSize){
+            d.target.setSize(mirrorSize,mirrorSize);d.stamp=-Infinity;
+          }
           if(d.mesh.position.distanceToSquared(camera.position)>24){d.lastSeen=null;continue;}
           // The entrance and counter face both domes. Recapture on a
           // crossing or gesture change, with a budget for the six faces.
@@ -1374,7 +1386,7 @@
           if(now-d.stamp<(d.lastSeen===visible?18000:coarsePointer.matches?1450:730))continue;
           d.lastSeen=visible;
           if(!d.target){
-            d.target=own(new THREE.WebGLCubeRenderTarget(coarsePointer.matches?128:256));
+            d.target=own(new THREE.WebGLCubeRenderTarget(mirrorSize));
             d.probe=new THREE.CubeCamera(.105,29,d.target);
             d.probe.position.copy(d.band.position);
             d.probe.position.addScaledVector(d.mesh.getWorldDirection(new THREE.Vector3()),.13);
@@ -2068,7 +2080,7 @@
       if (reflecting) again();
       if (transition || walking) { pace(now); invalidate(); }
       else {
-        paceLast = 0;
+        governor.pause();
         // Rain or somebody alive is in view: half the usual frames are plenty,
         // and after two quiet minutes the room rests.
         if (lively && (speech.open || now - stirred < 120000)) { clearTimeout(idler); idler = setTimeout(again, 30 - Math.min(14, performance.now() - now)); }
@@ -2101,6 +2113,44 @@
       return far <= reach && !occluders.some((bounds) => raycaster.ray.intersectBox(bounds, hitPoint) && hitPoint.distanceTo(raycaster.ray.origin) < far - 0.02);
     }
     let noticed = '', cabinView = null;
+    let chair = null;
+    const chairLens=()=>Math.min(145,Math.max(83,2*Math.atan(1.36/camera.aspect)*180/Math.PI));
+    function settleChair(now){
+      if(!chair?.moving)return;
+      const t=reducedMotion.matches?1:THREE.MathUtils.clamp((now-chair.start)/510,0,1);
+      const k=t*t*(3-2*t);
+      camera.position.lerpVectors(chair.entry,chair.eye,k);
+      camera.quaternion.slerpQuaternions(chair.rotation,chair.aim,k);
+      camera.fov=chair.lens+(chairLens()-chair.lens)*k;
+      camera.updateProjectionMatrix();readAngles();
+      chair.moving=t<1;
+    }
+    function sitDown(id){
+      const seat=outside.river.screenSeat(id);
+      if(!seat||chair||!walk.on||camera.position.distanceTo(seat.eye)>2.1)return;
+      stopInput();zoomTo(1,true);
+      const entry=camera.position.clone(),rotation=camera.quaternion.clone();
+      camera.position.copy(seat.eye);camera.lookAt(seat.target);
+      chair={...seat,entry,rotation,lens:camera.fov,aim:camera.quaternion.clone(),start:performance.now(),moving:true};
+      settleChair(chair.start);
+      heading.firstElementChild.textContent='SIDE B';
+      heading.lastElementChild.textContent=seat.name+'’s chair';
+      notice('stand');syncAction();invalidate();
+    }
+    function standUp(){
+      if(!chair)return;
+      // Kit may have crossed the original spot. The apron in front of
+      // either chair is clear of the table, guests and both screen feet.
+      const {entry,eye,rotation,lens}=chair;
+      const landing=[entry,...[-.72,-.89,-1.04].map(d=>new THREE.Vector3(eye.x,eye.y+EYE-1.205,eye.z+d))]
+        .find(p=>free(p.x,p.z));
+      if(!landing){caption(['A moment, please','Let the aisle clear.']);return;}
+      stopInput();zoomTo(1,true);
+      camera.position.copy(landing);camera.quaternion.copy(rotation);
+      camera.fov=lens;camera.updateProjectionMatrix();
+      chair=null;walk.place='';walk.near=null;
+      readAngles();notice('');syncAction();invalidate();
+    }
     let transfer=null;
     const smooth=(a,b,t)=>{
       const u=THREE.MathUtils.clamp((t-a)/(b-a),0,1);
@@ -2433,6 +2483,7 @@
     const inWash=(x,z)=>x>10.10&&x<25.90&&z< -15.63&&z> -24.72;
     function thingAt(x, y, reach) {
       if(transfer)return '';
+      if(chair)return walk.on?'stand':'';
       if(cabinView)return walk.on?'step-out':'';
       pointer.set(x, y);
       camera.updateMatrixWorld();
@@ -2452,6 +2503,8 @@
     function use(thing = noticed) {
       if (!walk.on && thing!=='set' && thing!=='hero') return;
       if(transfer)return;
+      if(chair)return standUp();
+      if(thing==='seat0'||thing==='seat1')return sitDown(thing);
       if(thing==='step-out')return passDoor(cabinView?.info);
       if(thing?.startsWith('cabin-'))return passDoor(outside.cabins[Number(thing.slice(6))]);
       if (thing === 'hero') startTalk();
@@ -2537,7 +2590,7 @@
         outside.riverHour.value=outside.river.hour;
         outside.tenants?.update(now,camera.position,reducedMotion.matches,sound,outside.river.customers);
         outside.cafe?.update(now,reducedMotion.matches);
-        outside.market?.update(now,camera.position,reducedMotion.matches,sound);
+        outside.market?.update(now,camera.position,reducedMotion.matches,sound,outside.river.checkout);
         syncTime?.(outside.river.hour);
         terminal?.(now);
       }
@@ -2553,20 +2606,53 @@
       return view.intersectsSphere(outside.sky);
     }
 
-    // Step the picture down when a slower graphics card cannot keep up.
-    let paceLast = 0, paceMean = 16, paceCount = 0, quality = 0;
-    function pace(now) {
-      if (paceLast && now - paceLast < 400) {
-        paceMean += (now - paceLast - paceMean) * 0.08;
-        if (++paceCount > 45 && paceMean > 31 && quality < 2) {
-          quality++;
-          paceCount = 0;
-          paceMean = 16;
-          if (quality === 2) { finish?.dispose(); finish = null; }
-          resize();
+    // Expensive changes happen on Apply or a sustained frame-time change.
+    // Only Auto is allowed to lower a device's selected resolution.
+    let quality = 0, mirrorSize = 256;
+    function refreshGraphics() {
+      if (destroyed) return;
+      const detail = plan();
+      choice.step = quality = governor.step;
+      mirrorSize = detail.reflections;
+      const samples = Math.min(renderer.capabilities.maxSamples, detail.samples);
+      if (!finish || finish.samples !== samples) {
+        finish?.dispose();
+        finish = window.GosterStoreFinish?.create(THREE, renderer, samples) || null;
+      }
+      finish?.lighting(detail.light);
+      renderer.toneMappingExposure = detail.exposure / 100;
+      if (keyLight) {
+        const size = Math.min(detail.shadow, renderer.capabilities.maxTextureSize);
+        const shadow = keyLight.shadow;
+        if (shadow.mapSize.x !== size) {
+          shadow.map?.dispose(); shadow.map = null;
+          shadow.mapSize.set(size,size);
+          renderer.shadowMap.needsUpdate = true;
         }
       }
-      paceLast = now;
+      const limit = Math.min(detail.filter, renderer.capabilities.getMaxAnisotropy() || 1);
+      if (limit !== filterLevel) {
+        filterLevel = limit;
+        // Avoid forcing re-uploads on unmodified atlases or dynamic screens.
+        const adjust = map => {
+          if (map?.isTexture && map.generateMipmaps && !map.isRenderTargetTexture &&
+              !dynamicResources.has(map) && map.anisotropy !== limit) {
+            map.anisotropy = limit;
+            map.needsUpdate = true;
+          }
+        };
+        for (const res of resources) adjust(res);
+        scene.traverse(obj => {
+          const m = obj.material;
+          if (m) { adjust(m.map); adjust(m.normalMap); adjust(m.roughnessMap); }
+        });
+      }
+      outside?.graphics?.(detail);
+      resize();
+      invalidate();
+    }
+    function pace(now) {
+      if (choice.value.preset === 'Auto' && governor.tick(now)) refreshGraphics();
     }
 
     // --- Walking -----------------------------------------------------------
@@ -2619,7 +2705,7 @@
     }
 
     function turn(yaw, pitch) {
-      if(transfer)return;
+      if(transfer||chair?.moving)return;
       walk.yaw += yaw;
       walk.pitch = THREE.MathUtils.clamp(walk.pitch + pitch, -1.15, 1.05);
       if(cabinView){
@@ -2715,6 +2801,7 @@
 
     function visitPlaza() {
       cancelDoor();
+      if(chair)standUp();
       if(cabinView)stepOut();
       loosen();
       camera.position.set(4.05, EYE-.108, 16.75);
@@ -2730,6 +2817,7 @@
 
     function visit(number) {
       cancelDoor();
+      if(chair)standUp();
       if(cabinView)stepOut();
       zoomTo(1, true);
       stopInput();
@@ -2748,7 +2836,7 @@
       const target = highlighted || noticed;
       if (target === walk.target) return;
       walk.target = target;
-      const label = highlighted ? 'Pick up' : noticed === 'hero' ? 'Talk' : noticed === 'set' ? 'Watch' : noticed ? 'Use' : 'Look';
+      const label = highlighted ? 'Pick up' : noticed === 'stand' ? 'Stand' : /^seat[01]$/.test(noticed) ? 'Sit' : noticed === 'hero' ? 'Talk' : noticed === 'set' ? 'Watch' : noticed ? 'Use' : 'Look';
       sight.classList.toggle('has-target', Boolean(target));
       look.classList.toggle('has-target', Boolean(target));
       look.setAttribute('aria-label', target ? label + ' · ' + tooltip.textContent : 'Look around. Drag to turn or tap to level the view.');
@@ -2799,6 +2887,7 @@
 
     function leaveWalk() {
       cancelDoor();
+      if(chair)standUp();
       if (!walk.on) return;
       opening?.stop();
       zoomTo(1, true);
@@ -2840,6 +2929,7 @@
 
     function step(now) {
       if (!walk.on || transition || transfer) { walk.last = now; return false; }
+      if(chair?.moving){settleChair(now);walk.last=now;return true;}
       const dt = Math.min(0.05, Math.max(0, (now - (walk.last || now)) / 1000));
       walk.last = now;
       const held = (...names) => names.some((name) => keys.has(name));
@@ -2857,7 +2947,7 @@
         const rate = preferences.speed / camera.zoom;
         turn((spin * dt * 2.1 + nudge * THREE.MathUtils.degToRad(40)) * rate, tilt * dt * rate * (preferences.invert ? -1.5 : 1.5));
       }
-      if(cabinView)return Boolean(spin || tilt || arrow || walk.nudge);
+      if(cabinView||chair)return Boolean(spin || tilt || arrow || walk.nudge);
       const hurry = held('ShiftLeft', 'ShiftRight') || pad.hurry || thumb.hurry;
       const speed = (zoom.target > 1 ? .66 : hurry ? 3.5 : 2.1) / Math.max(1, Math.hypot(ahead, side));
       const sin = Math.sin(walk.yaw), cos = Math.cos(walk.yaw), ease = 1 - Math.exp(-dt * 9);
@@ -2964,7 +3054,7 @@
       else if (event.code === 'Slash' && !event.shiftKey) { if (!event.repeat) { leaveWalk(); options.focusSearch?.(); } }
       else if (event.code === 'KeyE' || event.code === 'Enter' || event.code === 'Space') { if (!event.repeat) pickUp(); }
       else if (event.code === 'Escape' || event.code === 'Backspace') {
-        if (!event.repeat) { if (zoom.target > 1) zoomTo(1); else if(cabinView)passDoor(cabinView.info); else leaveWalk(); }
+        if (!event.repeat) { if (zoom.target > 1) zoomTo(1); else if(chair)standUp(); else if(cabinView)passDoor(cabinView.info); else leaveWalk(); }
       }
       else if (event.code === 'KeyM') { if (!event.repeat) switchSound(); }
       else return;
@@ -3154,7 +3244,7 @@
         if (!walk.on) return false;
         source('pad');
         if (action === 'select') { if (speech.open) answer(); else pickUp(); }
-        else if (action === 'back') { if (speech.open) endTalk(); else if (zoom.target > 1) zoomTo(1); else if(cabinView)passDoor(cabinView.info); else leaveWalk(); }
+        else if (action === 'back') { if (speech.open) endTalk(); else if (zoom.target > 1) zoomTo(1); else if(chair)standUp(); else if(cabinView)passDoor(cabinView.info); else leaveWalk(); }
         else if (speech.open) return false;
         else if (action === 'search') configure();
         else if (action === 'bookmark') switchSound();
@@ -3174,16 +3264,19 @@
       const bounds = stage.getBoundingClientRect();
       if (bounds.width < 1 || bounds.height < 1) return;
       const width = Math.round(bounds.width), height = Math.round(bounds.height);
-      const dpr = Math.min(window.devicePixelRatio || 1, coarsePointer.matches ? 1.25 : 1.55,
-        Math.sqrt((coarsePointer.matches ? 1 : 1.5) * MAX_FRAME_PIXELS / (1 + quality) / Math.max(1, width * height)));
+      const detail = plan();
+      const dpr = graphics.ratio(detail, width, height, window.devicePixelRatio, renderer.capabilities.maxTextureSize);
       const signboard = stage.closest('.video-store')?.querySelector('.store-sign');
       if (signboard) clearance = Math.max(0, signboard.getBoundingClientRect().bottom - bounds.top);
       shell.style.setProperty('--clear', Math.round(clearance) + 'px');
-      renderer.setPixelRatio(dpr);
-      renderer.setSize(width, height, false);
+      renderer.setDrawingBufferSize(width,height,dpr);
       finish?.setSize(canvas.width, canvas.height);
+      choice.current = canvas.width + ' × ' + canvas.height + ' px · ' + filterLevel + '× filtering · ' +
+        (finish ? (finish.samples ? finish.samples + '× MSAA' : 'MSAA off') + ' · ' + detail.light : 'Direct rendering') +
+        (detail.preset === 'Auto' && quality ? ' · Auto reduced' : '');
       camera.aspect = width / height;
-      camera.fov = width < 640 ? 70 : 61;
+      if(chair)chair.lens=width<640?70:61;
+      camera.fov = chair ? chairLens() : width < 640 ? 70 : 61;
       camera.updateProjectionMatrix();
       layoutShelf();
       if (viewIndex === 1) {
@@ -3231,6 +3324,7 @@
 
     function move(direction) {
       cancelDoor();
+      if(chair)standUp();
       if(cabinView)stepOut();
       if (destroyed || !contextAvailable) return;
       let next = typeof direction === 'number' ? direction : direction === 'overview' ? 0 :
@@ -3386,6 +3480,7 @@
       if (destroyed) return;
       leaveWalk();
       clearTimeout(noteTimer);
+      choice.apply = null;
       if (window.gmStoreWalk === controllerWalk) delete window.gmStoreWalk;
       destroyed = true;
       sound?.destroy();
@@ -3544,8 +3639,11 @@
 
     try {
       buildEnvironment();
-      if (!coarsePointer.matches) finish = window.GosterStoreFinish?.create(THREE, renderer) || null;
       buildRoom();
+      // Apply after the room and lights exist, before precompiling its shaders.
+      choice.apply = () => { governor.restart(); refreshGraphics(); };
+      filterLevel = 0;
+      refreshGraphics();
       loadClerk();
       camera.position.set(...views[0].position);
       target.set(...views[0].target);

@@ -112,6 +112,7 @@
         // Reach for three keys, pause to read the display, then serve the line.
         const elapsed=a.task?seconds-a.task:0;
         const work=talking||elapsed>7.72?0:elapsed;
+        a.work=work;
         // Face the doser behind the hatch before touching it. Never
         // sweep Nora's arm across the customer during the half turn.
         const preparing=i===6&&work>0&&work<6.95;
@@ -161,7 +162,7 @@
       for(const other of stations)other.until=-1;
       const line=people[a.i][screening&&a.visits%3===0?7:5+a.visits%2];
       a.visits++;a.context.speech=line;a.until=seconds+1.03+line.length*.043;
-      a.next=a.until+1.77;a.task=0;
+      a.next=a.until+1.77;a.task=a.work=0;
       return [a.name+'  /  '+a.shop,'“'+line+'”'];
     }
     const blocked=(x,z)=>stations.some(a=>a.shown&&Math.hypot(x-a.x,z-a.z)<.43);
@@ -175,7 +176,9 @@
         nora.context.speech='Double drip. Sleeve on the house.';
       }
     }
-    return {update,blocked,hit,act,prompt,rewind,ring};
+    return {update,blocked,hit,act,prompt,rewind,ring,
+      get checkout(){const art=stations[7];return art.shown?art.work||0:0;}
+    };
   }
   window.GosterStaff={create};
 })();

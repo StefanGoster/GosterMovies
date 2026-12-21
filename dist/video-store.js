@@ -629,6 +629,7 @@
       places.append(button(name, '', () => sheet.close(String(index + 1))));
     });
     sheet.append(sheetHead, directions, places, steering);
+    const graphics = global.GosterGraphics?.mount({sheet, title, directions, places, steering, button, el});
     root.append(sheet);
     function configureWalk(source, resume) {
       if (sheet.open || !visible || destroyed) return;
@@ -706,7 +707,7 @@
       if (scenePromise || !global.GosterStoreScene || typeof global.GosterStoreScene.mount !== 'function') return;
       scenePromise = Promise.resolve().then(() => global.GosterStoreScene.mount(stage, {
         movies: sceneMovies, floor: shopFloor(), onSelect: movie => openDetail(movie), getPoster: poster,
-        walkSettings, configureWalk, focusSearch: api.focusSearch
+        walkSettings, graphics, configureWalk, focusSearch: api.focusSearch
       })).then(value => {
         if (!value || typeof value.update !== 'function') throw new Error('Scene unavailable');
         if (destroyed) { value.destroy(); return; }

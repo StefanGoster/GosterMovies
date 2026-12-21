@@ -1,13 +1,14 @@
 /* Picture finish for the GOSTBUSTERS room: contact shading, light glow and a
-   light film print. It runs only when the room draws a frame. Phones and
-   tablets draw the room directly. No addon scripts are loaded. */
+   light film print. It runs only when the room draws a frame. The contact buffer packs bounced RGB light
+   and ambient occlusion together, with linear depth in alpha. No addon scripts are loaded. */
 (() => {
   'use strict';
 
   const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
   const contact = `
-    uniform sampler2D depthMap;
+    uniform sampler2D depthMap, radiance;
+    uniform float lighting;
     uniform mat4 unproject;
     uniform vec2 texel;
     uniform float lens, aspect;
@@ -19,22 +20,33 @@
     void main() {
       vec3 p = at(vUv);
       float far = -p.z;
-      if (far > 20.0) { gl_FragColor = vec4(1.0); return; }
+      if (far > 20.0 || lighting < .5) { gl_FragColor = vec4(vec3(1.), min(far / 20., 1.)); return; }
       vec3 l = p - at(vUv - vec2(texel.x, 0.0)), r = at(vUv + vec2(texel.x, 0.0)) - p;
       vec3 b = p - at(vUv - vec2(0.0, texel.y)), t = at(vUv + vec2(0.0, texel.y)) - p;
-      vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(b.z) < abs(t.z) ? b : t));
+      vec3 axis = cross(abs(l.z) < abs(r.z) ? l : r, abs(b.z) < abs(t.z) ? b : t);
+      vec3 n = axis * inversesqrt(max(dot(axis,axis), 1e-18));
+      vec3 bounce = vec3(0.);
       float turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
       float sum = 0.0;
       for (int i = 0; i < 20; i++) {
         float s = (float(i) + 0.5) / 20.0;
-        float reach = mix(0.05, 0.55, s);
+        float reach = mix(.018, .56, s*s);
         float angle = turn + float(i) * 2.39996;
         vec2 offset = vec2(cos(angle) / aspect, sin(angle)) * reach * lens * 0.5 / far;
         vec3 v = at(vUv + offset) - p;
         float d2 = dot(v, v);
-        sum += max(0.0, dot(v, n) - 0.008 - 0.0025 * far) * max(0.0, 1.0 - d2 / 0.34) / (sqrt(d2) + 0.03);
+        float weight = max(0.,dot(v,n)-.004-.0018*far) * max(0.,1.-d2/.34) / (sqrt(d2)+.025);
+        sum += weight;
+        // One short diffuse bounce from neighbouring surfaces. Clamp point
+        // lights and ignore uncovered rays, screen edges and distant walls.
+        if(lighting>1.5 && weight>.001){
+          vec2 uv = vUv + offset;
+          vec2 rim = min(uv,1.-uv);
+          bounce += min(textureLod(radiance,uv,0.).rgb,vec3(.92)) * weight * smoothstep(0.,.04,min(rim.x,rim.y));
+        }
       }
-      gl_FragColor = vec4(clamp(1.0 - sum / 20.0 * 2.1, 0.0, 1.0), clamp(far / 20.0, 0.0, 1.0), 0.0, 1.0);
+      vec3 transfer = vec3(1.) - min(1.,sum*.112)*vec3(.73,.785,.81) + bounce*.041;
+      gl_FragColor = vec4(mix(transfer,vec3(1.),smoothstep(13.,20.,far)), far/20.);
     }`;
 
   const glow = `
@@ -63,7 +75,7 @@
     uniform float focus;
     varying vec2 vUv;
     void main() {
-      float far = textureLod(shade, vUv, 0.0).g * 20.0;
+      float far = textureLod(shade, vUv, 0.0).a * 20.0;
       float reach = smoothstep(0.5, 3.4, far - focus) * 6.5;
       float turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
       vec3 sum = min(textureLod(source, vUv, 0.0).rgb, vec3(4.0));
@@ -71,7 +83,7 @@
       for (int i = 0; i < 26; i++) {
         float a = turn + float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 26.0) * reach;
         vec2 at = vUv + vec2(cos(a), sin(a)) * r * texel;
-        float w = smoothstep(0.35, 1.1, textureLod(shade, at, 0.0).g * 20.0 - focus);
+        float w = smoothstep(0.35, 1.1, textureLod(shade, at, 0.0).a * 20.0 - focus);
         sum += min(textureLod(source, at, 0.0).rgb, vec3(4.0)) * w;
         total += w;
       }
@@ -86,20 +98,19 @@
     varying vec2 vUv;
     void main() {
       vec4 color = texture2D(picture, vUv);
-      vec2 here = texture2D(shade, vUv).rg;
+      float here = texture2D(shade, vUv).a;
       // While somebody talks, the room behind them goes soft.
-      if (focus > 0.0) color.rgb = mix(color.rgb, texture2D(soft, vUv).rgb, smoothstep(0.5, 1.3, here.g * 20.0 - focus));
-      float ao = 0.0, total = 0.0;
+      if (focus > 0.0) color.rgb = mix(color.rgb, texture2D(soft, vUv).rgb, smoothstep(0.5, 1.3, here * 20.0 - focus));
+      vec3 transfer = vec3(0.);
+      float total = 0.;
       for (int x = -2; x < 2; x++) for (int y = -2; y < 2; y++) {
-        vec2 s = textureLod(shade, vUv + (vec2(float(x), float(y)) + 0.5) * texel, 0.0).rg;
-        float w = exp(-abs(s.g - here.g) * 260.0) + 0.0001;
-        ao += s.r * w;
+        vec4 s = textureLod(shade, vUv + (vec2(float(x), float(y)) + 0.5) * texel, 0.0);
+        float w = exp(-abs(s.a - here) * 260.0) + .0001;
+        transfer += s.rgb * w;
         total += w;
       }
-      ao /= total;
       float lit = max(color.r, max(color.g, color.b));
-      // Lamps and lit screens are not darkened by nearby surfaces.
-      vec3 c = color.rgb * mix(vec3(1.0), mix(vec3(0.27, 0.215, 0.19), vec3(1.0), ao), 1.0 - smoothstep(0.95, 1.5, lit));
+      vec3 c = color.rgb * mix(transfer / total, vec3(1.), smoothstep(.9,1.5,lit));
       c += texture2D(light, vUv).rgb * vec3(0.4, 0.35, 0.29);
       vec2 q = vUv - 0.5;
       c *= 1.0 - dot(q, q) * 0.36;
@@ -108,7 +119,8 @@
       float luminance = dot(c, vec3(.2126,.7152,.0722));
       float shadow = 1. - smoothstep(.012,.21,luminance);
       vec3 outside = mix(c,vec3(luminance),.067+.096*smoothstep(.48,1.42,lit));
-      outside *= mix(vec3(1.027,1.037,1.041), vec3(1.11,1.18,1.245),shadow);
+      outside *= mix(vec3(1.027,1.037,1.041), vec3(1.19,1.24,1.29),shadow);
+      outside += vec3(.0007,.00085,.0011)*shadow;
       c = mix(c, outside, exterior);
       gl_FragColor = vec4(c, 1.0);
       #include <tonemapping_fragment>
@@ -121,14 +133,14 @@
       gl_FragColor.rgb = g + (noise - 0.5) * mix(.022,.014,exterior);
     }`;
 
-  function create(THREE, renderer) {
+  function create(THREE, renderer, samples = 4) {
     if (!renderer.extensions.has('EXT_color_buffer_float')) return null;
     const geometry = new THREE.PlaneGeometry(2, 2);
     const quad = new THREE.Mesh(geometry);
     quad.frustumCulled = false;
     const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const half = { type: THREE.HalfFloatType };
-    const picture = new THREE.WebGLRenderTarget(4, 4, { ...half, samples: 4 });
+    const picture = new THREE.WebGLRenderTarget(4, 4, { ...half, samples });
     picture.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
     const shade = new THREE.WebGLRenderTarget(4, 4, { ...half, depthBuffer: false });
     const glowA = new THREE.WebGLRenderTarget(4, 4, { ...half, depthBuffer: false });
@@ -139,6 +151,7 @@
       uniforms: Object.fromEntries(Object.entries(uniforms).map(([key, value]) => [key, { value }])), ...extras,
     });
     const contactPass = make(contact, {
+      lighting: 2, radiance: picture.texture,
       depthMap: picture.depthTexture, unproject: new THREE.Matrix4(), texel: new THREE.Vector2(), lens: 1, aspect: 1,
     });
     const glowPass = make(glow, { source: null, direction: new THREE.Vector2(), cut: 0 });
@@ -159,6 +172,8 @@
       pass(glowPass, target);
     }
     return {
+      samples,
+      lighting(mode) { contactPass.uniforms.lighting.value = mode === 'Off' ? 0 : mode === 'Bounce' ? 2 : 1; },
       setSize(width, height) {
         const w = Math.max(4, Math.round(width)), h = Math.max(4, Math.round(height));
         if (picture.width === w && picture.height === h) return;

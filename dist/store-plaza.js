@@ -268,6 +268,7 @@
       ctx.textAlign='center';ctx.fillStyle=faded;ctx.fillText('0'+Math.round((x-9.2)/4.2),0,0);ctx.restore();
       line(x-1.45,-14.35,x+1.45,-14.35,.136,faded);
     }
+    window.GosterCedarService.paint({ctx,X,Z,m,line,amber,faded});
     // Tyres have worn the paint.
     ctx.globalCompositeOperation = 'destination-out';
     for (let i = 0; i < 5200; i++) { ctx.globalAlpha = 0.3 + random() * 0.6; ctx.fillRect(random() * w, random() * h, 1 + random() * 5, 1 + random() * 3); }
@@ -537,13 +538,26 @@
     // a render target while writing to it. Keep the PMREM sky for broad light.
     const reflections = { map: {value:null}, strength:{value:0}, sun, showers, flow:{value:0} };
     const reflectors = [];
+    let probeSize = light ? 128 : 384;
+    const crowns = [];
+    function graphics(detail) {
+      if(probeSize!==detail.reflections) {
+        probeSize=detail.reflections;
+        resetProbe();
+        reflections.map.value=null;
+        for (const target of [writing,ready]) target?.setSize(probeSize||1,probeSize||1);
+      }
+      ground.uniforms.wet.value=mirrored&&probeSize?1:0;
+      // Keep every trunk and primary bough at the same world position.
+      for (const [shape,ends] of crowns) shape.setDrawRange(0,ends[detail.forest]);
+    }
     let probe, writing, ready, side=0, lastSun=-2, lastRim=-2, lastPass=-1;
     function reflect(renderer,eye) {
-      if (!reflectors.length || eye.z<6 || !renderer.capabilities.isWebGL2) return false;
+      if (!probeSize || !reflectors.length || eye.z<6 || !renderer.capabilities.isWebGL2) return false;
       const complete = side===0 && Math.abs(sun.value-lastSun)<.18 && Math.abs(duskLight.value-lastRim)<.24;
       if (complete || renderer.info.render.frame===lastPass) return false;
       if (!probe) {
-        const target=()=>own(new THREE.WebGLCubeRenderTarget(light?128:384,{
+        const target=()=>own(new THREE.WebGLCubeRenderTarget(probeSize,{
           generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter,depthBuffer:true
         }));
         writing=target(); ready=target();
@@ -587,11 +601,15 @@
       color: new THREE.Color(color).multiply(tint), roughness, envMapIntensity: 0.16, ...extras,
     })));
     const stuff = window.GosterStoreMaterials;
-    let grain = null;
+    let grain = null, sawn = null;
     // The same, with the grain and dirt of a real surface.
     const made = (kind, color, roughness, extras, more) => {
-      if (light) return solid(color, roughness, extras);
+      if (light && kind==='metal') return solid(color, roughness, extras);
       if (!grain) { grain = pictured('grains', 512, 512, stuff.grains); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.colorSpace = THREE.NoColorSpace; }
+      if(kind==='timber'&&models?.picture('plank')){
+        if(!sawn){sawn=pictured('plank');sawn.wrapS=sawn.wrapT=THREE.RepeatWrapping;}
+        more={...more,wood:sawn};
+      }
       return stuff.weathered(THREE, solid(color, roughness, { envMapIntensity: 0.45, ...extras }), grain, kind, more);
     };
     const tiled = (w, h, draw) => { const map = texture(w, h, draw); map.wrapS = map.wrapT = THREE.RepeatWrapping; return map; };
@@ -602,16 +620,8 @@
       const photo = models?.picture(name), map = photo ? repeated(pictured(name)) : tiled(512, 512, draw);
       map.anisotropy=light?2:6;
       const material=weathered(own(new THREE.MeshStandardMaterial({ map, color: photo ? '#8f9cad' : color, roughness, envMapIntensity: 0.12 })));
-      if(!light&&name!=='rock'){
-        // Keep weathering and relief registered to the individual pieces
-        // of cedar or paving. Derivatives of mipmapped scans fade naturally.
-        material.bumpMap=map;
-        material.bumpScale=name==='roof'?.012:name==='cedar'?.008:.0047;
-        material.onBeforeCompile=shader=>{
-          shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
-            '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+.135-.285*smoothstep(.04,.26,diffuseColor.r),.56,1.);');
-        };
-      }
+      if(!light) Object.assign(material,stuff.relief(THREE,own,map,
+        name==='roof'?2.2:name==='cedar'?1.85:name==='rock'?1.5:1.25));
       return material;
     };
     // A lit room behind glass. The photograph is spread over the walls of a
@@ -757,15 +767,17 @@
 
     const highway=window.GosterCedarRiver.road;
     const real = models?.has('car-volvo');
+    const service=window.GosterCedarService;
     const parked = [
       [1.42, 12.95, Math.PI / 2, 'porsche'], [-4.12, 13.15, Math.PI / 2, 'volvo240', '#6b1a1c'], [6.9, 13.05, Math.PI / 2, 'bmw', '#39506e'], [-9.6, 13.3, -Math.PI / 2, 'pickup', '#35524a'],
       [12.3, 1.38, 0, 'cruiser'], [12.4, -4.1, Math.PI, 'volvo240', '#c9bda2'], [8.72, 22.94, Math.PI, 'taxi'], [15.22, 22.91, Math.PI, 'lexus', '#2c4a40'],
       [-6.3, 22.95, Math.PI, 'bmw', '#b9bdc2'], [25.84, 27.96, 0, 'civic', '#8f979f'], [23.9, 3.5, -Math.PI / 2, 'pickup','#b7996e'],
+      ...service.parked,
     ].filter(() => real);
     // The same roof survey clips falling streaks and the ripples below them.
     // Include the awning over the shared sidewalk and the wash apron lip.
     const canopies=[
-      [0,.74,8.16,8.97,4.48],[3,35.03,19.11,10.67,4.41],
+      [3.58,-8.83,3.22,.88,3.22],[0,.74,8.16,8.97,4.48],[3,35.03,19.11,10.67,4.41],
       [18,-20.5,7.88,4.26,4.17],[27.56,3.5,3.74,5.55,4.76],
       [37.2,3.49,5.63,5.17,3.91]
     ];
@@ -778,6 +790,7 @@
     // Signed distances keep thin feet crisp while leaving broad soft edges.
     const density=light?14:26, sw=density*68, sh=density*76;
     const transmission=new Uint8Array(sw*sh).fill(255);
+    let heights;
     const shadeAt=(x,z,width,depth,penumbra,strength,angle=0,radius=0)=>{
       const c=Math.cos(angle),s=Math.sin(angle),hw=width*.5,hd=depth*.5;
       const rx=Math.abs(c)*hw+Math.abs(s)*hd+penumbra*2.2,rz=Math.abs(c)*hd+Math.abs(s)*hw+penumbra*2.2;
@@ -791,6 +804,7 @@
           const d=Math.max(0,Math.sqrt(a*a+b*b)-radius)/penumbra;
           const k=j*sw+i;
           transmission[k]=Math.round(transmission[k]*(1-strength*Math.exp(-d*d)));
+          if(heights)heights[2*k]=transmission[k];
         }
       }
     };
@@ -900,6 +914,9 @@
         drift(x+.58,25.14,.104,6,.36,.83);
       }
       for(const x of [-14.3,-12.49,9.99,11.84])drift(x,12.83,GROUND,26,.29,4.66);
+      for(const z of [-6.93,-.91,1.28,7.69])drift(-15.21,z,GROUND,22,2.66,.347);
+      drift(-8.32,2.05,GROUND,23,.479,3.78);drift(-10.17,-15.98,GROUND,32,6.18,.36);
+      drift(-4.22,-15.15,GROUND,13,1.64,1.25);drift(-1.18,-8.637,GROUND,17,2.26,1.38);
       for(const [x,z] of [[-13.4,12.6],[10.9,12.8],[-13.4,21.2],[20.4,21.2]])drift(x,z,.077,82,1.17,4.63);
       const leaves=own(new THREE.BufferGeometry());
       leaves.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
@@ -912,7 +929,7 @@
     // A low resolution plan of the eaves, poles and vehicle roofs. Sample
     // along the sun direction for soft overcast shadows without rendering
     // another copy of the scene each frame. Mobile keeps contact only.
-    const heights=light?null:new Uint8Array(sw*sh*2);
+    heights=light?null:new Uint8Array(sw*sh*2);
     if(heights){
       for(let k=0;k<sw*sh;k++)heights[2*k]=transmission[k];
       const block=(x,z,w,d,y,r=0)=>{
@@ -929,6 +946,9 @@
         }
       };
       block(0,.18,15.93,16.05,4.69);
+      block(3.58,-8.83,6.44,1.76,3.22);
+      block(-10.13,-17.18,7.21,2.55,1.54);
+      for(const [x,z] of service.lamps)block(x,z,.23,.23,6.31);
       block(3,35.4,38,20.85,4.34);
       block(18,-20.5,15.8,8.5,4.18);
       block(27.5,3.5,7.43,11,5.09);
@@ -1158,6 +1178,13 @@
             float spread=mix(41.,119.,pool);
             highlights+=bulb*pow(incidence,spread)*(.094+.38*pool);
           }
+          if(vWorld.x < 7. && vWorld.z < 8.) {
+            vec2 back = vWorld.xz-vec2(-5.71,-16.62);
+            vec2 west = vWorld.xz-vec2(-15.88,.34);
+            vec2 dock = vWorld.xz-vec2(3.58,-9.02);
+            lamp += vec3(1.,.67,.345)*(exp(-dot(back,back)/22.)+exp(-dot(west,west)/19.))
+                  + vec3(.71,.87,1.)*.69*exp(-dot(dock,dock)/9.);
+          }
           vec2 near = vec2(clamp(vWorld.x, -7.4, 7.4), 9.0) - vWorld.xz, row = vec2(clamp(vWorld.x, -15.0, 18.0), 24.6) - vWorld.xz;
           lamp += vec3(1.0, 0.7, 0.4) * 0.85 / (1.0 + dot(near, near) * 0.22) * step(8.0, vWorld.z) + vec3(0.95, 0.84, 0.62) * 0.7 / (1.0 + dot(row, row) * 0.2);
           // Cool skylight and the shop's long canopy shadow. Wet lanes catch moving headlights.
@@ -1306,7 +1333,7 @@
     const plaster = inner('#d8ceb4', 0.9, 0.5), chromed = inner('#c9ced2', 0.25, 0.16, { metalness: 0.8, envMapIntensity: 0.9 }), redSeat = inner('#a3201c', 0.45, 0.3), oak = inner('#8a5a33', 0.5, 0.3), ink = inner('#1b1d21', 0.5, 0.2), cloth = inner('#e9e2d2', 0.8, 0.45), mustard = inner('#d99b1f', 0.5, 0.35), teal = inner('#1d6a63', 0.5, 0.35);
     const window_ = own(new THREE.MeshStandardMaterial({ color: '#0b1014', roughness: 0.04, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 2.4 }));
     shiny.push(window_);
-    const tenants = window.GosterShops.build({ THREE, scene, light, clock, own, texture, sun, riverHour, strip, models, pictured, units, reach, wide, deep: DEEP, quad, shown, interior, neon,
+    const tenants = window.GosterShops.build({ THREE, scene, ground:GROUND, light, clock, own, texture, sun, riverHour, strip, models, pictured, units, reach, wide, deep: DEEP, quad, shown, interior, neon,
       materials: { metal, dark, alloy0, warm, beam, timber, ink, cloth, chromed, oak, redSeat, mustard, plaster, teal, curb, stone, plank, window_ } });
     // Share the car paint probe. Correct for where a ray leaves the lot,
     // so a sign stays across the road when you walk past a pane.
@@ -1745,7 +1772,7 @@
       g.addColorStop(0, '#fff0cf'); g.addColorStop(0.1, '#ffd79a90'); g.addColorStop(0.35, '#ffc27a20'); g.addColorStop(1, '#ffb06000');
       ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     }), 1, { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
-    for (const [x, z] of [[-8.18, 10.51], [10.9, 11.26], [11.22, 8.2], [-14.5, 12.5]]) {
+    for (const [x, z] of [[-8.18, 10.51], [10.9, 11.26], [11.22, 8.2], [-14.5, 12.5], ...service.lamps]) {
       tube(x, GROUND, z, 0.3, 0.27, 0.8, curb);
       both(x,.707,z,.314,.032,.314,metal);
       for(const dx of [-.12,.12])for(const dz of [-.12,.12])
@@ -1767,7 +1794,7 @@
         }`,
     }));
     const cone = own(new THREE.CylinderGeometry(0.16, 2.5, 6.2, 40, 1, true));
-    for (const [x, z] of [[-8.18, 10.51], [10.9, 11.26], [11.22, 8.2], [-14.5, 12.5]]) for (const e of [-0.75, 0.75]) {
+    for (const [x, z] of [[-8.18, 10.51], [10.9, 11.26], [11.22, 8.2], [-14.5, 12.5], ...service.lamps]) for (const e of [-0.75, 0.75]) {
       const mesh = new THREE.Mesh(cone, airlight);
       mesh.position.set(x + e, 3.32, z); mesh.renderOrder = 3;
       scene.add(mesh);
@@ -2056,6 +2083,8 @@
       sheet(x,GROUND+.008,z,w+1.28,d+1.29,shadowMaterial,0,-Math.PI/2).renderOrder=1;
     }
 
+    const receiving=service.yard({T:THREE,scene,ground:GROUND,frame,both,tube,contact,shown,texture,furnish,plaque,glow,sheet,shadowMaterial,
+      dark,metal,alloy0,steelBlue,blue,green,white,red,yellow,ink,timber,beam,plank,curb,warm,cool,cloth,chromed,showers});
     // Three 5 m centres, 4.58 m clear of the walls, with 7.86 m of usable depth.
     wash.box(0,-.049,-3.57,15.8,.224,9.06,curb);
     wash.box(0,1.6,-7.991,15.5,3.29,.236,metal);
@@ -2163,9 +2192,9 @@
     const hoses=own(new THREE.BufferGeometry());
     hoses.setAttribute('position',new THREE.Float32BufferAttribute(lines,3));hoses.computeVertexNormals();
     scene.add(new THREE.Mesh(hoses,hoseMat));
-    // Bay three uses the fitted Civic. Doors stay closed during the wash.
+    // Alternating wash customers share a single pressure lance.
     const washCycle=(()=>{
-      const V=THREE.Vector3,cx=22.83,cz=-20.53,wx=24.54,wz=-17.66;
+      const V=THREE.Vector3,wx=24.54,wz=-17.66;
       const rig=new THREE.Group(),wand=new THREE.Group();
       rig.name='Brown Bear bay 03';wand.name='Pressure lance';
       scene.add(rig);rig.add(wand);
@@ -2227,36 +2256,23 @@
       };
       const sprayCloud=new THREE.Points(spray,mist);
       sprayCloud.frustumCulled=false;sprayCloud.visible=false;sprayCloud.name='Bay 03 rinse';rig.add(sprayCloud);
-      const tip=new V(),dir=new V(),hit=new V(),ray=new THREE.Raycaster(),targets=[];
+      const tip=new V(),dir=new V(),hit=new V(),ray=new THREE.Raycaster();
       const gesture={L:[0,0,0],R:[0,0,0],yaw:0,pitch:0,pressure:0};
       const left=new V(),rightGrip=new V();
-      let model,active=false,last=-10,depth=1;
-      const shadow=sheet(cx,.093,cz,3.03,5.47,shadowMaterial,0,-Math.PI/2);
-      const feet=sheet(wx,.077,wz,1.11,.72,shadowMaterial,0,-Math.PI/2);
-      shadow.renderOrder=feet.renderOrder=1;shadow.visible=feet.visible=false;
-      const behind=(x,z)=>Math.abs(x-cx)<1.26&&Math.abs(z-cz)<2.59;
-      const occupied=(x,z)=>behind(x,z)||Math.hypot(x-wx,z-wz)<.48||Math.hypot(x-24.18,z+18.16)<.43;
+      const cycle=service.wash({T:THREE,own,rig,sheet,shadowMaterial,texture,shown,frame,dark});
+      let last=-10,depth=1;
       return {
-        blocked(x,z){return active&&occupied(x,z);},
-        install(car){
-          model=car;model.name='Bay 03 Civic';
-          model.position.set(cx,.068,cz);model.rotation.y=-Math.PI/2;
-          model.updateMatrixWorld(true);
-          model.traverseVisible(o=>{if(o.isMesh)targets.push(o);});
-          model.visible=false;rig.add(model);
-        },
+        blocked(x,z){return receiving.blocked(x,z)||cycle.blocked(x,z);},
+        install:cycle.install,
         tick(cast,seconds,still,eye,sound){
-          // Never materialize a newly loaded model around a visitor.
-          if(!active&&model&&cast&&!occupied(eye.x,eye.z)){
-            active=model.visible=shadow.visible=feet.visible=true;
-          }
-          if(!active)return;
+          receiving.run(cast,seconds,still,eye);
+          const stage=cycle.tick(cast,seconds,still,eye);
+          if(!stage)return;
+          const {t,pressure,soap,rest,targets}=stage;
           const distance=Math.hypot(eye.x-wx,eye.z-wz);
-          const t=still?2.25:seconds,phase=t%12;
-          const pressure=Math.min(1,Math.max(0,Math.min(phase-.2,10.9-phase)*4));
-          const pan=.182*Math.sin(t*1.23)+.058*Math.sin(t*2.17);
+          const pan=(.182*Math.sin(t*1.23)+.058*Math.sin(t*2.17))*(1-rest)-.41*rest;
           const yaw=-2.452+pan;
-          const pitch=.298+.083*Math.sin(t*1.72+.65)+.055*(1-pressure);
+          const pitch=.272+.097*(1-THREE.MathUtils.smoothstep(stage.phase,8.4,9.65))*(1-rest)+.083*Math.sin(t*1.72+.65)+.055*(1-pressure)+.54*rest;
           wand.rotation.set(pitch,yaw,.067*Math.cos(1.34*t),'YXZ');
           wand.position.set(wx-.16+.041*Math.sin(1.33*t),1.335+.081*Math.sin(t*1.067),wz-.233);
           wand.updateMatrix();
@@ -2267,14 +2283,15 @@
             {slot:'rinse',costume:15,fabric:['#154947','#333e4b','#45352d','#fbdbc1'],wand:gesture,still});
           sprayCloud.visible=distance<18&&pressure>.02;
           sound?.pressure?.(wx,wz,pressure);
-          if(distance>23)return;
+          if(distance>23){last=-10;return;}
           hose();
-          if(!sprayCloud.visible)return;
+          if(!sprayCloud.visible){last=-10;return;}
           tip.set(0,0,.629).applyMatrix4(wand.matrix);
           dir.set(0,0,1).applyQuaternion(wand.quaternion);
           // Clip the jet against the actual windshield, hood or front fender.
           // Sample at 12 Hz, then ease the impact to avoid visible stepping.
           if(t<last||t-last>.081){
+            rig.updateMatrixWorld(true);
             ray.set(tip,dir);ray.far=Math.min(4,(tip.y-.076)/-dir.y);
             const impact=ray.intersectObjects(targets,false)[0];
             depth=impact?.distance??ray.far;
@@ -2298,7 +2315,8 @@
             }
             pos.setXYZ(i,p.x,Math.max(.074,p.y),p.z);
           }
-          pos.needsUpdate=true;mist.opacity=.34*pressure;
+          pos.needsUpdate=true;mist.opacity=(soap?.67:.34)*pressure;
+          mist.color.set(soap?'#fff8e0':'#d5edff');mist.size=soap?.029:.016;
         }
       };
     })();
@@ -2456,10 +2474,10 @@
     });
 
     // --- Trees ---
-    // Only distant layers use photographic colour, on fixed folded crowns.
+    // Only the distant understory uses folded clumps.
     const place = new THREE.Object3D();
     const grove = (map, color) => ({ wide: map.image.width / map.image.height, list: [], tints: [], mat: own(new THREE.ShaderMaterial({
-      uniforms: { map: { value: map }, color: { value: new THREE.Color(color) }, haze, clock, sun, showers }, side: THREE.DoubleSide, alphaToCoverage: true,
+      uniforms: { map: { value: map }, color: { value: new THREE.Color(color) }, haze, clock, sun, showers }, side: THREE.DoubleSide,
       vertexShader: `attribute vec3 shade; uniform float clock,showers; varying vec2 vSpot; varying vec3 vWorld, vShade;
         void main() {
           vec3 foot = instanceMatrix[3].xyz;
@@ -2481,7 +2499,7 @@
           vec2 fine = fwidth(vSpot * vec2(textureSize(map, 0)));
           float cover = leaf.a * (1.0 + max(0.0, log2(max(fine.x, fine.y))) * 0.22);
           cover = clamp((cover - 0.42) / max(fwidth(cover), 0.06) + 0.5, 0.0, 1.0);
-          if (cover < 0.05) discard;
+          if (cover < 0.5) discard;
           vec3 tone = leaf.rgb * color * vShade.x * mix(0.45, 1.0, smoothstep(0.0, 0.35, vSpot.y)) * mix(0.6, 1.0, smoothstep(0.35, 0.95, leaf.a));
           // The lot lamps reach the nearest branches.
           float warm = 0.0;
@@ -2496,7 +2514,7 @@
           float lower=1.-smoothstep(.55,6.2,abs(vWorld.y));
           float air=.0125+.007*showers+.009*showers*lower;
           tone*=mix(.43,1.,footFade)*mix(vec3(.91,.96,.99),vec3(1.04,1.,.91),smoothstep(.81,1.14,vShade.x));
-          gl_FragColor=vec4(mix(tone,haze,(1.-exp(-pow(far*air,2.)))*vShade.y),cover);
+          gl_FragColor=vec4(mix(tone,haze,(1.-exp(-pow(far*air,2.)))*vShade.y),1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -2559,16 +2577,12 @@
       shape.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));shape.setIndex(indices);
       shape.setAttribute('shade',new THREE.InstancedBufferAttribute(new Float32Array(tints),3));
       const mesh=own(new THREE.InstancedMesh(shape,mat,list.length));
-      mesh.name=scrub?'Woodland thickets':'Distant forest';
+      mesh.name='Woodland thickets';
       list.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
       scene.add(mesh);
     });
-    const trees = (models?.picture('fir-0') ? [0, 1, 2, 3] : [0, 1, 2]).map((k) => grove(pictured('fir-' + k, 384, 1024, (ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h); fir(ctx, w / 2, h - 2, h * 0.97, dice(300 + k * 91), '#182722', '#3b5243', (k - 1) * 8);
-    }), '#a3b3bd'));
-    // Keep the fine photographic skyline well behind the walking paths. The
-    // two parking islands and forest fringe have solid tapered trees. A
-    // branch is arched along the leader and folded across the hanging sprays.
+    // Trunks and radial boughs even at the skyline. The far stands share
+    // a coarser mesh, without crossed photographs or camera-facing planes.
     const firBark = models?.picture('fir-bark') ? repeated(pictured('fir-bark')) : tiled(256,512,(ctx,w,h)=>{
       const rand=dice(628);
       ctx.fillStyle='#423731';ctx.fillRect(0,0,w,h);
@@ -2628,7 +2642,7 @@
       }
     });
     const conifer=own(new THREE.ShaderMaterial({
-      side:THREE.DoubleSide,alphaToCoverage:true,
+      side:THREE.DoubleSide,
       uniforms:{bark:{value:firBark},sprays:{value:sprays},sun,showers,haze,clock},
       vertexShader:`attribute vec3 tissue; uniform float clock,showers,sun;
         varying vec2 spot; varying vec3 world,shade; varying float tip;
@@ -2652,33 +2666,33 @@
       fragmentShader:`uniform sampler2D bark,sprays; uniform vec3 haze; uniform float showers;
         varying vec2 spot; varying vec3 world,shade; varying float tip;
         void main(){
-          vec3 value;float cover=1.;
+          vec3 value;
           if(tip>0.){
             vec4 leaf=texture2D(sprays,spot);
-            cover=clamp((leaf.a-.38)/max(fwidth(leaf.a),.065)+.5,0.,1.);
-            if(cover<.03)discard;
-            value=leaf.rgb*mix(vec3(.66,.89,1.12),vec3(1.14,1.04,.85),tip);
+            // Do not leave fractional coverage in an opaque HDR buffer.
+            if(leaf.a<.36)discard;
+            value=leaf.rgb*mix(.63,1.,smoothstep(.36,.78,leaf.a))*mix(vec3(.66,.89,1.12),vec3(1.14,1.04,.85),tip);
           }else{
             value=texture2D(bark,spot).rgb*mix(vec3(.4,.83,.52),vec3(1.),smoothstep(.03,.64,abs(world.y)));
           }
           float far=length(world-cameraPosition);
-          gl_FragColor=vec4(mix(value*shade,haze,1.-exp(-pow(far*(.0125+.008*showers),2.))),cover);
+          gl_FragColor=vec4(mix(value*shade,haze,1.-exp(-pow(far*(.0125+.008*showers),2.))),1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`
     }));
-    const stands = [[],[],[],[]];
+    const stands = [[],[],[],[],[],[]];
     const floorShade=[];
     function spruce(kind,list){
       if(!list.length)return;
-      const young=kind<2,r=dice(6103+kind*701),ta=2*Math.PI;
+      const young=kind<2, distant=kind>=4, r=dice(6103+kind*701),ta=2*Math.PI;
       const xyz=[],st=[],tissue=[],index=[];
       const vertex=(x,y,z,u,v,value,flex=0,tip=0)=>{
         xyz.push(x,y,z);st.push(u,v);tissue.push(value,flex,tip);
         return xyz.length/3-1;
       };
       function quad(a,b,c,d){index.push(a,b,d,b,c,d);}
-      const side=young?14:(light?6:10),base=young?.015:kind===2?.019:.013;
+      const side=distant?5:young?14:(light?6:10),base=young?.015:kind===2?.019:.013;
       const bow=y=>.013*Math.sin(4.9*y)*y;
       const knots=Array.from({length:side},()=>r()*.15+.93);
       const rings=[[-.019,1.94],[.007,1.68],[.028,1.25],[.076,1.08],[.19,.93],[.44,.74],[.68,.48],[.88,.26],[1,.038]];
@@ -2702,15 +2716,18 @@
           }
         }
       };
-      for(let i=0;i<(light?4:7);i++)stub(i*2.4+r()*.4,.009,-.018,.03+.037*r(),base*.79);
+      if(!distant)for(let i=0;i<(light?4:7);i++)stub(i*2.4+r()*.4,.009,-.018,.03+.037*r(),base*.79);
       const skirt=young?.16:kind===2?.24:.17;
-      for(let i=0;i<(young?4:8);i++)stub(i*2.4+r(),skirt*(.48+.53*r()),r()*.041-.024,.029+r()*.046,.0028+r()*.0018);
-      const whorls=young?17:(light?10:15),steps=young?5:(light?2:3),width=young?4:2;
+      if(!distant)for(let i=0;i<(young?4:8);i++)stub(i*2.4+r(),skirt*(.48+.53*r()),r()*.041-.024,.029+r()*.046,.0028+r()*.0018);
+      const primary=distant?(kind===4?10:8):young?16:(light?10:14);
+      const whorls=primary+4,steps=distant?1:young?5:(light?2:3),width=young?4:2;
+      const ends=[];
       let az=r()*ta;
       for(let j=0;j<whorls;j++){
-        const layer=j/whorls,level=skirt+(1-Math.pow(1-layer,1.24))*(1-skirt);
-        const count=Math.round((young?8:light?6:8)-2*layer);
-        const span=(young?.214:kind===2?.211:.174)*(1.065-Math.pow(layer,1.79))*(j===0?.73:1);
+        if(j>=primary)ends.push(index.length);
+        const layer=j<primary ? j/primary : (.8+(j-primary)*.185)%1,level=skirt+(1-Math.pow(1-layer,1.24))*(1-skirt);
+        const count=Math.round((distant?6:young?8:light?6:8)-2*layer);
+        const span=(distant?(kind===4?.243:.215):young?.214:kind===2?.211:.174)*(1.065-Math.pow(layer,1.79))*(j===0?.73:1);
         az+=2.28+r();
         for(let k=0;k<count;k++){
           const a=az+ta*(k+.43*r())/count,dx=Math.sin(a),dz=Math.cos(a);
@@ -2723,7 +2740,7 @@
             const t=s/steps,l=len*t;
             const ridge=y+tilt*t+len*(kind===3?.14:.09)*t*t-len*.067*Math.sin(t*3.7+a);
             for(let i=0;i<=width;i++){
-              const q=i*2/width-1,d=q*len*(.14+.226*Math.sin(1.72*t));
+              const q=i*2/width-1,d=q*len*(distant?.38+.13*t:.14+.226*Math.sin(1.72*t));
               const offset=d+l*t*curve;
               const high=ridge-Math.abs(d)*(.73+.33*(kind%2)+.27*Math.sin(10*t+a+q))+twist*d;
               const bright=(.42+.86*t)*shine*(1-.16*Math.abs(q))*(.79+.24*Math.sin(a+11*t+q*3.1));
@@ -2733,7 +2750,9 @@
           }
         }
       }
-      // Upright leader under the last few buds.
+      ends.push(index.length);
+      // Include the upright leader at every setting.
+      const start=index.length;
       for(let k=0;k<3;k++){
         const a=k*Math.PI/3,n=vertex(bow(.953)-.015*Math.sin(a),.953,-.015*Math.cos(a),0,0,.71,0,.6);
         vertex(bow(.953)+.015*Math.sin(a),.953,.015*Math.cos(a),1,0,.71,0,.6);
@@ -2745,12 +2764,15 @@
       shape.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
       shape.setAttribute('uv',new THREE.Float32BufferAttribute(st,2));
       shape.setAttribute('tissue',new THREE.Float32BufferAttribute(tissue,3));
+      const leader=index.splice(start);
+      index.splice(ends[0],0,...leader);
       shape.setIndex(index);
+      crowns.push([shape,ends.map(n=>n+leader.length)]);
       // Preserve the exact island reflection. The broken outer puddles
       // only need a silhouette for the forest.
       const reflect=young&&mirrored;
       const mesh=own(new THREE.InstancedMesh(shape,conifer,reflect?list.length*2:list.length));
-      mesh.name=young?'Island spruce':'Forest edge firs';
+      mesh.name=distant?'Distant firs':young?'Island spruce':'Forest edge firs';
       let count=0;
       // Fit each stand's actual crown to the verge, including low branches
       // that can reach farther than the root when seen from curb height.
@@ -2760,7 +2782,7 @@
         const y=young?.057:GROUND-.013;
         const width=h*(.88+.23*r());
         const wide=young?width:Math.min(width,(vergeGap(x,z,highway)-.17)/reach);
-        if(!young)floorShade.push([x,z,h]);
+        if(!young&&!distant)floorShade.push([x,z,h]);
         for(const flip of reflect?[1,-1]:[1]){
           place.position.set(x,flip===1?y:GROUND*2-y,z);
           place.rotation.set(0,spin,0);place.scale.set(wide,h*flip,wide);place.updateMatrix();
@@ -2770,12 +2792,16 @@
       scene.add(mesh);
     }
     const tree = (x,z,height,fringe=false) => {
-      const kind=Math.floor(random()*trees.length);
+      const shape=random();
       const island=typeof fringe==='number';
       const gap=vergeGap(x,z,highway);
       if(!island&&gap<Math.max(.96,height*.163))return;
       if(!island&&gap<6.4)fringe=true;
-      if(!fringe)return plant(trees[kind],x,z,height);
+      if(!fringe) {
+        const turn=random(), variant=random();
+        stands[gap<13?4:5].push([x,z,height*(.97+variant*.06),(turn+shape)*6.283]);
+        return;
+      }
       const species=random()<.48?2:3;
       stands[island?fringe-1:species].push([x,z,height,random()*6.283]);
     };
@@ -2803,7 +2829,6 @@
       tree(x,z,h,true);
       if(x>47)tree(x,11.9-edgeSeed()*1.8,h*.85,true);
     }
-    settle(trees);
     stands.forEach((list,k)=>spruce(k,list));
     const duff=own(new THREE.InstancedMesh(own(new THREE.PlaneGeometry(1,1)),shadowMaterial,floorShade.length));
     duff.name='Pine duff shade';
@@ -3052,7 +3077,7 @@
       }
     });
     const frondMat=foliage(solid('#eff5e9',.67,{vertexColors:true,map:foliageMap,side:THREE.DoubleSide,
-      alphaTest:light ? .51:.34,alphaToCoverage:!light,envMapIntensity:.17}));
+      alphaTest:light ? .51:.42,envMapIntensity:.17}));
     // Curved, cupped blades grow from actual branches, with extra height
     // toward the back. Each bed can be culled as one draw.
     function plantBed(x,y,z,pots=false,wild=false,clump=-1){
@@ -3266,6 +3291,7 @@
       ctx.clearRect(0, 0, w, h); ctx.font = '900 54px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#d5dadd'; ctx.fillText(text, w / 2, h * 0.54, w * 0.94);
     }), 0.6, { transparent: true, depthWrite: false })]));
     const cars = [
+      ...service.parked.map(([x,z,a,n,c])=>[x,z,a,n==='volvo240'?'wagon':n==='pickup'?n:'sedan',c]),
       [1.42, 12.9, Math.PI / 2, 'wagon', '#852523'], [-4.12, 12.95, Math.PI / 2, 'sedan', '#c9ccc9'], [-9.6, 12.8, -Math.PI / 2, 'pickup', '#7c2b26'],
       [12.3, 1.38, 0, 'wheeler', '#27364a'], [12.4, -4.1, Math.PI, 'sedan', '#8a3436'], [8.72, 22.94, Math.PI, 'wheeler', '#a98e5c'],
       [15.22, 22.91, Math.PI, 'sedan', '#31506b'], [-6.3, 22.95, Math.PI, 'wagon', '#8d9296'], [23.9, 3.5, Math.PI / 2, 'pickup', '#c8c6bc'], [25.84,27.96,0,'sedan','#8f979f'], [6.9,13.05,Math.PI/2,'sedan','#39506e'],
@@ -3412,21 +3438,31 @@
           if(!stone)continue;
           stone.traverse(mesh=>{
             if(!mesh.isMesh)return;
-            // Wet lower crust, lighter on exposed ridges. Keep the scan's
-            // UVs and geometry shared, with a subtle mineral tint per rock.
-            const g=mesh.geometry;
-            if(!g.hasAttribute('color')){
-              const p=g.getAttribute('position'),v=[];
-              for(let i=0;i<p.count;i++){
-                const dry=THREE.MathUtils.smoothstep(p.getY(i)+.04*Math.sin(p.getX(i)*28),.21,.63);
-                v.push(.49+.51*dry,.53+.47*dry,.52+.48*dry);
-              }
-              g.setAttribute('color',new THREE.Float32BufferAttribute(v,3));
+            // Vary the silhouette in local stone space. Equal coordinates
+            // at the scan's UV seams always move together.
+            const g=mesh.geometry=own(mesh.geometry.clone());
+            g.computeBoundingBox();
+            const center=g.boundingBox.getCenter(new THREE.Vector3());
+            const size=g.boundingBox.getSize(new THREE.Vector3());
+            const seed=copy.position.x*1.713+copy.position.z*5.68;
+            const p=g.getAttribute('position'),v=[];
+            for(let i=0;i<p.count;i++){
+              const x=(p.getX(i)-center.x)/size.x,y=(p.getY(i)-center.y)/size.y+.5;
+              const z=(p.getZ(i)-center.z)/size.z;
+              const vein=Math.cos(x*7.1+z*4.8+seed), fleck=Math.sin(17*z+9*y+seed);
+              const peak=.82+.19*Math.cos(seed)+.21*vein+.046*fleck;
+              const dry=THREE.MathUtils.smoothstep(y+.066*vein,.13,.57);
+              const moss=dry*THREE.MathUtils.smoothstep(vein+.47*fleck,.24,1.31);
+              p.setXYZ(i,p.getX(i)+size.x*y*(.1*Math.sin(seed)+.045*vein),
+                g.boundingBox.min.y+size.y*y*peak,p.getZ(i)+size.z*y*.08*Math.cos(6*x+seed));
+              v.push(.57+.48*dry,.54+.45*dry+.17*moss,.52+.5*dry-.16*moss);
             }
+            g.setAttribute('color',new THREE.Float32BufferAttribute(v,3));
+            g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
             const mat=mesh.material=own(mesh.material.clone());
             const tint=Math.sin(copy.position.z*4.27);
             mat.vertexColors=true;
-            mat.color.setRGB(.23+.04*tint,.43+.05*tint,.58-.08*tint);
+            mat.color.setRGB(.32+.07*tint,.45+.04*tint,.65-.09*tint);
           });
         }
         await ready(found); if (gone()) return; scene.add(found);
@@ -3440,37 +3476,24 @@
         own({ dispose: model.userData.dispose });
         const [near, far] = ['near', 'far'].map((part) => model.getObjectByName(part));
         if(name==='cruiser'){
-          // Repair the missing fuel-door sheet using the intact passenger
-          // quarter panel and its matching atlas UVs. Keep the filler cap.
+          // This scan has open edges around both rear quarters and above the
+          // wheel arches. Use the existing vertices, normals and paint atlas.
           near.traverse(part=>{
             const g=part.geometry,p=g?.attributes.position;
-            if(!g?.index||p.count!==47419)return;
-            const ids=g.index.array;
-            const keep=[];
-            for(let i=0;i<ids.length;i+=3){
-              const a=ids[i],b=ids[i+1],c=ids[i+2];
-              if(a===21669&&b===21673&&c===21670)continue;
-              keep.push(a,b,c);
-            }
-            const chunks=[];
-            for(let i=0;i<ids.length;i+=3){
-              const face=[ids[i],ids[i+2],ids[i+1]];
-              if(!face.every(j=>p.getZ(j)>.805&&p.getY(j)<1.18&&p.getY(j)>.977&&p.getX(j)<-.739&&p.getX(j)>-1.65))continue;
-              if(!face.some(j=>p.getX(j)<-1.62))continue;
-              keep.push(...face.map(j=>p.count+chunks.push(j)-1));
-            }
-            const repaired=own(new THREE.BufferGeometry());
-            for(const [key,attr] of Object.entries(g.attributes)){
-              const m=attr.itemSize,buffer=new attr.array.constructor((p.count+chunks.length)*m);
-              buffer.set(attr.array);
-              chunks.forEach((a,i)=>{
-                const start=(p.count+i)*m;
-                buffer.set(attr.array.subarray(a*m,a*m+m),start);
-                if(key==='normal'||key==='position')buffer[start+2]*=-1;
-              });
-              repaired.setAttribute(key,new THREE.BufferAttribute(buffer,m,attr.normalized));
-            }
-            repaired.setIndex(keep);part.geometry=repaired;
+            if(!g?.index||p.count!==47419||Math.abs(p.getX(21669)+.749)>.003)return;
+            const repaired=own(g.clone());
+            repaired.setIndex([...g.index.array,
+              21669,21670,21650, 21670,21673,21674, 21674,21673,21675,
+              21675,21673,21677, 21677,21673,21679, 21679,21673,21720,
+              21716,21682,21681, 21717,21681,21720,
+              21681,21682,21680, 21681,21680,21679, 21681,21679,21720,
+              28125,28137,28128, 28137,28077,28128,
+              28029,28030,28031, 28028,28030,28029, 28028,28034,28030,
+              28030,28034,28033, 28031,28030,28032,
+              // The two front fenders have opposite winding.
+              28481,28484,28485, 28477,28478,28439, 28439,28478,28438,
+              27535,27538,27539, 27527,27526,27537, 27526,27525,27537]);
+            part.geometry=repaired;
           });
         }
         const paints = new Map(), group = new THREE.Group(), size = new THREE.Box3().setFromObject(far).getSize(new THREE.Vector3());
@@ -3484,21 +3507,21 @@
           })));
           return paints.get(color);
         };
-        if(name==='civic'&&river){
+        if((name==='civic'||name==='bmw')&&river){
           const car=near.clone();
           const lights=glass?.getObjectByName(name)?.clone();
           car.traverse(part=>{
             if(!part.isMesh)return;
             if(lights&&['license','plate_letters.001'].includes(part.material.name))part.visible=false;
-            part.material=painted('#86382b').get(part.material);
+            part.material=painted(name==='civic'?'#86382b':'#476f7f').get(part.material);
           });
           if(lights){
             lights.traverse(m=>{if(m.isMesh)m.material=lamp;});
-            motors?.plateFor(lights,name,22.83,false);
+            motors?.plateFor(lights,name,name==='civic'?22.83:28.1,false);
             car.add(lights);
           }
           motors?.fit(car,name);
-          washCycle.install(car);
+          washCycle.install(car,name);
         }
         if (name === 'volvo240' && river) {
           // One moving sedan. Preserve its shaped wheel islands, so the
@@ -3590,8 +3613,9 @@
                 // Stop short of the imported lug nuts and polished hub.
                 disc(.101,.773,.022,0x292827);
                 place(new THREE.BoxGeometry(.073,.12,.046),axle+.106,.39187,side*.777,0x383534);
-                // Hidden backing just inside the lower side moulding.
-                if(axle<0)place(new THREE.BoxGeometry(.243,.148,.049),-1.532,.828,side*.764,0x736256,-.111*side);
+                // The welded near panel now covers this opening. Retain a
+                // recessed backing for the simplified distant shell only.
+                if(axle<0&&!detail)place(new THREE.BoxGeometry(.243,.138,.044),-1.532,.832,side*.747,0x736256,-.111*side);
               }
               for(const [x,paint] of [[-2.0823,0x1c2641],[-1.988,0x861f1d]]){
                 const rect=new THREE.Shape();
@@ -3653,7 +3677,7 @@
         scene.add(group);
       }
     }
-    return { tenants, market, cafe, cabins, windowAt, clock, shiny, sky: shower.boundingSphere, park, river, reflect, resetProbe, riverHour };
+    return { tenants, market, cafe, cabins, windowAt, clock, shiny, sky: shower.boundingSphere, park, river, reflect, resetProbe, graphics, riverHour };
   }
 
   // Along the strip, height, out from the glass (inside is negative), turn, size.

@@ -903,7 +903,18 @@
       c.fillText('2026?',348,272);c.fillText('Call Kit.',337,318);
       c.fillRect(337,329,136,3);c.fillStyle='#433b3052';c.fillRect(0,381,w,6);
     });
-    const leafPage=mesh(own(new T.BoxGeometry(.207,.248,.008)),
+    // Bind both grab points to the folded page. Taper the crease towards
+    // the headline, letting the unsupported corners lift independently.
+    const sheet=own(new T.BoxGeometry(.238,.279,.005,22,18,1));
+    const fold=(x,y)=>.019*(.119-Math.abs(x))/.119
+      +.018*Math.sign(x)*(x/.119)**4*(y/.1395)**3+.005*Math.sin(x*44+y*9);
+    const paperVertices=sheet.attributes.position;
+    for(let i=0;i<paperVertices.count;i++){
+      const x=paperVertices.getX(i),y=paperVertices.getY(i);
+      paperVertices.setZ(i,paperVertices.getZ(i)+fold(x,y));
+    }
+    sheet.computeVertexNormals();
+    const leafPage=mesh(sheet,
       own(new T.MeshStandardMaterial({map:news,roughness:.92})),scene,-5.43,1.118,9.229);
     leafPage.name='The River Record';leafPage.rotation.set(-Math.PI/2,1.06,0,'YXZ');
     function readEdition(){
@@ -912,13 +923,16 @@
       const compare=ease(26.3,27.7,route)*(1-ease(29,30.5,route));
       const turn=ease(30,31,route)*(1-ease(32,33.2,route));
       leafPage.position.set(-5.43+.058*lift,1.118+.134*lift+.078*compare,9.229+.031*lift);
-      leafPage.rotation.set(-Math.PI/2+.77*lift+.213*compare,1.06,.135*turn,'YXZ');
+      leafPage.rotation.set(-Math.PI/2+.922*lift+.257*compare,1.06-.28*compare,.085*compare+.135*turn,'YXZ');
       if(route>34.52)pageLeft=true;
-      const edge=sign=>new T.Vector3(sign*.095,-.022,.007).applyQuaternion(leafPage.quaternion).add(leafPage.position).toArray();
+      const edge=sign=>new T.Vector3(sign*.108,-.061,.007+fold(sign*.108,-.061)).applyQuaternion(leafPage.quaternion).add(leafPage.position).toArray();
       return {left:edge(-1),right:edge(1),reach,lift,turn};
     }
     function riderAt(t){
-      const foot=clamp((t-2.32)/3.08),path=clamp((t-5.29)/2.35);
+      // Integrate a linear acceleration over the first step. Recover the
+      // same route distance at cruising speed without a launch at toe-off.
+      const elapsed=Math.max(0,t-2.13);
+      const foot=clamp((elapsed<.38?elapsed*elapsed/.76:elapsed-.19)/3.08),path=clamp((t-5.29)/2.35);
       const edge=ease(.21,1.14,t),level=ease(.835,.96,foot);
       const lean=ease(1.49,2,t)*(1-ease(2.22,2.57,t));
       const x=-1.79-.954*edge-2.287*path+.158*lean;
@@ -950,7 +964,7 @@
         const {x,z,edge,level,foot,path}=riderAt(t);
         const groundY=ground+level*(-ground);
         const rise=ease(.62,1.19,t), seated=1-ease(.32,1.04,t);
-        const turn=ease(1.01,1.41,t);
+        const turn=ease(.94,1.49,t);
         const heading=Math.PI+.81*ease(.03,.48,t)*(1-turn)-.445*turn-.854*ease(1.38,2.04,t);
         const walkYaw=Math.PI+.5*Math.PI*ease(4.95,5.74,t)+.5*Math.PI*ease(7.48,8.06,t);
         const stepYaw=outward?walkYaw:walkYaw-Math.PI;
@@ -961,7 +975,7 @@
         const settle=outward?0:ease(.42,.69,t)*(1-ease(.74,1.23,t));
         const height=groundY-.378*(1-rise)+.157*brace-.038*settle;
         const d=edge*.97+foot*3.853+path*2.287;
-        const moving=driverPace*ease(2.25,2.65,t)*(1-ease(7.36,7.89,t));
+        const moving=driverPace*ease(2.1,2.68,t)*(1-ease(7.36,7.89,t));
         rider=[x,height+1.24,z];
         person(0,x,height,z,facing,outward?d:14.22-d,moving,false,.906+.08*rise,seated,t,0,{car,edition,returning:!outward,still,rain:showers.value,ground:(x,z)=>z>10.04?ground:ground*(1-ease(10.04,10.4,20.08-z))});
       }
@@ -1109,7 +1123,9 @@
     const watchers=[
       [1,-1.94,3.41,.994,'Kit',['#94492e','#26313e','#c98952','#ffebdc']],
       [0,-.91,2.44,1.023,'Ed',['#233f53','#463934','#69523e','#efc9a9']],
-      [3,1.07,2.49,.965,'Rae',['#365c46','#30353c','#912d29','#cfad91']],
+      // Rae's near sleeve grazes the right edge of the beam. Keep her
+      // clear of the reserved chair and leave the centre titles readable.
+      [3,.80,2.33,.965,'Rae',['#365c46','#30353c','#912d29','#cfad91']],
       [2,1.84,2.84,1.007,'Meg',['#826330','#354556','#252d37','#ffe2cb']],
     ];
     let festival=null,knockUntil=-1,spliceUntil=-1;
@@ -1130,10 +1146,28 @@
           }
         }
       }
+      for(const [i,[u,v]] of festival.seats.entries()){
+        for(const [y,d] of [[.72,.25],[.46,0]]){
+          point.set(showX+u,ground+y,showZ+v+d);
+          const distance=point.distanceTo(o);
+          if(distance<Math.min(1.96,nearest)&&ray.distanceSqToPoint(point)<.254**2){
+            who='seat'+i;nearest=distance;
+          }
+        }
+      }
       return who;
+    }
+    function screenSeat(id){
+      const seat=festival?.rig.visible&&festival.seats[id==='seat0'?0:id==='seat1'?1:-1];
+      if(!seat)return null;
+      const [x,z]=seat;
+      return {eye:new T.Vector3(showX+x,ground+1.205,showZ+z+.075),
+        target:new T.Vector3(showX+x*.39,ground+1.64,showZ+.04),name:x<0?'Gost':'Kit'};
     }
     function screeningPrompt(id){
       if(!festival?.rig.visible)return '';
+      if(id==='stand')return 'Stand up';
+      if(id==='seat0'||id==='seat1')return 'Sit in '+screenSeat(id).name+'’s chair';
       if(id==='projector'){
         if(festival.phase==='motor')return 'Start the projector';
         if(festival.phase==='focus')return 'Focus the lens';
@@ -1175,6 +1209,55 @@
         festival.seats.some(([u,v])=>Math.abs(u-x)<.47&&Math.abs(v-z)<.51) ||
         festival.guests.some(([id,u,v])=>Math.hypot(x-u,z-v)<.47);
     }
+    // Project a small optical matte from the moving lens onto the fabric.
+    // The negative and title canvas stay untouched. A nearby head subtends
+    // a larger angle and the soft edge grows with distance from the cloth.
+    function projectionMask(rig,panel){
+      const w=192,h=108,pixels=new Uint8Array(w*h*4);
+      const map=own(new T.DataTexture(pixels,w,h));
+      map.magFilter=map.minFilter=T.LinearFilter;
+      const patch=mesh(plane,own(new T.MeshBasicMaterial({map,transparent:true,depthWrite:false})),
+        rig,panel.position.x,panel.position.y,panel.position.z+.001);
+      patch.scale.copy(panel.scale);patch.name='Projector silhouettes';
+      let last='';
+      return (on,lens,guests,x,eye,z)=>{
+        if(!on){patch.visible=false;last='';return;}
+        const key=[lens.z,x.toFixed(3),eye.toFixed(3),z.toFixed(3),...guests.map(g=>g[4]+g[1].toFixed(3))].join('/');
+        if(key===last)return;
+        last=key;patch.visible=false;pixels.fill(0);
+        const density=w/panel.scale.x;
+        function project(u,v,size){
+          if(v<=panel.position.z||v>=lens.z||size<=0)return;
+          const ratio=(lens.z-panel.position.z)/(lens.z-v);
+          const cx=w/2+(lens.x+(u-lens.x)*ratio)*density;
+          const unit=density*ratio*size;
+          if(cx<-.33*unit||cx>w+.33*unit)return;
+          const soft=Math.min(.44,.05+.035*(ratio-1));
+          function oval(y,radius,height,shift=0){
+            const a=radius*unit,b=height*unit;
+            const mid=cx+shift*unit;
+            const cy=h/2+(lens.y+(y*size-lens.y)*ratio-panel.position.y)*density;
+            const right=Math.min(w,mid+a),top=Math.min(h,cy+b);
+            for(let j=Math.max(0,Math.floor(cy-b));j<top;j++){
+              const dy=((j+.5-cy)/b)**2;
+              for(let i=Math.max(0,Math.floor(mid-a));i<right;i++){
+                const shade=(1-dy-((i+.5-mid)/a)**2)/soft;
+                if(shade<=0)continue;
+                const index=4*(j*w+i)+3;
+                pixels[index]=Math.max(pixels[index],218*Math.min(1,shade));
+                patch.visible=true;
+              }
+            }
+          }
+          oval(1.62,.116,.157);oval(1.46,.079,.139);
+          oval(1.31,.254,.134);oval(1.015,.219,.407);
+          for(const side of [-1,1]){oval(1.056,.070,.335,.203*side);oval(.487,.098,.56,.095*side);}
+        }
+        for(const [,u,v,size] of guests)project(u,v,size);
+        project(x,z,eye/1.62);
+        if(patch.visible)map.needsUpdate=true;
+      };
+    }
     function buildFestival(){
       const rig=new T.Group();
       rig.name='Side B • detour screening';
@@ -1188,6 +1271,7 @@
       })}));
       const panel=mesh(plane,face,rig,0,1.71,.04);
       panel.scale.set(3.68,2.07,1);
+      const mask=projectionMask(rig,panel);
       rod(0,1.71,0,3.8,2.19,.067,cloth);
       for(const side of [-1,1]){
         rod(1.945*side,1.423,0,.052,2.846,.055);
@@ -1256,20 +1340,27 @@
         top.scale.set(r-.006,x<0?.026:.006,r-.006);
       }
       const reels=[];
+      // A matched pair of stamped plates on each spool. Aligned holes
+      // leave a clear sight line through both flanges, even with no maps.
+      const flange=new T.Shape();
+      flange.absarc(0,0,.155,0,Math.PI*2,false);
+      for(let j=0;j<5;j++){
+        const angle=j*Math.PI*2/5, port=new T.Path();
+        port.absellipse(.095*Math.cos(angle),.095*Math.sin(angle),.038,.043,0,Math.PI*2,true,angle);
+        flange.holes.push(port);
+      }
+      const stamping=own(new T.ExtrudeGeometry(flange,{depth:.0015,bevelThickness:.0007,
+        bevelSize:.0008,bevelSegments:2,curveSegments:13}).translate(0,0,-.00075).rotateY(Math.PI/2));
       for(const side of [-1,1]){
-        const wheel=mesh(disc,alloy,rig,px-.064,1.509,pz+side*.178);
-        wheel.rotation.z=Math.PI/2;
-        wheel.scale.set(.156,.034,.156);
-        const axle=new T.Group();axle.position.copy(wheel.position);rig.add(axle);
+        const axle=new T.Group();axle.position.set(px-.064,1.509,pz+side*.178);rig.add(axle);
+        const spool=mesh(disc,cloth,axle,0,0,0);
+        spool.rotation.z=Math.PI/2;spool.scale.set(.051,.029,.051);
         for(const s of [-1,1]){
+          mesh(stamping,alloy,axle,.016*s,0,0).name='Projector reel flange';
           const hub=mesh(disc,black,axle,.021*s,0,0);
           hub.rotation.z=Math.PI/2;hub.scale.set(.028,.017,.028);
-          for(let j=0;j<5;j++){
-            const a=2*Math.PI*j/5;
-            const slot=mesh(disc,cloth,axle,.018*s,.089*Math.sin(a),.089*Math.cos(a));
-            slot.rotation.set(-a,0,Math.PI/2);
-            slot.scale.set(.033,.004,.048);
-          }
+          const pin=mesh(disc,brass,axle,.03*s,0,0);
+          pin.rotation.z=Math.PI/2;pin.scale.set(.012,.006,.012);
         }
         reels.push(axle);
       }
@@ -1289,7 +1380,7 @@
       wash.rotation.x=-Math.PI/2;wash.scale.set(5.9,2.58,1);
       const guests=[];
       const feet=watchers.map(([,x,z])=>shadow(x,z,1.1,.68));
-      return {rig,seats,guests,face,lamp,reels,wash,feet,privateTable,casework,key,focus,feed,
+      return {rig,seats,guests,face,lamp,reels,wash,feet,privateTable,casework,key,focus,feed,mask,
         seen:new Set(),turns:[],until:-1,operator:null};
     }
     function runScreen(dt,still,pos){
@@ -1328,7 +1419,9 @@
       const key=[feature.invited,feature.operator,f.phase,frame,!!evidence,exposure,journeyLog.ending].join('/');
       if(f.imageKey!==key){
         f.imageKey=key;
-        const canvas=face.map.image, c=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+        // The phone canvas is already scaled by the shared texture helper.
+        // Paint the entire logical frame on every cut, including the negative.
+        const canvas=face.map.image, c=canvas.getContext('2d'),w=896,h=504;
         c.save();
         c.fillStyle='#111817';c.fillRect(0,0,w,h);
         c.textAlign='center';c.fillStyle='#eedcac';
@@ -1375,8 +1468,7 @@
       if(motor&&!still)f.spinning+=dt*2.6;
       for(const reel of reels)reel.rotation.x=f.spinning;
       guests.length=0;f.blocker='';
-      if(!cast)return;
-      for(const [i,guest] of watchers.entries()){
+      if(cast)for(const [i,guest] of watchers.entries()){
         const [id,start,v,size,name,colors]=guest,operator=kit&&i===0;
         if(!feature.invited&&!operator)continue;
         const u=operator?path(f.arrival):start,range=Math.hypot(px-u,pz-v);
@@ -1405,6 +1497,7 @@
         f.seen.add(i);guests.push([id,u,v,size,name]);
         feet[i].position.x=u;feet[i].visible=true;
       }
+      f.mask(wash.visible&&Math.hypot(px,pz)<18,lamp.position,guests,px,pos.y-ground,pz);
     }
     let journeyLog=window.GosterCedarStory.visit(returns.resume), stamp, evidence=null, lastCall=-100;
     if (journeyLog.read) {
@@ -1675,7 +1768,8 @@
       atStaff:staff?.blocked,
       get needsPrint(){return !!(festival?.rig.visible&&call&&cast&&!evidence&&festival.phase==='playing');},
       get screening(){return returns.screening;},
-      atScreen,
+      atScreen,screenSeat,
+      get checkout(){return staff?.checkout;},
       hint() {return returns.hint();},
       get chapter() {return found?'print':call?'call':knows?'ticket':'';},
       get hour() {return hour;},

@@ -422,6 +422,13 @@ body.store-view .main-content:is(*, .main-content) { padding: 0; }
   border: 2px solid #f5c322; border-radius: 6px; background: #07204b; color: #fff9e0; box-shadow: 0 14px 40px #00102f8c;
 }
 .store-control-sheet::backdrop { background: #03132da6; }
+.store-control-sheet [hidden] { display: none !important; }
+.store-control-sheet .store-picture-open { width: 100%; margin-top: .65rem; background: #19488b; }
+.store-picture-options .store-control-options { grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }
+.store-picture-options button[data-graphics="preset"] { grid-column: 1/-1; background: #19488b; }
+.store-picture-options button[data-graphics="preset"]:hover { background: #f8d32a; }
+.store-control-sheet .store-picture-info { margin: .75rem 0; color: #ffda49; }
+.store-picture-actions { display: flex; flex-wrap: wrap; gap: .55rem; justify-content: space-between; }
 .store-control-sheet header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .65rem 0; background: #07204b; }
 .store-control-sheet h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.015em; }
 .store-control-sheet p { margin: 0 0 .85rem; font-size: .9rem; line-height: 1.45; }

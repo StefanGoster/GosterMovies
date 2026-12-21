@@ -30,10 +30,54 @@
   /* Concrete, timber or painted metal. Boxes keep their grain along the longest
      side, so a post runs upwards and a beam sideways. */
   const KINDS = { concrete: [[1, 0, 0], 0.9, 0.64, 0.0036, 0], timber: [[0, 1, 0], 1.1, 0.89, 0.0043, 0], metal: [[0, 0, 1], 0.55, 0.16, 0.0006, 1] };
-  function weathered(THREE, material, map, kind, { rust = 0.35 } = {}) {
+  // Bake height gradients once per surface. The normal and roughness maps
+  // share the photographed tile, its scale and its wrap with no extra UVs.
+  function relief(THREE, own, source, power, limit=768) {
+    const image=source.image;
+    const ratio=Math.min(1,limit/Math.max(image.width,image.height));
+    const w=Math.max(1,Math.round(image.width*ratio)),h=Math.max(1,Math.round(image.height*ratio));
+    const canvas=document.createElement('canvas');
+    canvas.width=w; canvas.height=h;
+    const c=canvas.getContext('2d');
+    if(!c)return {};
+    c.drawImage(image,0,0,w,h);
+    const pixels=c.getImageData(0,0,w,h).data;
+    const luma=new Float32Array(w*h);
+    for(let i=0;i<luma.length;i++)
+      luma[i]=(pixels[4*i]*.26+pixels[4*i+1]*.64+pixels[4*i+2]*.1)/255;
+    const normal=new Uint8Array(4*w*h),rough=new Uint8Array(4*w*h);
+    for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){
+      const u=luma[y*w+(x+w-1)%w],v=luma[y*w+(x+1)%w];
+      const a=luma[(y+h-1)%h*w+x],b=luma[(y+1)%h*w+x];
+      const dx=(u-v)*power,dy=(b-a)*power,k=127/Math.sqrt(1+dx*dx+dy*dy);
+      normal[4*i]=128+dx*k;normal[4*i+1]=128+dy*k;
+      normal[4*i+2]=128+k;normal[4*i+3]=255;
+      const ridge=luma[i]-(u+v+a+b)*.25;
+      rough[4*i+1]=Math.min(255,Math.max(153,263-56*luma[i]-ridge*126));
+      rough[4*i+3]=255;
+    }
+    canvas.width=canvas.height=1;
+    const data=bytes=>{
+      const tex=own(new THREE.DataTexture(bytes,w,h));
+      tex.flipY=source.flipY;
+      tex.wrapS=source.wrapS;tex.wrapT=source.wrapT;
+      tex.repeat.copy(source.repeat);
+      tex.anisotropy=source.anisotropy;
+      tex.magFilter=THREE.LinearFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;
+      tex.generateMipmaps=tex.needsUpdate=true;
+      return tex;
+    };
+    return { normalMap:data(normal),roughnessMap:data(rough) };
+  }
+
+  function weathered(THREE, material, map, kind, { rust = 0.35, wood = null } = {}) {
     const [channel, tile, amount, relief, metal] = KINDS[kind];
     material.onBeforeCompile = (shader) => {
       shader.uniforms.gmGrain = { value: map };
+      if(wood){
+        shader.uniforms.gmWood = { value: wood };
+        shader.fragmentShader='uniform sampler2D gmWood;\n'+shader.fragmentShader;
+      }
       shader.uniforms.gmKind = { value: new THREE.Vector4(...channel, tile) };
       shader.uniforms.gmLook = { value: new THREE.Vector4(amount, relief, metal * rust, kind === 'timber' ? 1 : 0) };
       shader.vertexShader = shader.vertexShader
@@ -44,7 +88,7 @@
             gmPlace = modelMatrix * instanceMatrix;
           #endif
           vGmSize = vec3(length(gmPlace[0].xyz), length(gmPlace[1].xyz), length(gmPlace[2].xyz));
-          vGm = transformed * vGmSize + gmPlace[3].xyz * 0.37;
+          vGm = transformed * vGmSize + gmPlace[3].xyz * ${wood ? '0.0' : '0.37'};
           vGmNormal = objectNormal;
           vGmWorld = (gmPlace * vec4(transformed, 1.0)).xyz;`);
       shader.fragmentShader = shader.fragmentShader
@@ -55,24 +99,40 @@
           if (gmAxis.y > gmAxis.x && gmAxis.y > gmAxis.z) { gmUv = vGm.xz; gmSpan = vGmSize.xz; }
           else if (gmAxis.x > gmAxis.z) { gmUv = vGm.zy; gmSpan = vGmSize.zy; }
           else { gmUv = vGm.xy; gmSpan = vGmSize.xy; }
-          if (gmLook.w > 0.5 && gmSpan.y > gmSpan.x) gmUv = gmUv.yx;
-          float gmNear = dot(texture2D(gmGrain, gmUv * gmKind.w).rgb, gmKind.xyz);
+          if (gmLook.w > 0.5 && gmSpan.y >= gmSpan.x) gmUv = gmUv.yx;
+          // Vary fibre direction around checks in the wood, in metres.
           float gmWide = dot(texture2D(gmGrain, gmUv.yx * 0.13 + 0.41).rgb, gmKind.xyz);
+          float gmWarp = .0028*sin(gmUv.x*13. + gmUv.y*18.)+.001*sin(41.*gmUv.x);
+          gmUv.y += gmWarp*gmLook.w;
+          float gmNear = dot(texture2D(gmGrain, gmUv * gmKind.w).rgb, gmKind.xyz);
+          float gmPore = dot(texture2D(gmGrain, gmUv * vec2(3.4,6.1) + .231).rgb, gmKind.xyz) - .5;
+          float gmCheck = gmLook.w*(1.-smoothstep(.16,.33,gmNear+.43*gmPore));
+          gmNear += gmPore*.49 - gmCheck*.14;
+          ${wood ? `
+          // Fit the inside of one sawn board across a 216 mm post.
+          float gmBoard = step(.5,fract(.13*floor(vGmWorld.x + vGm.x + .5)))*step(1.12,vGmSize.y);
+          vec2 gmSaw = vec2(.302 + .595*gmBoard + .089*sin(gmUv.y*8.5), gmUv.x*.67+.14);
+          vec3 gmCedar = texture2D(gmWood,gmSaw).rgb;
+          gmNear = .22 + .52*gmCedar.r + gmCedar.g*.41 + gmPore*.103;
+          gmWide = .42+.42*gmCedar.g;
+          diffuseColor.rgb *= mix(vec3(.53,.57,.67),vec3(2.33,3.8,5.1),gmCedar);
+          ` : ''}
+
           float gmSoil = texture2D(gmGrain, vec2(vGmWorld.x + vGmWorld.z, vGmWorld.y * 0.12) * 0.45).r;
           float gmUp = smoothstep(0.5, 0.9, vGmNormal.y);
-          diffuseColor.rgb *= 1.0 + ((gmNear - 0.5) * 1.5 + (gmWide - 0.5) * 0.7) * gmLook.x;
+          diffuseColor.rgb *= max(.28, 1.0 + ((gmNear - 0.5) * 1.35 + (gmWide - 0.5) * 0.63) * gmLook.x);
           // Rain drags dirt down upright faces, and the foot of things stays dark.
           diffuseColor.rgb *= 1.0 - (1.0 - gmUp) * 0.45 * smoothstep(0.5, 0.75, gmSoil);
           diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, 0.5, abs(vGmWorld.y + 0.1)));
           float gmRust = gmLook.z * smoothstep(0.62, 0.86, gmNear * 0.55 + gmWide * 0.6);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.026, 0.012), gmRust);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.42, gmUp) + (gmNear - 0.5) * 0.35 + gmRust * 0.5, 0.08, 1.0);`)
+          roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.42, gmUp) + (gmNear - 0.5) * 0.35 + gmRust * 0.5, 0.24, 1.0);`)
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - gmRust;')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          normal = gmBump(normal, -vViewPosition, gmNear, gmLook.y, faceDirection);`);
+          normal = gmBump(normal, -vViewPosition, gmNear + .18*gmPore, gmLook.y, faceDirection);`);
     };
-    material.customProgramCacheKey = () => 'lot-weathered';
+    material.customProgramCacheKey = () => wood?'lot-sawn':'lot-weathered';
     return material;
   }
 
@@ -335,5 +395,5 @@
     ctx.filter = 'none';
   }
 
-  window.GosterStoreMaterials = Object.freeze({ grains, weathered, body, shade });
+  window.GosterStoreMaterials = Object.freeze({ grains, weathered, relief, body, shade });
 })();

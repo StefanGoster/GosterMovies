@@ -16,6 +16,14 @@ Exercise test/cache.test.mjs, test/auto-downloads.test.mjs, test/reliability.tes
 
 ## Cedar River and Side B
 
+### Pass 526–557 and graphics controls
+
+In the walk, press H or Controls and choose Graphics. Done applies the settings. Auto starts on High or Medium on touch devices, steps back under sustained load and can recover. Low through Cinematic lock the preset. Resolution and filtering still respect hardware and memory limits. The readout shows the active buffer dimensions. Settings use the device-local `gm-store-graphics` key, separate from movement controls and the library. Reset to Auto clears individual overrides.
+
+Check the driver’s gear change and door reach in motion, the thumb and belt from both sides, the repaired footwell and the clue on the sedan deck. The service areas keep two clear walking routes. Bay 03 has two alternating customers who wait for a clear path. Check both saved seats, the projection beam and the register during a sale. The cashier's demo transaction is independent of the fuel receipt. Exercise scene changes in day and night conditions, including a walk past the arcade posts, rocks and forest edge.
+
+Run `node --test --test-concurrency=1 test/*.test.mjs` and the browser checks in `test/store-controls-pc.mjs`, `test/store-pc.mjs` and `test/pad-pc.mjs`. Include the material and preset tests when changing texture orientation or frame-time policy. Check for shader errors with and without MSAA. The local review stays outside the served application.
+
 ### Pass 501–525
 
 Check the driver's hood, belt, controls, door sweep, planted shoes and return reach in motion. Inspect pedestrians in both textured and clay views. Preserve the staffed shops and period shelf layouts, active wash, grounded vegetation, road and weather materials, walkable entrances and finale continuity. The local Through the Door review pairs these changes with the next 25 open findings. It is separate from the served app and may contain local images.

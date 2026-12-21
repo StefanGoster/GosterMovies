@@ -212,9 +212,35 @@
       box(u,3.24,2.455,wide,.105,.196,beam);
       for(const a of [-1.62,1.62])box(u+a,3.004,1.2,.45,.033,.47,dark);
     });
+    // Share the milled post section, washers and hex bolts along the arcade.
+    const handles=new THREE.Object3D(),n=units.length+1;
+    const cross=new THREE.Shape();
+    const half=.5,flat=.458;
+    cross.moveTo(-flat,-half);
+    for(const point of [[flat,-half],[half,-flat],[half,flat],[flat,half],[-flat,half],[-half,flat],[-half,-flat]])
+      cross.lineTo(...point);
+    cross.closePath();
+    const section=new THREE.ExtrudeGeometry(cross,{depth:1,bevelEnabled:false});
+    section.translate(0,0,-.5);section.rotateX(-Math.PI/2);
+    function batch(name,g,m,count){
+      const mesh=own(new THREE.InstancedMesh(own(g),m,count));
+      mesh.name=name;options.scene.add(mesh);
+      let k=0;
+      return (x,y,z,w,h,d,tilt=0)=>{
+        handles.position.set(...strip.at(x,y,z));
+        handles.rotation.set(tilt,0,0);
+        handles.scale.set(w,h,d);
+        handles.updateMatrix();
+        mesh.setMatrixAt(k++,handles.matrix);
+      };
+    }
+    const post=batch('Chamfered cedar posts',section,timber,n*(options.light?1:2));
+    const washer=batch('Post washers',new THREE.CylinderGeometry(1,1,1,14),metal,n*12);
+    const bolt=batch('Anchor bolts',new THREE.CylinderGeometry(.91,1,1,6),alloy0,n*12);
     for(let i=0;i<=units.length;i++) {
       const l=-reach+i*wide;
-      box(l,1.996,2.15,.216,1.962,.216,timber);
+      post(l,1.996,2.15,.216,1.962,.216);
+      if(!options.light)post(l,options.ground*2-1.996,2.15,.216,1.962,.216);
       box(l,2.948,2.15,.492,.136,.424,beam);
       box(l,2.83,2.15,.325,.1,.323,metal);
       box(l,1.12,2.15,.254,.14,.255,dark);
@@ -224,14 +250,16 @@
       pier(l,i);
       box(l,1.068,2.15,.329,.019,.329,metal);
       for(const a of [-.137,.137])for(const b of [-.137,.137]){
-        box(l+a,1.079,2.15+b,.024,.009,.024,dark);
-        box(l+a,1.088,2.15+b,.015,.012,.015,alloy0);
+        washer(l+a,1.08,2.15+b,.018,.006,.018);
+        bolt(l+a,1.091,2.15+b,.011,.016,.011);
       }
       for(const e of [-1,1]){
         for(const y of [1.137,2.828]){
-          const z=y<2?2.2775:2.3115;
-          box(l+e*.064,y,z+.003,.041,.042,.007,metal);
-          box(l+e*.064,y,z+.01,.024,.024,.017,alloy0);
+          for(const end of [-1,1]){
+            const reach=y<2?.1275:.1615;
+            washer(l+e*.064,y,2.15+end*(reach+.003),.024,.006,.024,-end*Math.PI/2);
+            bolt(l+e*.064,y,2.15+end*(reach+.015),.015,.019,.015,-end*Math.PI/2);
+          }
         }
       }
     }
