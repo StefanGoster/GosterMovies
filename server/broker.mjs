@@ -190,7 +190,7 @@ export function prioritize(rows, req, health, resume, partial, limit, skipped = 
         !exclude.has(c.key) &&
         (!c.quality || req.quality === 'auto' || c.quality === req.quality) &&
         // The offline list keeps each film within its share of the disk.
-        !(req.limitBytes > 0 && c.sizeHint > req.limitBytes),
+        !(req.limitBytes > 0 && c.sizeHint > req.limitBytes && !(req.episode && c.infoHash)),
   );
   const history = new Map(eligible.map((c) => [c, health.lookup(c, caps)]));
   const options = eligible.filter((c) => {
@@ -447,15 +447,30 @@ export function broker(
     if (!s?.media.episode || s.native || s.reconnecting || !s.reported.has('first')) return false;
     const cache = s.cache.status();
     if (cache.complete) return true;
+    // A full current-file download owns the worker budget. Do not start a
+    // second episode on another connection before this one finishes.
+    if (storage().downloadMode !== 'prepare') return false;
     // A scoped request may warm the next episode before the current file
     // is complete, but never compete with a struggling foreground stream.
     if (!s.prefetch || !cache.cacheable || cache.warning || !s.rate) return false;
     // Lower continuation thresholds avoid repeated stops on small dips.
     const continuing = sync?.busy;
-    return s.paused || (
-      s.playerBuffer >= (continuing ? 7 : 12) && cache.runway >= (continuing ? 8 : 15) &&
+    // A paused or stalled episode may have no playable bytes beyond the
+    // saved point. Reserve the connection for its range requests first.
+    const need = Math.min(continuing ? 8 : 15, Math.max(0, s.duration - s.cache.position));
+    return cache.runway >= need && (s.paused || (
+      s.playerBuffer >= (continuing ? 7 : 12) &&
       cache.mbps >= (s.rate * 8 / 1e6) * (continuing ? 1.25 : 2)
-    );
+    ));
+  }
+  async function repairBeforeNext(s) {
+    const next = s.nextRequest;
+    // A suspended tab might send just one heartbeat after a paused seek.
+    // Release the successor's preparation slot before checking the new gap.
+    await sync?.stop(next);
+    if (s !== active || shuttingDown || opening || next !== s.nextRequest || !s.prefetch) return;
+    await s.cache.runway?.();
+    await prefetchNext(s);
   }
   async function prefetchNext(s) {
     if (!s.nextRequest || active !== s || shuttingDown || opening) return {};
@@ -691,6 +706,7 @@ export function broker(
         if (active !== s || !s.preparing) return;
         s.done = true;
         job.status = result.complete ? 'ready' : 'partial';
+        if (!result.complete && result.warning) job.reason = 'space';
         jobMessage = result.complete
           ? 'Ready on this PC.'
           : result.warning || 'Partially cached. More space is needed for the entire file.';
@@ -702,6 +718,8 @@ export function broker(
         s.interrupted = true;
         s.retryPrepare = s.resumeOnStartup && s.attempts < 3 && classify(error, 'DELIVERY') === 'DELIVERY';
         job.status = s.retryPrepare ? 'working' : 'failed';
+        job.reason = error.code === 'CACHE_FULL' ? 'space' :
+          error.code === 'CACHE_IDENTITY' ? 'identity' : 'delivery';
         jobMessage = 'Preparation interrupted. Verified data was retained. Press Prepare to retry.';
         trace(s, 'prepare-error', { code: classify(error, 'DELIVERY') });
       })
@@ -907,7 +925,11 @@ export function broker(
     const partial = new Set(
       storage()
         .status()
-        .items.filter((i) => i.bytes > 0 && i.quality)
+        // A season pack can use the same source key for different files.
+        // Never promote a metadata probe from this or another episode.
+        .items.filter((i) => progressKey(i) === progressKey(media) && i.quality &&
+          (i.prepared || i.complete || i.key === resume?.key ||
+            i.contiguous >= Math.min(64 * 1024 ** 2, Math.max(8 * 1024 ** 2, i.total * .1))))
         .map((i) => i.key),
     );
     // Reserve one late batch for sources that only missed a quick connection
@@ -1808,6 +1830,9 @@ export function broker(
     get active() {
       return active;
     },
+    get preparationResult() {
+      return job && { request: job.request, status: job.status, reason: job.reason };
+    },
     get activity() {
       return activity;
     },
@@ -2173,7 +2198,11 @@ export function broker(
             s.cache.ahead?.({ paused: s.paused, buffer: body.buffer, position: body.playhead });
             if (s.nextRequest && (s.prefetch || storage().downloadMode === 'saved')) {
               s.playerBuffer = Number.isFinite(body.buffer) ? body.buffer : 0;
-              prefetchNext(s).catch(() => {});
+              const focused = s.prefetch && storage().downloadMode === 'prepare' &&
+                !s.reconnecting && !s.native &&
+                (s.paused || (s.playerBuffer < 2 && s.reported.has('sustained'))) &&
+                !s.cache.status().complete && s.cache.status().runway < 15;
+              (focused ? repairBeforeNext(s) : prefetchNext(s)).catch(() => {});
             }
           }
           const result = { revision, buffer: s.cache.status() };

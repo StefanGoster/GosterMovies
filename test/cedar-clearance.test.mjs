@@ -13,7 +13,7 @@ test('the Volvo clears both curbs, the detour sign and the espresso deck on appr
   // Separating axes of two oriented rectangles. 4.80 × 1.80 encloses
   // the complete car including mirrors in both local GLBs.
   const structures=[[20.4,21.2,.75,2.5,0],[10.9,12.8,.75,2.5,0],
-    [15.2,14.47,2.2,1.8,-2.35],[17.89,15.7,.456,.09,-1.43]];
+    [16.5,13.4,2.4,1.8,-Math.PI/2],[17.967,15.498,.456,.09,.24]];
   const {cos,sin,abs}=Math;
   for(let i=0;i<64*120;i++){
     const t=i/120,{x,z,yaw}=journey(t);

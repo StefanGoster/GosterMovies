@@ -105,59 +105,63 @@
     return small;
   }
 
-  // Three colours of slightly worn ink on the 16.1 sweatshirt. A single
-  // mipmapped sheet holds the chest screen and the smaller sleeve numbers.
+  // Cedar River, 1999. An original hand-lettered shop mark based on the
+  // white/red split and shutter of the GOSTLUM Trace signature. The paths
+  // stay local so an installed copy never needs a web font or an image URL.
   function staffScreen() {
     const sheet = document.createElement('canvas');
-    sheet.width = 1024; sheet.height = 768;
-    const ctx = sheet.getContext('2d');
-    const cream = '#ffefca', gold = '#f9b443', rust = '#b44d22';
-    function letters(text, x, y, width, height, ink, lean = 0) {
-      ctx.save();
-      ctx.font = '900 120px "Arial Black", Arial, sans-serif';
-      const m = ctx.measureText(text);
-      ctx.translate(x, y);
-      ctx.transform(1, 0, -lean, 1, 0, 0);
-      ctx.scale(width / m.width, height / (m.actualBoundingBoxAscent || 87));
-      ctx.fillStyle = ctx.strokeStyle = ink;
-      ctx.lineWidth = 2.75;
-      ctx.strokeText(text, 0, 0);
-      ctx.fillText(text, 0, 0);
-      ctx.restore();
+    sheet.width = sheet.height = 1024;
+    const c = sheet.getContext('2d');
+    const chalk='#f3ecdf', red='#ee332f';
+    function orbit(x,y,r){
+      c.save();c.translate(x,y);c.scale(r/253,r/253);
+      c.fillStyle=chalk;
+      // Five asymmetrical folds traced from the local Orbit screen.
+      c.fill(new Path2D('M-54 -248 L51 -218 Q-156 -66 -171 -2 Q-153 31 18 82 L-39 142 Q-165 88 -225 43 L-237 -41 Q-240 -85 -54 -248Z'+
+        'M72 -212 L204 -158 L234 -47 L75 -122 Q51 -156 15 -167Z'+
+        'M-9 -149 Q176 -69 240 -20 L255 76 L87 202 Q166 87 160 31 Q96 -40 -72 -83Z'+
+        'M93 -5 L144 40 Q135 129 15 247 L-96 207 Q65 91 93 -5Z'+
+        'M-216 64 L-57 151 L-117 196 L-204 160Z'));
+      c.fillStyle=red;c.beginPath();c.arc(0,0,47,0,Math.PI*2);c.fill();
+      c.restore();
     }
-    // A tape label in three passes. Keep the middle line tall enough to
-    // read from the customer's side of the till.
-    letters('GOSTLUM', 185, 120, 548, 94, gold, .12);
-    letters('×', 754, 120, 72, 80, gold);
-    for (const x of [49, 863]) {
-      ctx.fillStyle = gold;
-      ctx.fillRect(x, 56, 106, 16);
-      ctx.fillRect(x, 86, 106, 9);
+    function brush(path,size,ink){
+      c.lineWidth=size;c.strokeStyle=ink;
+      c.lineCap='round';c.lineJoin='round';c.stroke(new Path2D(path));
     }
-    letters('GOSTBUSTERS', 29, 364, 929, 196, rust, .17);
-    letters('GOSTBUSTERS', 29, 352, 929, 196, cream, .17);
-    ctx.fillStyle = gold;
-    ctx.fillRect(50, 405, 917, 9);
-    letters('STAFF', 49, 555, 348, 102, gold);
-    letters('1999', 708, 555, 256, 102, gold);
-    // The two reels of a spare cassette, punched out of a single block.
-    ctx.fillStyle = cream;
-    ctx.fillRect(452, 450, 200, 106);
-    ctx.globalCompositeOperation = 'destination-out';
-    for (const x of [503, 601]) {
-      ctx.beginPath(); ctx.arc(x, 494, 26, 0, Math.PI * 2); ctx.fill();
+    function gost(){
+      brush('M107 62 Q123 32 95 44 Q44 71 18 121 Q5 146 35 135 L91 123 L102 137 L93 92 L62 106',17, chalk);
+      orbit(158,95,48);
+      brush('M254 68 Q213 48 212 68 Q210 78 243 91 Q276 104 260 115 Q234 108 202 136 M255 28 L289 139 M214 41 Q249 55 304 34',15, chalk);
     }
-    ctx.fillRect(481, 537, 142, 20);
-    ctx.fillRect(535, 482, 34, 24);
-    ctx.globalCompositeOperation = 'source-over';
-    letters('99', 400, 739, 213, 120, cream, .11);
-    // Fixed wear stays with the fibres across frames and on every device.
-    let seed = 1999;
-    const noise = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
-    ctx.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 9600; i++) {
-      ctx.globalAlpha = .16 + noise() * .65;
-      ctx.fillRect(noise() * 1024, noise() * 768, 1 + noise() ** 4 * 10, 1 + noise() * 2);
+    c.save();
+    c.translate(16,38);c.transform(1.095,-.065,.045,1.41,0,35);
+    gost();
+    // B U S T E R S. A single, rising baseline with a sweeping return.
+    brush('M320 42 L306 136 M302 64 Q373 21 373 56 Q373 72 337 87 Q393 81 363 111 Q342 130 307 136'+
+      ' M403 54 Q370 175 418 123 L458 53 L438 136',16,red);
+    brush('M536 57 Q492 33 472 61 Q467 70 499 88 Q552 112 497 121 L452 139 M577 32 L554 136 M518 46 Q568 56 628 30'+
+      ' M681 43 L615 59 L595 133 L660 112 M600 96 L651 80',16,red);
+    brush('M704 56 L680 135 M684 67 Q765 22 764 57 Q763 78 707 96 L779 147'+
+      ' M854 48 Q802 28 781 57 Q774 70 817 83 Q866 105 820 119 L777 135',17,red);
+    c.fillStyle=red;
+    c.fill(new Path2D('M102 187 Q353 142 852 149 L880 163 Q578 148 121 194 Q64 201 102 187'));
+    c.restore();
+    c.fillStyle=chalk;c.font='bold 26px monospace';c.textAlign='center';
+    c.fillText('G O S T L U M    /    C E D A R   R I V E R    9 9',512,390);
+    // Small upper sleeve patch and the maker’s signature for the pocket.
+    // The original oversized shutter on the back is left unobstructed.
+    orbit(117,571,91);
+    c.save();c.translate(300,861);c.scale(.89,.89);
+    gost();
+    brush('M328 35 L302 135 L351 112 M355 77 Q384 179 393 105 L386 62 M415 127 L409 65 L450 128 L438 22 Q437 96 485 113',15,red);
+    c.restore();
+    let seed=1999;
+    const random=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    c.globalCompositeOperation='destination-out';
+    for(let i=0;i<6150;i++){
+      c.globalAlpha=.15+.48*random();
+      c.fillRect(random()*1024,random()*1024,1+random()**5*7,.5+random()*1.53);
     }
     return sheet;
   }
@@ -175,11 +179,10 @@
         .replace('#include <map_fragment>', `#include <map_fragment>
         {
           vec3 p = vJersey;
-          // The front and back share the same screen. The back sits lower,
-          // below the hood. No ink crosses the hand, skin or trouser charts.
-          bool front = p.z > 0.0;
-          vec2 stamp = vec2(.5 + (front ? p.x : -p.x) / .344, ((front ? 1.444 : 1.373) - p.y) / .258);
-          if (vMapUv.y < .5 && p.y > 1.07 && max(abs(p.x), abs(p.z)) < .55) {
+          bool pocket = vMapUv.x > .345 && vMapUv.x < .495 && vMapUv.y > .856;
+          bool hood = vMapUv.x < .341 && vMapUv.y > .856;
+          bool jersey = vMapUv.y < .5 || pocket || hood;
+          if (jersey && p.y > .895 && max(abs(p.x), abs(p.z)) < .55) {
             // Borrow adjacent unprinted jersey over the original, smaller
             // chest mark. The base atlas and its other looks stay intact.
             vec2 old = abs(vMapUv - vec2(.1604, .1116));
@@ -187,29 +190,122 @@
               float keep = smoothstep(.0, .005, min(.034 - old.x, .014 - old.y));
               diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, vMapUv + vec2(0., .024)).rgb, keep);
             }
-            float fibre = clamp(.68 + dot(diffuseColor.rgb, vec3(4.0)), .69, 1.15);
-            diffuseColor.rgb *= vec3(.84, .98, 1.16);
-            if (abs(p.z) > .042 && stamp.x >= 0.0 && stamp.x <= 1.0 && stamp.y >= 0.0 && stamp.y < .77) {
+            // Washed graphite with the original weave, cuff ribbing and
+            // contrasting topstitch. Keep the native Orbit and undershirt.
+            vec3 base = diffuseColor.rgb;
+            float yarn = dot(base,vec3(.24,.61,.15));
+            float dye = (1.0-smoothstep(.062,.18,yarn))*(1.0-smoothstep(.009,.025,base.r-base.g));
+            diffuseColor.rgb = mix(base,vec3(.57,.83,1.21)*yarn,dye);
+            float fibre = clamp(.65 + yarn*12.,.72,1.05);
+            vec2 stamp = vec2(.5 + p.x / .367, (1.408 - p.y) / .397);
+            if (p.z > .049 && vMapUv.x < .31 && stamp.x >= 0.0 && stamp.x <= 1.0 && stamp.y >= 0.0 && stamp.y < .42) {
               vec4 ink = texture2D(staffInk, stamp);
               diffuseColor.rgb = mix(diffuseColor.rgb, ink.rgb * fibre, ink.a);
             }
-            if (vMapUv.x > .65 && abs(p.x) > .20) {
+            if (pocket && abs(p.x) < .055 && p.y > 1.124 && p.y < 1.16) {
+              vec2 tag=vec2(.50+p.x*4.44,.914+(1.142-p.y)*4.38);
+              vec4 ink=texture2D(staffInk,tag);
+              diffuseColor.rgb=mix(diffuseColor.rgb,ink.rgb*fibre,ink.a);
+            }
+            if (vMapUv.x > .649 && p.x > .20) {
               vec2 arm = vec2(abs(p.x) - .183, 1.445 - p.y);
               float along = dot(arm, vec2(.49, .87));
               float across = dot(arm, vec2(.87, -.49));
-              float edge = max(.0004, fwidth(along));
-              float wide = 1.0 - smoothstep(.008 - edge, .008 + edge, abs(along - .186));
-              float pin = 1.0 - smoothstep(.003 - edge, .003 + edge, abs(along - .204));
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.84, .39, .058) * fibre, max(wide, pin));
-              if (p.z > -.003 && abs(across) < .062 && along > .096 && along < .172) {
-                vec4 mark = texture2D(staffInk, vec2(.5 + sign(p.x) * across * 2.35, .885 + (along - .134) * 2.92));
+              if (p.z > .014 && abs(across) < .042 && along > .103 && along < .187) {
+                vec4 mark = texture2D(staffInk, vec2(.114 + across * 2.36, .558 + (along - .145) * 2.36));
                 diffuseColor.rgb = mix(diffuseColor.rgb, mark.rgb * fibre, mark.a);
               }
             }
           }
         }`);
     };
-    material.customProgramCacheKey = () => 'GOSTBUSTERS staff 1999';
+    material.customProgramCacheKey = () => 'GOSTBUSTERS Trace 99';
+  }
+
+  function fitHoodie(T,body,used){
+    const source=body.geometry;
+    if(!source.index||!source.attributes.uv||source.attributes.position.count<1000)return;
+    // All townspeople reuse the clean base mesh. Only Gost gets this
+    // weighted outer shell. Never deform a texture island independently
+    // at its seam or touch the bones, the hands or the face shapes.
+    const g=source.clone(),p=g.attributes.position,uv=g.attributes.uv;
+    const ramp=(x,a,b)=>T.MathUtils.smoothstep(x,a,b);
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i),u=uv.getX(i),v=uv.getY(i);
+      if(!(v<.5||v>.856&&u<.495)||y<.89||y>1.58)continue;
+      const sleeve=ramp(Math.abs(x),.175,.28);
+      // Boxier hem with a gathered fall into the rib knit. Follow the
+      // original elbow bend, tightening again before the hand chart.
+      const drop=(1-sleeve)*(1-ramp(y,1.054,1.318));
+      const fold=.004*Math.sin(x*64+z*8+y*9)*ramp(y,.922,1.02);
+      const bulk=sleeve*ramp(y,1.077,1.185)*(1-ramp(y,1.32,1.478));
+      const crook=Math.sin(y*93+z*27+Math.abs(x)*11)*.0036;
+      p.setXYZ(i,x*(1+.046*drop)+Math.sign(x)*bulk*(.006+crook),y-.011*drop,
+        z+drop*(.024*z+fold)+bulk*(z*.107+crook));
+    }
+    body.userData.originalFit=source;
+    body.geometry=g;used.push(g);
+    // Project the little cross from the Kazan story onto the actual chest
+    // triangles. Each thread inherits the interpolated joint weights of the
+    // fleece below it, even while Gost gestures or turns to the shelves.
+    const mesh=g.index.array,triangles=[];
+    for(let i=0;i<mesh.length;i+=3){
+      const a=mesh[i],b=mesh[i+1],c=mesh[i+2];
+      if(p.getZ(a)<.02||uv.getX(a)>.31||uv.getY(a)>.31)continue;
+      if(Math.max(p.getY(a),p.getY(b),p.getY(c))<1.396||Math.min(p.getY(a),p.getY(b),p.getY(c))>1.443)continue;
+      triangles.push([a,b,c]);
+    }
+    function clothAt(x,y){
+      let best=null;
+      for(const [a,b,c] of triangles){
+        const ax=p.getX(a),ay=p.getY(a),bx=p.getX(b)-ax,by=p.getY(b)-ay;
+        const cx=p.getX(c)-ax,cy=p.getY(c)-ay,den=bx*cy-by*cx;
+        if(Math.abs(den)<1e-10)continue;
+        const s=((x-ax)*cy-(y-ay)*cx)/den,t=((y-ay)*bx-(x-ax)*by)/den;
+        if(s<0||t<0||s+t>1)continue;
+        const z=(1-s-t)*p.getZ(a)+s*p.getZ(b)+t*p.getZ(c);
+        if(best&&best.z>=z)continue;
+        const weights=new Map();
+        for(const [j,f] of [[a,1-s-t],[b,s],[c,t]])for(let k=0;k<4;k++){
+          const bone=g.attributes.skinIndex.getComponent(j,k);
+          const w=f*g.attributes.skinWeight.getComponent(j,k);
+          weights.set(bone,w+(weights.get(bone)||0));
+        }
+        best={z,weights:[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4)};
+      }
+      return best;
+    }
+    const vertices=[],indices=[],joints=[],weights=[];
+    for(const direction of [-1,1])for(let strand=-1;strand<=1;strand++){
+      for(let j=0;j<=12;j++){
+        const d=(j-6)*.00162;
+        const x=.119+d,y=1.417+direction*d+.00097*strand;
+        const sample=clothAt(x,y);
+        if(!sample)return;
+        const sum=sample.weights.reduce((n,[,w])=>n+w,0);
+        const start=vertices.length/3;
+        for(let k=0;k<6;k++){
+          const a=k*Math.PI/3,offset=.00039*Math.sin(a);
+          vertices.push(x-direction*offset,y+offset,sample.z+.0007+
+            (direction===1?.0007:0)+.00051*Math.cos(a)+.00029*Math.sin(j*.8));
+          for(let n=0;n<4;n++){
+            const [id,w]=sample.weights[n]||[0,0];joints.push(id);weights.push(w/sum);
+          }
+          const next=start+(k+1)%6,i=start+k;
+          if(j)indices.push(i-6,i,next,next,next-6,i-6);
+        }
+      }
+    }
+    const stitch=new T.BufferGeometry();
+    stitch.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    stitch.setAttribute('skinIndex',new T.Uint16BufferAttribute(joints,4));
+    stitch.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4));
+    stitch.setIndex(indices);stitch.computeVertexNormals();
+    const thread=new T.MeshStandardMaterial({color:'#ca2329',roughness:.74,side:T.DoubleSide});
+    const embroidery=new T.SkinnedMesh(stitch,thread);
+    embroidery.name='Kazan • red stitch';embroidery.frustumCulled=false;
+    embroidery.bind(body.skeleton,new T.Matrix4());body.add(embroidery);
+    used.push(stitch,thread);
   }
 
   // The film's eyes are drawn on the face: lids, whites and iris follow the
@@ -315,6 +411,7 @@
         group.add(mesh);
         return mesh;
       });
+      fitHoodie(THREE,body,used);
       group.userData = { dispose, body, head, mouth, eyes, bones: Object.fromEntries(bones.map((bone) => [bone.name, bone])) };
       return group;
     } catch (error) {

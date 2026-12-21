@@ -139,12 +139,12 @@
       const menu=art(1536,320,taco?pine:wine,({c,rect,type,dot,poly})=>{
         const groups=taco?[
           ['TACO TIME','Crisp Beef Taco    .99','Soft Chicken     1.89','Taco Salad      3.29'],
-          ['BURRITOS','Crisp Pinto Bean   1.19','Crisp Meat      1.69','Soft Chicken     2.39'],
+          ['BURRITOS','Crisp Pinto Bean   1.19','Crisp Beef      1.69','Soft Chicken     2.39'],
           ['PLATES','Two Tacos     3.49','Enchilada      3.99','Add a drink      .59'],
           ['EXTRAS','Mexi-Fries      1.09','Cinnamon Crustos   .89','Large Soda      1.19']
         ]:[
           ['Pizza Hut','Personal Pan    2.99','Large Pan       9.99','Stuffed Crust   10.99'],
-          ['SPECIALTY','Meat Lover’s    11.99','Veggie Lover’s  10.99','Supreme        11.99'],
+          ['SPECIALTY','Big New Yorker    9.99','Veggie Lover’s  10.99','Supreme        11.99'],
           ['SIDES','Breadsticks     1.99','Garlic Bread    1.49','Salad Bar       3.49'],
           ['DRINKS','Pitcher         3.49','Soft Drink        .99','Iced Tea         .89']
         ];
@@ -536,13 +536,14 @@
             poly(color,785,121,785,85,812,85,812,121);
           }
           type(taco?'TACO TIME':'Pizza Hut',774,260,87,423,color,'italic 900',taco?'Arial':'Georgia');
-          type(taco?'NORTHWEST':'C E D A R   R I V E R',774,332,26,373,black);
+          type(taco?'NORTHWEST':'THE BIG NEW YORKER',774,332,taco?26:35,373,black);
+          type(taco?'CRISP BURRITOS':'16″   •   SIX FOLDABLE SLICES',774,386,23,367,color);
           rect(0,453,642,150,color);
           type(taco?'P I C K   U P':'TO GO  •  555-0127',321,530,76,596,paper,'900',taco?'Arial':'Georgia');
           rect(650,453,375,153,black);rect(656,459,361,141,taco?'#287563':'#47331f');
           type(taco?'SOFT DRINKS':'FRESH FROM',837,500,47,342,paper);
           type(taco?'Free refills':'OUR OVEN',837,562,50,315,yellow,'italic 900','Georgia');
-          const soda=['Cola','DIET','ROOT BEER','MIST','Orange','ICED TEA'];
+          const soda=['PEPSI','DIET PEPSI','MUG','7UP','Orange','ICED TEA'];
           for(let j=0;j<6;j++){
             const x=j*171;
             rect(x,614,166,161,['#c52522','#a32926','#60352a','#13714f','#ec7f28','#1e5779'][j]);
@@ -556,7 +557,7 @@
           type(taco?'SAUCE   •   27':'I can remember you.',245,967,42,460,black,'italic bold','Georgia');
           rect(500,784,524,240,'#efe0bb');
           type(taco?'TACO TIME':'Pizza Hut',762,865,76,492,color,'italic bold','Georgia');
-          type(taco?'FRESH DAILY':'TAKE OUT',762,954,44,402,black);
+          type(taco?'CRISP BURRITO':'BIG NEW YORKER',762,954,44,402,black);
         });
         function label(x,y,z,w,h,side,u,v,sw,sh) {
           f(x,y,z,w,h,sheet,side,uv.map(([a,b])=>[(u+2+a*(sw-4))/1024,1-(v+2+(1-b)*(sh-4))/1024]));
@@ -574,6 +575,33 @@
             b(x,1.147+H,z-.025,.24,.016,.043,plaster);
             for(const s of both)b(x+s*.113,1.128+H*.47,z,.003,H*.83,.031,'#a57751');
             label(x,1.29,z-.082,.222,.204,'front',531,0,493,444);
+          }
+          // A basket of crisp burritos still in their printed sleeves.
+          shade(.089,4.022,.412,.33,1.132);
+          b(.089,1.141,4.022,.292,.018,.191,red);
+          for(const s of both){
+            b(.089,1.161,4.022+.093*s,.292,.033,.009,red);
+            b(.089+.142*s,1.161,4.022,.009,.033,.193,red);
+          }
+          for(let j=0;j<3;j++){
+            const z=3.969+j*.053,x=.074+j*.009;
+            const pt=(u,v,r)=>[x+u,1.172+Math.cos(v)*r,z+Math.sin(v)*r];
+            for(let k=0;k<16;k++){
+              const a=k*tau/16,d=(k+1)*tau/16;
+              for(const [lo,hi,r0,r1,col] of [[-.115,-.104,.014,.021,oak],[-.104,-.049,.021,.02,'#cf8236'],[-.05,.105,.022,.023,cloth],[.105,.11,.023,.022,teal],[.11,.119,.022,.022,cloth]]){
+                quad([pt(lo,a,r0),pt(hi,a,r0),pt(hi,d,r1),pt(lo,d,r1)],uv,col,.76+.24*Math.cos(a+j*.3));
+              }
+              for(const [u,rad,col] of [[-.115,.014,beam],[.119,.022,cloth]])quad([pt(u,a,rad),pt(u,d,rad),pt(u,d,0),pt(u,a,0)],uv,col);
+            }
+            for(let k=0;k<5;k++){
+              const st=uv.map(([u,v])=>[u,(v+k)/5]);
+              quad(st.map(([u,v])=>pt(-.047+u*.148,(v-.5)*2.56,.0226+u*.001)),
+                st.map(([u,v])=>[(502+u*520)/1024,1-(789+(1-v)*230)/1024]),sheet);
+            }
+            for(let k=0;k<18;k++){
+              const a=2.95*Math.sin(k*553+j*20),u=-.101+k*.00285;
+              quad([[u,a],[u+.002,a],[u+.003,a+.13],[u,a+.1]].map(([p,v])=>pt(p,v,.0212)),uv,k%3?beam:gold);
+            }
           }
           // Shallow cold rail, rolled steel lips above the food. The rear
           // shelf and the 86 cm working lane remain clear of the handles.
@@ -786,9 +814,9 @@
           const bg=taco?pine:paper,ink=taco?'#fff2c0':wine;
           for(let k=0;k<2;k++)for(let j=0;j<32;j++)rect(j*24,k*264,24,24,j%2?bg:ink);
           dot(145,143,107,bg);dot(145,143,98,ink);
-          type(taco?'99¢':'$3.99',145,151,77,183,bg,'italic 900','Georgia');
-          type(taco?'CRISP TACOS':'LUNCH BUFFET',502,105,77,468,bg);
-          type(taco?'Tuesday  •  all day':'Mon – Fri    11 am – 2 pm',502,195,41,451,bg,'italic bold','Georgia');
+          type(taco?'$1.19':'$9.99',145,151,77,183,bg,'italic 900','Georgia');
+          type(taco?'CRISP BURRITO':'BIG NEW YORKER',502,105,77,468,bg);
+          type(taco?'Pinto bean & cheddar':'16″   •   Six foldable slices',502,195,41,451,bg,'italic bold','Georgia');
           rect(0,288,768,288,black);rect(10,298,748,268,paper);
           rect(16,304,736,256,taco?pine:'#7f281c');
           type(taco?'MEXI-FRIES':'PIZZA & A MOVIE',384,388,81,679,yellow,'italic 900','Georgia');
@@ -813,22 +841,22 @@
             dot(x,y+1,26,'#9a3d235c');dot(x,y,23,'#8d2b11');dot(x-2,y-2,20,'#ba3a18');
             for(let k=0;k<12;k++)dot(x+rand()*24-12,y+rand()*24-12,rand()*2.1,'#ffb353');
           }
-          for(let j=0;j<8;j++)for(let k=16;k<186;k++)rect(192+k*Math.sin(tau*j/8),192+k*Math.cos(tau*j/8),2,2,'#652f18');
+          for(let j=0;j<6;j++)for(let k=0;k<186;k++)rect(192+k*Math.sin(tau*j/6),192+k*Math.cos(tau*j/6),2,2,'#652f18');
         });
         pie.userData.shopFinish=[0,0,141,0];
         const x=1.92,z=1.18;
         shade(x,z,.634);
         r(x,.884,z,.12,.089,.065,metal);r(x,.949,z,.231,.236,.022,ink,24);
         const p=k=>[Math.sin(k*tau/24),-Math.cos(k*tau/24)];
-        const pos=(k,y)=>[x+p(k)[0]*.214,y,z+p(k)[1]*.214];
-        for(let k=0;k<21;k++){
+        const pos=(k,y)=>[x+p(k)[0]*.203,y,z+p(k)[1]*.203];
+        for(let k=0;k<20;k++){
           quad([pos(k,.97),pos(k+1,.97),pos(k+1,1.002),pos(k,1.002)],uv,gold);
         }
-        disc(x,1.002,z,.214,pie,24,21);
+        disc(x,1.002,z,.203,pie,24,20);
         bay(2);
         for(let j=0;j<3;j++)for(const x of [.626,1.198])disc(x,1.229+j*.175,5.483,.169,pie,16);
         bay(0);
-        for(const k of [0,21])quad([[x,.97,z],pos(k,.97),pos(k,1.002),[x,1.002,z]],uv,plaster);
+        for(const k of [0,20])quad([[x,.97,z],pos(k,.97),pos(k,1.002),[x,1.002,z]],uv,plaster);
         b(1.484,.888,1.081,.202,.006,.187,cloth);
         for(let k=0;k<4;k++)b(1.486,.893,1.044+k*.019,.131-k*.009,.002,.003,ink);
         for(const x of [1.51,2.48]) {
@@ -1132,7 +1160,7 @@
         rect(0,6,1408,6,wine);rect(0,180,1408,6,wine);
       });
       const tags=art(768,384,yellow,({type,rect})=>{
-        ['ALTERNATIVE','NEW RELEASES','LOCAL BANDS','IMPORTS','ROCK / POP','VINYL • USED'].forEach((t,k)=>{
+        ['ALTERNATIVE','CHART CDs','LOCAL BANDS','IMPORTS','ROCK / POP','VINYL • USED'].forEach((t,k)=>{
           const x=k%2*384,y=Math.floor(k/2)*128;
           rect(x+4,y+4,376,120,black);rect(x+9,y+9,366,110,k%2?wine:black);
           type(t,x+192,y+66,56,338,k%2?paper:yellow);
@@ -1141,6 +1169,57 @@
       function tag(x,y,z,w,h,k) {
         quad([[x-w/2,y-h/2,z],[x+w/2,y-h/2,z],[x+w/2,y+h/2,z],[x-w/2,y+h/2,z]],
           uv.map(([u,v])=>[(k%2+u)*.5,1-(Math.floor(k/2)+1-v)/3]),tags);
+      }
+      // Store-made title cards. These do not reproduce the record sleeves.
+      const charts=art(1024,256,paper,({c,rect,type,dot,poly})=>{
+        const titles=[['SANTANA','SUPERNATURAL','#cb4123','#ffd452'],['BACKSTREET BOYS','MILLENNIUM','#b7e1ec','#112e5e'],
+          ['Britney Spears','…Baby One More Time','#e9c0d8','#a50d62'],['T L C','FanMail','#232740','#b0cedd']];
+        titles.forEach(([artist,title,bg,fg],j)=>{
+          c.save();c.translate(j*256,0);c.beginPath();c.rect(0,0,256,256);c.clip();
+          rect(0,0,256,256,bg);
+          if(!j){
+            for(let k=0;k<28;k++){
+              c.save();c.translate(135,137);c.rotate(k*tau/28);poly(k%2?'#f88026':fg,0,0,-9,102,4,76);c.restore();
+            }
+            dot(135,137,45,'#36488a');dot(135,137,38,fg);dot(135,137,14,wine);dot(135,137,6,black);
+          }else if(j===1){
+            for(let k=0;k<14;k++)poly('#fffef965',104+k*5,131,-40+k*32,0,-11+k*32,250);
+            for(let k=0;k<5;k++)dot(59+k*37,132+12*Math.cos(k*1.56),12,fg);
+          }else if(j===2){
+            for(let k=0;k<22;k++)dot(156,133,101-k*4,k%2?'#efdce3':'#f3b2bc');
+            type('…',127,106,154,172,fg,'900','Georgia');
+          }else{
+            for(let k=0;k<102;k++)rect((k*33)%256,66+k*13%114,1+k%3,4+k%21,'#85b1d656');
+            type('@',128,128,112,140,fg);
+          }
+          type(artist,126,42,39,219,fg,'italic 900',j===2?'Georgia':'Arial');
+          rect(0,201,256,55,fg);type(title,127,228,29,234,bg);
+          rect(183,160,65,33,yellow);type('$11.99',215,177,22,58,black,'900','Courier New');
+          rect(0,0,256,3,'#fff8ef99');poly('#ffffff28',143,0,164,0,48,256,27,256);
+          c.restore();
+        });
+      });
+      function compactDiscs(a,d,j,row){
+        const base=1.016+.061*row;
+        b(a,(base+.993)/2,d+.081,.311,base-.993,.252,ink);
+        b(a,base+.029,d+.081,.006,.058,.252,metal);
+        for(let p=0;p<2;p++){
+          const x=a+(p-.5)*.153,idx=(j*3+p+row*2)%4;
+          const label=uv.map(([u,v])=>[(idx+.003+.994*u)/4,.004+.992*v]);
+          const count=9+(j*7+p*5+row*3)%10;
+          for(let k=0;k<count;k++){
+            const z=d-.028+.011*k;
+            if(k===0||k===count-1){
+              b(x,base+.063,z,.143,.126,.010,metal);
+              b(x-.066,base+.063,z-.005,.01,.126,.003,dark);
+              f(x+.004,base+.063,z-.006,.131,.122,charts,'front',label);
+              if(k)f(x,base+.063,z+.006,.135,.123,charts,'back',label);
+            }else {
+              b(x,base+.062,z,.142,.123,.01,k%3===1?metal:dark);
+              b(x,base+.124,z,.128,.002,.009,[cloth,'#7f5c53','#5a6676','#977140'][idx]);
+            }
+          }
+        }
       }
       // Endcaps step toward the checkout. Give each row a little space
       // before the next so the spines stay legible at grazing angles.
@@ -1160,6 +1239,7 @@
           const a=x+.317*(j-(n-1)*.5);
           for(let row=0;row<3;row++) {
             const d=z-.35+.266*row, y=1.127+.053*row;
+            if(tagIndex===1&&j!==2){compactDiscs(a,d,j,row);continue;}
             const test=tagIndex===1&&j===2&&row===0;
             const k=(j*7+row*5+tagIndex*2)%24;
             b(a,y,d+.093,.302,.281,.141,'#37312d');

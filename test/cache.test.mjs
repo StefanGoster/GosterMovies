@@ -178,6 +178,64 @@ test('Download mode defaults safely for legacy preferences and persists alongsid
   assert.ok(!readdirSync(root).some((f) => f.endsWith('.part')));
 });
 
+test('Episode repair fills a bounded hole at the paused playhead once without a full download', async (t) => {
+  const { cache, args, state } = await fixture(t);
+  const lease = await cache.open(args);
+  lease.describe({ duration: 80, quality: '1080p' });
+  await get(lease, 0, 3);
+  assert.equal(lease.status().runway, 20);
+  lease.ahead({ paused: true, position: 42 });
+  assert.equal(lease.status().runway, 0);
+  const repair = lease.runway();
+  assert.equal(lease.runway(42), undefined);
+  await repair;
+  assert.equal(lease.status().runway, 20); // One whole 4-byte block at 0.2 bytes/s.
+  assert.equal(lease.status().contiguous, 4);
+  assert.equal(lease.status().complete, false);
+  await lease.runway(42);
+  assert.deepEqual(state.requests.slice(1).map(([lo]) => lo), [0, 8]);
+});
+
+test('High bitrate paused repairs advance the per-pulse byte budget on subsequent heartbeats', async (t) => {
+  const MiB = 1024 ** 2;
+  const { cache, args, state } = await fixture(t, { blockBytes: 2 * MiB, quotaBytes: 64 * MiB });
+  state.data = Buffer.alloc(48 * MiB, 7);
+  const lease = await cache.open(args);
+  lease.describe({ duration: 24, quality: '4k' });
+  await lease.runway(0);
+  assert.equal(lease.status().contiguous, 32 * MiB);
+  await lease.runway(0);
+  assert.equal(lease.status().runway, 18);
+  assert.equal(lease.status().complete, false);
+});
+
+test('A torn response retries the same validated episode block without opening another release', async (t) => {
+  const { cache, args, state } = await fixture(t, { blockBytes: 16 });
+  const lease = await cache.open(args);
+  state.cut = true;
+  assert.deepEqual(await get(lease, 0, 15), state.data);
+  assert.deepEqual(state.requests.slice(1).map(([lo,hi]) => [lo,hi]), [[0,15],[0,15]]);
+  assert.equal(lease.status().complete, true);
+  assert.equal(cache.status().items.length, 1);
+});
+
+test('Larger episode prefix beats a newer small probe without overriding progress or quality', async (t) => {
+  const MiB = 1024 ** 2;
+  const { cache, args, media, state } = await fixture(t, { blockBytes: MiB, quotaBytes: 48 * MiB });
+  state.data = Buffer.alloc(20 * MiB, 9);
+  const first = await cache.open(args);
+  first.describe({ quality: '4k' });
+  await get(first, 0, 14 * MiB - 1);
+  const second = await cache.open({
+    ...args, source: { url: args.source.url + '&other' }, candidate: { ...args.candidate, key: 'small' },
+  });
+  second.describe({ quality: '1080p' });
+  await get(second, 0, 9 * MiB - 1);
+  assert.equal(cache.preferred(media, 'auto').identity, first.identity);
+  assert.equal(cache.preferred(media, '1080p').identity, second.identity);
+  assert.equal(cache.preferred(media, 'auto', {identity:second.identity, updatedAt:new Date().toISOString()}).identity, second.identity);
+});
+
 test('Current-title fill runs once from the playhead, wraps and respects verified blocks', async (t) => {
   const { cache, args, state } = await fixture(t);
   const lease = await cache.open(args);

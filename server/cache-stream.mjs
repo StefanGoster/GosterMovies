@@ -183,9 +183,9 @@ export class CacheLease {
       });
   }
   ahead({ paused, buffer, position } = {}) {
-    if (this.saved || !this.upstream || this.signal.aborted || this.cache.downloadMode === 'prepare') return;
     // A paused seek changes the cache target, never the watch history.
     if (Number.isFinite(position) && position >= 0) this.position = position;
+    if (this.saved || !this.upstream || this.signal.aborted || this.cache.downloadMode === 'prepare') return;
     this.heartbeat = {
       at: performance.now(),
       paused: paused === true,
@@ -202,6 +202,36 @@ export class CacheLease {
         });
     }
     return this.filling;
+  }
+  // While an episode owns the successor worker, repair a short gap at
+  // the playhead before handing bandwidth to the next file. Never start
+  // a second full transfer in Prepare only mode. Yield to decoder reads.
+  runway(position, seconds = 18) {
+    if (Number.isFinite(position) && position >= 0) this.position = position;
+    const r = this.record;
+    if (this.saved || !this.upstream || this.signal.aborted || this.native ||
+        this.warming || this.filling || r.warning ||
+        this.cache.preparing || !r.meta.duration || r.bytes === r.meta.total ||
+        this.retryAfter > performance.now()) return;
+    const start = this.offset(), { block, duration, total } = r.meta;
+    // Cap work per heartbeat. Higher bitrates may need more than one pass.
+    const ready = contiguous(r, start);
+    const end = Math.min(total, start + Math.ceil(seconds * total / duration), start + ready + 32 * 1024 ** 2);
+    if (ready >= end - start) return;
+    this.warming = (async () => {
+      // Re-evaluate after the last in-flight decoder range. A pause may
+      // send only one heartbeat before the tab is suspended.
+      if (this.pending.size) await Promise.allSettled([...this.pending.values()]);
+      for (let n = Math.floor(start / block); n * block < end; n++) {
+        if (r.chunks.has(n)) continue;
+        if (this.pending.size || this.cache.preparing || this.signal.aborted ||
+            Math.abs(this.offset() - start) > 3 * block || r.warning ||
+            this.cache.room(this.cache.length(r,n),false,r)) break;
+        await this.piece(n);
+      }
+    })().catch(() => { this.retryAfter = performance.now() + 10000; })
+      .finally(() => { this.warming = null; });
+    return this.warming;
   }
   async fillAhead() {
     if (this.warming) await this.warming;
@@ -458,7 +488,16 @@ export class CacheLease {
         throw fault('CACHE_FULL', warning);
       }
     }
-    return this.download(n);
+    try {
+      return await this.download(n);
+    } catch (error) {
+      // Retry a torn response once on the SAME validated representation.
+      // A decoder retry otherwise consumes a source switch and another probe.
+      if (!this.record.meta.episode || this.saved || this.signal.aborted ||
+          !['ECONNRESET', 'EPIPE', 'CACHE_SHORT', 'ERR_STREAM_PREMATURE_CLOSE'].includes(error.code)) throw error;
+      await sleep(180, undefined, { signal: this.signal });
+      return this.download(n);
+    }
   }
   piece(n) {
     let pending = this.pending.get(n);

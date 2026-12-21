@@ -8,7 +8,17 @@ Use a single writer at a time. In the same checkout, open Claude Code and ask it
 
 For a fresh review copy, use `git clone --branch codex/playback-reliability https://github.com/StefanGoster/GosterMovies.git` and `npm ci`. Follow [the PC guide](PC.md) for runtime dependencies. GitHub contains the software and synthetic tests. Only the installed Windows checkout has the owner's library, credentials, cache and runtime. Leave them in place. No AI credentials or new GitHub integrations are needed for a local handoff.
 
+## Episode continuity and download priorities
+
+The foreground player or manual preparation owns the transfer. A paused episode still counts as active. In While watching mode finish the selected file before warming the following episode. Prepare only keeps streaming on demand and can repair a short gap at the playhead when prefetch is enabled. The PC groups different releases of an episode for inspection. Their bytes are never interchangeable. Preserve explicit picks, verified complete files and useful contiguous starts. Offline playback must resolve the exact episode. Never clear partials or change a viewer's download preference during an upgrade.
+
+Exercise test/cache.test.mjs, test/auto-downloads.test.mjs, test/reliability.test.mjs and the next-pc, warm-pc, offline-pc and prepare-pc browser fixtures. Wait for watching, preparation, jobs and updates to be idle before restarting the PC.
+
 ## Cedar River and Side B
+
+### Pass 501–525
+
+Check the driver's hood, belt, controls, door sweep, planted shoes and return reach in motion. Inspect pedestrians in both textured and clay views. Preserve the staffed shops and period shelf layouts, active wash, grounded vegetation, road and weather materials, walkable entrances and finale continuity. The local Through the Door review pairs these changes with the next 25 open findings. It is separate from the served app and may contain local images.
 
 ### The Volvo and the people of Cedar River
 

@@ -964,7 +964,7 @@
       offline ??= window.GosterOffline.mount($('offlineScreen'), {
         find: (id) => byId.get(id) || ru?.find(id),
         poster: posterURL,
-        open: openFilm,
+        open: (id, selection) => openFilm(id, false, selection),
         browse: () => $('shelfNav').querySelector('[data-shelf=all]').click(),
         suggest: () => {
           const scores = personalOrdering(), films = movies.filter(movie => movie.type !== 'series' && state[movie.id].status !== 'watched');
@@ -1167,7 +1167,7 @@
     if (!dialog.open) dialog.showModal();
   }
 
-  function openFilm(id, keepSequence = false) {
+  function openFilm(id, keepSequence = false, selection) {
     const movie = byId.get(id) || ru?.find(id);
     if (!movie) return;
     const entry = state[id] || State.blank([movie], false)[id];
@@ -1194,7 +1194,7 @@
     $('detailPrimewire').classList.replace('primary', 'secondary');
     $('detailPCLaunch').hidden = Boolean(playback);
     $('detailPCLink').href = 'http://127.0.0.1:8080/' + (movie.custom ? '' : '#title=' + encodeURIComponent(movie.id));
-    playback?.details(movie);
+    playback?.details(movie, false, selection);
     if (playback) window.GosterOffline?.detail(movie);
     safeLink($('filmSource'), movie.descriptionSource || movie.source);
     safeLink($('posterSource'), window.GosterArtwork?.source?.(movie) || movie.posterSource || movie.source);

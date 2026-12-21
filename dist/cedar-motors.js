@@ -66,7 +66,7 @@
     }
     // The lifted pickup has an asymmetric flared opening. Follow the
     // high shell every 15 degrees and tuck the return behind the bumper.
-    const pickupWell=own(well.clone());
+    const pickupWell=own(well.clone()),bedWell=own(well.clone());
     {
       const p=pickupWell.attributes.position;
       const profile=[.462,.448,.452,.47,.474,.452,.445,.441,.422,.404,.379,.366,.365];
@@ -79,6 +79,17 @@
         p.setXYZ(i,Math.cos(a)*r,Math.sin(a)*r,p.getZ(i)*(depth-(side<0?.013:0)));
       }
       pickupWell.computeVertexNormals();
+      // The rear fender has a deeper, nearly flat crown. Fit its own
+      // return from the lip to the bed, including the 13 mm side offset.
+      const bed=bedWell.attributes.position;
+      const rear=[.407,.412,.422,.442,.454,.452,.450,.453,.465,.449,.411,.403,.418];
+      for(let i=0;i<bed.count;i++){
+        const a=Math.atan2(bed.getY(i),bed.getX(i)),u=a*12/Math.PI,j=Math.min(11,Math.floor(u));
+        const r=rear[j]+(rear[j+1]-rear[j])*(u-j)+[.041,-.009,-.018,-.018,-.009,.041][i%6];
+        const depth=.904-.036*Math.cos(a)**6-(bed.getZ(i)<0?.013:0);
+        bed.setXYZ(i,r*Math.cos(a),r*Math.sin(a),bed.getZ(i)*depth);
+      }
+      bedWell.computeVertexNormals();
     }
     // Positive winding faces the inside of the two moulded cup wells.
     const cup=own(new T.BufferGeometry());
@@ -161,7 +172,7 @@
         parent.add(mesh);
         return mesh;
       }
-      return {cup:put.bind(null,cup),flare:put.bind(null,pickupWell),bolt:put.bind(null,head),arch:put.bind(null,well),block:put.bind(null,cube),pad:put.bind(null,padded),oval:put.bind(null,ball),ring:put.bind(null,wheel),disc:put.bind(null,disc),finish};
+      return {cup:put.bind(null,cup),rearFlare:put.bind(null,bedWell),flare:put.bind(null,pickupWell),bolt:put.bind(null,head),arch:put.bind(null,well),block:put.bind(null,cube),pad:put.bind(null,padded),oval:put.bind(null,ball),ring:put.bind(null,wheel),disc:put.bind(null,disc),finish};
     };
     make.grain=grain;
     return make;
@@ -210,6 +221,17 @@
       // A rolling 240 needs a narrower crossmember than the static display.
       // Keep the rolled lip, but tuck the flat backing inside the tyre sweep.
       const steering=travelling&&x===front;
+      // On the rear axle the tunnel stops at the seat pan. A full-width
+      // arch at the crown of the tyre cuts straight through the bench.
+      if(x===rear&&name!=='pickup'){
+        const top=cabins[name][1]-.402;
+        c.block(rubber,x,(top+.17)/2,0,2*r+.15,top-.17,w*1.43);
+        for(const side of [-1,1]){
+          c.arch(rubber,x,r,side*(w-.119),r+.029,r+.029,.119);
+          c.pad(rubber,x,r+.083,side*(w-.225),2*r+.046,2*r-.087,.047);
+        }
+        continue;
+      }
       c.block(rubber,x+clearance/2,r+.092,0,2*r+.15-clearance,.435,steering?.814:w*1.43);
       if(name==='volvo240'||name==='taxi'||name==='bmw'||name==='lexus'){
         c.pad(rubber,x,1.68*r,0,2*r+.122,1.29*r,steering?.814:travelling?.996:1.81*w);
@@ -227,6 +249,13 @@
         // Close the narrow join between the moulded flare and the sill
         // without intruding into the imported footwell or door card.
         for(const s of [-1,1])c.block(rubber,1.18,.533,.844*s,.126,.149,.027);
+      }else if(name==='pickup'){
+        c.rearFlare(rubber,x,r,0,1,1,1);
+        for(const side of [-1,1]){
+          const z=side*.628-.0065;
+          c.pad('#141516',x,.512,z,.765,.438,.051);
+          c.block('#171818',x-.401,.389,z+side*.102,.039,.196,.212);
+        }
       }else c.arch(rubber,x,r,0,liner,liner,flared?.739:w);
     }
     if(name==='volvo240'){
@@ -864,6 +893,144 @@
     };
   }
 
+  // One clock and one set of contact points for the pedals, gearbox, belt
+  // and driver. All targets are expressed in the suspended shell's frame.
+  const gate=[.315,.655,0], leverLength=.108, buckle=[.069,.568,-.126];
+  const pedalSpec=[['throttle',-.218,.048,.099],['brake',-.36,.074,.066],['clutch',-.526,.071,.066]];
+  function controls(t,braking=false){
+    const phase=(a,b)=>ease(a,b,t),hold=(a,b,c,d)=>phase(a,b)*(1-phase(c,d));
+    const belt=1-phase(14.15,14.62)+phase(43.74,44.20);
+    const belting=hold(13.85,14.15,14.62,14.92)+hold(43.44,43.74,44.20,44.50);
+    const shifting=hold(6.71,7.02,7.47,7.78)+hold(13.07,13.38,13.77,14.08)+
+      hold(44.29,44.60,44.84,45.15)+hold(49.77,50.08,50.71,51.02);
+    // Move through neutral before crossing each detent. Reverse uses the
+    // lifted lockout to the left of first on the wagon's five-speed box.
+    const dx=-.035*(1-phase(7.02,7.16)+hold(7.32,7.47,13.38,13.54))+
+      .035*(hold(44.72,44.84,50.08,50.24)+phase(50.51,50.71));
+    const dz=-.028*(hold(7.16,7.32,13.54,13.77)+phase(50.24,50.51))-
+      .054*hold(44.60,44.72,50.24,50.51);
+    const knob=[gate[0]+dx,gate[1]+Math.sqrt(leverLength**2-dx**2-dz**2),dz];
+    // Keep the tab in front of the jacket before dipping into the socket.
+    const draw=ease(0,.84,belt), dip=ease(.81,1,belt);
+    const tongue=[-.145+.234*draw+.303*Math.sin(Math.PI*draw)-.02*dip,
+      .84-.182*draw+.071*Math.sin(Math.PI*draw)-.09*dip,
+      -.609+.483*draw];
+    const press=braking?1:Math.max(.74*hold(6.06,6.36,9.12,9.47),hold(11.9,13.77,14.72,14.95),
+      hold(44.20,44.47,44.81,45.07),hold(47.36,48.1,50.72,50.98));
+    const clutching=hold(6.76,7.01,7.47,7.85)+hold(12.98,13.37,13.81,14.21)+
+      hold(44.22,44.57,44.98,45.48)+hold(49.46,49.94,50.79,51.48);
+    const gas=(1-press)*(1-clutching)*(.42*(1-phase(5.71,6.05))+.15*hold(9.68,9.98,11.47,11.90)+
+      .32*hold(45.21,45.69,47.08,47.36)+.57*phase(50.98,51.68));
+    const pedal=(i,p)=>[.639+.026*p,.122-.009*p,pedalSpec[i][1]];
+    return {belt,belting,buckle,tongue,shifting,knob,press,clutching,gas,
+      throttle:pedal(0,gas),brake:pedal(1,press),clutch:pedal(2,clutching)};
+  }
+
+  // Two continuous lengths of webbing. The upper run turns over the
+  // shoulder; the lap run stays below the diagonal and returns to the sill.
+  function restraint(T,own,make,model){
+    const mount=make(model,'Driver belt anchors');
+    mount.pad('#302e2d',-.173,1.212,-.644,.065,.074,.052);
+    mount.disc('#8b8780',-.173,1.222,-.617,.02,.004,.02,Math.PI/2);
+    mount.pad('#171619',-.173,1.201,-.61,.068,.025,.016);
+    mount.pad('#484347',-.012,.451,-.614,.058,.089,.019);
+    mount.disc('#858481',-.012,.445,-.601,.023,.01,.023,Math.PI/2);
+    mount.finish();
+    const tab=make(model,'Sliding latch plate');
+    tab.pad('#252327',0,0,0,.019,.037,.063);
+    tab.block('#514c4b',.009,.003,0,.003,.011,.048);
+    tab.block('#b5b3ab',0,-.027,0,.004,.028,.025);
+    tab.block('#3a3939',0,-.031,0,.005,.011,.012);
+    const plate=tab.finish();
+    const geo=own(new T.BufferGeometry()),colors=[],indices=[],N=36;
+    const edge=[-.023,-.021,-.020,0,.020,.021,.023],stride=edge.length;
+    const pos=new T.BufferAttribute(new Float32Array((N+1)*2*stride*3),3);
+    geo.setAttribute('position',pos);
+    for(let i=0;i<2;i++)for(let j=0;j<=N;j++)for(let k=0;k<stride;k++){
+      const index=(i*(N+1)+j)*stride+k, shade=k===1||k===5?.076:k===3?.034:.019;
+      colors.push(shade,shade*.96,shade*.94);
+      if(k&&j)indices.push(index-stride-1,index-stride,index,index,index-1,index-stride-1);
+    }
+    geo.setIndex(indices);
+    geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    const material=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.84,side:T.DoubleSide}));
+    const mesh=new T.Mesh(geo,material);mesh.name='Driver three-point webbing';model.add(mesh);
+    const sample=new T.Vector3(),tangent=new T.Vector3(),width=new T.Vector3();
+    const anchor=[-.173,1.201,-.61],foot=[-.012,.486,-.614];
+    const shoulder=[[-.071,1.113,-.559],[.069,1.076,-.503],[.146,1.05,-.477],[.188,.972,-.431],
+      [.205,.9,-.377],[.236,.79,-.305],[.244,.723,-.255],[.199,.675,-.181]];
+    const lap=[[.098,.604,-.607],[.175,.66,-.561],[.229,.695,-.483],[.257,.719,-.374],
+      [.246,.70,-.271],[.213,.671,-.203],[.157,.635,-.152]];
+    const run=(i,from,via,to,s)=>{
+      // Take up the excess from the tongue end, preventing slack from
+      // projecting across the empty seat. Recompute only on belt motion.
+      const start=new T.Vector3(...from),end=new T.Vector3(...to);
+      const pts=via.map((p,j)=>{
+        const a=(j+1)/(via.length+1),goal=new T.Vector3(...p);
+        return start.clone().lerp(end,a).lerp(goal,ease(.03+.54*a,.52+.45*a,s));
+      });
+      const path=new T.CatmullRomCurve3([start,...pts,end]);
+      for(let j=0;j<=N;j++){
+        const u=j/N;
+        path.getPoint(u,sample);path.getTangent(u,tangent);
+        if(i)width.set(1-s,s,-.37*s);
+        else width.set(1-s*ease(0,.18,u),.64*s*ease(.21,.55,u),s*ease(0,.18,u));
+        width.addScaledVector(tangent,-width.dot(tangent)).normalize();
+        for(let k=0;k<stride;k++){
+          const w=edge[k];
+          pos.setXYZ((i*(N+1)+j)*stride+k,sample.x+w*width.x,sample.y+w*width.y,sample.z+w*width.z);
+        }
+      }
+    };
+    let previous;
+    return {plate,update({belt,tongue}){
+      if(previous===belt)return;
+      previous=belt;
+      plate.position.set(...tongue);plate.rotation.y=(1-belt)*Math.PI*.5;
+      run(0,anchor,shoulder,tongue,belt);run(1,foot,lap,tongue,belt);
+      pos.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingSphere();
+    }};
+  }
+
+  function hardware(T,own,make,model){
+    const {plate,update}=restraint(T,own,make,model);
+    const lever=make(model,'Manual selector');
+    lever.disc('#817e75',0,.051,0,.015,.098,.015);
+    lever.disc('#2e2928',0,.078,0,.026,.022,.026);
+    lever.pad('#332c29',0,leverLength,0,.058,.06,.059);
+    lever.disc('#7f7967',0,.137,0,.041,.003,.041);
+    lever.disc('#171717',0,.139,0,.037,.002,.037);
+    for(const z of [-.009,0,.009])lever.block('#d6c69e',0,.1403,z,.014,.0006,.0013);
+    lever.block('#d6c69e',0,.1403,0,.0013,.0006,.019);
+    lever.block('#d6c69e',.0065,.1403,-.013,.0013,.0006,.008);
+    const selector=lever.finish();selector.position.set(...gate);
+    const stem=new T.Vector3(),axis=new T.Vector3(0,1,0);
+    const pedals=pedalSpec.map(([id,z,width,h])=>{
+      const shoe=make(model,'Suspended '+id);
+      shoe.pad('#171719',.009,.001,0,.017,h,width,0,0,-.56);
+      for(let j=-2;j<=2;j++)shoe.block('#55524e',.002+.0053*j,.0085*j,0,.004,.003,width-.009,0,0,-.56);
+      shoe.block('#666460',.045,.12,0,.017,.249,.017,0,0,-.22);
+      shoe.disc('#343331',.07,.238,0,.031,.046,.03,Math.PI/2);
+      return shoe.finish();
+    });
+    const parts=[selector,plate,...pedals];
+    let reflection,images;
+    return (t,braking,body)=>{
+      const state=controls(t,braking);
+      update(state);
+      stem.set(...state.knob).sub(selector.position).normalize();
+      selector.quaternion.setFromUnitVectors(axis,stem);
+      pedals.forEach((mesh,i)=>{
+        mesh.position.set(...state[pedalSpec[i][0]]);
+        mesh.rotation.z=.104*[state.gas,state.press,state.clutching][i];
+      });
+      if(body!==reflection){
+        reflection=body;images=body&&parts.map(p=>body.getObjectByName(p.name));
+      }
+      images?.forEach((m,i)=>{if(m){m.position.copy(parts[i].position);m.quaternion.copy(parts[i].quaternion)}});
+    };
+  }
+
   function cabin(make,model,name,travelling,door,light,labels) {
     const [,belt,dash,seat,back,top,track]=cabins[name];
     const sports=name==='porsche', volvo=name==='volvo240';
@@ -874,7 +1041,7 @@
     const piping=sports?'#dbb68c':volvo?'#c7b696':name==='lexus'?'#d8c4a5':'#888682';
     const chrome='#96999b', soot='#0e1012';
     const width=track*3.58, base=belt-.41, span=dash-back;
-    block('#0e0f11',(dash+back)/2,travelling?.147:base-.095,0,span,.11,width);
+    block('#0e0f11',(dash+back)/2,travelling?.036:base-.095,0,span,.11,width);
     if(travelling){
       block('#1e1d1b',.317,.31,-.748,.974,.139,.122);
       block('#575854',.316,.38,-.754,.882,.012,.05);
@@ -883,21 +1050,79 @@
     // A carpeted bulkhead and transmission tunnel seal the footwell.
     block('#1d1d1d',dash+.083,belt-.337,0,.099,.504,width);
     for(const side of [-1,1]){
-      const matX=(seat+dash)/2+.137;
-      block('#262424',matX,base-.031,side*track,.374,.011,.401);
-      labels.top(matX,base-.024,side*track,.365,.395,293,11,718,274);
+      const matX=(seat+dash)/2+.137,matY=travelling?.099:base-.031;
+      block('#262424',matX,matY,side*track,.374,.011,.401);
+      labels.top(matX,matY+.007,side*track,.365,.395,293,11,718,274);
     }
     const automatic=name==='taxi'||name==='lexus'||name==='bmw';
     const pedals=automatic?[[.101,.05],[-.042,.11]]:[[.107,.049],[-.005,.071],[-.12,.066]];
-    for(const [offset,padWidth] of pedals){
+    if(!travelling)for(const [offset,padWidth] of pedals){
       const z=-track+offset;
       block('#575658',dash-.07,base+.156,z,.019,.199,.02,0,0,-.29);
       block('#141416',dash-.105,base+.065,z,.024,offset>.1?.122:.077,padWidth,0,0,-.25);
       for(let j=-2;j<=2;j++)block('#46464a',dash-.12+j*.003,base+.065+j*.012,z,.004,.004,padWidth-.015);
     }
+    if(travelling){
+      block('#1d1d1d',dash+.083,.213,0,.099,.303,width);
+      block('#222225',(dash+seat)/2,.255,0,dash-seat,.34,.218);
+      block('#2a2828',.715,.371,-.37,.045,.046,.431);
+    }
     block('#222225',(dash+seat)/2,base-.046,0,dash-seat,.122,.256);
-    block('#191b1c',back+.034,belt-.27,0,.068,.455,width*.88);
-    block('#191a1c',back+.1,belt-.065,0,.46,.058,width*.9);
+    // Rear window seam measured on each source shell. Close the boot
+    // behind the bench, never across the front face of the upholstery.
+    const tail=({volvo240:-1.563,bmw:-1.68,lexus:-1.75,taxi:-1.86,porsche:-1.71,civic:-1.995,pickup:-.322})[name];
+    const ledge=back-.083, shelf=belt-.027, inset=width*.487;
+    if(name!=='pickup'){
+      const deck=(tail+ledge)*.5;
+      block('#191a1c',deck,shelf-.057,0,ledge-tail,.114,width*.994);
+      pad('#363638',deck,shelf-.011,0,ledge-tail,.022,width*.982);
+      block('#151619',back-.031,shelf-.264,0,.114,.524,width*1.015);
+      const glassBase=({volvo240:1.024,bmw:.956,lexus:1.006,taxi:1.067,porsche:.936,civic:.962})[name];
+      const finish=glassBase-shelf;
+      // Return the package tray up to the rubber seal, masking the lamp
+      // housings through the rear window from the driver's eye.
+      const rim=tail+(sports?.225:.162);
+      block('#28282a',rim,shelf+finish*.5-.016,0,.039,finish-.012,width*.804);
+      pad('#151618',rim,glassBase-.023,0,.042,.016,width*.804);
+      for(const side of [-1,1])pad('#232324',rim+.056,shelf+finish*.316,side*width*.42,.13,finish*.68,.088);
+      block('#222224',back-.024,shelf-.016,0,.127,.039,width*.99);
+      for(const side of [-1,1]){
+        const z=side*inset;
+        // Continue the rear quarter to the heel of the glass. The short
+        // inner strip catches the edge of the parcel shelf in profile.
+        block('#1b1a1a',(tail+back)/2,shelf-.193,z,back-tail,.384,.071);
+        pad(trim,(tail+back)/2,belt-.024,z,back-tail,.042,.062);
+        if(volvo&&side<0&&!travelling)continue;
+        const speaker=side*width*.288,grille=deck+(sports?.055:.025);
+        c.disc('#161719',grille,shelf+.002,speaker,.124,.005,.124);
+        c.disc('#343434',grille,shelf+.005,speaker,.109,.004,.109);
+        if(!light)for(let i=-5;i<=5;i++)block('#141416',grille+i*.009,shelf+.007,speaker,.004,.001,2*Math.sqrt(.051**2-(i*.009)**2));
+      }
+      // Contiguous rear squab, a narrower centre panel and a pair of
+      // compressible rolls. A 911 has its shallow folding rear buckets.
+      const seatBase=base+(sports?.011:.046);
+      const height=sports?.372:.45;
+      const backY=seatBase+height*.5;
+      pad(trim,back+.199,seatBase,0,sports?.365:.476,.121,width*.966);
+      pad(trim,back+.057,backY,0,.155,height,width*.969,0,0,.242);
+      pad(leather,back+.129,backY-.02,0,.037,height*.844,width*.141,0,0,.242);
+      for(const side of [-1,1]){
+        const z=side*width*.254;
+        pad(leather,back+.097,backY,z,.127,height,.375*width,0,0,.242);
+        pad(leather,back+.221,seatBase+.042,z,sports?.31:.402,.077,.38*width);
+        for(let i=-2;i<=2;i++){
+          const w=z+i*.053;
+          pad(leather,back+.158,backY-.02,w,.021,height*.745,.051,0,0,.242);
+          pad(leather,back+.258,seatBase+.078,w,sports?.21:.29,.012,.051);
+        }
+        if(!sports){
+          for(const d of [-.062,.062])c.disc(chrome,back+.009,belt+.077,z+d,.012,.093,.012);
+          pad(leather,back+.012,belt+.135,z,.125,.124,.241,0,0,.12);
+        }
+        pad('#242327',back+.212,seatBase+.088,side*.118,.058,.049,.041,0,0,-.28);
+        pad('#932719',back+.213,seatBase+.11,side*.118,.038,.009,.031,0,0,-.28);
+      }
+    }else block('#191b1c',back+.034,belt-.27,0,.068,.455,width);
     const cards={};
     for(const side of [-1,1]){
       const z=track*side;
@@ -905,12 +1130,24 @@
         latch(c,-.825,side,false);
         if(door && side>0) latch(c,.021,side,true);
       }
-      pad(leather,seat+.115,base-(travelling&&side<0?.126:0),z,.47,.115,.465);
-      pad(leather,seat,belt-.158,z,.128,.523,.455,0,0,.161);
+      // Driver's runners are one notch back. Fit the seat to the loaded
+      // pelvis and let the shoulders sit between the shallower side rolls.
+      const loadedSeat=travelling&&side<0,rest=loadedSeat?-.17:seat;
+      const seatY=loadedSeat?.31:base,rake=loadedSeat?.084:.161;
+      pad(leather,loadedSeat?.072:seat+.115,seatY,z,loadedSeat?.506:.47,.115,.465);
+      pad(leather,rest,belt-.158,z,.128,.523,.455,0,0,rake);
+      if(loadedSeat){
+        pad(leather,-.129,.454,z,.137,.245,.454,0,0,rake);
+        pad(trim,-.131,.313,z,.115,.169,.46);
+        for(const edge of [-1,1]){
+          c.disc('#31302c',-.112,.347,z+edge*.228,.068,.019,.068,Math.PI/2);
+          block('#181818',.079,.155,z+edge*.141,.536,.044,.038);
+        }
+      }
       // Raised stitched centre panels leave the headrest and bolsters
       // clear of the window seals. The parked wagon has ribbed cloth.
       const ribs=volvo?7:sports?5:4;
-      const seatY=base-(travelling&&side<0?.126:0);
+      const latchY=loadedSeat?.404:seatY;
       pad(trim,seat+.13,seatY-.073,z,.481,.103,.468);
       block(soot,seat+.151,seatY-.144,z,.351,.06,.309);
       for(const s of [-1,1]){
@@ -920,7 +1157,7 @@
         // back. Let the last two centimetres fall under its rounded edge.
         const seam=t=>{
           const y=t*.186, x=.064*Math.pow(1-Math.abs(y/.2615)**(2/.45)-(.128/.2275)**(2/.45),.45/2)-.005*t**6;
-          return [seat+x*Math.cos(.161)-y*Math.sin(.161),belt-.158+x*Math.sin(.161)+y*Math.cos(.161)];
+          return [rest+x*Math.cos(rake)-y*Math.sin(rake),belt-.158+x*Math.sin(rake)+y*Math.cos(rake)];
         };
         const count=light?4:8;
         let [ax,ay]=seam(-1);
@@ -932,7 +1169,7 @@
       }
       for(let j=0;j<ribs;j++){
         const a=z+((j+.5)/ribs-.5)*.246;
-        pad(leather,seat+.064,belt-.148,a,.026,.368,.232/ribs,0,0,.161);
+        pad(leather,rest+.064,belt-.148,a,.026,.368,.232/ribs,0,0,rake);
         // A feathered welt terminates under the front roll. Lower the
         // central flutes along the footprint of a loose cassette.
         const loaded=side===1 && Math.abs(a-z-.015)<.066 && !travelling;
@@ -941,27 +1178,22 @@
           for(const dir of [-1,1])pad(leather,seat+.179+dir*.104,seatY+.057,a,.11,.012,.233/ribs);
         }else pad(leather,seat+.179,seatY+.057,a,.314,.012,.235/ribs);
       }
-      block(soot,seat+.082,seatY+.076,z-side*.244,.049,.131,.037,0,0,-.14);
+      block(soot,seat+.082,latchY+(loadedSeat?.02:.076),z-side*.244,.049,loadedSeat?.243:.131,.037,0,0,-.14);
       const latchZ=z-side*.244;
-      pad('#2c2b2b',seat+.091,seatY+.14,latchZ,.047,.012,.038);
-      block('#080909',seat+.102,seatY+.146,latchZ,.007,.001,.028);
-      for(const e of [-1,1])block('#656058',seat+.102+.0043*e,seatY+.1466,latchZ,.001,.001,.028);
-      pad('#b02b1a',seat+.085,seatY+.146,latchZ,.017,.008,.029);
-      labels.press(seat+.085,seatY+.1503,latchZ);
+      pad('#2c2b2b',seat+.091,latchY+.14,latchZ,.047,.012,.038);
+      block('#080909',seat+.102,latchY+.146,latchZ,.007,.001,.028);
+      for(const e of [-1,1])block('#656058',seat+.102+.0043*e,latchY+.1466,latchZ,.001,.001,.028);
+      pad('#b02b1a',seat+.085,latchY+.146,latchZ,.017,.008,.029);
+      labels.press(seat+.085,latchY+.1503,latchZ);
       const neck=top-.18;
-      for(const e of [-1,1])block(chrome,seat-.044,(belt+neck)/2,z+e*.069,.011,neck-belt+.035,.011);
-      pad(leather,seat-.059,neck,z,.127,.187,.249,0,0,.117);
+      for(const e of [-1,1])block(chrome,rest-.044,(belt+neck)/2,z+e*.069,.011,neck-belt+.035,.011);
+      pad(leather,rest-.059,neck,z,.127,.187,.249,0,0,.117);
       if(!light || sports || volvo){
         for(const end of [-1,1]){
-          pad(leather,seat+.035,belt-.126,z+end*.18,.153,.38,.101,0,0,.174);
-          block(piping,seat+.001,neck+.008,z+end*.084,.002,.097,.002,0,0,.117);
+          pad(leather,rest+(loadedSeat?.021:.035),belt-.126,z+end*.18,loadedSeat?.137:.153,.38,.101,0,0,.174);
+          block(piping,rest+.001,neck+.008,z+end*.084,.002,.097,.002,0,0,.117);
         }
-        block(trim,seat-.056,belt+.057,z,.057,.009,.166,0,0,.161);
-      }
-      if(!sports && name!=='pickup'){
-        pad(leather,back+.193,base+.06,z,.455,.104,.52);
-        pad(leather,back+.065,belt-.153,z,.165,.48,.556,0,0,.27);
-        pad(leather,back+.025,belt+.082,z,.116,.15,.24);
+        block(trim,rest-.056,belt+.057,z,.057,.009,.166,0,0,.161);
       }
       // Overlap the lower trim with the carpeted floor and the rear shelf.
       // Otherwise the outside of the shell reads through the quarter panel.
@@ -972,13 +1204,14 @@
       const face=side*width*.495;
       block('#24232a',(back+end)/2,belt-.241,face,end-back,.517,.045);
       block(trim,(back+end)/2,belt-.017,face,end-back,.047,.067);
+      block('#1c1e20',(back+end)/2,belt-.019,face+.037*side,end-back,.043,.077);
       if(!movingSide){
         const middle=(back+seat)*.5;
         pad(trim,middle,belt-.165,face-side*.021,seat-back,.213,.037);
         pad(leather,middle+.035,belt-.172,face-side*.033,(seat-back)*.77,.126,.035);
         pad(trim,middle+.036,belt-.223,face-side*.056,.305,.04,.061);
       }
-      if(!travelling){
+      if(!travelling||side>0){
         // Anchor each guide to the imported B-pillar. Return the webbing
         // down the outboard side of the seat, past a free sliding tongue.
         const [offset,outer]=({porsche:[-.122,.638],volvo240:[-.14,.664],bmw:[-.255,.625],
@@ -1041,6 +1274,7 @@
         const face=sign*width*.495;
         block('#24232a',center,belt-.241,face,dash-seat,.517,.045);
         block(trim,center,belt-.017,face,dash-seat,.047,.067);
+        block('#1c1e20',center,belt-.019,face+.037*sign,dash-seat,.043,.077);
         if(volvo)latch(card,.021,sign,true);
         c.block(trim,(back+seat)/2,belt-.076,z,seat-back,.082,.014);
       }
@@ -1193,10 +1427,12 @@
     }else{
       block('#131313',seat+.351,base+.111,0,.14,.016,.103);
       for(let k=0;k<4;k++)pad('#232225',seat+.35,base+.125+k*.012,0,.127-k*.02,.022,.1-k*.016);
-      block(chrome,seat+.344,base+.187,0,.02,.085,.018,0,0,.13);
-      pad('#292324',seat+.337,base+.235,0,.058,.06,.059);
-      c.disc('#766e60',seat+.337,base+.264,0,.039,.003,.039);
-      labels.knob(seat+.337,base+.266,0,0,0);
+      if(!travelling){
+        block(chrome,seat+.344,base+.187,0,.02,.085,.018,0,0,.13);
+        pad('#292324',seat+.337,base+.235,0,.058,.06,.059);
+        c.disc('#766e60',seat+.337,base+.264,0,.039,.003,.039);
+        labels.knob(seat+.337,base+.266,0,0,0);
+      }
     }
     // A tape on the seat follows the local seat base, not the car roof.
     if(!travelling){
@@ -1259,13 +1495,13 @@
     }
     labels.finish();
     if(volvo && !travelling){
-      const z=-.473;
+      const z=-.415,stash=back-.155;
       // Contents of the wagon clue, on the parcel shelf.
-      pad('#87281d',back-.042,belt+.004,z,.177,.054,.088,0,.28,.02);
-      pad('#84241f',back-.002,belt+.01,z+.045,.071,.047,.038,0,-.54,.06);
-      block('#a78e74',back-.106,belt+.013,z+.018,.041,.03,.088,0,.28,.02);
-      c.disc('#ce9620',back-.036,belt-.009,z+.16,.034,.051,.034,Math.PI*.5);
-      c.disc('#242122',back-.036,belt-.009,z+.185,.035,.005,.035,Math.PI*.5);
+      pad('#87281d',stash-.042,shelf+.027,z,.177,.054,.088,0,.28,.02);
+      pad('#84241f',stash-.002,shelf+.023,z+.045,.071,.047,.038,0,-.54,.06);
+      block('#a78e74',stash-.098,shelf+.035,z+.018,.041,.03,.088,0,.28,.02);
+      c.disc('#ce9620',stash-.036,shelf+.017,z+.16,.034,.051,.034,Math.PI*.5);
+      c.disc('#242122',stash-.036,shelf+.017,z+.185,.035,.005,.035,Math.PI*.5);
     }
     c.finish();
   }
@@ -1340,7 +1576,7 @@
     };
   }
 
-  function prepareDriver(make,model,door,wipe){
+  function prepareDriver(make,model,door,wipe,rig){
     const actor=make(model,'Driver at wheel'), {pad,oval}=actor;
     const jacket='#985a24', skin='#925c42',cap='#37443c';
     pad(jacket,.085,.845,-.382,.228,.475,.38,0,0,.112);
@@ -1370,7 +1606,8 @@
     skinning.block('#8c2714',-.088,.513,-.701,.052,.03,.013);
     latch(skinning,.021,-1,true);
     skinning.finish();
-    return (route,mirror,live)=>{
+    return (route,mirror,live,car)=>{
+      rig(route,car?.braking,mirror?.body);
       wipe?.(route);
       const t=Math.min(route-15,43.6-route);
       const angle=window.GosterCedarRiver?.doorPose(t)??0;
@@ -1541,8 +1778,8 @@
         const z=front?(side>0?.74822:-.74047):.75095*side;
         const s=front?-.33066:0,c=front?.94375:1;
         for(const cap of [false,true]){
-          const depth=side*(cap?(front?.058:.061):(front?.020:.014));
-          const radius=cap?.035:front?.193:.16;
+          const depth=side*(cap?(front?.058:.061):(front?.008:.009));
+          const radius=cap?.035:front?.172:.157;
           const seg=cap?24:48;
           for(let i=0;i<=seg;i++){
             const a=2*Math.PI*i/seg,dx=Math.cos(a),dy=Math.sin(a),id=p.length/3;
@@ -2043,8 +2280,10 @@
         const ids=g.index.array;
         for(let i=0;i<ids.length;i+=3){
           const a=ids[i],b=ids[i+1],c=ids[i+2];
+          // SC side glass reaches 794 mm at the door rail. Only the mirror
+          // faces use this swatch outboard of the rail (both LODs).
           const glass=!paint && Math.abs(uv.getX(a)-info[0])<.004 &&
-            (name!=='lexus'||Math.max(Math.abs(pos.getZ(a)),Math.abs(pos.getZ(b)),Math.abs(pos.getZ(c)))<.79) &&
+            (name!=='lexus'||Math.max(Math.abs(pos.getZ(a)),Math.abs(pos.getZ(b)),Math.abs(pos.getZ(c)))<.807) &&
             Math.min(pos.getY(a),pos.getY(b),pos.getY(c))>info[1]-.023 &&
             (name!=='pickup'||(pos.getX(a)>-.39 && pos.getX(a)<1.335));
           buckets[(hinged?.(a)?2:0)+(glass?1:0)].push(a,b,c);
@@ -2140,7 +2379,7 @@
           column.add(window.GosterCabin.wheel({THREE:T,own,light,texture}));
           model.add(column);
         }
-        return prepareDriver(make,model,door,wipe);
+        return prepareDriver(make,model,door,wipe,hardware(T,own,make,model));
       }
       const [,belt,dash,seat,,top,track]=cabins[name];
       return {name,belt,dash,seat,top,track,accessory:labels.accessory,eyeLift:interior&&name==='civic'?.07:0,title:({
@@ -2158,7 +2397,7 @@
     };
     const inserts=new Map();
     function plateFor(model,name,x,moving){
-      const serial=moving?'RIV 027':name==='bmw'&&x<0?'VHS 035':
+      const serial=moving?'RIV 027':name==='civic'&&x<24?'BRN 416':name==='bmw'&&x<0?'VHS 035':
         name==='volvo240'&&x>0?'EDM 719':name==='pickup'&&x>0?'MTR 642':tags[name];
       if(!serial)return;
       if(!inserts.has(serial)){
@@ -2234,9 +2473,18 @@
         for(const panel of [front,back]){
           if(panel.isEmpty())continue;
           const mid=panel.getCenter(new T.Vector3()),dir=Math.sign(mid.x);
-          const height=Math.max(.131,panel.max.y-panel.min.y);
+          // The Civic scan carries a second printed plate on the liftgate.
+          // Move the single insert into that recess and mask the old type.
+          const hatch=name==='civic'&&dir<0;
+          if(hatch)mid.set(-1.993,.754,0);
+          if(name==='volvo240'&&dir<0){
+            // The licence socket used to cross the pressed trunk skin.
+            frames.block('#242528',-2.319,.65,0,.019,.218,.649);
+            mid.set(-2.334,.651,0);
+          }
+          const height=hatch?.153:Math.max(.131,panel.max.y-panel.min.y);
           const width=Math.min(.315,height*2.25);
-          frames.block('#1b1c1d',mid.x,mid.y,0,.013,height+.01,Math.max(width+.012,panel.max.z-panel.min.z+.02));
+          frames.block('#1b1c1d',mid.x,mid.y,0,.013,height+.01,hatch?.461:Math.max(width+.012,panel.max.z-panel.min.z+.02));
           const plate=new T.Mesh(own(new T.PlaneGeometry(width,height)),inserts.get(serial));
           plate.rotation.y=dir*Math.PI/2;
           plate.position.set(mid.x+dir*.0075,mid.y,0);
@@ -2257,5 +2505,5 @@
       }
     };
   }
-  window.GosterMotors=Object.freeze({create, cabins, doorIndices, receive, fitDriver:model=>moving.get(model)?.()});
+  window.GosterMotors=Object.freeze({create, controls, cabins, doorIndices, receive, fitDriver:model=>moving.get(model)?.()});
 })();

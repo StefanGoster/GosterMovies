@@ -79,6 +79,26 @@ test('props are solid and each shop has a clear approach',()=>{
   for (const p of [[-11.4,18.6],[-8.18,10.51],[15.2,14.47],[-3.3,26.7],[5.32,26.4],[17.89,15.7]]) assert.equal(bounds(...p),false);
   for (const p of [[6.6,16.28],[0,8.65],[4.05,16.75],[-3.3,25.95],[5.32,25.7],[-6.34,25.95],[11.25,23.98+1.92],[17.95,26.1]]) assert.equal(bounds(...p),true);
 });
+test('the return prompt follows the front and end chutes and rejects the back of the counter',()=>{
+  const look=(x,y,z,a,b,c,reach=2.6)=>{
+    const len=Math.hypot(a-x,b-y,c-z);
+    return window.GosterCedarRiver.returnFace({origin:{x,y,z},direction:{
+      x:(a-x)/len,y:(b-y)/len,z:(c-z)/len
+    }},reach);
+  };
+  for(const y of [.74,.94]){
+    assert.equal(look(3.51,1.62,5.99,3.55,y,4.87),'front');
+    assert.equal(look(3.51,1.62,2.97,3.55,y,4.87),'');
+  }
+  for(const y of [.68,.87]){
+    assert.equal(look(1.9,1.6,4.42,2.935,y,4.39),'side');
+    assert.equal(look(4.8,1.62,4.42,2.935,y,4.39),'');
+  }
+  assert.equal(look(3.6,1.62,6.1,3.55,.74,4.87,1.4),'');
+  assert.equal(look(2.1,1.62,5.41,3.99,.74,4.87),'');
+  assert.equal(look(2.1,1.62,5.41,2.935,.68,3.96),'');
+});
+
 test('walk both service lanes, the crosswalk and three wash bays without going through walls',()=>{
   const check=(x,z)=>assert.ok(bounds(x,z),'unexpected obstruction at '+x+', '+z);
   for(let z=10.3;z<24.6;z+=.05)check(4.25,z);
@@ -90,11 +110,18 @@ test('walk both service lanes, the crosswalk and three wash bays without going t
   }
   for(let x=-14;x<27.8;x+=.1)check(x,-12.25);
   for(let z=-12;z<8.44;z+=.1)check(-11.9,z);
-  for(const x of [13.4,17.6,21.8]){
-    for(let z=-11;z> -21.8;z-=.05)check(x,z);
-    assert.equal(bounds(x,-22.25),false);
+  // Bay 03's car and operator are checked by the live scene, so the
+  // architectural floor plan stays walkable before either model loads.
+  for(const x of [13,18,23]){
+    for(let z=-11;z> -23.84;z-=.05)check(x,z);
+    assert.equal(bounds(x,-24.16),false);
+    for(const side of [-1,1]){
+      check(x+1.91*side,-20.51);
+      assert.equal(bounds(x+2.17*side,-20.51),false);
+      assert.equal(bounds(x+1.89*side,-18.43),false);
+    }
   }
-  for(const [x,z] of [[23,46.22],[15.5,-19.2],[19.7,-18.3],[2.8,46],[-6,23],[8.72,23],[15.22,23],[25.84,28],[1,-2],[4,44.9]])assert.equal(bounds(x,z),false);
+  for(const [x,z] of [[23,46.22],[15.5,-19.2],[20.5,-18.3],[2.8,46],[-6,23],[8.72,23],[15.22,23],[25.84,28],[1,-2],[4,44.9]])assert.equal(bounds(x,z),false);
 });
 test('the same last decision reads differently after different journeys, and every recommendation is stocked',()=>{
   const paths={reach:['car','phone'],watch:['press','car','phone'],stay:['rider','car','phone']};

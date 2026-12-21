@@ -713,16 +713,16 @@
       wearMap.wrapS = wearMap.wrapT = THREE.RepeatWrapping;
       const aged = (color, roughness, extras, wear) => paint.age(material(color, roughness, extras), wearMap, wear);
       const cream = aged('#ded8c6', 0.5, {}, { fine: 0.22, scuff: 0.28, grunge: 0.34, scale: 2.3 });
-      const wall = aged('#e6e2d4', 0.92, {}, { fine: 0.16, broad: 0.16, scuff: 0.1, scale: 3.1 });
+      const wall = aged('#e6e2d4', 0.92, {}, { fine: 0.105, broad: 0.11, scuff: 0.042, scale: 1.52 });
       const slat = aged('#d9d6ca', 0.6, {}, { scuff: 0.24, slats: 0.085 });
-      const blue = aged('#1a4da0', 0.48, {}, { scuff: 0.3, grunge: 0.45 });
+      const blue = aged('#1a4da0', 0.48, {}, { scuff: 0.066, grunge: 0.28, broad: .096, fine: .123, scale: 1.38 });
       const navy = aged('#12305f', 0.62, {}, { scuff: 0.5, grunge: 0.5 });
       const yellow = aged('#f7bd1e', 0.5, {}, { scuff: 0.16 });
       // Flat tops right under the lamps need a deeper yellow, or they glow.
       const gold = aged('#c98f12', 0.55, {}, { scuff: 0.24 });
       const steel = aged('#b9bec1', 0.36, { metalness: 0.72 }, { scuff: 0.3 });
       const frame = aged('#b4babd', 0.36, { metalness: 0.5 }, { scuff: 0.2 });
-      const rack = aged('#d5d3c8', 0.46, { metalness: 0.05 }, { scuff: 0.36, broad: 0.18 });
+      const rack = aged('#d5d3c8', 0.46, { metalness: 0.05 }, { scuff: 0.137, broad: 0.13, fine: .165, scale: 2.43 });
       const black = material('#1b1d20', 0.42);
       const pale = aged('#c9c5b4', 0.58, {}, { scuff: 0.2 });
       const white = aged('#dcd8ca', 0.3, {}, { fine: 0.26, scuff: 0.16, scale: 4 });
@@ -793,8 +793,9 @@
       for (const z of [3.77, 5.94, 8.09]) box(7.81,1.75,z,.14,2.16,.072,steel);
       sheet(7.82,1.75,5.92,4.3,2.1,glass,-Math.PI/2);
       // Royal blue above the sign band, with a yellow pinstripe.
-      box(0, 3.06, -7.735, 15.5, 0.54, 0.02, blue);
-      for (const side of [-1, 1]) box(side * 7.735, 3.06, side < 0 ? 0.15 : -2.1, 0.02, 0.54, side < 0 ? 16 : 11.6, blue);
+      const fascia=aged('#164284',.73,{}, {fine:.138,broad:.14,scuff:.039,scale:1.47});
+      box(0, 3.06, -7.735, 15.5, 0.54, 0.02, fascia);
+      for (const side of [-1, 1]) box(side * 7.735, 3.06, side < 0 ? 0.15 : -2.1, 0.02, 0.54, side < 0 ? 16 : 11.6, fascia);
       box(0, 2.84, -7.715, 15.5, 0.025, 0.02, yellow);
       for (const side of [-1, 1]) box(side * 7.715, 2.84, side < 0 ? 0.15 : -2.1, 0.02, 0.025, side < 0 ? 16 : 11.6, yellow);
       box(0, 0.16, -7.72, 15.5, 0.32, 0.06, navy);
@@ -841,6 +842,21 @@
         box(side * 7.6, 1.24, cz, 0.08, 2.25, 3.35, slat, 0, true);
         box(side * 7.35, 0.10, cz, 0.5, 0.20, 3.4, blue);
         for (const edge of [-1.66, 1.66]) box(side * 7.28, 1.302, cz + edge, 0.48, 2.196, 0.045, rack);
+        // Channel edging, screw caps and shelf adjustment slots. Keep
+        // the carrier proud of the end plate without covering any sleeve.
+        for(const edge of [-1.66,1.66]){
+          const z=cz+edge;
+          box(side*7.035,1.303,z,.011,2.193,.042,pale);
+          box(side*7.027,1.331,z,.006,2.094,.015,steel);
+          for(let slot=0;slot<23;slot++){
+            const y=.36+slot*.089;
+            box(side*7.023,y,z,.004,.026,.006,navy);
+          }
+          for(const y of [.316,2.357])box(side*7.022,y,z,.005,.01,.011,black);
+          box(side*7.278,2.404,z,.484,.009,.051,pale);
+          box(side*7.274,2.355,z+Math.sign(edge)*.024,.437,.006,.004,pale);
+        }
+
         for (let row = 0; row < 4; row++) {
           const y = 0.25 + row * 0.51;
           box(side * 7.3, y, cz, 0.50, 0.035, 3.34, rack);
@@ -942,7 +958,23 @@
       const counterTicket = (x, y, z, ...rest) => ticket(x, y, z - 1, ...rest);
       // A small practical checkout area, visible from the entrance.
       counterSheet(4.85, 0.007, 5.25, 4.8, 2.4, shadowMaterial, 0, -Math.PI / 2);
-      counterBox(4.92, 0.54, 5.25, 3.86, 1.08, 1.2, cream, 0, true);
+      // Independent front and end chutes terminate on opposite sides of a
+      // solid divider. Split the cabinet so neither has cream laminate
+      // behind the flap, even when viewed low from the carpet.
+      const cabinet=(x0,x1,y0,y1,z0,z1,mat=cream)=>
+        box((x0+x1)/2,(y0+y1)/2,(z0+z1)/2,x1-x0,y1-y0,z1-z0,mat,0,true);
+      cabinet(3.80,6.85,0,1.08,3.65,4.85);
+      cabinet(3.25,3.80,0,1.08,3.65,4.52);
+      cabinet(3.25,3.30,0,1.08,4.52,4.85);
+      cabinet(3.30,3.80,0,.661,4.52,4.85);
+      cabinet(3.30,3.80,.819,1.08,4.52,4.85);
+      cabinet(2.99,3.25,0,1.08,3.65,4.14);
+      cabinet(2.99,3.25,0,1.08,4.64,4.85);
+      cabinet(2.99,3.25,0,.601,4.14,4.64);
+      cabinet(2.99,3.25,.759,1.08,4.14,4.64);
+      cabinet(2.955,2.99,.08,.601,3.955,4.825,navy);
+      cabinet(2.955,2.99,.759,1.04,3.955,4.825,navy);
+      for(const [a,b] of [[3.955,4.14],[4.64,4.825]])cabinet(2.955,2.99,.601,.759,a,b,navy);
       counterBox(4.92, 0.12, 5.86, 3.88, 0.21, 0.035, navy);
       // The staff side: cupboards below, returned tapes above.
       loose = window.GosterStoreCases.pile({ THREE, scene, own, texture, material, dice: paint.dice, light: coarsePointer.matches });
@@ -962,14 +994,12 @@
       }
       counterBox(4.92 + 1.9375, 0.865, 4.6, 0.02, 0.33, 0.11, pale);
       counterBox(4.92, 1.10, 5.25, 4.0, 0.12, 1.36, blue, 0, true);
-      const grain = texture(1024, 512, paint.maple);
+      const grain = texture(2304,768,(ctx,w,h)=>window.GosterStoreCases.checkoutSurface(ctx,w,h,paint.maple));
       counterBox(4.92, 1.168, 5.25, 3.94, 0.028, 1.29, material('#6f5138', 0.4));
-      counterSheet(4.92, 1.183, 5.25, 3.94, 1.29, material('#8f8983', 0.36, { map: grain }), 0, -Math.PI / 2);
+      counterSheet(4.92, 1.183, 5.25, 3.94, 1.29, material('#a7a4a0', 0.47, { map: grain }), 0, -Math.PI / 2);
       counterBox(4.92, 0.99, 5.87, 3.88, 0.035, 0.018, yellow);
       counterTicket(5.25, 0.58, 5.868, 1.72, 0.54);
-      counterBox(3.55, 0.74, 5.872, 0.72, 0.10, 0.025, black);
       counterPlaque('VIDEO RETURN', 3.55, 0.94, 5.892, 0.83, 0.12);
-      counterBox(3.55, 0.66, 5.91, 0.76, 0.035, 0.1, steel);
       box(5.0, 2.58, 7.725, 3.28, 0.38, 0.04, navy);
       for (const dx of [-1.45, 1.45]) box(5.0 + dx, 2.95, 7.725, 0.014, 0.4, 0.014, steel);
       plaque('PICK UP YOUR NIGHT', 5.0, 2.58, 7.70, 3.2, 0.30, Math.PI, true);
@@ -1027,24 +1057,95 @@
       plaque('CHECKOUT', 4.3 + 0.055 * Math.sin(angle), 2.56, 4.35 + 0.055 * Math.cos(angle), 2.16, 0.39, angle, true);
       for (const d of [-0.86, 0.86])
         box(4.3 + d * Math.cos(angle), 3.04, 4.35 - d * Math.sin(angle), 0.015, 0.52, 0.015, steel);
-      box(2.975, 0.56, 4.39, 0.04, 0.96, 0.87, navy);
-      box(2.922, .68, 4.39, .012, .13, .68, black);
-      const hinge=new THREE.Group();
-      hinge.position.set(2.899,.741,4.39);scene.add(hinge);
-      const lid=new THREE.Mesh(own(new THREE.BoxGeometry(.012,.108,.654)),rack);
-      lid.position.y=-.054;hinge.add(lid);
-      const edge=new THREE.Mesh(own(new THREE.BoxGeometry(.014,.012,.65)),steel);
-      edge.position.y=-.105;hinge.add(edge);
-      let pushed=-1;
-      returnSlot=(now,hit=false)=>{
-        if(hit)pushed=now;
-        if(pushed<0)return;
-        const t=(now-pushed)/1000,u=Math.min(1,t/.18);
-        const bounce=Math.max(0,t-.18);
-        hinge.rotation.z=reducedMotion.matches?0:1.15*u*u*(3-2*u)*Math.exp(-6*bounce)*Math.abs(Math.cos(7*bounce));
-        if(t>.93||reducedMotion.matches){hinge.rotation.z=0;pushed=-1}
+      // A sprung inner gate keeps the slot in shadow. The shallow return
+      // tray only comes forward once the gate has cleared the film tin.
+      const chutePaint=aged('#242a30',.46,{metalness:.37},{scuff:.41,fine:.19});
+      const pushMap=texture(512,128,(c,w,h)=>{
+        c.fillStyle='#3a4040';c.fillRect(0,0,w,h);
+        const rng=paint.dice(941);
+        for(let i=0;i<190;i++){
+          c.fillStyle=i%2?'#99998438':'#17191154';
+          c.fillRect(w*rng(),h*rng(),1+23*rng(),.3+rng());
+        }
+        c.fillStyle='#d1cbad';c.font='bold 39px Arial';c.textAlign='center';
+        c.fillText('P U S H',256,81);
+        for(const x of [102,410]){
+          c.beginPath();c.moveTo(x-14,72);c.lineTo(x,58);c.lineTo(x+14,72);
+          c.strokeStyle='#d1cbad';c.lineWidth=4;c.stroke();
+        }
+      });
+      const pushMetal=material('#ede9da',.59,{map:pushMap});
+      const tinLabel=text=>material('#fef4d6',.69,{map:texture(256,256,(c,w,h)=>{
+        c.clearRect(0,0,w,h);c.fillStyle='#c4bb99';
+        c.beginPath();c.arc(128,128,112,0,Math.PI*2);c.fill();
+        c.strokeStyle='#7c3831';c.lineWidth=5;c.stroke();
+        c.translate(128,128);c.rotate(-.082);
+        c.textAlign='center';c.fillStyle='#232731';c.font='italic bold 44px Georgia';
+        c.fillText(text,0,14,183);c.font='bold 19px monospace';c.fillText('CEDAR RIVER',0,-47);
+        c.fillStyle='#832b21';c.fillText('OCT  31',0,64);
+      }),transparent:true,alphaTest:.52});
+      const tag=tinLabel('TRE 911');
+      const drop=(name,x,y,z,turn)=>{
+        const side=turn!==0;
+        const part=(u,v,d,w,h,l,m)=>box(x+(side?-d:u),y+v,z+(side?u:d),w,h,l,m,turn);
+        // Rolled steel surround, countersunk corner fasteners, dark throat.
+        for(const s of [-1,1]){
+          part(0,s*.082,.009,.548,.025,.019,steel);
+          part(0,s*.071,-.114,.50,.016,.254,chutePaint);
+          part(s*.255,0,.009,.035,.144,.019,frame);
+          part(s*.241,0,-.114,.016,.15,.254,chutePaint);
+          part(s*.255,0,.020,.019,.123,.005,steel);
+          for(const e of [-1,1]){
+            part(s*.256,e*.077,.019,.012,.012,.004,black);
+            part(s*.256,e*.077,.022,.008,.008,.003,frame);
+            part(s*.256,e*.077,.024,.007,.0018,.001,black);
+          }
+        }
+        part(0,0,-.244,.49,.15,.014,black);
+        part(0,-.085,.059,.544,.013,.102,steel);
+        part(0,-.094,.109,.542,.018,.006,frame);
+        part(0,-.108,.104,.508,.009,.008,black);
+        const assembly=new THREE.Group();
+        assembly.name='Return '+name;assembly.position.set(x,y,z);
+        assembly.rotation.y=turn;scene.add(assembly);
+        const hinge=new THREE.Group(),tray=new THREE.Group();
+        hinge.position.set(0,.056,-.023);assembly.add(hinge,tray);
+        const mesh=(root,g,m,h,d)=>{
+          const item=new THREE.Mesh(own(g),m);
+          item.position.set(0,h,d);root.add(item);return item;
+        };
+        mesh(hinge,new THREE.BoxGeometry(.452,.107,.009),pushMetal,-.054,0);
+        mesh(hinge,new THREE.BoxGeometry(.449,.008,.014),steel,-.108,0);
+        mesh(hinge,new THREE.CylinderGeometry(.007,.007,.462,10),frame,0,0).rotation.z=Math.PI/2;
+        mesh(tray,new THREE.BoxGeometry(.164,.006,.134),chutePaint,-.06,0);
+        mesh(tray,new THREE.CylinderGeometry(.064,.064,.027,40),steel,-.043,0);
+        mesh(tray,new THREE.CylinderGeometry(.066,.066,.008,40),frame,-.028,0);
+        const decal=new THREE.CircleGeometry(.054,40),uv=decal.attributes.uv;
+        for(let i=0;i<uv.count;i++)uv.setXY(i,.5+(uv.getX(i)-.5)*.872,.5+(uv.getY(i)-.5)*.872);
+        mesh(tray,decal,tag,-.0234,0).rotation.x=-Math.PI/2;
+        const travel=u=>{u=Math.max(0,Math.min(1,u));return u*u*(3-2*u);};
+        return (t,still)=>{
+          const raised=still?(t<2?1:0):travel(t/.18)*(1-travel((t-1.88)/.34));
+          const slide=still?raised:travel((t-.24)/.39)*(1-travel((t-1.46)/.36));
+          const rebound=still?0:Math.max(0,t-2.22);
+          hinge.rotation.x=.13+1.301*raised+.094*Math.sin(28*rebound)*Math.exp(-8*rebound);
+          tray.position.z=-.169+.199*slide;tray.visible=raised>0;
+        };
       };
-      box(2.91, 0.59, 4.39, 0.12, 0.033, 0.72, steel);
+      const chutes={front:drop('front',3.55,.74,4.85,0),side:drop('side',2.955,.68,4.39,-Math.PI/2)};
+      let pushed=-1,activeChute;
+      chutes.front(0,false);chutes.side(0,false);
+      returnSlot=(now,hit=false)=>{
+        if(hit&&pushed<0){
+          activeChute=chutes[outside?.river?.slotSide]||chutes.front;
+          pushed=now;
+        }
+        if(pushed<0)return;
+        const t=Math.max(0,(now-pushed)/1000);
+        activeChute(t,reducedMotion.matches);
+        if(t>(reducedMotion.matches?2:2.83)){activeChute(0,false);pushed=-1;}
+        else again();
+      };
       plaque('RETURNS', 2.938, 0.87, 4.39, 0.77, 0.15, -Math.PI / 2);
       plaque('BE KIND. REWIND.', 2.938, 0.36, 4.39, 0.72, 0.15, -Math.PI / 2, true);
 
@@ -1054,11 +1155,11 @@
       box(2.67, 1.275, 3.49, 0.08, 0.22, 0.92, blue);
       plaque('MOVIE NIGHT', 2.625, 1.275, 3.49, 0.87, 0.16, -Math.PI / 2);
       plaque('CANDY', 2.73, 0.74, 3.92, 0.38, 0.24, 0, true);
-      // A small fan of laminated membership cards and the white receipt roll.
-      for (let j = 0; j < 4; j++) {
-        const rotation = -0.23 + 0.13 * j;
-        box(3.46 + j * 0.041, 1.186 + j * 0.008, 4.58, 0.195, 0.006, 0.12, j % 2 ? gold : blue, rotation);
-        box(3.46 + j * 0.041, 1.19 + j * 0.008, 4.605, 0.18, 0.002, 0.022, cream, rotation);
+      // The application, cards and printer are built together in store-cases.
+      for(const dx of [-1,1]){
+        counterBox(4.92+dx*1.967,1.166,5.25,.009,.026,1.291,navy);
+        counterBox(4.92,1.166,5.25+dx*.644,3.941,.026,.009,navy);
+        counterBox(4.92,1.173,5.25+dx*.649,3.942,.003,.002,steel);
       }
 
       const clockMap = texture(256, 256, (ctx, w, h) => {
@@ -1192,15 +1293,7 @@
       plaque('EX-RENTAL TAPES', bx, 1.36, bz - 0.397, 1.08, 0.4, 0, false, '3 FOR $10');
       plaque('3 FOR $10', bx, 0.42, bz + 0.415, 0.9, 0.22, 0, true);
 
-      // Cardboard display. Its back is plain board.
-      const bucket = own(new THREE.MeshStandardMaterial({ map: texture(1024, 1640, (ctx, w, h) => paint.popcorn(ctx, w, h, window.GosterStoreModels?.picture('popcorn'))), alphaTest: 0.5, roughness: 0.62 }));
-      const board = sheet(-6.35, 0.93, 3.55, 1.14, 1.84, bucket, 0.72);
-      board.castShadow = true;
-      const back = sheet(-6.353, 0.93, 3.546, 1.14, 1.84, own(new THREE.MeshStandardMaterial({
-        alphaMap: null, map: bucket.map, color: '#8c7350', alphaTest: 0.5, roughness: 1, side: THREE.BackSide,
-      })), 0.72);
-      back.receiveShadow = false;
-      sheet(-6.35, 0.008, 3.5, 1.6, 1.2, shadowMaterial, 0, -Math.PI / 2);
+      window.GosterStoreProps?.display?.({THREE,scene,own,texture,paint,box,sheet,shadowMaterial});
 
       // Security gates stand on the tiles just inside the doors.
       for (const x of [-1.12, 1.12]) {
@@ -1242,18 +1335,22 @@
       globe.castShadow = globe.receiveShadow = false;
 
       // Wide mirrors watch the far corners.
-      const mirror = own(new THREE.SphereGeometry(0.42, 28, 12, 0, Math.PI * 2, 0, 0.95));
+      const mirror = own(new THREE.SphereGeometry(.563, 56, 24, 0, Math.PI * 2, 0, .65));
       mirror.rotateX(Math.PI / 2);
       const domes=[];
       const chrome = material('#ffffff', 0.03, { metalness: 1, envMapIntensity: 1.7 });
       for (const side of [-1, 1]) {
         const mesh = new THREE.Mesh(mirror, chrome);
-        mesh.position.set(side * 7.45, 2.8, -7.4);
-        mesh.lookAt(side * 3, 1.2, 1);
-        const band=new THREE.Mesh(own(new THREE.TorusGeometry(.341,.018,6,36)),black);
+        mesh.position.set(side*7.425,2.912,-7.45);
+        mesh.lookAt(side*1.1,1.15,.2);
+        mesh.translateZ(-.187);
+        const band=new THREE.Mesh(own(new THREE.TorusGeometry(.341,.018,10,60)),black);
         band.position.copy(mesh.position);band.quaternion.copy(mesh.quaternion);
-        band.translateZ(.245);scene.add(band);
-        domes.push({mesh,band,stamp:-Infinity});
+        band.translateZ(.447);scene.add(band);
+        const backing=new THREE.Mesh(own(new THREE.CylinderGeometry(.343,.322,.066,56)),black);
+        backing.quaternion.copy(band.quaternion);backing.position.copy(band.position);
+        backing.translateZ(-.038);backing.rotateX(Math.PI/2);scene.add(backing);
+        domes.push({mesh,band,backing,stamp:-Infinity});
         box(side*7.45,2.913,-7.64,.043,.042,.58,steel);
         box(side*7.45,2.813,-7.362,.043,.241,.043,steel);
         box(side*7.45,2.91,-7.886,.149,.189,.041,rack);
@@ -1277,15 +1374,16 @@
           if(now-d.stamp<(d.lastSeen===visible?18000:coarsePointer.matches?1450:730))continue;
           d.lastSeen=visible;
           if(!d.target){
-            d.target=own(new THREE.WebGLCubeRenderTarget(coarsePointer.matches?64:128));
+            d.target=own(new THREE.WebGLCubeRenderTarget(coarsePointer.matches?128:256));
             d.probe=new THREE.CubeCamera(.105,29,d.target);
-            d.probe.position.copy(d.mesh.position);
+            d.probe.position.copy(d.band.position);
+            d.probe.position.addScaledVector(d.mesh.getWorldDirection(new THREE.Vector3()),.13);
             d.glass=own(new THREE.MeshBasicMaterial({color:'#100e0d',envMap:d.target.texture,
               reflectivity:.83,combine:THREE.MixOperation}));
           }
-          d.mesh.visible=d.band.visible=false;
+          d.mesh.visible=d.band.visible=d.backing.visible=false;
           try{d.probe.update(renderer,scene);d.stamp=now;d.mesh.material=d.glass;}
-          finally{d.mesh.visible=d.band.visible=true;}
+          finally{d.mesh.visible=d.band.visible=d.backing.visible=true;}
           break;
         }
       };
@@ -2128,7 +2226,7 @@
     }
     const invites = { ...window.GosterCedarRiver?.prompts, hero: 'Talk to ' + window.GosterStoreHero?.NAME, set: 'Turn up the news' };
     function notice(value) {
-      if (value === noticed && !['car','record','tower','soda','press','espresso','laundry'].includes(value)) return;
+      if (value === noticed && !['car','record','tower','soda','press','espresso','laundry','projector'].includes(value)) return;
       noticed = value;
       if (value) {
         const world=outside?.river;
@@ -2332,7 +2430,7 @@
     }
     const offFloor=(x,z)=>z>8.3||Math.abs(x)>7.95||z< -7.97;
     const inMarket=(x,z)=>x>31.64 && x<42.48 && z> -1.46 && z<8.47;
-    const inWash=(x,z)=>x>10.96&&x<24.24&&z< -15.63&&z> -22.72;
+    const inWash=(x,z)=>x>10.10&&x<25.90&&z< -15.63&&z> -24.72;
     function thingAt(x, y, reach) {
       if(transfer)return '';
       if(cabinView)return walk.on?'step-out':'';
@@ -2427,9 +2525,13 @@
         if (!patio) streetNote.hidden = true;
       }
       sound?.place(camera.position.x,camera.position.z,walk.on ? walk.yaw : camera.rotation.y,Boolean(cabinView));
+      // Rebuild the private negative from the world when a resumed visitor
+      // approaches the screen. The following update restores all live poses.
+      if(patio && outside.river.needsPrint && Math.hypot(camera.position.x-22.4,camera.position.z-10.75)<11)
+        outside.river.develop(renderer,outsideDay);
       const stamp = outside.river?.update?.(now, camera.position, reducedMotion.matches, sound, outsideDay);
       const clockText=outside.tenants?.current || (outside.cafe?.inside(camera.position.x,camera.position.z)?'Espresso hut':
-        inMarket(camera.position.x,camera.position.z)?'Extra Mile':inWash(camera.position.x,camera.position.z)?'Brown Bear':stamp);
+        inMarket(camera.position.x,camera.position.z)?'Food Mart':inWash(camera.position.x,camera.position.z)?'Brown Bear':stamp);
       if (patio && clockText !== timeLabel.textContent) timeLabel.textContent = clockText;
       if (outside.river && outside.riverHour) {
         outside.riverHour.value=outside.river.hour;
@@ -2482,12 +2584,13 @@
     const blocks = [
       ...[-5.1, -2.05, 2.05, 5.1].map((x) => [x - 0.57, x + 0.57, -4.6, 2.1]),
       [2.9, 7.1, 3.6, 4.95], [2.38, 3.0, 3.02, 3.95], [3.95, 4.45, 2.85, 3.6],
-      [-4.27, -3.13, 3.9, 4.8], [-6.8, -5.95, 3.2, 3.9],
+      [-4.27, -3.13, 3.9, 4.8], [-6.92, -5.996, 2.782, 3.426],
       ...(window.GosterStoreProps?.blocks || []),
       [-1.19, -1.05, 6.68, 7.32], [1.05, 1.19, 6.68, 7.32], [-2.6, -2.1, 7.0, 7.6],
     ].map(([a, b, c, d]) => [a - REACH, b + REACH, c - REACH, d + REACH]);
     // Keep a continuous path between the automatic doors and the service lane.
-    const parkedCars = [[-1.2, -0.66, 8.2, 9.2], [0.66, 1.2, 8.2, 9.2], [0.14, 2.68, 9.75, 15.3], [-5.4, -2.9, 10.3, 15.6], [-1.95, -1.25, 9.4, 10.0], [1.25, 1.95, 9.4, 10.0], ...(window.GosterStorePlaza?.blocks || [])];
+    const parkedCars = window.GosterStorePlaza?.blocks || [];
+    const doorway=window.GosterStoreDoors;
     function outdoors(x,z) {
       if (outside?.river?.atScreen?.(x,z)) return false;
       if (x>=19.45 && x<42.79 && z> -1.67 && z<14.05 && (x<31.32||z<8.72))
@@ -2496,12 +2599,14 @@
       if (kiosk!=null) return kiosk;
       if (z>24 && outside?.river?.occupied(x,z,camera.position)) return false;
       if (z>=27.10 && z<45.69 && x> -16.25 && x<22.25) return Boolean(outside?.tenants?.allows(x,z));
-      if (z>7.4 && z<9.2 && Math.abs(x)<.62) return true;
+      if (z>7.4 && z<=8.38 && Math.abs(x)<.62) return true;
+      if (doorway&&!doorway.entryClear(x,z))return false;
       const path=window.GosterCedarRiver?.bounds(x,z) ?? (z>8.38 && z<18 && x>-5.6 && x<5.5);
       return path && !outside?.river?.blocked?.(x,z) && !parkedCars.some(([a,b,c,d])=>x>a && x<b && z>c && z<d);
     }
-    const free = (x, z) => Math.abs(x) < (z < 4.3 ? 6.78 : 7.4) && z > -6.78 && z < 7.72 &&
-      !blocks.some(([a, b, c, d]) => x > a && x < b && z > c && z < d) || outdoors(x, z);
+    const free = (x, z) => !outside?.river?.atStaff?.(x,z) &&
+      (Math.abs(x) < (z < 4.3 ? 6.78 : 7.4) && z > -6.78 && z < 7.72 &&
+      !blocks.some(([a, b, c, d]) => x > a && x < b && z > c && z < d) || outdoors(x, z));
 
     function readAngles() {
       const look = new THREE.Vector3();
@@ -2728,7 +2833,7 @@
       choose(hit.movie);
     }
 
-    const placeAt = (x, z) => outside?.cafe?.inside(x,z)?['ESPRESSO','Drive-through']:inWash(x,z)?['BROWN BEAR','Self service wash']:inMarket(x,z)?['CHEVRON','Extra Mile']:x>19.45&&z<14.05&&z> -1.8&&x<31.64?['CHEVRON','Self service']:z>=27.4 && outside?.tenants?.current ? [outside.tenants.current, 'Cedar River Plaza'] : z>45.45||z< -7.97||Math.abs(x)>7.95&&z<8.3 ? ['DELIVERIES','Cedar River Plaza'] : z > 8.3 ? ['THE CAR PARK', 'Cedar River Plaza'] : z < -4.6 ? ['THE BACK WALL', 'New releases']
+    const placeAt = (x, z) => outside?.cafe?.inside(x,z)?['ESPRESSO','Drive-through']:inWash(x,z)?['BROWN BEAR','Self service wash']:inMarket(x,z)?['CHEVRON','Food Mart']:x>19.45&&z<14.05&&z> -1.8&&x<31.64?['CHEVRON','Self service']:z>=27.4 && outside?.tenants?.current ? [outside.tenants.current, 'Cedar River Plaza'] : z>45.45||z< -7.97||Math.abs(x)>7.95&&z<8.3 ? ['DELIVERIES','Cedar River Plaza'] : z > 8.3 ? ['THE CAR PARK', 'Cedar River Plaza'] : z < -4.6 ? ['THE BACK WALL', 'New releases']
       : z < 2.1 ? (Math.abs(x) < 1.6 ? ['CENTER AISLE', 'Comedy & family'] : x < -5.1 ? ['LEFT WALL', 'Drama & the ’90s']
         : x > 5.1 ? ['RIGHT WALL', 'Horror & the 2000s'] : x < 0 ? ['AISLE 1', 'Action, sci-fi & fantasy'] : ['AISLE 2', 'Crime & suspense'])
         : x > 2 ? ['CHECKOUT', 'Be kind. Rewind.'] : x < -2.6 ? ['BARGAINS', 'Ex-rental, 3 for $10'] : ['THE FRONT', 'Inside GOSTBUSTERS.'];
@@ -2758,10 +2863,18 @@
       const sin = Math.sin(walk.yaw), cos = Math.cos(walk.yaw), ease = 1 - Math.exp(-dt * 9);
       walk.vx += ((side * cos - ahead * sin) * speed - walk.vx) * ease;
       walk.vz += ((-side * sin - ahead * cos) * speed - walk.vz) * ease;
-      const x = camera.position.x + walk.vx * dt, z = camera.position.z + walk.vz * dt;
-      if (free(x, camera.position.z)) camera.position.x = x; else walk.vx = 0;
-      if (free(camera.position.x, z)) camera.position.z = z; else walk.vz = 0;
-      const pace = Math.hypot(walk.vx, walk.vz);
+      const startX=camera.position.x,startZ=camera.position.z;
+      if(doorway)doorway.slide(camera.position,walk.vx*dt,walk.vz*dt,free);
+      else {
+        if(free(startX+walk.vx*dt,startZ))camera.position.x+=walk.vx*dt;
+        if(free(camera.position.x,startZ+walk.vz*dt))camera.position.z+=walk.vz*dt;
+      }
+      const {x,z}=camera.position;
+      if(dt>0){
+        if(Math.abs(x-startX)<1e-7)walk.vx=0;
+        if(Math.abs(z-startZ)<1e-7)walk.vz=0;
+      }
+      const pace=dt?Math.hypot(x-startX,z-startZ)/dt:0;
       const strides = Math.floor(walk.stride * 8.4 / (Math.PI * 2));
       walk.stride += pace * dt;
       if (Math.floor(walk.stride * 8.4 / (Math.PI * 2)) !== strides) {
@@ -2773,9 +2886,10 @@
       if (offsite !== walk.outside) { if (walk.outside !== undefined && Math.abs(camera.position.x) < 1.1) sound?.door(); walk.outside = offsite; }
       const sway = reducedMotion.matches || preferences.steady || zoom.target > 1 ? 0 : Math.sin(walk.stride * 8.4) * 0.016 * Math.min(1, pace / 2);
       const inCafe=outside?.cafe?.inside(camera.position.x,camera.position.z);
-      const ramp=x>10.9&&x<24.3&&z< -14.73&&z>= -15.63;
+      const ramp=x>10.1&&x<25.9&&z< -14.73&&z>= -15.63;
       const landing=window.GosterCedarRiver?.crossing?.(x,z);
-      const level=landing!=null?landing:inCafe?.085:inMarket(x,z)?.059:inWash(x,z)?.068:ramp?-.108+.174*Math.min(1,(-14.73-z)/.86):
+      const deck=outside?.cafe?.deck?.(x,z);
+      const level=landing!=null?landing:deck!=null?deck:inCafe?.102:inMarket(x,z)?.059:inWash(x,z)?.068:ramp?-.108+.174*Math.min(1,(-14.73-z)/.86):
         z>24.65&&z<45.42&&x> -15.98&&x<21.98?.104:
         (z>8.15&&z<9.99&&x> -16&&x<9.61)||(x>7.95&&x<9.61&&z> -7.77&&z<8.15)?0:
         offFloor(x,z)?-.108:0;

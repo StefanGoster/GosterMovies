@@ -172,6 +172,9 @@
       const y = 0.17 + level * 0.25;
       box(2.63, y, 3.49, 0.43, 0.025, 0.9, rack);
       box(2.415, y + 0.02, 3.49, 0.015, 0.057, 0.9, blue);
+      for(let i=0;i<=5;i++)box(2.595,y+.031,3.06+i*.172,.304,.033,.004,mats.steel);
+      for(const dz of [-.434,.434])box(2.613,y+.059,3.49+dz,.382,.095,.011,blue);
+      box(2.414,y+.051,3.49,.011,.004,.888,mats.steel);
       sheet(2.4065, y + 0.02, 3.49, 0.88, 0.044, tags(prices[level]), WEST);
       row.forEach((name, i) => {
         const [, , , , , tall, depth] = GOODS[name] || [0, 0, 0, 0, 0, 10, 2], z = 3.146 + i * 0.172, high = tall < 10 && level === 3 || tall < 9.5 && level === 2 ? 2 : 1;
@@ -192,6 +195,15 @@
       const y = top + step * 0.075, z = cz + 0.06 - step * 0.115;
       box(cx, y + 0.006, z, 0.66, 0.012, 0.12, blue); box(cx, y + 0.022, z + 0.058, 0.66, 0.034, 0.006, blue);
       for (const side of [-0.333, 0.333]) box(cx + side, y + 0.03, z, 0.006, 0.06, 0.12, blue);
+      // A support bracket at each end carries the rear row off the
+      // laminate. Label rails, card dividers and a retaining wire.
+      if(step){
+        for(const side of [-1,1])box(cx+.317*side,top+.037,z,.013,.075,.107,mats.navy);
+        box(cx,top+.037,z-.05,.633,.075,.008,mats.navy);
+      }
+      for(const d of [-.166,0,.166])box(cx+d,y+.024,z,.002,.034,.11,mats.rack);
+      box(cx,y+.04,z+.058,.663,.003,.005,mats.steel);
+      box(cx,y+.039,z-.057,.66,.071,.006,mats.navy);
       ['hersheys', 'snickers', 'twix', 'butterfinger', 'kitkat', 'starburst', 'juicy', 'hersheys'].slice(step * 4, step * 4 + 4).forEach((name, i) => {
         const [, , , , , tall] = GOODS[name] || [0, 0, 0, 0, 0, 5];
         if (!step && i===2) {box(cx+.083,y+.014,z,.153,.002,.102,rack);return;}
@@ -223,18 +235,44 @@
     ], wire = own(new THREE.MeshBasicMaterial({ color: '#9fb0bc' }));
     levels.forEach((level, j) => {
       const y = 0.215 + j * 0.315, wide = 0.62 / level.length;
+      for(const s of [-1,1]){
+        box(x,y+.045,z+s*.313,.55,.005,.006,mats.steel);
+        box(x-.172,y+.023,z+s*.313,.008,.045,.007,wire);
+      }
       box(x, y, z, 0.56, 0.008, 0.65, wire); box(x + 0.282, y + 0.012, z, 0.008, 0.036, 0.65, wire);
       sheet(x + 0.2875, y + 0.012, z, 0.64, 0.032, tags(level.length > 7 ? ['99¢', '1.09', '99¢', '1.09'] : ['1.09', '1.09', '1.19'], 640), EAST);
       for (let d = 2; d >= 0; d--) level.forEach((name, i) => {
         if (d === 0 && random() > 0.9) return;
         const at = z + 0.31 - wide * (i + 0.5);
-        cold.pack(name, x + 0.225 - d * 0.085, y + 0.005, at + jitter(0.006), EAST + jitter(0.5), 0, j === 4 ? 1 : 1);
-        if (j === 4) cold.pack(name, x + 0.225 - d * 0.085, y + 0.128, at + jitter(0.006), EAST + jitter(0.5));
+        cold.pack(name, x + 0.225 - d * 0.085, y + 0.005, at + jitter(0.006), EAST + jitter(0.5), 0, 1, d===0);
+        if (j === 4) cold.pack(name, x + 0.225 - d * 0.085, y + 0.128, at + jitter(0.006), EAST + jitter(0.5),0,1,d===0);
       });
     });
-    scene.add(cold.mesh(own(new THREE.MeshBasicMaterial({ map: print, color: '#e4ecf2' })), own));
-    // The door: cold glass in a steel frame.
-    const pane = sheet(x + 0.338, 0.98, z, 0.62, 1.54, own(new THREE.MeshStandardMaterial({ color: '#cfe4f2', transparent: true, opacity: 0.1, roughness: 0.04, envMapIntensity: 2.6, depthWrite: false })), EAST);
+    // Keep the labels luminous in the cabinet while retaining shape
+    // around each shoulder. A basic unlit material erases the curved edges.
+    const bottles=cold.mesh(own(new THREE.MeshStandardMaterial({
+      map:print,color:'#778999',emissiveMap:print,emissive:'#839baa',emissiveIntensity:.92,
+      metalness:.035,roughness:.318,envMapIntensity:.58
+    })),own);
+    bottles.name='Chilled drinks';scene.add(bottles);
+    const mist=texture(384,768,(c,w,h)=>{
+      const seed=dice(1838);
+      c.fillStyle='#e0f4ff12';c.fillRect(0,0,w,h);
+      for(const side of [-1,1]){
+        const g=c.createLinearGradient(side<0?0:w,0,side<0?59:w-59,0);
+        g.addColorStop(0,'#d0e6e85f');g.addColorStop(1,'#d4dfe500');
+        c.fillStyle=g;c.fillRect(0,0,w,h);
+      }
+      for(let i=0;i<1280;i++){
+        const x=seed()*w,y=seed()*h,r=.22+seed()**3*1.76;
+        if(Math.min(x,w-x)>67&&seed()>.14)continue;
+        c.fillStyle='#374d5533';c.beginPath();c.ellipse(x,y,r,r*1.3,0,0,Math.PI*2);c.fill();
+        c.fillStyle='#fffdf0a1';c.fillRect(x-r*.47,y-r*.59,r*.75,r*.64);
+      }
+    });
+    const pane=sheet(x+.338,.98,z,.62,1.54,own(new THREE.MeshStandardMaterial({
+      color:'#d5e8ec',map:mist,transparent:true,opacity:.72,roughness:.13,envMapIntensity:1.44,depthWrite:false
+    })),EAST);
     pane.receiveShadow = false; pane.renderOrder = 3;
   }
 

@@ -52,7 +52,7 @@
         vec3 shine = vec3(0.0), spark = vec3(0.0);
         float sharpness = min(700.0, 2.0 / max(0.003, pow(roughnessFactor, 4.0)));
         for (int i = 0; i < 4; i++) {
-          vec2 post = i == 0 ? vec2(-8.18, 10.51) : i == 1 ? vec2(10.9, 11.26) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+          vec2 post = i == 0 ? vec2(-8.18, 10.51) : i == 1 ? vec2(10.9, 11.26) : i == 2 ? vec2(11.22, 8.2) : vec2(-14.5, 12.5);
           vec3 to = vec3(post.x, 6.4, post.y) - at;
           float d2 = dot(to, to);
           vec3 l = to / sqrt(d2);
@@ -298,7 +298,7 @@
   }
 
   // A die-cut popcorn bucket for the cardboard display by the window.
-  function popcorn(ctx, w, h, photo) {
+  function popcorn(ctx, w, h, photo, printedOffer = true) {
     const random = dice(55), k = w / 512;
     ctx.clearRect(0, 0, w, h);
     const top = h * 0.275, bottom = h * 0.99, wide = w * 0.45, narrow = w * 0.33;
@@ -311,7 +311,7 @@
     const mound = () => { ctx.beginPath(); ctx.ellipse(w / 2, top + 14 * k, w * 0.36, h * 0.18, 0, Math.PI, 0); for (const [x, y, r] of heap) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } };
     if (photo) {
       ctx.save(); mound(); ctx.clip(); ctx.filter = 'brightness(1.75) saturate(0.82)';
-      for (const [x, y] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]) ctx.drawImage(photo, x * w, y * w, w * 0.502, w * 0.502);
+      ctx.drawImage(photo, 0, -w * .17, w, w);
       ctx.filter = 'none';
       const deep = ctx.createRadialGradient(w * 0.44, h * 0.1, w * 0.1, w / 2, h * 0.24, w * 0.5);
       deep.addColorStop(0, '#fff3c030'); deep.addColorStop(0.5, '#00000000'); deep.addColorStop(1, '#3a1a0060');
@@ -341,6 +341,7 @@
     const under = ctx.createLinearGradient(0, top - 10 * k, 0, top + 46 * k); under.addColorStop(0, '#2a0c0866'); under.addColorStop(1, '#2a0c0800');
     ctx.fillStyle = under; ctx.fillRect(0, top - 20 * k, w, 70 * k);
     ctx.restore();
+    if(!printedOffer)return;
     ctx.save();
     ctx.translate(w / 2, h * 0.62); ctx.rotate(-0.07);
     ctx.shadowColor = '#1a0a06a0'; ctx.shadowBlur = 16 * k; ctx.shadowOffsetY = 6 * k;

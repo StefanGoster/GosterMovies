@@ -479,6 +479,26 @@ test('Always sync renews next from remote playback heartbeats without a PC tab',
   assert.equal(host.player.busy, false);
 });
 
+test('While watching downloads the active episode before its successor, including on pause', hostTest, async (t) => {
+  const { config, state } = await source(t, ['/current', '/next']);
+  config.sources[1].episode++;
+  config.playback.attemptMs = 12000;
+  const { host, api } = await launch(t, temp(t), config, { cacheOptions: { blockBytes: 524288 } });
+  await api('cache', { action: 'downloads', mode: 'current' });
+  const { session } = await api('play', { ...request, prefetch: true });
+  await api('event', { session, event: 'first' });
+  await api('next-episode', { session, prefetch: true });
+  const lease = host.player.active.cache;
+  assert.equal(lease.status().complete, false);
+  await api('heartbeat', { session, paused: true, buffer: 35 });
+  assert.ok(!state.requests.includes('/next'));
+  await until(() => lease.status().complete, 15000);
+  await api('heartbeat', { session, paused: true });
+  await until(() => state.requests.includes('/next'));
+  assert.equal(host.player.active.session, session);
+  await api('stop', { session });
+});
+
 test('Real loopback TorrServer plays one episode and caches its successor for offline handoff', hostTest, async (t) => {
   const video = await (fixture ??= sample({ duration: 36 }));
   const peers = [];

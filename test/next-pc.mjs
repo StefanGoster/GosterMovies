@@ -246,6 +246,69 @@ try {
   assert.equal(checks.length, beforeMovie);
   assert.equal(plays.at(-1).prefetch, undefined);
   console.log('Skipped-number guard, TV preference navigation and ordinary movie completion passed');
+  await page.close();
+  await openDevice();
+  // Only the second episode is on the Offline shelf. The catalogue's
+  // default episode and the most recent resume must not override that row.
+  const readyRow = { id, season: 1, episode: 2, complete: true, bytes: bytes.length, total: bytes.length };
+  const partialRow = { id, season: 2, episode: 1, complete: false, bytes: 8000, total: bytes.length };
+  let warms = 0;
+  await page.route('**/api/warm', route => {
+    warms++;
+    return route.fulfill({ json: { disabled: true } });
+  });
+  await page.route('**/api/offline', route => route.fulfill({
+    json: {
+      items: [readyRow, partialRow], other: [], space: { used: bytes.length + 8000, quota: 20e9 },
+      paused: true, online: true,
+    },
+  }));
+  await page.evaluate(() => {
+    GosterOffline.choose(true);
+    GosterMoviesNavigation.offline('films');
+  });
+  const savedEpisode = page.locator('.offline-row.is-ready').filter({hasText: 'S1 E2'}).first();
+  const partialEpisode = page.locator('.offline-row:not(.is-ready)').filter({hasText: 'S2 E1'}).first();
+  await savedEpisode.locator('.offline-open').click();
+  await page.waitForSelector('#filmDialog[open]');
+  assert.equal(await page.inputValue('#playSeason'), '1');
+  assert.equal(await page.inputValue('#playEpisode'), '2');
+  assert.equal(await page.getAttribute('#detailOffline', 'aria-pressed'), 'true');
+  await page.waitForTimeout(1500);
+  assert.equal(warms, 0, 'a saved title must not warm another source while offline');
+  await page.click('#filmDialog [data-close]');
+  assert.equal(await partialEpisode.locator('.offline-play').count(), 0);
+  await partialEpisode.locator('.offline-open').click();
+  assert.equal(await page.inputValue('#playSeason'), '2');
+  assert.equal(await page.inputValue('#playEpisode'), '1');
+  const beforeBlocked = plays.length;
+  await page.click('#detailPlay');
+  await page.waitForSelector('#filmDialog .offline-toast.show');
+  assert.equal(await page.isVisible('#playerDialog'), false);
+  await page.click('#filmDialog [data-close]');
+  await page.evaluate(movie => GosterPlayback.playAt(movie, { season: 2, episode: 1, position: 3 }),
+    { id, title: 'Breaking Bad', type: 'series' });
+  assert.equal(await page.isVisible('#playerDialog'), false);
+  assert.equal(plays.length, beforeBlocked);
+  const beforeOffline = checks.length;
+  const guide = page.waitForResponse('**/api/next-episode');
+  await savedEpisode.locator('.offline-play').click();
+  await guide;
+  await playing(1, 2);
+  assert.equal(plays.at(-1).season, 1);
+  assert.equal(plays.at(-1).episode, 2);
+  assert.equal(plays.at(-1).prefetch, false);
+  assert.equal(checks.length, beforeOffline+1);
+  assert.equal(checks.at(-1).prefetch, false);
+  assert.equal(await page.isVisible('#playerNextEpisode'), false);
+  await finish();
+  await closed();
+  assert.equal(plays.length, beforeBlocked+1);
+  assert.equal(warms, 0);
+  await page.evaluate(() => GosterOffline.choose(false));
+  await savedEpisode.locator('.offline-open').click();
+  assert.equal(await page.isChecked('#playPrefetch'), true, 'going offline must not rewrite the preference');
+  console.log('Offline row selected its exact episode and rejected a partial successor and saved shot');
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

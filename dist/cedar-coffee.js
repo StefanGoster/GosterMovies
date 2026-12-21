@@ -2,9 +2,16 @@
    +u points to the side entrance, +d through the open service hatch. */
 (() => {
   'use strict';
+  const centerX=16.5,centerZ=13.2,angle=-Math.PI/2;
+  // The service lane runs toward +Z. Keep the driver-side hatch on the
+  // east and the staff doorway off the queue, facing the shops.
+  function deck(x,z){
+    if(Math.abs(x-centerX)>1.8||z<centerZ-2.2||z>centerZ+2.6)return null;
+    return Math.abs(x-centerX)<1.04&&Math.abs(z-centerZ)<1.45?.102:.08;
+  }
   function build({THREE,scene,own,texture,shown,board,frame,quad,facing,plank,roof,timber,curb,warm,dark,metal,ink,cloth,chromed,teal,green}) {
-    const angle=-2.35,c=Math.cos(angle),s=Math.sin(angle);
-    const hut=frame(15.2,14.47,angle),{at,box}=hut;
+    const c=Math.cos(angle),s=Math.sin(angle);
+    const hut=frame(centerX,centerZ,angle),{at,box}=hut;
     const up=[0,1,0],along=hut.along;
     const solid=(color,glow=.22,roughness=.69)=>own(new THREE.MeshStandardMaterial({
       color,roughness,emissive:new THREE.Color(color).multiplyScalar(glow)
@@ -115,27 +122,98 @@
       }
     };
     // Cedar siding, kick boards and an open door on the right-hand gable.
-    box(0,0,0,4.4,.16,3.6,curb);
+    // Extend the landing under the fully open door and sink the footing
+    // below the asphalt. Yellow returns mark the two exposed corners.
+    box(.2,-.024,0,4.8,.208,3.6,curb);
+    const safety=solid('#c49545',.12,.8);
+    for(const edge of [-1,1]){
+      const u=.2+2.401*edge;
+      for(const d of [-1,1]){
+        box(u,.023,d*1.482,.005,.108,.634,safety);
+        box(u-.045*edge,.081,d*1.482,.091,.002,.634,safety);
+        box(u-.324*edge,.023,d*1.801,.65,.108,.004,safety);
+        box(u-.324*edge,.081,d*1.756,.65,.002,.089,safety);
+      }
+      for(const d of [-1.41,-.43,.55,1.53])box(d,.0806,edge*1.60,.011,.001,.39,dark);
+    }
+    for(const u of [-1.456,1.512])box(u,.0806,-1.397,.009,.001,.797,dark);
+    box(2.49,.081,.118,.059,.002,1.22,safety);
+    for(let j=0;j<3;j++)box(2.34-j*.043,.081,.118,.018,.002,1.1,dark);
     box(0,.091,0,2.9,.022,2.04,timber);
     box(.48,.107,.02,1.84,.009,.82,ink);
     for(let i=0;i<28;i++)box(-.405+i*.065,.113,.02,.014,.005,.792,dark);
     box(0,1.34,-1,2.9,2.52,.103,oak);
-    facing([at(1.45,.08,-1.06),at(-1.45,.08,-1.06),at(-1.45,2.6,-1.06),at(1.45,2.6,-1.06)],plain,plank,hut.out.map(v=>-v));
+    // Size the shake scan consistently on each plane, keeping a
+    // continuous course from the wall into the gable.
+    const tile=.936;
+    const shake=(x,y)=>[x/tile,y/tile];
+    // Cut courses from the actual cedar photograph. The crop table is
+    // measured in the 768 px source. Neighbouring rows are staggered so a
+    // continuous vertical joint cannot run from roof to sill.
+    const regions=[
+      [84,237,114,268,371,535,687],
+      [246,369,81,151,250,341,413,610,725],
+      [384,522,90,205,368,535,649,742],
+      [536,671,57,147,238,340,477,562,684]
+    ];
+    let state=117;
+    const draw=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
+    function shakes(face,edge,x0,x1,y0,y1){
+      const point=(a,h,t)=>face?at(edge+Math.sign(edge)*t,h,a):at(a,h,edge+Math.sign(edge)*t);
+      const dir=(face?along:hut.out).map(v=>Math.sign(edge)*v);
+      const pitch=.164,zero=.199;
+      for(let row=Math.floor((y0-zero)/pitch);row<15;row++){
+        const low=zero+row*pitch;
+        const bottom=Math.max(y0,low),top=Math.min(y1,low+pitch);
+        if(top<=bottom)continue;
+        let x=x0;
+        while(x<x1-.0001){
+          const [yt,yb,...ends]=regions[Math.floor(draw()*4)];
+          const col=Math.floor(draw()*(ends.length-1));
+          const left=ends[col]+3,right=ends[col+1]-3;
+          const width=(right-left)*.00126;
+          const next=Math.min(x1,x+width),a=x+.00061,b=next-.00061;
+          if(b<=a)break;
+          const base=bottom-.0027*draw(),tip=.0021;
+          const lip=.009+.004*draw();
+          const p=[point(a,base,lip),point(b,base,lip),point(b,top,tip),point(a,top,tip)];
+          const q=[point(a,base,0),point(b,base,0),point(b,top,0),point(a,top,0)];
+          const v0=1-(yb-(bottom-low)*(yb-yt)/pitch)/768,v1=1-(yb-(top-low)*(yb-yt)/pitch)/768;
+          const l=left/768,r=(left+(right-left)*(next-x)/width)/768;
+          facing(p,[[l,v0],[r,v0],[r,v1],[l,v1]],plank,dir);
+          facing([q[0],q[1],p[1],p[0]],plain,timber,[0,-1,0]);
+          for(const j of [0,1]){
+            const normal=(face?hut.out:along).map(v=>v*(j?1:-1));
+            facing([q[j],p[j],p[3-j],q[3-j]],plain,timber,normal,false);
+          }
+          x=next;
+        }
+      }
+    }
+    shakes(false,1.0,-1.45,1.45,.203,1.08);
+    shakes(false,1.0,-1.45,1.45,2.15,2.6);
+    for(const side of [-1,1]){
+      shakes(false,1.0,side<0?-1.45:.95,side<0?-.95:1.45,1.08,2.15);
+      shakes(true,1.502,side<0?-1.04:.59,side<0?-.59:1.04,.203,2.6);
+    }
+    shakes(true,1.502,-.59,.59,2.23,2.6);
+    shakes(true,-1.502,-1.04,1.04,.203,2.6);
+    shakes(false,-1.0515,-1.45,1.45,.203,2.6);
     box(-1.45,1.34,0,.104,2.52,2.04,oak);
-    hut.end(-1.505,.08,2.6,-1.04,1.04,plank,1.6,-1);
+
     for(const [left,right,bottom,top] of [[-1.45,1.45,.08,1.08],[-1.45,1.45,2.15,2.6],[-1.45,-.95,1.08,2.15],[.95,1.45,1.08,2.15]]) {
       box((left+right)/2,(bottom+top)/2,.945,right-left,top-bottom,.11,oak);
-      hut.wall(left,bottom,right,top,1.004,plank,1.58);
+
     }
     for(const [back,front,bottom,top] of [[-1.04,-.59,.08,2.6],[.59,1.04,.08,2.6],[-.59,.59,2.23,2.6]]) {
       box(1.45,(bottom+top)/2,(back+front)/2,.104,top-bottom,front-back,oak);
-      hut.end(1.505,bottom,top,back,front,plank,1.58,1);
+
     }
     box(0,3.546,0,3.553,.076,.106,dark);
     for(const side of [-1,1]) {
-      const gable=[at(side*1.45,2.6,1.20),at(side*1.45,2.6,-1.20),at(side*1.45,3.53,-.001),at(side*1.45,3.53,.001)];
-      facing(gable,[[0,0],[1.4,0],[.7,.55],[.7,.55]],plank,along.map(v=>v*side));
-      hut.slope(-1.75,1.75,2.48,side*1.45,3.55,0,roof,1.7);
+      const gable=[at(side*1.505,2.6,1.25),at(side*1.505,2.6,-1.25),at(side*1.505,3.521,-.001),at(side*1.505,3.521,.001)];
+      facing(gable,[shake(1.25,2.6),shake(-1.25,2.6),shake(-.001,3.521),shake(.001,3.521)],plank,along.map(v=>v*side));
+      hut.slope(-1.75,1.75,2.48,side*1.45,3.55,0,roof,1.196);
       // Finish the overhang underneath and carry the fascia up both rakes.
       facing([at(-1.75,2.415,side*1.45),at(1.75,2.415,side*1.45),
         at(1.75,3.485,0),at(-1.75,3.485,0)],plain,timber,[0,-1,0]);
@@ -146,7 +224,7 @@
       box(0,2.448,side*1.45,3.52,.108,.085,green);
       box(0,2.494,side*1.482,3.55,.026,.046,metal);
       for(let i=-2;i<=2;i++)box(i*.693,2.426,side*1.45,.022,.093,.099,dark);
-      box(side*1.45,1.347,1.01,.126,2.54,.127,timber);
+      box(side*1.45,1.347,1.01,.146,2.54,.127,timber);
       box(side*.947,1.62,1.012,.071,1.12,.09,green);
       box(1.475,1.155,side*.596,.132,2.148,.073,timber);
     }
@@ -166,13 +244,141 @@
     box(0,2.487,0,1.132,.014,.19,warm);
     box(1.474,2.226,0,.132,.098,1.242,timber);
     box(1.473,.109,0,.155,.018,1.11,metal);
-    box(2.02,1.157,-.614,1.092,2.106,.069,enamel);
-    for(const y of [.255,.895,1.958])box(2.02,y,-.575,.962,.073,.022,timber);
-    for(const x of [1.527,2.51])box(x,1.154,-.574,.059,2.07,.028,timber);
-    for(const y of [.37,1.246,1.977])drum(1.493,y,-.577,.018,.107,brass);
-    box(2.409,1.085,-.558,.082,.204,.016,brass);
-    drum(2.409,1.085,-.551,.023,.045,metal,'z');drum(2.409,1.085,-.509,.041,.035,brass,'z');
-    label(2.023,1.586,-.573,.704,.229,[662,219,358,113]);
+    box(1.45,1.143,.512,.116,2.082,.102,timber);
+    box(1.488,1.045,.459,.057,.126,.007,metal);
+    box(1.501,1.036,.454,.021,.049,.005,dark);
+    box(1.446,2.16,0,.105,.037,1.071,timber);
+    for(let i=0;i<5;i++){
+      const y=1.819+i*.154;
+      box(0,y,-.944,2.814,.154,.012,timber);
+      box(-1.391,y,.008,.012,.154,1.88,timber);
+    }
+    // An outward-swinging, divided-light door. Build around the actual
+    // opening, leaving a clear view through both sides of the glazing.
+    const knobX=2.436,doorU=2.005,doorD=-.615;
+    const lacquer=solid('#194437',.13,.41),shadowTrim=solid('#112a24',.18,.57);
+    const vinyl=solid('#a7bfa1',.24,.68);
+    const pane=own(new THREE.MeshStandardMaterial({color:'#bfdbcc',roughness:.18,opacity:.27,
+      envMapIntensity:1.34,depthWrite:false,side:THREE.DoubleSide,transparent:true}));
+    for(const u of [1.574,2.436])box(u,1.163,doorD,.142,2.099,.055,lacquer);
+    box(doorU,2.141,doorD,.728,.143,.055,lacquer);
+    box(doorU,1.098,doorD,.722,.171,.055,lacquer);
+    box(doorU,.207,doorD,.723,.187,.055,lacquer);
+    box(doorU,.653,doorD,.721,.724,.025,enamel);
+    hut.wall(1.641,1.176,2.369,2.074,doorD,pane);
+    for(const side of [-1,1]){
+      const face=doorD+side*.028;
+      const z=face+side*.008;
+      box(doorU,.222,z,.977,.184,.009,metal);
+      for(const y of [.156,.29])for(const x of [1.542,1.842,2.168,2.471])
+        box(x,y,z+side*.005,.009,.009,.005,dark);
+      for(const y of [.322,.99,1.204,2.049])box(doorU,y,face,.728,.042,.031,shadowTrim);
+      for(const h of [.344,.969,1.225,2.028])box(doorU,h,face,.686,.012,.018,enamel);
+      for(const u of [1.661,2.349]){
+        box(u,.657,face,.04,.688,.031,shadowTrim);
+        box(u,1.633,face,.04,.868,.031,shadowTrim);
+      }
+      for(const y of [.352,.955])box(doorU,y,face,.622,.011,.013,enamel);
+      for(let j=1;j<6;j++)box(1.682+j*.108,.654,doorD+side*.013,.008,.605,.006,shadowTrim);
+      for(const u of [1.839,2.171])box(u,1.628,doorD+side*.009,.017,.821,.017,vinyl);
+      box(doorU,1.76,doorD+side*.01,.649,.022,.019,vinyl);
+      box(knobX,1.079,z,.088,.207,.013,brass);
+      box(knobX,1.142,z+side*.009,.037,.04,.018,metal);
+      box(knobX,1.142,z+side*.021,.006,.021,.009,dark);
+      const shaft=doorD+side*.071;
+      drum(knobX,1.035,shaft-(side>0?.032:.016),.018,.048,metal,'z');
+      lathe(knobX,1.035,shaft,[[.001,-.026],[.022,-.025],[.035,-.015],[.036,0],[.032,.017],[.021,.025],[.001,.026]],brass,'z');
+    }
+    box(doorU,1.519,doorD,.568,.187,.049,dark);
+    label(doorU,1.519,doorD+.026,.549,.169,[662,219,358,113]);
+    const reverse=(u,y,d,w,h,mat,uvs=plain)=>quad([at(u+w/2,y-h/2,d),at(u-w/2,y-h/2,d),at(u-w/2,y+h/2,d),at(u+w/2,y+h/2,d)],uvs,mat);
+    reverse(doorU,1.519,doorD-.026,.549,.169,map,uv([662,219,358,113]));
+    for(const y of [.37,1.246,1.977]){
+      drum(1.509,y,-.577,.015,.108,brass);
+      box(1.536,y+.053,-.582,.055,.093,.012,brass);
+      for(const h of [.023,.078])box(1.548,y+h,-.575,.01,.009,.006,dark);
+    }
+    drum(2.437,.08,-.702,.041,.025,metal);
+    drum(2.437,.105,-.702,.026,.11,dark);
+    box(doorU,.113,doorD,1.004,.015,.059,ink);
+    // Meter socket, strapped conduit and the disconnect are kept behind
+    // the bar rather than sharing the approach to the hatch.
+    const service=solid('#798073',.24,.6);
+    const serviceAtlas=shown(texture(768,512,p=>{
+      const line=(str,x,y,font,c,width)=>{p.font=font;p.fillStyle=c;p.textAlign='center';p.fillText(str,x,y,width)};
+      p.fillStyle='#e0ddcc';p.fillRect(0,0,768,512);
+      p.fillStyle='#a32820';p.fillRect(265,0,503,87);
+      line('DANGER',517,66,'bold 72px Arial','#fff2cb',425);
+      line('ELECTRIC SERVICE',517,140,'bold 52px Arial','#121c1d',470);
+      line('MAIN DISCONNECT',517,216,'bold 44px Arial','#121c1d',470);
+      p.fillStyle='#28332c';p.fillRect(0,256,768,256);
+      line('CEDAR RIVER',384,331,'bold 62px Georgia','#ceb882',577);
+      line('ESPRESSO',384,462,'bold 140px Georgia','#f6edd7',694);
+      p.fillStyle='#112321';p.fillRect(31,76,194,60);
+      line('0 9 1 1 6',128,122,'bold 43px monospace','#e5dccb',175);
+      line('WATT HOURS',128,62,'bold 20px Arial','#252322',171);
+      line('120/240 V • 60 Hz',128,166,'bold 17px Arial','#252322',171);
+      line('C.R.   031-916',128,201,'bold 19px monospace','#252322',171);
+    }),.6);
+    const ap=([x,y,w,h])=>[[x,y+h],[x+w,y+h],[x+w,y],[x,y]].map(([a,b])=>[a/768,1-b/512]);
+    for(const [u,r,h] of [[-.793,.021,2.576],[-.472,.018,1.037],[-.568,.014,1.036]]){
+      drum(u,.082,-1.119,r,h,metal);
+      for(const y of [.32,.802,1.711,2.25])if(y<h){
+        drum(u,y,-1.119,r+.006,.018,dark);box(u,y+.009,-1.085,.077,.018,.051,metal);
+      }
+    }
+    box(-.791,1.44,-1.112,.249,.338,.111,metal);
+    box(-.791,1.44,-1.174,.233,.323,.02,service);
+    drum(-.791,1.452,-1.244,.102,.079,dark,'z',32);
+    drum(-.791,1.452,-1.255,.094,.042,metal,'z',32);
+    for(let i=0;i<36;i++){
+      const edge=t=>[Math.cos(Math.PI*t/18),Math.sin(Math.PI*t/18)];
+      const [x,y]=edge(i),[a,b]=edge(i+1),cc=at(-.791,1.452,-1.256);
+      quad([cc,at(-.791-.087*x,1.452+.087*y,-1.256),at(-.791-.087*a,1.452+.087*b,-1.256),cc],
+        [[.1667,.75],[(1+x)/6,.75+y/4],[(1+a)/6,.75+b/4],[.1667,.75]],serviceAtlas,false);
+    }
+    box(-.511,1.041,-1.121,.22,.362,.151,service);box(-.511,1.033,-1.20,.196,.322,.016,metal);
+    box(-.511,1.228,-1.133,.235,.018,.177,service);
+    reverse(-.511,1.104,-1.21,.145,.076,serviceAtlas,ap([269,3,494,239]));
+    box(-.514,.971,-1.216,.073,.094,.022,ink);
+    box(-.515,.985,-1.234,.044,.059,.026,red);
+    box(-.515,1.014,-1.256,.065,.018,.042,red);
+    box(-.78,.947,-1.117,.354,.042,.053,metal);
+    for(const u of [-.926,-.842])box(u,.955,-1.119,.023,.074,.079,dark);
+    // Rain hood, louvres and perimeter rails wrap the formerly bare wall.
+    box(.55,1.944,-1.095,.69,.349,.073,metal);
+    box(.55,1.944,-1.136,.623,.298,.017,ink);
+    for(let i=0;i<9;i++)box(.55,1.806+i*.033,-1.152,.618,.018,.049,service);
+    box(.55,2.13,-1.148,.751,.023,.206,metal);
+    box(.55,2.107,-1.237,.754,.042,.023,service);
+    for(const x of [.223,.877])box(x,1.94,-1.14,.016,.292,.047,service);
+    drum(.902,.494,-1.225,.019,.17,brass,'z');
+    drum(.902,.446,-1.218,.023,.066,brass);
+    drum(.902,.501,-1.165,.012,.074,brass);
+    drum(.902,.569,-1.165,.041,.018,red);
+    contact(.902,.082,-1.224,.092,.138);
+    box(-1.533,1.774,-.039,.056,.501,1.412,timber);
+    quad([at(-1.564,1.546,-.714),at(-1.564,1.546,.636),at(-1.564,2.004,.636),at(-1.564,2.004,-.714)],
+      ap([1,257,766,254]),serviceAtlas);
+    for(const d of [-.685,.603])for(const y of [1.575,1.974])box(-1.567,y,d,.014,.017,.017,brass);
+    for(let i=0;i<7;i++)box(-1.531,.396+i*.031,.018,.053,.021,.475,metal);
+    box(-1.512,.487,.018,.038,.257,.534,dark);
+    for(const side of [-1,1]){
+      box(1.454*side,1.35,-1.036,.144,2.54,.129,timber);
+      box(0,.153,side>0?1.016:-1.073,2.836,.144,.041,shadowTrim);
+      box(0,.224,side>0?1.022:-1.081,2.836,.018,.045,metal);
+      box(1.523,.153,side*.816,.052,.144,.377,shadowTrim);
+      box(1.524,.224,side*.816,.059,.018,.381,metal);
+      box(1.516*side,2.59,-.012,.061,.083,2.325,timber);
+      // A real gable vent under the ridge with a drip cap.
+      box(1.534*side,2.947,0,.061,.278,.455,shadowTrim);
+      for(let j=0;j<7;j++)box(1.574*side,2.837+j*.036,0,.053,.017,.396,lacquer);
+      box(1.569*side,3.092,0,.115,.021,.491,metal);
+      box(.917*side,.932,1.043,.046,.215,.037,metal);
+      box(.917*side,1.014,1.202,.046,.031,.355,metal);
+    }
+    box(-1.522,.153,0,.043,.144,2.059,shadowTrim);
+    box(-1.526,.224,0,.047,.018,2.062,metal);
     sidePrint(1.552,2.308,0,.713,.208,[1,555,480,146]);
     box(1.514,2.308,0,.073,.238,.773,dark);
     box(0,1.06,1.2,2.2,.06,.42,timber);
@@ -184,11 +390,13 @@
     board(hut,'starbucks','STARBUCKS COFFEE','#5fe0a0',0,3.35,2.6,.54,1.06);
     box(1.2,1.586,1.044,.437,.752,.052,timber);
     label(1.2,1.586,1.073,.398,.703,[2,2,318,546]);
-    label(0,.86,1.01,.81,.234,[662,443,358,101]);
+    box(0,.772,1.028,.849,.264,.032,timber);
+    label(0,.772,1.046,.81,.234,[662,443,358,101]);
     for(let i=0;i<13;i++) {
       const u=-1.6+i*.267,y=2.43-Math.sin((i%4)/4*Math.PI)*.07;
       box(u,(2.49+y)/2,1.487,.014,2.49-y,.016,dark);
-      drum(u,y-.043,1.487,.024,.06,warm,'y',10);
+      drum(u,y-.026,1.487,.016,.039,dark,'y',10);
+      lathe(u,y-.072,1.487,[[.001,0],[.017,.006],[.024,.021],[.022,.038],[.012,.05]],warm,'y',12);
     }
 
     // Work bench and clipped service docket, visible from both approaches.
@@ -357,13 +565,15 @@
       contact(-1.224,1.042,d,.153,.114);
     }
     const inside=(x,z)=>{
-      const u=(x-15.2)*c-(z-14.47)*s, d=(x-15.2)*s+(z-14.47)*c;
+      const u=(x-centerX)*c-(z-centerZ)*s, d=(x-centerX)*s+(z-centerZ)*c;
       return Math.abs(u)<1.45&&Math.abs(d)<1.03;
     };
     function allows(x,z) {
-      const u=(x-15.2)*c-(z-14.47)*s,d=(x-15.2)*s+(z-14.47)*c;
+      const u=(x-centerX)*c-(z-centerZ)*s,d=(x-centerX)*s+(z-centerZ)*c;
+      if(x>17.32&&x<18.64&&z>14.94&&z<15.92)return false;
       if(u< -1.76||u>2.78||Math.abs(d)>1.69)return null;
-      if(u>1.196&&u<2.766&&d>-.867&&d<-.361)return false;
+      if(u>1.196&&u<2.702&&d>-.867&&d<-.361)return false;
+      if(u> -1.124&&u<-.204&&d< -1.3&&d> -1.473)return false;
       if(u>1.73||u< -1.73||d>1.304||d< -1.31)
         return !(Math.abs(u)<1.294&&d>1.28&&d<1.619);
       if(u>1.18)return Math.abs(d)<.34;
@@ -452,7 +662,7 @@
       const ring=bellAge>.171&&!still?Math.sin((bellAge-.171)*51)*Math.exp(-18*(bellAge-.171)):0;
       plunger.position.y=1.216-.019*strike+.002*ring;
     }
-    return {allows,inside,update,steam(){age=0;extracted=true;},ring(hour){bellAge=0;if(hour<6||hour>=19)grindAge=0;}};
+    return {allows,inside,deck,update,steam(){age=0;extracted=true;},ring(hour){bellAge=0;if(hour<6||hour>=19)grindAge=0;}};
   }
-  window.GosterCoffee={build};
+  window.GosterCoffee={build,deck,x:centerX,z:centerZ,angle};
 })();

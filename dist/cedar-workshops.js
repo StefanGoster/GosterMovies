@@ -537,7 +537,10 @@
           const x=k*192,base=['#df5c1d','#1c5287','#805297','#146a63'][k];
           r(x,0,192,288,'#25262b');r(x+6,5,180,278,'#e4d7b9');
           r(x+9,9,174,102,base);o(x+57,63,42,'#ffdf8d');o(x+57,63,34,base);
-          t(['Suds','Bright','Soft','Rinse'][k],x+95,60,48,155,paper,'Georgia','italic bold');
+          const col=[navy,'#00447c','#763c72','#bf330f'][k];
+          if(!k){o(x+77,60,49,'#ffdf37');o(x+77,60,36,'#ea5121');o(x+77,60,23,'#ffed59');}
+          t(['Tide','CLOROX 2','Downy','Bounce'][k],x+97,62,53,158,paper,'Arial','italic 900');
+          t(['Tide','CLOROX 2','Downy','Bounce'][k],x+94,59,49,154,k===2?navy:col,'Arial','italic 900');
           t(['POWDER','BLEACH','SOFTENER','DRYER SHEET'][k],x+96,132,20,166,slate);
           r(x+15,158,162,51,'#2d3641');t('50¢',x+96,182,40,144,paper);
           t('2 QUARTERS',x+96,228,23,164,slate);t('PUSH IN',x+96,261,22,164,'#923024');
@@ -586,14 +589,44 @@
       b(2.451,.604,3.07,.165,.032,1.126,metal);
       b(2.363,.631,3.07,.022,.082,1.12,chromed);
       for(const s of [-1,1])b(2.446,.641,3.07+s*.561,.179,.087,.022,metal);
+      // A vend left in the return trough. Small sealed paper cartons,
+      // with a second one opened on top of the running washer.
+      for(const [x,y,z,k] of [[2.426,.62,2.871,0],[.177,1.628,5.187,0],[.291,1.628,5.219,3]]){
+        bay(x<1?1:0);
+        const base=k?'#146a63':'#df5c1d';
+        const st=[[0,0],[1,0],[1,1],[0,1]].map(([u,v])=>[(k+.052+.896*u)/4,.482+.489*v]);
+        b(x,y+.041,z,.102,.082,.035,base);
+        b(x,y+.082,z,.097,.002,.032,paper);
+        f(x,y+.041,z-.018,.101,.081,vend,'front',st);
+        f(x,y+.041,z+.018,.101,.081,vend,'back',st);
+        if(x===.177)quad([[x-.049,y+.083,z+.017],[x+.049,y+.083,z+.017],[x+.049,y+.11,z+.037],[x-.049,y+.11,z+.037]],st,base);
+      }
     }
 
     if(i===4){
       const yellow='#f3b820',ruby='#a21a1b';
-      const packs=poster(512,168,(r,t)=>{
-        r(0,0,512,168,yellow);r(0,96,512,72,ruby);r(282,0,8,168,paper);
-        t('Kodak',146,56,75,252,ruby);t('GOLD  200',145,133,49,239);t('35mm',401,57,53,160,slate);t('24 EXP',401,131,42,172);
+      const packs=poster(512,504,(r,t,o,c)=>{
+        [ruby,'#34588c','#20493c'].forEach((col,j)=>{
+          c.save();c.translate(0,j*168);
+          r(0,0,512,168,yellow);r(0,89,512,79,col);
+          r(13,8,209,75,ruby);t('Kodak',118,47,57,189,yellow);
+          t(['GOLD  200','MAX  400','ADVANTIX  400'][j],164,131,47,295,paper,'Arial','italic 900');
+          t(j===2?'APS':'35 mm',273,35,24,87,slate);t('COLOR',273,64,17,87,slate);
+          r(323,6,4,154,paper);
+          t(j===2?'25 EXP':'24 EXP',381,51,27,91,slate);
+          t('3 PACK',382,131,22,90,paper);
+          r(436,8,69,152,paper);
+          for(let m=0;m<21;m++)r(442+m*2.8,19,1+(m*5)%3*.41,92,slate);
+          t('02 / 01',470,136,19,60,slate,'Courier New');c.restore();
+        });
       });
+      function stockFilm(x,y,z,n){
+        const area=[[0,0],[1,0],[1,1],[0,1]].map(([u,v])=>[.005+.99*u,1-(n+.99-.98*v)/3]);
+        b(x,y,z,.146,.064,.049,gold);
+        for(const s of [-1,1])f(x,y,z+s*.025,.145,.063,packs,s>0?'back':'front',area);
+        f(x,y+.0326,z,.145,.048,packs,'top',area);
+        b(x+.064,y,z,.003,.065,.05,paper);
+      }
       const strip=poster(896,368,(r,t,o,c)=>{
         r(0,0,896,368,'#221817');
         for(let j=0;j<32;j++){r(7+28*j,5,15,24,paper);r(7+j*28,337,15,24,paper);}
@@ -629,8 +662,7 @@
       counter(-2.395,.643,1.152,.907,gold);
       for(let k=0;k<5;k++)for(let j=0;j<1+k%3;j++){
         const x=-2.805+.204*k,y=.941+.069*j;
-        b(x,y,.587,.19,.066,.128,gold);f(x,y,.519,.188,.064,packs);
-        f(x,y,.656,.188,.064,packs,'back');
+        for(let t=0;t<3;t++)stockFilm(x,y-.002*j,.554+t*.056,[0,1,2,1,0][k]);
       }
       // Order forms, loose film and envelopes have their own writing rail,
       // well clear of the pickup line and passport portrait alcove.
@@ -894,8 +926,7 @@
         const x=-.797+.19*n;
         for(let j=0;j<[2,3,1][n];j++){
           const y=.998+j*.068,z=3.796+.013*Math.cos(j*7+n);
-          b(x,y,z,.177,.066,.071,gold);f(x,y,z-.036,.176,.064,packs);
-          b(x-.073,y+.033,z,.009,.002,.064,paper);
+          stockFilm(x,y-.003*j,z,n);
         }
       }
       for(const [x,z] of [[-.309,3.77],[-.368,3.787],[-.326,3.71]]){
@@ -1408,6 +1439,33 @@
       bay(0);
       counter(-2.146,2.56,1.48,.961,metal);
       window.GosterDining.till({box:b,face:f,quad,print,materials:m,i},-2.364,.961,2.575);
+      // Display cards and individually modelled batteries. Leave a clear
+      // slip-width beside the till for the receipt and the key blank.
+      const cells=poster(448,384,(r,t,o)=>{
+        r(0,0,448,384,'#221e1b');r(0,0,448,74,'#bd6e43');
+        r(183,19,79,19,slate);o(222,22,13,slate);
+        t('DURACELL',225,111,64,405,paper,'Arial','900');
+        t('AA    •    ALKALINE    •    1.5 V',223,161,23,397,'#ecc899');
+        r(0,285,448,99,'#bc291c');t('ACE',102,337,66,169,paper,'Arial','italic 900');
+        t('4 PACK',320,341,43,186,paper);
+      });
+      b(-1.586,.968,2.57,.246,.014,.138,ink);
+      for(let j=0;j<2;j++){
+        const x=-1.635+j*.097;
+        for(let q=0;q<(j?3:2);q++){
+          const z=2.541+.024*q;
+          b(x,1.04,z,.089,.13,.003,slate);
+          f(x,1.04,z-.002,.088,.129,cells,'front',[[0,.26],[1,.26],[1,1],[0,1]]);
+          for(let h=0;h<4;h++){
+            const a=x+(h-1.5)*.016;
+            round(a,.982,z-.009,.007,.007,.036,dark,8);
+            round(a,1.018,z-.009,.007,.007,.013,'#bf754f',8);
+            round(a,1.031,z-.009,.003,.003,.0015,metal,8);
+          }
+        }
+      }
+      b(-1.586,.982,2.505,.239,.029,.008,red);
+      f(-1.586,.982,2.5,.166,.027,cells,'front',[[0,0],[1,0],[1,.25],[0,.25]]);
       clue('invoice','Check the receipt',-1.847,.996,2.45,.326,'One spare key  /  99¢','Somebody wanted two copies. The clerk charged him for one. “The other is for your boy. Just bring the blank back when he gets home.”');
       bay(1);
       // Slip-resistant garden spades with stamped scoops and D-grips.

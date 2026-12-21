@@ -66,11 +66,11 @@
     // Leave the moving tread room through full pitch and both steering stops.
     const liner=own(new THREE.BoxGeometry(.89,.53,.814));
     const hollow=own(new THREE.MeshBasicMaterial({color:'#070809'}));
-    for(const x of [front,rear]){
-      const well=new THREE.Mesh(liner,hollow);
-      well.position.set(x,.516,0);
-      model.add(well);
-    }
+    // Rear liners are paired returns at the wheel arches, with a lower
+    // crossmember under the seat pan in the fitted cabin.
+    const well=new THREE.Mesh(liner,hollow);
+    well.position.set(front,.516,0);
+    model.add(well);
 
     // The route measures distance at the rear axle centre. Integrate the
     // different inner and outer paths and steer each front wheel tangent to
@@ -81,10 +81,10 @@
     const helm=model.getObjectByName('Wagon steering wheel');
     let reflectionBody,reflectedHelm;
     model.name='Suspended wagon';
-    function update(distance, steer = 0, route = 0, live = false, pitch = 0) {
+    function update(distance, steer = 0, route = 0, live = false, pitch = 0, car) {
       model.rotation.z=pitch;
       if(reflectionBody)reflectionBody.rotation.z=pitch;
-      driver?.(route,mirror,live);
+      driver?.(route,mirror,live,car);
       if(helm){
         helm.rotation.z=window.GosterCabin.steering(steer).angle;
         if(reflectedHelm)reflectedHelm.rotation.z=helm.rotation.z;
@@ -109,7 +109,7 @@
       reflectionBody=reflected?.getObjectByName('Suspended wagon');
       reflectedHelm=reflected?.getObjectByName('Wagon steering wheel');
       for (const wheel of wheels) wheel.mirror = reflected?.getObjectByName(wheel.pivot.name);
-      if(driver&&reflected) mirror={driver:reflected.getObjectByName('Driver at wheel'),hinge:reflected.getObjectByName('Left front hinge')};
+      if(driver&&reflected) mirror={body:reflectionBody,driver:reflected.getObjectByName('Driver at wheel'),hinge:reflected.getObjectByName('Left front hinge')};
     };
     return update;
   }

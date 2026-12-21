@@ -61,7 +61,7 @@
   }
 
   function build(options) {
-    const {THREE,own,texture,sun,riverHour,strip,models,pictured,units,reach,wide,quad,shown,neon,materials}=options;
+    const {THREE,own,texture,sun,riverHour,strip,models,pictured,units,reach,wide,quad,shown,materials}=options;
     const {metal,dark,alloy0,beam,timber,ink,curb,stone}=materials;
     const box=strip.box;
     const circuit={value:0};
@@ -97,7 +97,42 @@
       const p=(u,v)=>strip.at(x+u*w,y+v*h,z);
       quad([p(-.5,-.5),p(.5,-.5),p(.5,.5),p(-.5,.5)],[[a,b+e],[a+d,b+e],[a+d,b],[a,b]].map(([s,t])=>[s/1920,1-t/1368]),mat);
     };
-    const light=timed(shown(texture(512,224,neon),1.4,{transparent:true,depthWrite:false}),'neon');
+    // A single filtered tube atlas keeps the six hanging signs in one draw.
+    const bulbs=texture(1536,448,c=>{
+      const labels=['CARRY OUT','Open','VINYL','24 HRS','1 HOUR','KEYS CUT'];
+      const tints=['#fb4033','#32ff98','#ff4c3d','#38efff','#ffbb18','#ff5132'];
+      labels.forEach((label,i)=>{
+        c.save();c.translate(i%3*512+256,Math.floor(i/3)*224+112);
+        c.beginPath();c.rect(-254,-110,508,220);c.clip();
+        c.lineCap='round';c.lineJoin='round';
+        const trace=(colour,draw)=>{
+          for(const [line,blur] of [[10,24],[7,8],[3,1]]){
+            c.strokeStyle=blur===1?'#fff4cf':colour;
+            c.shadowColor=colour;c.shadowBlur=blur;c.lineWidth=line;
+            c.beginPath();draw();c.stroke();
+          }
+        };
+        const mark=tints[i];
+        trace(mark,()=>{
+          if(i===1)c.ellipse(0,0,213,82,0,0,2*Math.PI);
+          if(i===0){c.moveTo(-192,-45);c.lineTo(-117,-50);c.lineTo(-86,-84);c.lineTo(86,-84);c.lineTo(117,-50);c.lineTo(192,-45);c.moveTo(-190,74);c.lineTo(190,74);}
+          if(i===2||i===3){
+            c.arc(-143,0,68,0,2*Math.PI);c.moveTo(-125,0);c.arc(-143,0,18,0,2*Math.PI);
+            if(i===3){c.moveTo(-202,16);c.bezierCurveTo(-176,-29,-114,60,-85,4);}
+          }
+          if(i===4){c.rect(-209,-76,418,152);for(let j=-178;j<200;j+=47)for(const y of [-56,56]){c.moveTo(j,y);c.lineTo(j+16,y);}}
+          if(i===5){c.arc(-140,-55,28,0,2*Math.PI);c.moveTo(-110,-55);c.lineTo(163,-55);c.lineTo(163,-27);c.lineTo(133,-27);c.lineTo(133,-45);c.lineTo(109,-45);c.lineTo(109,-25);}
+        });
+        c.textAlign='center';c.textBaseline='middle';
+        c.font=i===1?'italic bold 126px Georgia':'bold '+[80,0,96,95,79,86][i]+'px Arial';
+        const loop=i===2||i===3;
+        trace(['#ffc373','#ff563f','#ffda33','#48a6ff','#ff5536','#ff9922'][i],()=>{
+          c.strokeText(label,loop?74:0,[19,-3,3,4,3,36][i],loop?278:364);
+        });
+        c.restore();
+      });
+    });
+    const light=timed(shown(bulbs,1.12,{transparent:true,depthWrite:false}),'neon');
     // Wrap every pier as a continuous sleeve. A reduced copy of the
     // fieldstone scan gives the beds of mortar shallow physical relief.
     const profile=document.createElement('canvas');
@@ -147,10 +182,19 @@
       face(posterX,1.474,-.031,-.565,.78,i*320,0,320,450,printing);
       for(const e of [-1,1])box(posterX+e*.211,2.029,-.019,.005,.324,.005,dark);
       const nx=i===2?r-.86:u+.826;
-      for(const e of [-1,1])box(nx+e*.331,2.112,-.074,.005,.277,.005,metal);
-      box(nx,1.859,-.095,.913,.337,.032,ink);
-      face(nx,1.859,-.116,-.89,.298,i*320,644,320,102,printing);
-      strip.wall(nx-.48,1.669,nx+.48,2.049,-.057,light);
+      const sy=[1.82,1.89,1.76,1.83,1.94,1.79][i], sw=[1.02,.754,.96,1.056,.86,.928][i], sh=sw*.419;
+      for(const e of [-1,1]){
+        const hang=2.25-sy-sh/2,px=nx+e*sw*.357;
+        box(px,2.25-hang/2,-.086,.006,hang,.006,metal);
+        box(px,sy+sh/2,-.086,.031,.032,.028,alloy0);
+        box(nx,sy+e*sh/2,-.089,sw+.008,.011,.04,metal);
+      }
+      box(nx,sy,-.095,sw,sh,.032,ink);
+      face(nx,sy,-.116,-sw*.94,sh*.85,i*320,644,320,102,printing);
+      const s=i%3/3,b=1-Math.floor(i/3)*.5;
+      const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+      quad(corners.map(([x,y])=>strip.at(nx+x*sw*.5,sy+y*sh*.5,-.061)),
+        corners.map(([x,y])=>[s+(x<0?.002:.331),b-(y<0?.495:.005)]),light);
       // Metal returns and narrow rain cap around a shaped light box.
       const logo=models?.picture('sign-'+photo);
       const ratio=logo?logo.width/logo.height:6.5;

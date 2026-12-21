@@ -29,7 +29,7 @@
 
   /* Concrete, timber or painted metal. Boxes keep their grain along the longest
      side, so a post runs upwards and a beam sideways. */
-  const KINDS = { concrete: [[1, 0, 0], 0.9, 0.5, 0.0022, 0], timber: [[0, 1, 0], 1.1, 0.75, 0.0024, 0], metal: [[0, 0, 1], 0.55, 0.16, 0.0006, 1] };
+  const KINDS = { concrete: [[1, 0, 0], 0.9, 0.64, 0.0036, 0], timber: [[0, 1, 0], 1.1, 0.89, 0.0043, 0], metal: [[0, 0, 1], 0.55, 0.16, 0.0006, 1] };
   function weathered(THREE, material, map, kind, { rust = 0.35 } = {}) {
     const [channel, tile, amount, relief, metal] = KINDS[kind];
     material.onBeforeCompile = (shader) => {
@@ -89,9 +89,10 @@
     if (look.transparent && look.map) made.alphaTest = .34;
     const windowShader=look.name==='window'||look.name==='glass';
     const pane = look.name === 'window';
-    const finish = look.name==='paint' || look.name.startsWith('main_frame') ? 1 :
+    const finish = /rubber|tyre|tire/i.test(look.name)?4:
+      /chrome|silver/i.test(look.name)?5:look.name==='paint' || look.name.startsWith('main_frame') ? 1 :
       look.name.startsWith('headlights_texture') ? 2 : look.name==='glass' ? 3 : 0;
-    if (gloss) { made.clearcoat = 1; made.clearcoatRoughness = 0.045; }
+    if (gloss) { made.clearcoat = .74; made.clearcoatRoughness = .114; }
     const paint = new THREE.Vector4(...(color ? new THREE.Color(color).toArray() : [1, 1, 1]), color ? 1 : 0);
     made.onBeforeCompile = (shader) => {
       shader.uniforms.gmPaint = { value: paint };
@@ -142,7 +143,17 @@
           }
           // Road dirt climbs the sills.
           float gmSill = 1.0 - smoothstep(0.095, 0.53 + .028 * sin(vGm.x * 11.7), vGm.y);
-          float gmSpray = gmSill * (.31 + .07 * sin(vGm.x * 31. + vGm.y * 22.));
+          float bush=sin(vGm.x*8.31+sin(vGm.y*14.1))+sin(vGm.z*6.1+vGm.y*2.33);
+          float gmSpray = gmSill * (.245+.049*bush+.036*sin(vGm.x*31.+vGm.y*22.));
+          if(gmFinish==4.){
+            roughnessFactor=max(roughnessFactor,.829-.172*gmRain);
+            metalnessFactor=.0;
+          }else if(gmFinish==5.){
+            roughnessFactor=max(roughnessFactor,.209+.04*gmSill);
+            metalnessFactor=max(metalnessFactor,.76);
+          }else if(gmFinish==1.){
+            roughnessFactor+=.031*bush+.046*(1.-gmRain);
+          }
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.033, 0.031, 0.028), gmSpray * (1.0 - metalnessFactor * 0.7));
           roughnessFactor = clamp(mix(roughnessFactor, min(roughnessFactor, 0.34), gmPanel) + gmSill * 0.22, 0.04, 1.0);`)
         .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
@@ -204,7 +215,8 @@
           }`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
           #ifdef USE_CLEARCOAT
-            material.clearcoat *= 1.-smoothstep(.4,.62,roughnessFactor);
+            material.clearcoat *= (.78+.22*gmRain)*(1.-smoothstep(.36,.56,roughnessFactor))*(1.-.51*gmSill);
+            material.clearcoatRoughness+=.092*gmSill;
           #endif`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           // Little light reaches the underside.

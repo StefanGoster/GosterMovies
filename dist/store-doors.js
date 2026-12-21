@@ -121,5 +121,56 @@
     let wide = 0;
     return { get wide() { return wide; }, set wide(angle) { wide = angle; for (const { leaf, side, follow } of leaves) {leaf.rotation.y = side * angle; follow(angle);} } };
   }
-  window.GosterStoreDoors = Object.freeze({ build, HALF, HIGH });
+  // The open leaves end at z=9.00. The bollards stand 70 cm farther
+  // out and a clear strip of pavement separates them from the wheel stops.
+  const postRadius=.317;
+  function entryClear(x,z){
+    if(z<8.1||z>15.62||Math.abs(x)>5.52)return true;
+    const side=Math.abs(x);
+    if(Math.hypot(side-1.6,z-9.7)<postRadius)return false;
+    if(z<9.28){
+      const t=Math.max(0,Math.min(1,(z-AT)/.905));
+      if(Math.hypot(side-(.921-.11*t),z-(AT+.905*t))<.246)return false;
+    }
+    // Footprint with rounded corners. Keep the curb clear up to the
+    // wheel stop. The southern edge used to extend into the yellow post.
+    const car=(cx,cz,w,d)=>Math.hypot(Math.max(0,Math.abs(x-cx)-w),
+      Math.max(0,Math.abs(z-cz)-d))<.235;
+    return !car(1.42,12.95,1.024,2.305)&&!car(-4.12,13.10,1.027,2.46);
+  }
+
+  // Integrate short sweeps, project inward movement onto a bollard's
+  // tangent, then slide along flat walls. Never borrow speed from a
+  // diagonal, or push a player through a narrow gap at a low frame rate.
+  function slide(position,dx,dz,clear){
+    const length=Math.hypot(dx,dz);
+    if(length<1e-8)return;
+    const count=Math.max(1,Math.ceil(length/.047));
+    const sx=dx/count,sz=dz/count;
+    for(let i=0;i<count;i++){
+      const x=position.x,z=position.z;
+      let a=x+sx,b=z+sz;
+      if(z>9.25&&z<10.15&&Math.abs(x)<2.14){
+        const px=x<0?-1.6:1.6;
+        if(Math.hypot(a-px,b-9.7)<postRadius){
+          const nx=x-px,nz=z-9.7,r=Math.hypot(nx,nz);
+          if(r>1e-6){
+            const tangent=(nx*sz-nz*sx)/r;
+            // For a square-on lateral approach, follow the curb side.
+            const roll=Math.abs(tangent)>.26*length/count?tangent:
+              Math.abs(sx)>Math.abs(sz)*2?Math.sign(nx)*length/count*.39:tangent;
+            const edge=postRadius+.00001;
+            const arc=Math.acos(Math.max(-1,Math.min(1,(r*r+edge*edge-(length/count)**2)/(2*r*edge))));
+            const angle=Math.atan2(nz,nx)+Math.max(-arc,Math.min(arc,roll/edge));
+            a=px+edge*Math.cos(angle);
+            b=9.7+edge*Math.sin(angle);
+          }
+        }
+      }
+      if(clear(a,b)){position.x=a;position.z=b;continue;}
+      if(clear(a,z))position.x=a;
+      if(clear(position.x,b))position.z=b;
+    }
+  }
+  window.GosterStoreDoors = Object.freeze({ build, HALF, HIGH, entryClear, slide });
 })();

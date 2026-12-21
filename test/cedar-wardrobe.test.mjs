@@ -9,7 +9,7 @@ import * as T from 'three';
 function castFixture(){
   const scene=new T.Scene(),group=new T.Group(),bones={};
   for(const key of ['hips','spine','chest','neck','head',...['L','R'].flatMap(s=>
-    ['thigh','shin','foot','toe','arm','fore','hand','thumb1'].map(n=>n+s))]){
+    ['thigh','shin','foot','toe','arm','fore','hand',...['thumb','index','middle','ring','small'].flatMap(d=>[d+'1',d+'2',d+'3'])].map(n=>n+s))]){
     const b=bones[key]=new T.Bone();
     b.name=key;(key==='head'?bones.neck:key==='neck'?bones.chest:group).add(b);
   }
@@ -41,11 +41,11 @@ function castFixture(){
   runInNewContext(readFileSync(new URL('../dist/cedar-people.js',import.meta.url),'utf8'),{window,document});
   const camera=new T.PerspectiveCamera();
   const cast=window.GosterPeople.create({THREE:T,scene,own:x=>x,group,camera});
-  return {p,q,act(id,seconds,x=0,z=1){
+  return {p,q,act(id,seconds,x=0,z=1,opts={}){
     camera.position.set(x,1.68,z);cast.begin();
-    cast.person(id,0,0,0,0,0,0,false,1,seconds,0,-1,0,{talking:true});
+    cast.person(id,0,0,opts.row||0,opts.yaw||0,0,0,!!opts.rain,1,seconds,0,-1,0,{talking:true,...opts});
     cast.end();
-    return scene.getObjectByName('Cedar pedestrian '+id);
+    return scene.getObjectByName(opts.slot?'Cedar '+opts.slot:'Cedar pedestrian '+id);
   }};
 }
 
@@ -77,4 +77,70 @@ test('eyes rotate behind fitted lids, close on a blink and retire at distance',(
   assert.deepEqual(left.geometry.attributes.uv.array,uv);
   act(1,2,0,16);assert.equal(left.visible,false);
   act(1,2.05);assert.equal(left.visible,true);
+});
+
+test('outsole spans the instep and toe with normalized joint weights',()=>{
+  const {act}=castFixture();
+  for(const id of [1,3])for(const side of ['L','R']){
+    const shoe=act(id,0).getObjectByName('Cedar outsole '+side);
+    assert.ok(shoe.isSkinnedMesh);
+    const {position:p,skinIndex:i,skinWeight:w}=shoe.geometry.attributes;
+    let mix=false,heel=false,toe=false;
+    for(let j=0;j<p.count;j++){
+      assert.equal(shoe.skeleton.bones[i.getX(j)].name,'foot'+side);
+      assert.equal(shoe.skeleton.bones[i.getY(j)].name,'toe'+side);
+      assert.ok(Math.abs(w.getX(j)+w.getY(j)-1)<1e-6&&p.getY(j)>=0);
+      if(p.getZ(j)<-.04&&w.getX(j)===1)heel=true;
+      if(p.getZ(j)>.2&&w.getY(j)===1)toe=true;
+      if(w.getY(j)>.12&&w.getY(j)<.88)mix=true;
+    }
+    assert.ok(mix&&heel&&toe);
+  }
+});
+
+test('resting hands have individual arcs, grip closes and releases to rest',()=>{
+  const {act}=castFixture();
+  const curls=[];
+  for(const id of [1,2,3]){
+    const actor=act(id,0),angle=name=>actor.getObjectByName(name).rotation.z;
+    const idle=angle('small2L');
+    assert.ok(idle<angle('index2L')&&angle('index2L')<0);
+    assert.ok(angle('index2R')>0&&angle('index2R')<angle('small2R'));
+    curls.push(idle);
+    if(id===3){
+      for(let i=1;i<=60;i++)act(id,i/60,0,1,{rain:true});
+      assert.ok(angle('index2L')<-1.12);
+      for(let i=61;i<=120;i++)act(id,i/60);
+      assert.equal(angle('small2L'),idle);
+    }
+  }
+  assert.equal(new Set(curls).size,3);
+});
+
+test('shelter removes wind but a turn carries the free hair tips until they settle',()=>{
+  const {act}=castFixture();
+  const pos={row:26,talking:false};
+  const actor=act(1,0,0,26,pos);
+  const hair=actor.getObjectByName('head').children.find(m=>m.geometry?.attributes.fibre);
+  const shader={uniforms:{},vertexShader:'',fragmentShader:''};
+  hair.material.onBeforeCompile(shader);
+  const wind=shader.uniforms.airflow.value;
+  assert.equal(wind.length(),0);
+  for(let i=1;i<=30;i++)act(1,i/60,0,26,pos);
+  const rest=wind.length();
+  for(let i=31;i<=37;i++)act(1,i/60,0,26,{...pos,yaw:.14*(i-30)});
+  const turn=wind.length();
+  assert.ok(turn>.002&&turn>rest*3);
+  for(let i=38;i<=84;i++)act(1,i/60,0,26,{...pos,yaw:.98});
+  assert.ok(wind.length()<turn*.3);
+  act(1,2,0,26,pos);assert.equal(wind.length(),0);
+});
+
+test('costume changes the facial profile and jewellery without replacing a pedestrian',()=>{
+  const {act}=castFixture();
+  const walker=act(2,0);
+  const staff=act(2,0,0,1,{slot:'venue',costume:4});
+  assert.ok(walker.getObjectByName('Cedar headphones'));
+  assert.ok(!staff.getObjectByName('Cedar headphones'));
+  assert.notEqual(walker.getObjectByName('head').scale.x,staff.getObjectByName('head').scale.x);
 });

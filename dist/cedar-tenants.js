@@ -645,5 +645,5 @@
     box(OFFSET,2.417,.104,.573,.244,.147,m.dark);
     face(OFFSET,2.417,.182,.539,.212,exit,'back');
   }
-  window.GosterTenants=Object.freeze({build,centre,free,here,names,depth:DEPTH});
+  window.GosterTenants=Object.freeze({build,centre,free,here,names,hours,depth:DEPTH});
 })();

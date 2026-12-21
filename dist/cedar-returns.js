@@ -86,8 +86,8 @@
       ['House lights',b(10)?'laundry':'record',
         b(6)?'Kit starts telling E.T. wrong on purpose. His father laughs first. Who should run the last reel?':'You count the headlights again. Gost and Kit count with you. Who should run the last reel?',
         'Hand Kit the key at the gum machine or take the controls by the detour.',
-        ['gum','Kit fits the little brass key into the projector. “Papa, this time sit down beside me.” Two names on the chairs, in a child’s handwriting.'],
-        ['bridge','You feed the leader through the gate. Light spills onto the cloth east of the detour. Two empty chairs. The seats are still warm.']],
+        ['gum','Kit takes the brass key. “Come east of the detour. I’ll show you how Papa used to thread it.”'],
+        ['bridge','Two empty chairs east of the detour. The seats are still warm. Beside them, a projector. Start the motor and bring the picture into focus.']],
       ['After the credits',b(11)?'soda':'espresso',
         (b(11)?'You stop the projector.':'Kit turns the key.')+(b(9)?' The embrace holds on screen.':' The last six seconds pass in darkness.')+' What should survive the night?',
         'Leave one photograph at the papers or a sound recording at Tower Records.',
@@ -108,7 +108,8 @@
     // Original bookmarks recorded the ending only. A deliberate rewind is
     // distinct from a legacy save, even when chapter one has yet to start.
     const night=p.night===null?null:pick(known(p.night?.ending)?p.night.ending:p.ending,p.night?.trace);
-    return {v:1,ending:p.ending,c:p.c,open:p.open,previous:p.previous,night};
+    return {v:1,ending:p.ending,c:p.c,open:p.open,previous:p.previous,night,
+      ...(p.c[10]==='1'&&p.r===1?{r:1}:{})};
   }
   function create() {
     let page=null,expected=null,forked=false,pending='';
@@ -232,10 +233,16 @@
       return [title,withWarning(answer[1]+' Next, try '+places[next()[1]]+'.')];
     }
     return {start,visit,hint,prompt,rewind,reset(){page=null;pending='';save();},
+      focus(){
+        if(page?.c[10]!=='1')return false;
+        page.r=1;
+        return save();
+      },
       get resume(){return page?.night?{...page.night}:null;},
       get screening(){
-        if(!page||page.c.length<10)return null;
+        if(!page?.night||page.c.length<10)return null;
         return {invited:page.c[9]==='1',projecting:page.c.length>10,
+          embrace:page.c[8]==='1',running:page.r===1,
           operator:page.c.length<=10?'':page.c[10]==='1'?'player':'kit'};
       },
       get progress(){

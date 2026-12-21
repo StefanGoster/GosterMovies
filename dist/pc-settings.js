@@ -497,8 +497,23 @@
     cacheError.textContent = job?.warning || data.warning || '';
     files.hidden = !data.items.length;
     summary.textContent = 'Cached files (' + data.items.length + ')';
+    // Present one episode at a time. Variants have independent timelines
+    // and validators. Their byte counts must never add up to "ready".
+    const expanded = new Set(Array.from(list.querySelectorAll('details[open]'), (e) => e.dataset.versions));
+    const groups = new Map();
+    for (const item of data.items) {
+      const key = item.episode ? JSON.stringify([item.id, item.season, item.episode]) : item;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+    const order = (item) => item.pinned ? 4 : item.complete ? 3 : item.prepared ? 2 : 1;
+    const detail = (item) => [item.quality === '4k' ? '4K' : item.quality, item.cut,
+      item.complete ? 'Fully cached' : item.prepared ? 'Partially prepared' : 'Partial file',
+      fraction(item)].filter(Boolean).join(' · ');
     list.replaceChildren(
-      ...data.items.map((item) => {
+      ...Array.from(groups.values(), (versions) => {
+        versions.sort((a,b) => order(b) - order(a) || b.contiguous / b.total - a.contiguous / a.total);
+        const [item, ...others] = versions;
         const entry = node('li');
         const state = item.complete
           ? 'Fully cached'
@@ -510,6 +525,17 @@
           node('strong', mediaName(item)),
           node('p', [pinned, state, fraction(item)].filter(Boolean).join(' · ')),
         );
+        if (others.length) {
+          const details = node('details');
+          details.dataset.versions = JSON.stringify([item.id, item.season, item.episode]);
+          details.open = expanded.has(details.dataset.versions);
+          const ready = others.filter((copy) => copy.complete).length;
+          details.append(node('summary', others.length + ' other ' + (others.length === 1 ? 'copy' : 'copies') +
+            (ready ? ' · ' + ready + ' fully cached' : ' · all partial')));
+          details.append(node('p', 'Source checks and retries can leave small fragments. Each copy downloads separately.'));
+          for (const copy of others) details.append(node('p', detail(copy)));
+          entry.append(details);
+        }
         return entry;
       }),
     );

@@ -29,23 +29,147 @@
     };
   }
 
+  // A folded floor display. The printed, die-cut face keeps its photographic
+  // artwork, with scored sides, fluted back board and a weighted foot.
+  function display({THREE,scene,own,texture,paint,box,sheet,shadowMaterial}){
+    const ox=-6.43,oz=3.087,angle=.67,c=Math.cos(angle),s=Math.sin(angle);
+    const frame=new THREE.Group();frame.position.set(ox,0,oz);frame.rotation.y=angle;scene.add(frame);
+    frame.name='Friday night end display';
+    const base=texture(1024,1640,(ctx,w,h)=>paint.popcorn(ctx,w,h,window.GosterStoreModels?.picture('popcorn'),false));
+    const print=own(new THREE.MeshStandardMaterial({map:base,alphaTest:.5,roughness:.6,color:'#e9dfd0'}));
+    const put=(geo,mat,u,y,d)=>{
+      const mesh=new THREE.Mesh(own(geo),mat);
+      mesh.position.set(u,y,d);mesh.castShadow=mesh.receiveShadow=true;frame.add(mesh);return mesh;
+    };
+    const kraft=own(new THREE.MeshStandardMaterial({color:'#ae8351',roughness:.91}));
+    const sidePrint=own(new THREE.MeshStandardMaterial({color:'#b82825',roughness:.63}));
+    const trim=own(new THREE.MeshStandardMaterial({color:'#172e50',roughness:.63}));
+    const panel=(x,y,z,w,h,d,m,turn=0)=>box(ox+x*c+z*s,y,oz-x*s+z*c,w,h,d,m,angle+turn);
+    // A cut silhouette with measurable thickness. Keep a visible edge
+    // around the uneven top and across the reverse of the artwork.
+    const cut=new THREE.Shape();cut.moveTo(-.374,.042);cut.lineTo(.374,.042);
+    cut.lineTo(.51,1.344);cut.lineTo(.447,1.344);
+    for(let i=0;i<=70;i++){
+      const a=Math.PI*i/70,ripple=.975+.033*Math.sin(i*1.937)+.024*Math.cos(i*.655);
+      cut.lineTo(.442*ripple*Math.cos(a),1.346+.384*ripple*Math.sin(a));
+    }
+    cut.lineTo(-.51,1.344);cut.closePath();
+    const stock=new THREE.ExtrudeGeometry(cut,{depth:.006,bevelEnabled:false});
+    put(stock,kraft,0,0,-.003);
+    const face=new THREE.ShapeGeometry(cut),uv=face.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,.5+uv.getX(i)/1.14,(uv.getY(i)-.022)/1.84);
+    put(face,print,0,0,.0036);
+
+    // Locking fins support the sheet in place of an impossible upright
+    // paper edge. Both folded tabs tuck into the floor plinth.
+    for(const side of [-1,1]){
+      const shape=new THREE.Shape();
+      shape.moveTo(.003,.036);shape.lineTo(.003,1.374);shape.lineTo(.047,1.374);
+      shape.lineTo(.274,.135);shape.lineTo(.274,.036);shape.closePath();
+      const fin=new THREE.ExtrudeGeometry(shape,{depth:.01,bevelEnabled:false});
+      fin.rotateY(Math.PI/2);put(fin,kraft,side*.237,0,0);
+      panel(side*.249,.678,-.021,.049,1.21,.032,kraft);
+      panel(side*.223,.125,-.172,.037,.192,.061,kraft);
+      // Pressed red return on each long edge of the carton.
+      const fold=put(new THREE.BoxGeometry(.009,1.302,.042),sidePrint,side*.442,.688,-.017);
+      fold.rotation.z=-side*.103;
+    }
+    panel(0,.027,-.07,.821,.048,.453,trim);
+    panel(0,.054,-.07,.803,.011,.44,kraft);
+    panel(0,.064,.008,.764,.02,.032,trim);
+    const seed=paint.dice(618);
+    const offer=texture(768,280,(ctx,w,h)=>{
+      ctx.fillStyle='#143464';ctx.fillRect(0,0,w,h);
+      ctx.strokeStyle='#e7b133';ctx.lineWidth=7;ctx.strokeRect(14,14,w-28,h-28);
+      centred(ctx,'FRIDAY NIGHT',w/2,95,'italic 900 84px Arial','#ffd24d',w*.908);
+      centred(ctx,'STARTS HERE',w/2,207,'900 57px Arial','#fff6de',w*.78);
+      for(let i=0;i<1700;i++){
+        ctx.fillStyle=i%2?'#361b081c':'#f1d9ba18';ctx.fillRect(seed()*w,seed()*h,1,seed()*2);
+      }
+    });
+    const mount=put(new THREE.BoxGeometry(.909,.359,.019),trim,0,.722,.014);
+    mount.rotation.z=.07;
+    const label=put(new THREE.PlaneGeometry(.907,.354),own(new THREE.MeshStandardMaterial({map:offer,roughness:.47})),0,.722,.024);
+    label.rotation.z=.07;
+    sheet(ox-.048,.009,oz-.049,1.34,1.04,shadowMaterial,0,-Math.PI/2);
+  }
+
   function build({ THREE, scene, own, box, sheet, texture, pictured, basic, plaque, material, mats, dice, loose }) {
     const random = dice(88), { steel, black, blue, navy, yellow, red, cream, white, rack, pale, shadowMaterial } = mats;
     const lit = (map, strength = 1.1) => own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#ffffff').multiplyScalar(strength) }));
     const turnX = (mesh, angle) => { mesh.rotation.order = 'YXZ'; mesh.rotation.x = angle; return mesh; };
 
-    // Drinks cooler against the left wall, next to the film posters.
-    const cz = 4.1, cx = -7.36;
-    sheet(cx + 0.2, 0.008, cz, 1.3, 1.1, shadowMaterial, 0, -Math.PI / 2);
-    box(cx, 0.05, cz, 0.62, 0.1, 0.68, black);
-    for (const dz of [-0.32, 0.32]) box(cx + 0.35, 0.98, cz + dz, 0.035, 1.56, 0.045, steel);
-    for (const y of [0.2, 1.76]) box(cx + 0.35, y, cz, 0.035, 0.045, 0.685, steel);
-    box(cx + 0.385, 1.0, cz + 0.28, 0.03, 0.42, 0.026, black);
-    sheet(cx + 0.334, 1.885, cz, 0.68, 0.19, lit(texture(512, 144, (ctx, w, h) => {
-      const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#e0242b'); g.addColorStop(1, '#a50f16'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-      centred(ctx, 'Coca-Cola', w / 2, h * 0.54, 'italic 700 104px Georgia', '#fbf7f2', w * 0.9);
-    }), 1.2), Math.PI / 2);
-    for (let i = 0; i < 6; i++) box(cx + 0.332, 0.135, cz - 0.25 + i * 0.1, 0.008, 0.05, 0.06, black);
+    // The cooler stands on rubber levelling pads. Side access screws,
+    // panel reveals, vent slats, magnetic seals and a latch are dimensional.
+    const cz=4.1,cx=-7.36;
+    const enamel=material('#bcb8ad',.484,{metalness:.24});
+    const gasket=material('#262529',.79);
+    const crimson=material('#a1141d',.43,{metalness:.08});
+    sheet(cx+.092,.009,cz,1.35,1.26,shadowMaterial,0,-Math.PI/2);
+    box(cx,.047,cz,.64,.072,.699,gasket);
+    for(const d of [-1,1])for(const u of [-1,1])box(cx+u*.246,.014,cz+d*.297,.091,.028,.067,black);
+    for(const d of [-1,1]){
+      box(cx,1.014,cz+d*.362,.655,1.92,.008,crimson);
+      for(const x of [-.301,.306])box(cx+x,1.021,cz+d*.367,.01,1.928,.004,enamel);
+      box(cx+.331,.985,cz+d*.326,.028,1.586,.068,gasket);
+      box(cx+.353,.985,cz+d*.324,.039,1.582,.043,enamel);
+      box(cx+.374,.985,cz+d*.307,.006,1.512,.005,steel);
+      box(cx+.357,1.883,cz+d*.349,.031,.207,.015,gasket);
+      box(cx+ d*.309,1.984,cz,.041,.012,.724,steel);
+      for(const y of [.178,1.785])box(cx,y,cz+d*.367,.61,.004,.003,gasket);
+    }
+    for(const y of [.197,1.767]){
+      box(cx+.338,y,cz,.025,.052,.708,gasket);
+      box(cx+.358,y,cz,.035,.041,.689,enamel);
+      for(const d of [-1,1])box(cx+.376,y,cz+d*.318,.004,.009,.009,black);
+    }
+    // Return both ends of the handle into the door, with a real grip gap.
+    for(const side of [-1,1]){
+      box(cx+.397,1+side*.193,cz+.294,.072,.035,.039,gasket);
+      box(cx+.367,.983+side*.614,cz-.35,.049,.102,.025,steel);
+      box(cx+.37,.983+side*.614,cz-.369,.028,.069,.019,enamel);
+    }
+    box(cx+.426,1,cz+.294,.034,.412,.031,gasket);
+    box(cx+.444,1,cz+.294,.003,.346,.022,black);
+    for(let i=0;i<21;i++)box(cx+.408,.844+i*.0156,cz+.294,.003,.002,.024,black);
+    const pull=texture(80,320,(c,w,h)=>{
+      c.fillStyle='#24272a';c.fillRect(0,0,w,h);
+      for(const [i,k] of [...'PULL'].entries())centred(c,k,40,46+i*74,'bold 52px Arial','#e3dfcc');
+    });
+    sheet(cx+.446,1,cz+.294,.021,.093,lit(pull,.86),Math.PI/2);
+    box(cx+.34,1.88,cz,.024,.213,.699,gasket);
+    sheet(cx+.353,1.884,cz,.677,.181,lit(texture(704,192,(ctx,w,h)=>{
+      const g=ctx.createLinearGradient(0,0,0,h);
+      for(const [t,c] of [[0,'#8c0d14'],[.17,'#c81822'],[.66,'#d81e27'],[1,'#86101d']])g.addColorStop(t,c);
+      ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+      ctx.save();ctx.rotate(-.045);
+      centred(ctx,'Coca-Cola',356,101,'italic 900 120px Georgia','#fff7df',550);
+      ctx.restore();
+      ctx.beginPath();ctx.moveTo(0,142);ctx.bezierCurveTo(268,48,406,257,704,98);
+      ctx.bezierCurveTo(459,268,200,66,0,174);ctx.closePath();ctx.fillStyle='#f8f2df';ctx.fill();
+      centred(ctx,'®',621,93,'bold 20px Arial','#efdfc6');
+      const seed=dice(42);for(let i=0;i<2150;i++){ctx.fillStyle=i%2?'#31141018':'#f1d7a11f';ctx.fillRect(seed()*w,seed()*h,seed()*1.5,1)}
+    }),1.04),Math.PI/2);
+    // A faded side-panel advertisement and condenser access door.
+    const sidePrint=material('#ece0d7',.41,{map:texture(384,1024,(c,w,h)=>{
+      const g=c.createLinearGradient(0,0,w,0);g.addColorStop(0,'#991019');g.addColorStop(.42,'#c51d23');g.addColorStop(1,'#8d0f1a');
+      c.fillStyle=g;c.fillRect(0,0,w,h);c.fillStyle='#ede4cc';
+      c.beginPath();c.moveTo(0,719);c.bezierCurveTo(90,515,240,791,384,479);c.bezierCurveTo(211,899,115,598,0,849);c.fill();
+      centred(c,'ICE COLD',w/2,126,'italic 900 62px Arial','#f5ebd8',313);
+      centred(c,'Coca-Cola',w/2,219,'italic 900 65px Georgia','#faf1df',327);
+      centred(c,'TAKE ONE HOME',w/2,915,'bold 34px Arial','#f1dbbe',324);
+      const seed=dice(27);for(let i=0;i<5000;i++){c.fillStyle=i%2?'#f8dfaa2b':'#100b0817';c.fillRect(w*seed(),h*seed(),seed()*1.6,seed()*2)}
+    })});
+    for(const d of [-1,1])sheet(cx,.979,cz+.367*d,.599,1.582,sidePrint,d>0?0:Math.PI);
+    box(cx+.334,.13,cz,.012,.103,.682,enamel);
+    box(cx+.342,.13,cz-.055,.008,.082,.527,gasket);
+    for(let j=0;j<7;j++)box(cx+.347,.094+j*.012,cz-.055,.012,.004,.523,steel);
+    for(const dz of [-.261,-.055,.148])box(cx+.345,.13,cz+dz,.004,.079,.006,enamel);
+    box(cx+.344,.128,cz+.269,.006,.054,.087,gasket);
+    const thermo=texture(224,114,(c,w,h)=>{
+      c.fillStyle='#18221f';c.fillRect(0,0,w,h);centred(c,'37°F',110,57,'bold 70px monospace','#9fe8b1');
+    });
+    sheet(cx+.348,.129,cz+.269,.077,.045,lit(thermo,.9),Math.PI/2);
 
     // Arcade cabinet by the front window, playing to nobody.
     const ax = 3.62, az = 7.9, profile = new THREE.Shape();
@@ -175,7 +299,7 @@
   const TOP = 1.184, HALF = Math.PI / 2;
   const SPOTS = [
     ['boombox', -7.4, 1.99, 4.1, HALF], ['wet', -1.75, 0.004, 6.45, 0.5], ['plant', -7.2, 0, 7.55, 0.4, 1.15], ['plant', 7.25, 0, 7.5, 2.2, 1.05], ['succulent', 3.2, TOP, 3.8, 0.6, 0.8],
-    ['extinguisher', -7.63, 0.72, 7.75, HALF], ['alarm', -7.725, 1.5, 7.75, HALF, 1.15], ['camera', -7.5, 2.95, -7.1, 0.78], ['camera', 7.5, 2.95, 2.75, -2.3], ['clock', 7.71, 2.77, 3.4, -HALF, 1.5],
+    ['extinguisher', -7.63, 0.72, 7.75, HALF], ['alarm', -7.725, 1.5, 7.75, HALF, 1.15], ['camera', -7.55, 3.02, -5.76, 1.04], ['camera', 7.5, 2.95, 2.75, -2.3], ['clock', 7.71, 2.77, 3.4, -HALF, 1.5],
     ['stool', 5.75, 0, 2.95, 0.3], ['carton', 7.15, 0, 2.75, 0.12], ['carton', 7.2, 0.335, 2.78, -0.2, 0.92], ['crate', 6.6, 0, 2.62, 1.6], ['carton', -4.6, 0, -5.2, 0.2, 0.9],
     ['stapler', 4.72, TOP, 4.4, 0.5], ['cup', 5.16, TOP, 4.72, 0], ['pen', 5.15, TOP + 0.075, 4.72, 0.5, 1, 1.35], ['pencil', 5.17, TOP + 0.085, 4.715, 2.4, 1, 1.3], ['pencil', 5.155, TOP + 0.085, 4.73, 4.2, 1, 1.38], ['pen', 4.98, TOP + 0.016, 4.58, 0.9],
     ['pad', 4.9, TOP + 0.007, 4.6, 0.12, 0.8], ['notes', 4.62, TOP, 4.25, 0.3],
@@ -187,7 +311,7 @@
     if (!gone()) scene.add(group);
   }
 
-  window.GosterStoreProps = Object.freeze({ build, dress,
+  window.GosterStoreProps = Object.freeze({ build, display, dress,
     // Floor space that nobody can walk through.
     blocks: [[-7.75, -7.0, 3.72, 4.48], [3.28, 3.96, 7.02, 7.95], [-4.85, -3.03, -5.45, -4.88], [-1.95, -1.55, 6.27, 6.63], [-7.75, -6.85, 7.2, 8.05], [6.9, 7.75, 7.15, 8.05]] });
 })();

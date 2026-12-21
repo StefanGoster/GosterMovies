@@ -71,8 +71,8 @@
   }
 
   // --- State ----------------------------------------------------------------
-  const key = (item) => [item.id, item.season || '', item.episode || ''].join('/');
-  const copies = () => [...(state?.items || []).filter((item) => item.complete), ...(state?.other || [])];
+  const key = (item) => [item.id, item.season ?? '', item.episode ?? ''].join('/');
+  const copies = () => [...(state?.items || []).filter((item) => item.complete), ...(state?.other || []).filter(item => item.complete !== false)];
   const has = (item) => copies().some((copy) => key(copy) === key(item));
   const find = (id) => context?.find?.(id) || window.FILM_CATALOG?.movies.find((movie) => movie.id === id) || null;
   const label = (item) => (find(item.id)?.title || 'A saved title') + (item.episode ? ' · S' + item.season + ' E' + item.episode : '');
@@ -139,7 +139,7 @@
     if (!control || !item) return;
     // A film the PC picked can still make room. Pressing the button keeps it for good.
     const row = state?.items.find((entry) => key(entry) === key(item)), done = has(item), own = row && !row.auto;
-    control.disabled = !state;
+    control.disabled = !state || (title.type === 'series' && (!$('playSeason').validity.valid || !$('playEpisode').validity.valid));
     control.classList.toggle('is-kept', Boolean(own));
     control.setAttribute('aria-pressed', String(Boolean(own)));
     control.textContent = row?.auto && row.complete ? 'Keep for offline' : row ? (row.complete ? 'Saved for offline ✓' : row.total ? 'Saving ' + Math.floor((row.bytes / row.total) * 100) + '%' : 'On the offline list') : done ? 'Keep for offline' : 'Save for offline';
@@ -193,12 +193,19 @@
     if (!item.complete) { const bar = el('span', 'offline-bar'); bar.style.setProperty('--share', share); copy.append(bar); }
     open.append(copy);
     open.setAttribute('aria-label', label(item) + '. Open');
-    open.onclick = () => context?.open?.(item.id);
+    // The saved file belongs to an episode. A series title alone would
+    // reopen the most recent playhead or the pilot, even for a complete row.
+    const selection = item.episode == null ? undefined : { season: item.season, episode: item.episode };
+    open.onclick = () => context?.open?.(item.id, selection);
     node.append(open);
     if (item.complete) {
       const play = el('button', 'button primary offline-play', 'Play');
       play.setAttribute('aria-label', 'Play ' + label(item));
-      play.onclick = () => (item.episode || !movie ? context?.open?.(item.id) : window.GosterPlayback?.play(movie));
+      play.onclick = () => {
+        if (!movie) return open.onclick();
+        if (selection) return window.GosterPlayback?.playEpisode(movie, selection);
+        window.GosterPlayback?.play(movie);
+      };
       node.append(play);
     }
     const change = el('button', 'button secondary', listed ? 'Remove' : 'Keep');

@@ -120,6 +120,94 @@
     return shape;
   }
 
+  // Paint ambient occlusion into the same UVs as the maple laminate, so
+  // each stationary object stays grounded even on the phone shadow map.
+  function checkoutSurface(ctx,w,h,base){
+    base(ctx,w,h);
+    let seed=417;
+    const random=()=>((seed=seed*16807%2147483647)-1)/2147483646;
+    ctx.save();
+    ctx.scale(w/3.94,h/1.29);
+    ctx.translate(-2.95,-3.605);
+    ctx.fillStyle='#32271731';ctx.fillRect(2.95,3.605,3.94,1.29);
+    // The finish is rubbed across the grain where the staff slide tapes.
+    const edge=ctx.createLinearGradient(0,3.605,0,4.895);
+    for(const [t,color] of [[0,'#26140485'],[.011,'#ffe9aa34'],[.18,'#54260f0d'],[.8,'#eddab313'],[.99,'#ffe0a932'],[1,'#201101ba']])edge.addColorStop(t,color);
+    ctx.fillStyle=edge;ctx.fillRect(2.95,3.605,3.94,1.29);
+    for(let n=0;n<6200;n++){
+      const x=2.95+random()*3.94,z=3.605+random()*1.29;
+      ctx.strokeStyle=n%3?'#411d0e26':'#ffe7bb3b';ctx.lineWidth=.0006+random()*.0013;
+      ctx.beginPath();ctx.moveTo(x,z);
+      ctx.lineTo(x+.004+random()**4*.112,z+(random()-.5)*(n%23?.002:.088));ctx.stroke();
+    }
+    for(const [x,z] of [[3.285,4.676],[4.185,4.327],[4.256,3.965]]){
+      for(let i=0;i<38;i++){
+        ctx.beginPath();ctx.arc(x,z,.034+random()*.004,random()*4,4+random()*2.28);
+        ctx.strokeStyle=i%3?'#461e0810':'#ffecbd0f';ctx.lineWidth=.0008;ctx.stroke();
+      }
+    }
+    function contact(x,z,width,depth,angle=0){
+      ctx.save();ctx.translate(x,z);ctx.rotate(-angle);
+      for(let i=10;i>0;i--){
+        const spread=.0011*i**1.54;
+        ctx.fillStyle=i<4?'#1e100b38':'#29110b12';
+        ctx.beginPath();ctx.roundRect(-width/2-spread,-depth/2-spread,width+2*spread,depth+2*spread,spread+.004);ctx.fill();
+      }
+      ctx.restore();
+    }
+    const tilt=Math.atan2(-1.25,-1.23);
+    contact(5.45,4.27,.531,.427,tilt);
+    contact(5.45+.3526*Math.sin(tilt),4.27+.3526*Math.cos(tilt),.483,.145,tilt);
+    contact(3.49,4.18,.228,.239,-1.05);
+    contact(3.565,4.591,.17,.216,-1.265);
+    contact(3.537,4.758,.004,.126,-1.28);
+    contact(4.3,4.68,.633,.171);
+    contact(5.98,4.12,.188,.19,-.25);contact(6.62,4.15,.169,.183,.3);
+    contact(6.27,4.32,.388,.285);contact(4.95,4.60,.449,.22);
+    contact(5.72,4.76,.654,.089);contact(5.28,4.78,.138,.027,-.12);
+    ctx.restore();
+  }
+
+  // One small vertex-colour batch per machine for seams, switches and
+  // vents. All moulded details follow the pitch of their parent.
+  function inlays(T,own,group){
+    const vertices=[],normals=[],colors=[],indices=[];
+    const primitive=new T.BoxGeometry(),matrix=new T.Matrix4(),normal=new T.Matrix3();
+    const point=new T.Vector3(),color=new T.Color(),turn=new T.Euler();
+    function part(tint,x,y,z,w,h,d,rx=0,ry=0,rz=0){
+      turn.set(rx,ry,rz);matrix.makeRotationFromEuler(turn);matrix.scale(point.set(w,h,d));matrix.setPosition(x,y,z);
+      normal.getNormalMatrix(matrix);color.set(tint);
+      const first=vertices.length/3;
+      for(let i=0;i<primitive.attributes.position.count;i++){
+        point.fromBufferAttribute(primitive.attributes.position,i).applyMatrix4(matrix);vertices.push(point.x,point.y,point.z);
+        point.fromBufferAttribute(primitive.attributes.normal,i).applyNormalMatrix(normal);normals.push(point.x,point.y,point.z);
+        colors.push(color.r,color.g,color.b);
+      }
+      for(const id of primitive.index.array)indices.push(id+first);
+    }
+    function finish(){
+      primitive.dispose();
+      const geo=own(new T.BufferGeometry());
+      for(const [name,values] of [['position',vertices],['normal',normals],['color',colors]])geo.setAttribute(name,new T.Float32BufferAttribute(values,3));
+      geo.setIndex(indices);
+      const mesh=new T.Mesh(geo,own(new T.MeshStandardMaterial({vertexColors:true,roughness:.58,metalness:.068})));
+      group.add(mesh);
+    }
+    return {part,finish};
+  }
+
+  function inventory(ctx,w,h,title,id){
+    ctx.fillStyle='#dbd2b4';ctx.fillRect(0,0,w,h);
+    ctx.fillStyle='#393837';ctx.fillRect(0,0,w,h*.3);
+    ctx.fillStyle='#efe7d3';ctx.font='900 '+Math.round(h*.2)+'px Arial';
+    ctx.fillText(title,w*.04,h*.226,w*.9);
+    ctx.fillStyle='#232428';
+    for(let i=0;i<92;i++){
+      ctx.fillRect(w*(.046+i*.0098),h*.365,w*(i%5===1?.008:i%3===1?.0025:.005),h*.34);
+    }
+    ctx.font='bold '+Math.round(h*.182)+'px monospace';ctx.fillText(id,w*.045,h*.92,w*.9);
+  }
+
   // The beige computer at the checkout: a moulded monitor with a curved tube,
   // its swivel foot, the case under it and a keyboard with lettered keys.
   function computer({ THREE, scene, own, texture, aged, screen, x, y, z, turn }) {
@@ -128,9 +216,12 @@
     const shell = aged('#ccc2a6', 0.62, {}, { fine: 0.05, broad: 0.22, scuff: 0.12, scale: 5 }), dark = aged('#b3a98d', 0.66, {}, { fine: 0.05, broad: 0.2, scuff: 0.12, scale: 5 }), inside = own(new THREE.MeshStandardMaterial({ color: '#161817', roughness: 0.5 }));
     const put = (geometry, mat, px = 0, py = 0, pz = 0, rx = 0) => { const mesh = new THREE.Mesh(own(geometry), mat); mesh.position.set(px, py, pz); mesh.rotation.x = rx; mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); return mesh; };
     const bevel = (depth, size = 0.008) => ({ depth, bevelEnabled: true, bevelThickness: size, bevelSize: size, bevelSegments: 3, curveSegments: 6 });
-    const slab = (w, h, d, r, mat, px, py, pz, rx) => put(new THREE.ExtrudeGeometry(plate(THREE, w - 0.012, h - 0.012, r), bevel(d - 0.012, 0.006)).translate(0, 0, -d / 2 + 0.006), mat, px, py, pz, rx);
+    const slab = (w,h,d,r,mat,px,py,pz,rx) => {
+      const b=Math.min(.006,h*.23,d*.23,w*.23);
+      return put(new THREE.ExtrudeGeometry(plate(THREE,w-2*b,h-2*b,Math.min(r,(Math.min(h,w)-2*b)*.48)),bevel(d-2*b,b)).translate(0,0,-d/2+b),mat,px,py,pz,rx);
+    };
     // Case, with a drive slot, a button and a lamp.
-    slab(0.62, 0.11, 0.5, 0.012, shell, 0, 0.056, 0);
+    slab(0.62, 0.11, 0.5, 0.012, shell, 0, 0.056, 0).receiveShadow=false;
     group.scale.setScalar(0.86);
     slab(0.15, 0.028, 0.01, 0.004, dark, 0.17, 0.066, 0.25); slab(0.12, 0.006, 0.012, 0.002, inside, 0.17, 0.066, 0.252);
     slab(0.03, 0.02, 0.014, 0.004, dark, -0.25, 0.06, 0.25);
@@ -141,7 +232,7 @@
     const tube = new THREE.Group();
     tube.position.set(0, 0.405, 0); tube.rotation.x = -0.05; group.add(tube);
     const hang = (mesh) => { group.remove(mesh); tube.add(mesh); return mesh; };
-    hang(put(new THREE.ExtrudeGeometry(plate(THREE, 0.6, 0.48, 0.03, [0.476, 0.356, 0.028]), bevel(0.12, 0.012)).translate(0, 0, 0.1), shell));
+    hang(put(new THREE.ExtrudeGeometry(plate(THREE, 0.6, 0.48, 0.03, [0.476, 0.356, 0.028]), bevel(0.12, 0.012)).translate(0, 0, 0.1), shell)).receiveShadow=false;
     // A slanted inner edge down to the glass.
     const rim = new THREE.CylinderGeometry(0.34, 0.318, 0.04, 4, 1, true).rotateY(Math.PI / 4).rotateX(Math.PI / 2).scale(1, 0.75, 1);
     hang(put(rim, inside, 0, 0, 0.205)).material.side = THREE.DoubleSide;
@@ -153,7 +244,57 @@
     const back = new THREE.CylinderGeometry(0.4, 0.245, 0.34, 4, 1).rotateY(Math.PI / 4).rotateX(Math.PI / 2).scale(1.04, 0.8, 1).toNonIndexed();
     back.computeVertexNormals();
     hang(put(back, shell, 0, 0, -0.07));
-    for (let i = 0; i < 9; i++) hang(slab(0.26, 0.004, 0.008, 0.001, inside, 0, 0.216 - i * 0.0075, 0.03 - i * 0.022, 0)).rotation.x = -0.32;
+    // Narrow intake slots break up the moulded rear shell. Match their
+    // depth to the four-sided taper so the vents never float off its side.
+    const trim=inlays(THREE,own,tube),casing=inlays(THREE,own,group);
+    const graphite='#39372e',shade='#675e4d',edging='#c7bca0';
+    for(let i=0;i<10;i++){
+      const z=.042-i*.022;
+      trim.part(shade,0,.2268+(z-.1)*.258,z,.261,.0027,.008,-.252);
+      trim.part(graphite,0,.2277+(z-.1)*.258,z,.253,.0022,.004,-.252);
+    }
+    for(const side of [-1,1]){
+      for(let j=0;j<12;j++){
+        const z=.054-j*.021;
+        trim.part(shade,side*(.2951+(z-.1)*.335),.023,z,.004,.143,.006,0,side*.324);
+        trim.part(graphite,side*(.2967+(z-.1)*.335),.022,z,.003,.137,.003,0,side*.324);
+      }
+      for(const y of [-.108,.108])trim.part(shade,.151*side,y,-.241,.009,.009,.003);
+      for(let i=0;i<15;i++)casing.part(shade,side*.3102,.063,.071-i*.018,.002,.041,.006);
+      casing.part(shade,side*.3101,.054,.194,.001,.088,.002);
+      casing.part('#262621',side*.212,.002,-.13,.082,.004,.055);
+    }
+    for(let i=0;i<11;i++)trim.part(shade,-.077,.081-i*.016,-.241,.129,.006,.003);
+    trim.part('#b5aa92',.082,.015,-.241,.133,.126,.006);
+    trim.part('#25261f',-.081,-.098,-.242,.082,.023,.009);
+    trim.part('#383532',.019,-.202,.232,.138,.021,.003);
+    for(let j=0;j<4;j++)trim.part(j===3?'#bbae91':'#a99f87',-.027+j*.031,-.202,.235,.022,.013,.006);
+    for(let j=0;j<4;j++)trim.part(graphite,-.027+j*.031,-.202,.239,.008,.0012,.001);
+    trim.part(graphite,.066,-.202,.239,.0012,.008,.001);
+    casing.part(shade,0,.028,.2504,.598,.001,.001);
+    casing.part('#918875',.169,.064,.2508,.192,.06,.002);
+    casing.part(edging,.169,.064,.252,.19,.057,.002);
+    casing.part('#656350',.223,.046,.254,.026,.006,.003);
+    casing.part('#4a4a3d',-.137,.063,.251,.072,.044,.002);
+    for(let i=0;i<10;i++)casing.part(graphite,-.067+.009*i,.062,.251,.003,.04,.002);
+    casing.part(shade,-.054,.076,-.251,.386,.035,.003);
+    casing.part('#424037',.176,.064,-.251,.137,.079,.004);
+    for(let i=0;i<6;i++)casing.part('#151513',.176,.037+i*.011,-.253,.114,.004,.004);
+    trim.finish();casing.finish();
+    const label=(w,h,draw)=>own(new THREE.MeshStandardMaterial({map:texture(w,h,draw),roughness:.67}));
+    const serial=label(384,176,(c,w,h)=>inventory(c,w,h,'CEDAR VIDEO  /  CRT 17','S/N  CR-0911-97   120 V'));
+    const service=hang(put(new THREE.PlaneGeometry(.104,.049),serial,.081,.021,-.245));
+    service.rotation.y=Math.PI;service.castShadow=false;
+    const unit=label(320,140,(c,w,h)=>inventory(c,w,h,'STORE EQUIPMENT','UNIT  02    •    486 DX'));
+    put(new THREE.PlaneGeometry(.068,.037),unit,-.137,.063,.2525).castShadow=false;
+    const wire=(group_,pts,thick,mat)=>{
+      const curve=new THREE.CatmullRomCurve3(pts.map(v=>new THREE.Vector3(...v)));
+      const strand=new THREE.Mesh(own(new THREE.TubeGeometry(curve,25,thick,6)),mat);
+      group_.add(strand);
+    };
+    wire(group,[[-.081,.298,-.24],[-.08,.272,-.283],[-.099,.174,-.282],[-.062,.142,-.292],[-.045,.078,-.281],[-.045,.078,-.251]],.006,inside);
+    wire(group,[[-.16,.029,.328],[-.204,.017,.302],[-.281,.012,.312],[-.341,.009,.231],[-.347,.009,-.19],[-.292,.014,-.281],[-.15,.073,-.25]],.0037,dark);
+
     hang(slab(0.05, 0.012, 0.008, 0.004, dark, 0.2, -0.212, 0.232)); hang(slab(0.012, 0.005, 0.01, 0.001, lamp, 0.155, -0.212, 0.233));
     const badge = texture(256, 48, (ctx, w, h) => { ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#4c4a42'; ctx.font = '700 30px Arial'; ctx.textBaseline = 'middle'; ctx.fillText('GOSTBUSTERS', 4, h / 2, w - 8); });
     hang(put(new THREE.PlaneGeometry(0.1, 0.018), own(new THREE.MeshStandardMaterial({ map: badge, transparent: true, roughness: 0.6 })), -0.215, -0.212, 0.2335)).castShadow = false;
@@ -197,21 +338,97 @@
     const beige = aged('#c4baa0', 0.62, {}, { fine: 0.05, broad: 0.2, scuff: 0.12, scale: 5 }), ink = aged('#1d1f22', 0.42, {}, { fine: 0.1, scuff: 0.2, scale: 5 }), red = own(new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff3b30').multiplyScalar(1.5) }));
     const at = (x, y, z, turn) => { const group = new THREE.Group(); group.position.set(x, y, z); group.rotation.y = turn; scene.add(group); return group; };
     const put = (group, geometry, mat, x = 0, y = 0, z = 0, rx = 0) => { const mesh = new THREE.Mesh(own(geometry), mat); mesh.position.set(x, y, z); mesh.rotation.x = rx; mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); return mesh; };
-    const slab = (group, w, h, d, r, mat, x, y, z, rx) => { const edge = Math.min(0.005, h * 0.25, d * 0.25); return put(group, new THREE.ExtrudeGeometry(plate(THREE, w - edge * 2, h - edge * 2, Math.min(r, h * 0.45 - edge * 0.9)), { depth: d - edge * 2, bevelEnabled: true, bevelThickness: edge, bevelSize: edge, bevelSegments: 2, curveSegments: 5 }).translate(0, 0, -d / 2 + edge), mat, x, y, z, rx); };
+    const slab = (group, w, h, d, r, mat, x, y, z, rx) => { const edge = Math.min(0.005, h * 0.25, d * 0.25, w * .25); return put(group, new THREE.ExtrudeGeometry(plate(THREE, w - edge * 2, h - edge * 2, Math.min(r, h * 0.45 - edge * 0.9)), { depth: d - edge * 2, bevelEnabled: true, bevelThickness: edge, bevelSize: edge, bevelSegments: 2, curveSegments: 5 }).translate(0, 0, -d / 2 + edge), mat, x, y, z, rx); };
 
-    const printer = at(3.49, 1.183, 4.18, 0.22);
-    slab(printer, 0.24, 0.1, 0.25, 0.02, beige, 0, 0.05, 0);
-    slab(printer, 0.2, 0.05, 0.15, 0.018, beige, 0, 0.118, -0.035);
-    slab(printer, 0.15, 0.006, 0.02, 0.002, ink, 0, 0.101, 0.062); slab(printer, 0.018, 0.004, 0.009, 0.001, red, 0.085, 0.102, 0.1);
-    const receipt = texture(128, 320, (ctx, w, h) => {
-      ctx.fillStyle = '#efeadb'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#33343a'; ctx.textAlign = 'center';
-      ctx.font = '900 16px Arial'; ctx.fillText('GOSTBUSTERS', w / 2, 34); ctx.font = '11px monospace';
-      ['VIDEO CLUB', '----------------', '2 NEW RELEASE', '1 POPCORN', '1 RED VINES', '----------------', 'TOTAL   9.47', '', 'DUE FRIDAY', 'BEFORE NOON', '', 'BE KIND. REWIND.'].forEach((line, i) => ctx.fillText(line, w / 2, 62 + i * 17));
+    const printer = at(3.49,1.183,4.18,-1.05);
+    printer.name='Counter receipt printer';
+    const plastic=aged('#a8a186',.64,{}, {fine:.055,broad:.095,scuff:.052,scale:8});
+    slab(printer,.229,.022,.237,.009,ink,0,.014,0);
+    slab(printer,.24,.074,.25,.014,beige,0,.057,0);
+    slab(printer,.238,.004,.246,.002,ink,0,.093,0);
+    slab(printer,.24,.019,.25,.007,plastic,0,.103,0);
+    slab(printer,.202,.045,.149,.015,beige,0,.13,-.035);
+    slab(printer,.155,.007,.021,.002,ink,0,.113,.061);
+    const detail=inlays(THREE,own,printer);
+    for(let j=0;j<14;j++)for(const side of [-1,1])detail.part('#544d3e',side*.1202,.063,-.099+j*.009,.002,.027,.0036);
+    for(const x of [-.089,.089])for(const z of [-.097,.097])detail.part('#241d1a',x,.003,z,.025,.006,.024);
+    detail.part('#c7c2b4',0,.117,.071,.149,.003,.002);
+    detail.part('#2d2c28',0,.119,.061,.091,.006,.009);
+    for(let i=0;i<37;i++)detail.part('#aaa392',-.07+i*.0039,.118,.072,.0019,.0016,.0027,0,0,.65);
+    detail.part('#4d4a40',.088,.113,.085,.032,.001,.059);
+    detail.part('#9e947f',.088,.116,.099,.023,.005,.017);
+    for(const side of [-1,1])detail.part('#716a55',side*.079,.1528,-.034,.002,.001,.121);
+    detail.part('#9a8c77',0,.1526,-.074,.145,.001,.003);
+    detail.finish();
+    slab(printer,.012,.003,.005,.001,red,.088,.116,.068);
+    const ident=texture(512,124,(ctx,w,h)=>inventory(ctx,w,h,'GOSTBUSTERS   •   VIDEO CLUB','R-232   RENTAL    NO.  09'));
+    put(printer,new THREE.PlaneGeometry(.097,.027),own(new THREE.MeshStandardMaterial({map:ident,roughness:.51})),-.041,.059,.1258).castShadow=false;
+    const receipt=texture(320,768,(ctx,w,h)=>{
+      ctx.fillStyle='#e9dfc4';ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#333533';ctx.textAlign='center';
+      ctx.font='900 34px Arial';ctx.fillText('GOSTBUSTERS',w/2,63);
+      ctx.font='bold 17px monospace';ctx.fillText('CEDAR RIVER  /  VIDEO CLUB',w/2,90);
+      ctx.font='bold 18px monospace';
+      ['10/31/99      11:58 PM','-----------------------','RENTAL #0911    REG 02','2 NEW RELEASE      5.98','1 POPCORN          1.99','1 RED VINES        1.50','-----------------------','TOTAL              9.47','CASH              10.00','CHANGE             0.53','','DUE FRIDAY BEFORE NOON','BE KIND. REWIND.'].forEach((line,i)=>ctx.fillText(line,w/2,132+i*31));
+      for(let j=0;j<86;j++)ctx.fillRect(38+j*2.8,542,j%3===1?2:.9,69);
+      ctx.fillText('0 0 9 1 1   1 0 3 1',w/2,643);
+      ctx.fillStyle='#80663525';for(let j=0;j<h;j+=4)ctx.fillRect(0,j,w,1);
+      ctx.fillStyle='#a4412745';ctx.fillRect(3,0,5,h);
     });
-    const strip = new THREE.PlaneGeometry(0.078, 0.19, 1, 14), sp = strip.getAttribute('position');
-    for (let i = 0; i < sp.count; i++) { const t = (sp.getY(i) + 0.095) / 0.19, bend = t * 1.5; sp.setY(i, Math.sin(bend) * 0.12); sp.setZ(i, -(1 - Math.cos(bend)) * 0.1); }
+    const strip=new THREE.PlaneGeometry(.081,.185,16,28),sp=strip.getAttribute('position');
+    for(let i=0;i<sp.count;i++){
+      const t=(sp.getY(i)+.0925)/.185, bend=t*1.31,x=sp.getX(i)/.041;
+      sp.setY(i,Math.sin(bend)*.14+(t>.999&&i%2?.0008:0));
+      sp.setZ(i,-(1-Math.cos(bend))*.115+x*x*.003*t);
+    }
     strip.computeVertexNormals();
-    put(printer, strip, own(new THREE.MeshStandardMaterial({ map: receipt, roughness: 0.9, side: THREE.DoubleSide })), 0, 0.102, 0.062);
+    put(printer,strip,own(new THREE.MeshStandardMaterial({map:receipt,color:0xb2b2af,roughness:.9,side:THREE.DoubleSide})),0,.117,.061);
+
+    // A paper application rests under the spring clip. The two PVC cards
+    // have the thickness of real cards, with the smaller copy number on top.
+    const board=at(3.565,1.183,4.591,-1.265);
+    board.name='Membership application';
+    const steel=own(new THREE.MeshStandardMaterial({color:'#aca99d',roughness:.35,metalness:.68}));
+    slab(board,.177,.008,.226,.003,aged('#59452e',.62,{}, {fine:.08,broad:.1,scuff:.05,scale:6}),0,.004,0);
+    const form=texture(512,672,(ctx,w,h)=>{
+      ctx.fillStyle='#eee3c4';ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#143a66';ctx.fillRect(19,59,474,69);
+      ctx.fillStyle='#ffcd40';ctx.textAlign='center';ctx.font='italic 900 38px Arial';ctx.fillText('GOSTBUSTERS VIDEO',256,106);
+      ctx.fillStyle='#123550';ctx.font='900 27px Arial';ctx.fillText('NEW MEMBER APPLICATION',256,169);
+      ctx.textAlign='left';ctx.font='bold 17px Arial';
+      ['NAME','ADDRESS','CITY  /  ZIP','HOME PHONE','MEMBER SIGNATURE'].forEach((s,i)=>{
+        ctx.fillText(s,33,211+i*72);ctx.fillRect(33,251+i*72,446,2);
+      });
+      ctx.font='bold 15px monospace';ctx.fillText('PLEASE SHOW PHOTO ID AT THE COUNTER',33,574);
+      ctx.fillStyle='#a32720';ctx.fillRect(29,601,451,3);
+      ctx.font='bold 19px monospace';ctx.fillText('CEDAR RIVER    /    CLUB NO. 0911',33,637);
+    });
+    const stack=own(new THREE.MeshStandardMaterial({color:'#e2d6b7',roughness:.9}));
+    slab(board,.158,.003,.207,.001,stack,0,.0095,.002);
+    put(board,new THREE.PlaneGeometry(.158,.207),own(new THREE.MeshStandardMaterial({map:form,color:0xaaa9a4,roughness:.88})),0,.0113,.002,-Math.PI/2);
+    slab(board,.084,.004,.019,.001,steel,0,.014,-.093);
+    slab(board,.073,.005,.006,.001,ink,0,.016,-.085);
+    for(const side of [-1,1])put(board,new THREE.CylinderGeometry(.003,.003,.002,12),ink,side*.035,.016,-.094);
+    for(let j=0;j<2;j++){
+      const graphic=texture(420,264,(ctx,w,h)=>{
+        ctx.fillStyle=j?'#103572':'#d39a26';ctx.fillRect(0,0,w,h);
+        ctx.strokeStyle='#f9c94b';ctx.lineWidth=4;ctx.strokeRect(10,10,w-20,h-20);
+        ctx.fillStyle='#ffcc38';ctx.font='italic 900 43px Arial';ctx.textAlign='center';ctx.fillText('GOSTBUSTERS',210,67);
+        ctx.fillStyle='#fff6d8';ctx.font='bold 22px Arial';ctx.fillText('VIDEO CLUB     •     MEMBER',210,102);
+        ctx.fillRect(30,123,360,77);ctx.fillStyle='#151a19';
+        for(let n=0;n<90;n++)ctx.fillRect(43+n*3.7,131,n%3===2?1.3:2.9,60);
+        ctx.fillStyle='#fff5d7';ctx.font='bold 24px monospace';ctx.fillText('0911  1031  199'+(8+j),210,235);
+      });
+      const plastic=at(3.406+.016*j,1.183+.0012*j,4.609+.018*j,-1.344+.22*j);
+      const skin=own(new THREE.MeshStandardMaterial({map:graphic,color:0xb9b9b6,roughness:.38}));
+      slab(plastic,.086,.001,.054,.0002,stack,0,.0005,0);
+      put(plastic,new THREE.PlaneGeometry(.086,.054),skin,0,.00109,0,-Math.PI/2);
+    }
+    const pen=at(3.537,1.188,4.758,-1.28);
+    put(pen,new THREE.CylinderGeometry(.0046,.0046,.112,16),ink,0,0,0,Math.PI/2);
+    put(pen,new THREE.CylinderGeometry(.001,.0046,.017,14),steel,0,0,.0645,Math.PI/2);
+    put(pen,new THREE.CylinderGeometry(.0054,.0054,.032,16),plastic,0,0,-.048,Math.PI/2);
+    slab(pen,.0035,.0015,.032,.0005,steel,0,.0055,-.044);
 
     const phone = at(6.62, 1.183, 4.15, 0.3);
     slab(phone, 0.19, 0.035, 0.21, 0.014, beige, 0, 0.026, 0, 0.14);
@@ -238,5 +455,5 @@
     for (const s of [1, -1]) { const side = put(tent, new THREE.PlaneGeometry(0.15, 0.085), paper, 0, 0.04, s * 0.016, -0.36 * s); if (s < 0) side.rotation.set(-0.36, Math.PI, 0); }
   }
 
-  window.GosterStoreCases = Object.freeze({ pile, computer, desk, cover, TITLES });
+  window.GosterStoreCases = Object.freeze({ pile, computer, desk, cover, checkoutSurface, TITLES });
 })();

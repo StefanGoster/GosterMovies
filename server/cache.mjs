@@ -494,7 +494,7 @@ export class MediaCache {
   preferred(media, quality, resume) {
     if (!this.active) return;
     const target = fingerprint(resource(media));
-    let best, priority = 0;
+    let best, priority = 0, bestPrefix = 0;
     for (const r of this.records.values()) {
       const m = r.meta;
       if (!r.bytes || !m.quality || fingerprint(resource(m)) !== target) continue;
@@ -513,8 +513,11 @@ export class MediaCache {
         if (!complete && overview(r).contiguous < threshold) continue;
       }
       const score = Math.max(preparedAt, exact ? Date.parse(resume.updatedAt) || 3 : 0) || (complete ? 2 : 1);
-      if (score < priority || (score === priority && m.updatedAt <= best.updatedAt)) continue;
+      const prefix = complete ? 1 : overview(r).contiguous / m.total;
+      if (score < priority || (score === priority &&
+          (prefix < bestPrefix || (prefix === bestPrefix && m.updatedAt <= best.updatedAt)))) continue;
       priority = score;
+      bestPrefix = prefix;
       best = {
         identity: m.identity,
         updatedAt: m.updatedAt,

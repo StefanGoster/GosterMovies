@@ -170,8 +170,7 @@
   // source before Play. Repeating the request keeps that source connected.
   // Leaving the title lets it go. Play takes it over.
   const warm = $('playWarm');
-  const warmRequest = crypto.randomUUID();
-  let warmKey, warmTimer, refreshHint;
+  let warmKey, warmTimer, warmRequest, refreshHint;
   function leaveWarm(release = true) {
     clearTimeout(warmTimer);
     if (warmKey && release) api('cancel', { request: warmRequest }).catch(() => {});
@@ -182,24 +181,27 @@
     delete request.action;
     const key = JSON.stringify(request);
     // The title's own dialog opens a moment after its details are filled in.
-    if (!warm.checked || dialog.open) return leaveWarm(!dialog.open);
+    if (!warm.checked || dialog.open || window.GosterOffline?.active()) return leaveWarm(!dialog.open);
     if (warmKey === key) return;
     leaveWarm();
     warmKey = key;
+    // A late cancel or response for the previous episode must never
+    // retire or renew its replacement, including A → B → A edits.
+    const token = warmRequest = crypto.randomUUID();
     const ask = async () => {
-      if (warmKey !== key) return;
+      if (warmRequest !== token || warmKey !== key) return;
       if (!warm.checked || !$('filmDialog').open || dialog.open || document.hidden) return leaveWarm(!dialog.open);
       let next = 15000;
       try {
-        const body = { ...request, capabilities: await capabilities(), request: warmRequest };
-        if (warmKey !== key) return;
+        const body = { ...request, capabilities: await capabilities(), request: token };
+        if (warmRequest !== token || warmKey !== key) return;
         const result = await api('warm', body, AbortSignal.timeout(8000));
-        if (warmKey !== key) return;
+        if (warmRequest !== token || warmKey !== key) return;
         if (result.warming || result.unavailable) refreshHint?.();
         // Nothing to hold when a copy is cached, the check found nothing or it is switched off on the PC.
         if (result.cached || result.unavailable || result.disabled) next = 0;
       } catch { /* The check is optional. Play still searches. */ }
-      if (warmKey === key && next) warmTimer = setTimeout(ask, next);
+      if (warmRequest === token && warmKey === key && next) warmTimer = setTimeout(ask, next);
     };
     warmTimer = setTimeout(ask, 1200);
   }
@@ -213,13 +215,17 @@
     line.hidden = true;
     const check = cacheCheck = new AbortController();
     const series = movie.type === 'series';
+    if (series && (!season.validity.valid || !episode.validity.valid)) {
+      leaveWarm();
+      return;
+    }
     const query = {
       action: 'hint', id: movie.id,
       ...(series && { season: +season.value, episode: +episode.value }),
     };
     const update = async () => {
       clearTimeout(cacheTimer);
-      if (check.signal.aborted || !$('filmDialog').open || document.hidden) return;
+      if (check.signal.aborted || !$('filmDialog').open || dialog.open || document.hidden) return;
       try {
         const { item, preparing, unavailable } = await api('cache', query,
           AbortSignal.any([check.signal, AbortSignal.timeout(6000)]));
@@ -258,6 +264,9 @@
   const prefetch = $('playPrefetch');
   const nextButton = $('playerNextEpisode');
   const nextCard = $('playerNextCard');
+  const canPrefetch = () => prefetch.checked && !window.GosterOffline?.active();
+  const availableNext = next => Boolean(next) &&
+    (!window.GosterOffline?.active() || window.GosterOffline.has(next));
   function episodePreferences() {
     for (const input of [autoplay, prefetch, warm]) {
       const key = 'gostermovies:' + input.id + ':v1';
@@ -290,13 +299,13 @@
     const label = describe(['Next episode', episodeLabel(next), cache]);
     nextButton.title = label;
     nextButton.setAttribute('aria-label', label);
-    nextButton.hidden = Boolean(state.ending);
+    nextButton.hidden = Boolean(state.ending) || !availableNext(next);
   }
 
   async function checkNext(state) {
     const { session, controller } = state;
     try {
-      const { next } = await api('next-episode', { session: session.session, prefetch: prefetch.checked },
+      const { next } = await api('next-episode', { session: session.session, prefetch: canPrefetch() },
         AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
       if (state === current && !controller.signal.aborted) showNext(state, next);
     } catch {
@@ -306,6 +315,14 @@
 
   function playNext(state) {
     if (!state?.next || current !== state || !dialog.open || state.controller.signal.aborted) return;
+    // The network or local copy can disappear during the countdown.
+    // A manual skip must not tear down a working player in that case.
+    if (!availableNext(state.next)) {
+      nextButton.hidden = true;
+      if (state.ending) finishEpisode();
+      window.GosterOffline?.blocks(state.next);
+      return;
+    }
     const { season: s, episode: e, watched } = state.next;
     const request = { ...state.request, season: s, episode: e };
     // This is a new timeline, unlike a source or audio switch. Persist only
@@ -317,6 +334,7 @@
       season.value = s;
       episode.value = e;
       details(detailMovie, true);
+      window.GosterOffline?.detail(detailMovie);
     }
     start(request, {
       language: state.language, restart: watched === true, fromEpisode: state.session.session,
@@ -343,7 +361,7 @@
     beat(session);
     await state.nextCheck;
     if (current !== state || !dialog.open || state.controller.signal.aborted) return;
-    if (!state.next) return finishEpisode();
+    if (!availableNext(state.next)) return finishEpisode();
     status.textContent = '';
     nextCard.hidden = false;
     const count = $('playerNextSeconds');
@@ -357,7 +375,7 @@
     }, 1000);
   }
 
-  function details(movie, refreshOnly = false) {
+  function details(movie, refreshOnly = false, selection) {
     const series = movie.type === 'series';
     autoplay.parentElement.hidden = prefetch.parentElement.hidden = !series;
     $('detailPrepare').textContent = series ? 'Prepare episode' : 'Prepare movie';
@@ -370,8 +388,11 @@
     }
     if (!editedEpisode) {
       detailMovie = movie;
-      season.value = saved?.season ?? 1;
-      episode.value = saved?.episode || 1;
+      // A late progress refresh must not replace a deliberate row selection.
+      const target = series && selection ? selection : saved;
+      season.value = target?.season ?? 1;
+      episode.value = target?.episode ?? 1;
+      editedEpisode = Boolean(series && selection);
       season.parentElement.hidden = episode.parentElement.hidden = !series;
       $('detailPlayback').hidden = false;
       $('detailPrimewire').classList.replace('primary', 'secondary');
@@ -843,6 +864,8 @@
           $('playerBuffer').textContent = describe([
             Math.floor(secondsAhead()) + 's buffered',
             t?.cacheable ? Math.floor(t.bytes / 1e6) + ' MB cached' : '',
+            t?.cacheable && t.total && current.request.episode
+              ? (t.complete ? 'Episode ready' : Math.min(99, Math.floor(t.bytes * 100 / t.total)) + '% of this episode') : '',
             t?.warning,
           ]);
         }
@@ -1626,6 +1649,10 @@
         : undefined;
     const signal = state.controller.signal;
     if (old) release(old, true);
+    // No late title hint or scheduled warm-up during foreground playback.
+    leaveWarm(false);
+    clearTimeout(cacheTimer);
+    cacheCheck?.abort();
     if (!dialog.open) dialog.showModal();
     status.textContent = choice.repair
       ? 'Restoring this scene with H.264…'
@@ -1666,7 +1693,7 @@
       const body = { ...request, capabilities: caps, request: state.id };
       if (!state.mobile) body.split = true;
       if (request.type === 'series' && request.season > 0 && !request.preparing)
-        body.prefetch = prefetch.checked;
+        body.prefetch = canPrefetch();
       state.opening = true;
       monitor(state);
       const session = await api(
@@ -1746,13 +1773,9 @@
     }
   }
 
-  function play(movie, custom = false, prepare = false) {
+  function play(movie, custom = false, prepare = false, selection) {
     if (dialog.open) return;
-    closeAlert();
-    // The broker can hand the prepared cache lease directly to Play.
-    // A separate cancel request here can race that handoff.
-    leavePreparation(false);
-    const saved = recent.get(movie.id);
+    const saved = selection || recent.get(movie.id);
     const request = {
       id: movie.id,
       type: movie.type || 'movie',
@@ -1764,6 +1787,10 @@
       request.episode = custom ? +episode.value : saved?.episode || 1;
     }
     if (window.GosterOffline?.blocks(request)) return;
+    closeAlert();
+    // Let the broker hand an existing lease to Play. A blocked attempt
+    // must not abandon the currently running preparation or its heartbeat.
+    leavePreparation(false);
     $('playerTitle').textContent = movie.title;
     if (prepare) {
       Object.assign(request, {
@@ -2038,6 +2065,10 @@
     const checkDetails = () => {
       if (detailMovie && $('filmDialog').open && !dialog.open && !document.hidden) showPrepared(detailMovie);
     };
+    window.GosterOffline?.onChange(on => {
+      if (on) leaveWarm(!dialog.open);
+      if (current?.next) showNext(current, current.next);
+    });
     $('pcSettingsDialog')?.addEventListener('close', checkDetails);
     document.addEventListener('visibilitychange', checkDetails);
     // After the player closes, show what is on the PC without looking again.
@@ -2134,10 +2165,11 @@
   let startAt = null;
   function playAt(movie, { season: s, episode: e, position }) {
     if (dialog.open || !Number.isFinite(position)) return;
-    closeAlert();
-    leavePreparation(false);
     const request = { id: movie.id, type: movie.type || 'movie', year: movie.year, ...automaticFilters };
     if (request.type === 'series') Object.assign(request, { season: s, episode: e });
+    if (window.GosterOffline?.blocks(request)) return;
+    closeAlert();
+    leavePreparation(false);
     $('playerTitle').textContent = movie.title;
     startAt = position;
     dialog.classList.add('to-shot');
@@ -2147,6 +2179,11 @@
     init,
     details,
     play,
+    playEpisode(movie, selection) {
+      if (movie.type !== 'series' || !Number.isSafeInteger(selection?.season) || selection.season < 0 ||
+          !Number.isSafeInteger(selection.episode) || selection.episode < 1) return;
+      play(movie, false, false, selection);
+    },
     playAt,
     // The moment on screen, while a title is really playing.
     now() {

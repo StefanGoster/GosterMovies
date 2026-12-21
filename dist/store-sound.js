@@ -224,8 +224,8 @@
       const box=(a,b,c,d)=>overlap(x,a,b)*overlap(z,c,d);
       const main=box(-7.72,7.72,-7.7,7.91),strip=box(-15.9,21.9,27.4,45.36);
       const mart=box(31.64,42.4,-1.38,8.36);
-      const coffee=overlap((15.2-x)*.703+(z-14.47)*.711,-1.45,1.45)*overlap((15.2-x)*.711+(14.47-z)*.703,-1.03,1.03);
-      const wash=box(10.96,24.24,-22.72,-15.63);
+      const coffee=overlap(z-13.2,-1.45,1.45)*overlap(16.5-x,-1.03,1.03);
+      const wash=box(10.1,25.9,-24.72,-15.63);
       const shelter=Math.max(box(-16,22,24.65,27.53),box(-8,8,7.8,9.67),box(23.8,31.2,-2,9),wash);
       const alley=Math.max(box(-20,25,45.25,49.5),box(-20,-15.9,26,46),box(-13,12,-13,-7.7),box(21.9,26,26,46));
       const inside=Math.max(main,strip,mart,coffee);
@@ -457,6 +457,25 @@
         carPosition(x,z);
         roadNoise();
         trim(audio.rolling,.024*Math.sqrt(clamp(speed/9))*clamp(1-near(x,z)/16),.052);
+      },
+      pressure(x,z,level) {
+        if(!wanted()||context?.state!=='running')return;
+        const amount=clamp(1-near(x,z)/11);
+        if(!amount&&!audio.jet)return;
+        if(!audio.jet){
+          const src=context.createBufferSource();
+          const nozzle=filter(context,'bandpass',3560,.54);
+          src.buffer=hiss;src.loop=true;
+          const gain=context.createGain();gain.gain.value=0;
+          const pan=panTo(audio.road);
+          src.connect(nozzle);nozzle.connect(gain);gain.connect(pan);
+          src.start();audio.jet={pan,gain,at:-1,amount:0};
+        }
+        const jet=audio.jet;
+        if(context.currentTime-jet.at<.06||(!amount&&!jet.amount))return;
+        jet.at=context.currentTime;jet.amount=amount;
+        face(jet.pan,x,z);
+        trim(jet.gain,.087*amount*amount*level,.055);
       },
       street(kind,level=1,rate=1,x,z) {
         if (!wanted() || context?.state!=='running') return;

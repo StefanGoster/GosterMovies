@@ -10,6 +10,14 @@
   const GROUND = -0.108;
   // The paved lot (west, south, east, north) and the road out (middle, half width).
   const PAVED = [-16.7, -20.2, 35.5, 34.2], ROAD = [17.5, 3.4];
+  // Match the signed distances of the asphalt shader. A single z cutoff
+  // misses trees at the side loading lane, the wash extension and the bend.
+  function vergeGap(x,z,highway){
+    const outside=(a,b,c,d)=>Math.max(a-x,x-c,b-z,z-d);
+    return Math.min(outside(...PAVED),outside(-20.02,24.36,27.42,49.54),
+      outside(30.42,-4.28,45.86,11.24),outside(10.1,-24.75,25.9,-15.59),
+      Math.max(PAVED[2]-x,Math.abs(highway.offset(x,z))-ROAD[1]));
+  }
   const FOG = '#76869a';
 
   function dice(seed) {
@@ -240,13 +248,22 @@
     }
     for(let i=0;i<7;i++)line(-2.9+i*.63,22.02,-1.61+i*.63,24.44,.092,amber);
     line(-3.04,21.56,2.55,21.56,.11,amber);
-    for(const [x,z,turn] of [[-5.8,17.04,Math.PI],[8.03,19.56,0],[23.41,16.03,Math.PI],[17.72,3.42,Math.PI/2]]){
+    // The one-way coffee queue fits between the planter and west counter.
+    // Keep the bypass and the striped landing clear of the through lane.
+    for(const x of [11.79,14.56])line(x,10.56,x,15.58,.076,amber);
+    line(11.79,10.56,11.63,9.81,.076,amber);
+    line(14.56,10.56,14.89,9.81,.076,amber);
+    line(11.84,14.47,14.49,14.47,.137,faded);
+    for(let i=0;i<4;i++)line(18.43,13.92+i*.47,19.14,13.21+i*.47,.087,amber);
+    line(18.43,15.48,19.14,14.77,.076,amber);
+    line(19.14,13.21,19.14,14.77,.076,amber);
+    for(const [x,z,turn] of [[-5.8,17.04,Math.PI],[8.03,19.56,0],[23.41,16.76,Math.PI],[17.72,3.42,Math.PI/2],[13.18,11.88,Math.PI/2]]){
       ctx.save();ctx.translate(X(x),Z(z));ctx.rotate(turn);ctx.scale(m,m);ctx.fillStyle=faded;
       ctx.fillRect(-1.22,-.081,1.5,.162);ctx.beginPath();ctx.moveTo(.24,-.382);
       ctx.lineTo(1.07,0);ctx.lineTo(.24,.382);ctx.fill();ctx.restore();
     }
-    for(const x of [11.34,15.51,19.71,23.88])line(x,-15.96,x,-10.12,.121,amber);
-    for(const x of [13.4,17.6,21.8]){
+    for(const x of [10.5,15.5,20.5,25.5])line(x,-15.96,x,-10.12,.121,amber);
+    for(const x of [13,18,23]){
       ctx.save();ctx.translate(X(x),Z(-12.35));ctx.font='bold '+(.83*m)+'px Arial';
       ctx.textAlign='center';ctx.fillStyle=faded;ctx.fillText('0'+Math.round((x-9.2)/4.2),0,0);ctx.restore();
       line(x-1.45,-14.35,x+1.45,-14.35,.136,faded);
@@ -562,6 +579,7 @@
       return material;
     }
     const mirrored = !light;
+    showers.retained={value:1};
 
     // The shop's lights reach the lot as well, so paint is mixed for dusk.
     const tint = new THREE.Color('#5f6d80');
@@ -582,7 +600,19 @@
     const shown = (map, strength = 1, extras = {}) => own(new THREE.MeshBasicMaterial({ map, color: new THREE.Color('#ffffff').multiplyScalar(strength), ...extras }));
     const built = (draw, color, roughness = 0.95, name = '') => {
       const photo = models?.picture(name), map = photo ? repeated(pictured(name)) : tiled(512, 512, draw);
-      return weathered(own(new THREE.MeshStandardMaterial({ map, color: photo ? '#8f9cad' : color, roughness, envMapIntensity: 0.12 })));
+      map.anisotropy=light?2:6;
+      const material=weathered(own(new THREE.MeshStandardMaterial({ map, color: photo ? '#8f9cad' : color, roughness, envMapIntensity: 0.12 })));
+      if(!light&&name!=='rock'){
+        // Keep weathering and relief registered to the individual pieces
+        // of cedar or paving. Derivatives of mipmapped scans fade naturally.
+        material.bumpMap=map;
+        material.bumpScale=name==='roof'?.012:name==='cedar'?.008:.0047;
+        material.onBeforeCompile=shader=>{
+          shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+            '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+.135-.285*smoothstep(.04,.26,diffuseColor.r),.56,1.);');
+        };
+      }
+      return material;
     };
     // A lit room behind glass. The photograph is spread over the walls of a
     // shallow box, so it shifts the way a real room does as you walk past.
@@ -709,8 +739,9 @@
     heaven.wrapS = heaven.wrapT = THREE.MirroredRepeatWrapping;
     heaven.repeat.set(1, 1.5);
     const air = shown(heaven, 0.92, { side: THREE.BackSide, fog: false });
-    // Overhead the last row of cloud draws together, for anybody at the glass looking up.
-    const lid = own(new THREE.CylinderGeometry(0.05, 66, 26, 72, 1, true, (-105 * Math.PI) / 180, 2 * Math.PI));
+    // Seal the cone at the top. The sky shader blends onto a planar cloud
+    // projection across the cap, including the reflection.
+    const lid = own(new THREE.CylinderGeometry(0, 66, 26, 72, 1, true, (-105 * Math.PI) / 180, 2 * Math.PI));
     const row = around(lid);
     for (let i = 0; i < row.count; i++) row.setY(i, 1 - 0.32 * row.getY(i));
     const over = new THREE.Mesh(lid, air);
@@ -725,7 +756,6 @@
     }
 
     const highway=window.GosterCedarRiver.road;
-    const clearRoad=(x,z,r=0)=>x<PAVED[2] || Math.abs(highway.offset(x,z))>ROAD[1]+r;
     const real = models?.has('car-volvo');
     const parked = [
       [1.42, 12.95, Math.PI / 2, 'porsche'], [-4.12, 13.15, Math.PI / 2, 'volvo240', '#6b1a1c'], [6.9, 13.05, Math.PI / 2, 'bmw', '#39506e'], [-9.6, 13.3, -Math.PI / 2, 'pickup', '#35524a'],
@@ -736,7 +766,7 @@
     // Include the awning over the shared sidewalk and the wash apron lip.
     const canopies=[
       [0,.74,8.16,8.97,4.48],[3,35.03,19.11,10.67,4.41],
-      [17.6,-19.12,6.64,3.59,3.26],[27.56,3.5,3.74,5.55,4.76],
+      [18,-20.5,7.88,4.26,4.17],[27.56,3.5,3.74,5.55,4.76],
       [37.2,3.49,5.63,5.17,3.91]
     ];
     const f=n=>n.toFixed(3);
@@ -778,7 +808,7 @@
       }
     }
     // Both arcades, including gaps where rain reaches the ground.
-    for(const [x,z,w,d] of [[3,36.5,37.99,17.99],[17.6,-19.36,13.16,6.18],[0,-.2,15.96,15.66],[37.17,3.5,10.86,10.03]]){
+    for(const [x,z,w,d] of [[3,36.5,37.99,17.99],[18,-20.5,15.72,8.4],[0,-.2,15.96,15.66],[37.17,3.5,10.86,10.03]]){
       shadeAt(x,z,w,d,.128,.69);
       shadeAt(x,z,w,d,1.12,.51);
     }
@@ -810,11 +840,17 @@
     contact(-14.9,26.9,1.5,.75);
     contact(-2.55,8.75,.56,.56,0,.27);
     contact(6.04,9.62,.34,.34,0,.17);
-    for(const x of [4.3,6.6])contact(x,8.62,1.28,.508);
+    if(models?.has('props-out'))for(const x of [4.3,6.6]){
+      // The board spans the gap between four timber feet. Only the feet
+      // touch the walk, leaving a softer band underneath the box.
+      shadeAt(x,8.62,1.21,.411,.21,.67);
+      for(const dx of [-.553,.553])for(const dz of [-.164,.164])
+        contact(x+dx,8.62+dz,.15,.143,0,.016);
+    }
     for(const x of [2.38,1.96])contact(x,26.98,.3,.3,0,.145);
-    for(const [x,z] of [[-8.18, 10.51],[10.9, 11.26],[12.4,8.2],[-14.5,12.5]])contact(x,z,.6,.6,0,.29);
+    for(const [x,z] of [[-8.18, 10.51],[10.9, 11.26],[11.22,8.2],[-14.5,12.5]])contact(x,z,.6,.6,0,.29);
     for(const d of [-1,1])contact(-11.4+d*.844,18.6+d*.487,.72,.67,2.62);
-    contact(15.2,14.47,3,2.18,-2.35);
+    contact(16.5,13.4,3.61,4.81,0);
     for(const z of [.2,6.8])contact(27.48,z,1.38,3.37,0,.3);
     shadeAt(32.2,3.5,1.15,9.28,.69,.66);
     contact(36.7,3.5,11.6,9.99);
@@ -824,7 +860,7 @@
     }
     shadeAt(-16.84,10,.53,40,.83,.57);
     shadeAt(35.62,3.9,.52,19.46,.65,.48);
-    contact(17.95,15.7,.326,.326);
+    contact(16.5,13.4,3.76,4.96,0,.18);
     shadeAt(27.49,3.5,4.48,9.72,2.17,.42);
     // Rain pushes loose alder leaves into the lips of the curb and the
     // sheltered side of the wheel stops. Curl the blades around a midrib.
@@ -894,10 +930,10 @@
       };
       block(0,.18,15.93,16.05,4.69);
       block(3,35.4,38,20.85,4.34);
-      block(17.6,-19.5,13.38,6.5,3.87);
+      block(18,-20.5,15.8,8.5,4.18);
       block(27.5,3.5,7.43,11,5.09);
       block(37.15,3.5,11.31,10,3.61);
-      block(15.2,14.47,3.29,3.29,3.15,.84);
+      block(16.5,13.2,2.21,3.12,3.15,.84);
       for(const [x,z,a,name] of parked){
         const h=name==='pickup'?1.72:name==='porsche'?1.27:1.41;
         const w=name==='pickup'?5:name==='porsche'?4.32:4.64;
@@ -905,7 +941,7 @@
         block(x,z,along?w:1.79,along?1.79:w,.83,.35);
         block(x,z,along?2.39:1.53,along?1.53:2.39,h,.38);
       }
-      for(const [x,z] of [[-8.18, 10.51],[10.9, 11.26],[12.4,8.2],[-14.5,12.5]])block(x,z,.23,.23,6.31);
+      for(const [x,z] of [[-8.18, 10.51],[10.9, 11.26],[11.22,8.2],[-14.5,12.5]])block(x,z,.23,.23,6.31);
     }
     const footprint=own(new THREE.DataTexture(heights||transmission,sw,sh,heights?THREE.RGFormat:THREE.RedFormat));
     footprint.magFilter=THREE.LinearFilter;footprint.minFilter=THREE.LinearMipmapLinearFilter;
@@ -988,7 +1024,7 @@
         lot: { value: texture(light ? 2048 : 4096, light ? 1719 : 3438, (ctx, w, h) => lot(ctx, w, h, size)) },
         soil: { value: models?.picture('forest') ? repeated(pictured('forest')) : tiled(512, 512, litter) }, verge: { value: models?.picture('grass') ? repeated(pictured('grass')) : tiled(512, 512, litter) },
         paved: { value: new THREE.Vector4(...PAVED) }, road: { value: new THREE.Vector2(...ROAD) },
-        lotTime:riverHour,streetMask:{value:footprint},pavement: { value: pavement }, water: { value: depth }, haze, sun, showers, duskLight, traffic, wet: { value: mirrored ? 1 : 0 }, photo: { value: models?.picture('asphalt') ? 1 : 0 }, clock,
+        standing:showers.retained,lotTime:riverHour,streetMask:{value:footprint},pavement: { value: pavement }, water: { value: depth }, haze, sun, showers, duskLight, traffic, wet: { value: mirrored ? 1 : 0 }, photo: { value: models?.picture('asphalt') ? 1 : 0 }, clock,
         size: { value: new THREE.Vector4(size.x0, size.z0, size.w, size.d) },
       },
       vertexShader: 'varying vec3 vWorld; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
@@ -999,7 +1035,7 @@
         uniform vec3 haze;
         uniform vec4 size;
         uniform sampler2D pavement, streetMask;
-        uniform float wet, clock, photo, sun, showers, duskLight, lotTime; uniform vec4 traffic;
+        uniform float wet, clock, photo, sun, showers, standing, duskLight, lotTime; uniform vec4 traffic;
         // Rings from falling drops, in two sizes of cell.
         float rings(vec2 p, float pace) {
           vec2 cell = floor(p), f = fract(p) - 0.5;
@@ -1013,12 +1049,21 @@
           float far = length(view);
           float low = pow(1.0 - clamp(view.y / far, 0.0, 1.0), 4.0);
           // Two sizes of the same stone, so neither its scale nor its repeat shows.
-          vec3 grain = mix(texture2D(tile, vWorld.xz * 0.97).rgb, texture2D(tile, vWorld.zx * 0.61 + 0.37).rgb, 0.45);
+          // Offset only the paving channels. Paint, puddles and curbs remain
+          // locked to the survey. Limit the travel at grazing angles.
+          vec2 gravel=vWorld.xz;
+          float closeRoad=1.-smoothstep(1.8,6.1,far);
+          ${light?'':`
+          float bed=texture2D(pavement,vWorld.xz*.71).r;
+          vec2 sight=view.xz/max(.43*far,abs(view.y));
+          gravel+=sight*(bed-.51)*.0042*closeRoad;
+          `}
+          vec3 grain = mix(texture2D(tile, gravel * 0.72).rgb, texture2D(tile, gravel.yx * 0.51 + 0.37).rgb, 0.37);
           grain = mix(vec3(0.05, 0.055, 0.062), grain, photo > 0.5 ? mix(0.62, 0.3, smoothstep(5.0, 22.0, far)) : 1.0);
           // The large pattern is an average of the gravel. Magnifying
           // individual stones looks like holes in the pavement.
           vec3 broad = textureLod(tile, vWorld.xz * .036, 4.3).rgb;
-          vec2 uvStone = mat2(.92,.38,-.38,.92) * vWorld.xz;
+          vec2 uvStone = mat2(.92,.38,-.38,.92) * gravel;
           float rough = texture2D(pavement,uvStone*.14).r;
           float grit = texture2D(pavement,uvStone*.54).r*.67+rough*.33;
           float pebbles = clamp((grit - .57)*2.2,-.47,.47);
@@ -1037,12 +1082,19 @@
           vec2 delivery=abs(vWorld.xz-vec2(38.14,3.48))-vec2(7.72,7.76);
           beyond=min(beyond,min(max(lane.x,lane.y),max(delivery.x,delivery.y)));
           float earth = step(0.0, beyond);
-          float roof=abs(vWorld.x-15.2)+abs(vWorld.z-14.47)-2.83;
+          float roof=max(abs(vWorld.x-16.5)-1.53,abs(vWorld.z-13.2)-1.76);
           ${shelterGL}
           float openAir=smoothstep(-.38,.13,roof+pebbles*.16);
           float rainfall=smoothstep(.103,.92,showers)*(.12+.88*openAir);
-          float ridge=basin+(rough-.54)*.154+pebbles*.035;
-          float pool=(1.-earth)*smoothstep(.264,.434,ridge+.048*rainfall)*(.22+.78*rainfall);
+          // Break up the film of water at stone scale, retaining deeper dark
+          // pools only in depressions. Derivatives keep far grit from crawling.
+          vec2 fineUv=uvStone*.91;
+          vec2 cut=texture2D(tile,fineUv).rg;
+          float detail=1.-smoothstep(.008,.043,length(fwidth(uvStone)));
+          float chip=clamp((cut.r-grain.r)*4.2+pebbles*.83,-.71,.79)*detail;
+          float ridge=basin+(rough-.54)*.225-pebbles*.076-chip*.124;
+          float residue=smoothstep(.103,.92,standing)*(.13+.87*openAir);
+          float pool=(1.-earth)*smoothstep(.355,.659,ridge+.048*residue)*(.09+.91*residue);
           float slick=smoothstep(.16,.315,ridge)*(.31+.69*rainfall);
           // A double yellow line down the road.
           float aa=min(.114,.48*fwidth(offset));
@@ -1054,12 +1106,17 @@
           float vergeLine=1.-smoothstep(.012,.036+aa,abs(shoulder+.264+pebbles*.012));
           mark = mix(mark, vec4(0.75, 0.5, 0.08, 1.0), line * 0.8);
           // Repaired tar and lane paint age with the same underlying stone.
-          float worn=clamp(.85+.45*pebbles+1.32*(rough-.56),.13,1.);
+          float worn=clamp(.776+.55*pebbles+.263*chip+1.37*(rough-.56),.106,.984);
+          worn*=.81+.19*smoothstep(.18,.56,basin+pebbles*.23);
           vec2 crossing=abs(vWorld.xz-vec2(4.4,17.53));
           float wear=1.-smoothstep(.13,.39,abs(crossing.y-.82)+pebbles*.15);
           if(crossing.x<.88 && crossing.y<3.68)worn*=clamp(.88-.56*wear+pebbles*.37,.07,1.);
           worn*=1.-.29*carriage*(.41+pebbles);
-          vec3 mineral=mix(grain,vec3(.068,.071,.074),.145);
+          vec3 mineral=mix(grain,vec3(.054,.052,.051),.164);
+          float binder=texture2D(tile,uvStone*.064+.32).r;
+          float fines=texture2D(pavement,vWorld.xz*.067).r;
+          mineral*=clamp(.53+binder*1.3+(fines-.49)*1.31,.42,.94);
+          mineral*=vec3(1.06,1.,.934);
           mineral*=1.-carriage*(.16+.14*paths)-gutter*(.37+.21*vergeLine);
           mineral+=vec3(.032,.025,.014)*gutter*max(0.,pebbles*3.);
           vec3 color=mix(mineral,mark.rgb*(.39+grain.r*1.01),mark.a*worn);
@@ -1069,14 +1126,14 @@
             vec3 leaves = mix(texture2D(soil, vWorld.xz * 0.43).rgb, texture2D(soil, vWorld.zx * 0.27 + 0.4).rgb, 0.4), turf = mix(texture2D(verge, vWorld.xz * 0.71).rgb, texture2D(verge, vWorld.zx * 0.39).rgb, 0.4);
             color = mix(turf * vec3(0.17, 0.27, 0.16), leaves * vec3(0.2, 0.25, 0.22), smoothstep(0.5, 1.9, beyond + (broad.g - 0.06) * 14.0)) * (0.55 + 0.45 * smoothstep(0.0, 0.35, beyond));
           }
-          color*=1.+pebbles*(1.-earth)*(.44-.28*pool);
+          color*=clamp(1.+(pebbles*.62+chip*.89)*(1.-earth)*(1.-.68*pool),.36,1.91);
           if(earth>.5){
             float seam=1.-smoothstep(.05,.66,beyond-.51*pebbles);
             color=mix(color,grain*vec3(.47,.39,.28),.56*seam);
             color*=.59+.46*smoothstep(.18,.52,basin+rough*.18);
           }
           float fresnel=pow(1.-clamp(view.y/far,.0,1.),3.);
-          float glaze=mix(.026+fresnel*.21,.235+fresnel*.59,pool);
+          float glaze=mix(.014+fresnel*.095,.161+fresnel*.497,pool);
           float mirror=(1.-earth)*wet*glaze*(.38+.62*slick);
           color=mix(color,haze*.39,(1.-wet)*(.037+pool*.092+fresnel*.13));
           float drop = far < 22.0 && earth < 0.5 ? (rings(vWorld.xz * 2.1, 1.1) + rings(vWorld.xz * 3.4 + 7.3, 1.45)) * (0.3 + pool * 0.7) * smoothstep(22.0, 8.0, far) : 0.0;
@@ -1087,10 +1144,12 @@
           // Sodium lamps reflected in the damp aggregate. Break highlights
           // into short streaks with the roughness scan, strongest at grazing incidence.
           vec3 highlights=vec3(0.);
-          vec3 ray=reflect(-view/far,vec3(0.,1.,0.));
+          vec2 slope=(vec2(texture2D(pavement,fineUv+vec2(.002,0.)).r,
+            texture2D(pavement,fineUv+vec2(0.,.002)).r)-texture2D(pavement,fineUv).rr);
+          vec3 ray=reflect(-view/far,normalize(vec3(slope.x*.47*detail,1.,slope.y*.47*detail)));
           vec3 lamp = vec3(0.0);
           for (int i = 0; i < 4; i++) {
-            vec2 post = i == 0 ? vec2(-8.18, 10.51) : i == 1 ? vec2(10.9, 11.26) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+            vec2 post = i == 0 ? vec2(-8.18, 10.51) : i == 1 ? vec2(10.9, 11.26) : i == 2 ? vec2(11.22, 8.2) : vec2(-14.5, 12.5);
             float d = length(vWorld.xz - post);
             vec3 bulb=vec3(1.,.67,.345);
             lamp+=bulb*exp(-d*d/17.);
@@ -1138,7 +1197,7 @@
 
           color*=.097+.903*contact;
           mirror*=.16+.84*contact;
-          float fog = 1.0 - exp(-pow(far * (.009 + .008*showers + .0045*duskLight), 2.0));
+          float fog = 1.0 - exp(-pow(far * (.011 + .010*showers + .005*duskLight), 2.0));
           gl_FragColor = vec4(mix(color, haze, fog), 1.0 - clamp(mirror, 0.0, 0.9) * (1.0 - fog));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -1312,7 +1371,23 @@
       const gabled = i === 1 || i === 4;
       if (!window.GosterShops) board(strip, photo, name, color, u, 3.82, 4.1, 0.8, 2.57);
       if (gabled) {
-        strip.peak(u - 2.8, u + 2.8, 4.28, 6.05, 2.46, plank, 2);
+        strip.peak(u - 3.079, u + 3.079, 4.022, 6.051, 2.46, plank, 2);
+        // The camera can see up under the entire eave. Skin both slopes
+        // below the tiles, close the bargeboards and run the fascia back.
+        for(const e of [-1,1]){
+          const low=u+3.1*e;
+          facing([strip.at(low,4.012,2.752),strip.at(low,4.012,-1.5),
+            strip.at(u,6.052,-1.5),strip.at(u,6.052,2.752)],
+            [[0,0],[2.5,0],[2.5,2.2],[0,2.2]],plank,[0,-1,0]);
+          strip.box(u+3.077*e,4.068,.625,.062,.129,4.27,timber);
+          strip.box(u+3.082*e,4.127,.625,.076,.022,4.28,dark);
+          strip.box(u+2.951*e,3.691,2.378,.102,.861,.163,timber);
+          facing([strip.at(u+2.997*e,3.16,2.46),strip.at(u+2.997*e,3.16,1.49),
+            strip.at(u+2.997*e,4.076,1.49),strip.at(u+2.997*e,4.076,2.46)],whole,plank,[-e,0,0]);
+        }
+        strip.box(u,4.072,2.375,6.02,.162,.176,timber);
+        strip.box(u,3.656,2.294,5.988,.777,.225,plank);
+        strip.box(u,3.285,2.383,6.031,.139,.194,dark);
         for (const e of [-1, 1]) facing([strip.at(u + e * 3.1, 4.12, 2.75), strip.at(u + e * 3.1, 4.12, -1.5), strip.at(u, 6.16, -1.5), strip.at(u, 6.16, 2.75)], [[0, 0], [2.5, 0], [2.5, 2.2], [0, 2.2]], roof, [0, 1, 0]);
       }
       // Walkway lights, then a timber post on river rock.
@@ -1378,7 +1453,7 @@
       [-3.2,-1.5,3.405],[3.6,-3.4,3.405]];
     const flues=[[20.3,33.2],[12.52,33.3],[-.16,41.32]];
     const racks=[[U(1,5.2),-2.6],[U(3,2.2),-2.9]];
-    const vents=[[.5,-5.5],[5.8,.6],[-6,3],[15.5,-20.6],[19.7,-20.6]];
+    const vents=[[.5,-5.5],[5.8,.6],[-6,3],[15.5,-21.6],[20.5,-21.6]];
     // Paint roofing felt in metres. Joints are staggered on adjacent rolls.
     // Bake contact darkening and runoff into the surface, including on mobile.
     function deck(x0,x1,z0,z1,y){
@@ -1431,9 +1506,9 @@
     // Separate the outside skin from the one-sided suspended ceiling.
     both(0,3.357,.124,15.82,.072,16.042,metal);
     deck(-7.914,7.914,-7.915,8.148,3.403);
-    deck(10.94,24.26,-22.69,-16.31,3.887);
+    deck(10.14,25.86,-24.69,-16.31,4.187);
     for(const [x,z] of vents){
-      const y=z<-15?3.887:3.403;
+      const y=z<-15?4.187:3.403;
       both(x,y+.037,z,.505,.08,.505,dark);
       tube(x,y+.066,z,.143,.097,.147,metal);
       tube(x,y+.205,z,.094,.094,.484,alloy0);
@@ -1576,9 +1651,11 @@
         for(let i=0;i<950;i++){c.fillStyle=i%3?'#2b23153b':'#d6c79829';c.fillRect(rand()*w,rand()*h,rand()*10,rand()*4);}
       }),.62);
       for (const side of [pylon, other]) {
-        side.box(0,1.63,.231,1.33,.192,.043,metal);
-        side.wall(-.65,1.544,.65,1.717,.255,address);
-        for(const sign of [-1,1])side.box(.608*sign,1.633,.259,.021,.021,.007,alloy0);
+        // Separate the enamel plate and the lip above it at grazing angles.
+        side.box(0,1.578,.254,1.346,.199,.049,metal);
+        for(const edge of [-1,1])side.box(edge*.47,1.694,.198,.045,.192,.086,dark);
+        side.wall(-.65,1.491,.65,1.665,.282,address);
+        for(const sign of [-1,1])side.box(.608*sign,1.578,.285,.021,.021,.007,alloy0);
         side.wall(-1.50, low, 1.50, high, 0.218, inserts);
         for (const n of [0, 215, 545, 740, 890, 1040, 1190, 1400]) {
           const y = high - n / 400;
@@ -1668,7 +1745,7 @@
       g.addColorStop(0, '#fff0cf'); g.addColorStop(0.1, '#ffd79a90'); g.addColorStop(0.35, '#ffc27a20'); g.addColorStop(1, '#ffb06000');
       ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     }), 1, { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
-    for (const [x, z] of [[-8.18, 10.51], [10.9, 11.26], [12.4, 8.2], [-14.5, 12.5]]) {
+    for (const [x, z] of [[-8.18, 10.51], [10.9, 11.26], [11.22, 8.2], [-14.5, 12.5]]) {
       tube(x, GROUND, z, 0.3, 0.27, 0.8, curb);
       both(x,.707,z,.314,.032,.314,metal);
       for(const dx of [-.12,.12])for(const dz of [-.12,.12])
@@ -1690,7 +1767,7 @@
         }`,
     }));
     const cone = own(new THREE.CylinderGeometry(0.16, 2.5, 6.2, 40, 1, true));
-    for (const [x, z] of [[-8.18, 10.51], [10.9, 11.26], [12.4, 8.2], [-14.5, 12.5]]) for (const e of [-0.75, 0.75]) {
+    for (const [x, z] of [[-8.18, 10.51], [10.9, 11.26], [11.22, 8.2], [-14.5, 12.5]]) for (const e of [-0.75, 0.75]) {
       const mesh = new THREE.Mesh(cone, airlight);
       mesh.position.set(x + e, 3.32, z); mesh.renderOrder = 3;
       scene.add(mesh);
@@ -1715,7 +1792,7 @@
       let stop=GROUND;
       for(const [cx,cz,w,d,h] of covers)
         if(Math.abs(x+.022*h-cx)<w+.03*h&&Math.abs(z-cz)<d+.04)stop=Math.max(stop,h);
-      if(Math.abs(x-15.2)+Math.abs(z-14.47)<2.9)stop=Math.max(stop,3.22);
+      if(Math.abs(x-16.5)<1.53&&Math.abs(z-13.2)<1.76)stop=Math.max(stop,3.22);
       const phase=drizzle();
       fall.set([x,phase,z,x,phase,z],i*6);
       stopHeight[2*i]=stopHeight[2*i+1]=stop;
@@ -1741,15 +1818,19 @@
           bool wagon=abs(dot(diff,axis))<2.61 && abs(dot(diff,vec2(-axis.y,axis.x)))<1.09;
           float floorY=wagon?max(impact,1.49):impact;
           float height=max(floorY,y+tip*len);
-          vec3 p=vec3(position.x+height*(.038+.018*seed),height,position.z);
+          // Gusts bend the tops of the streaks around their surveyed impacts.
+          float gust=sin(clock*.77-position.x*.083-position.z*.051)+.46*sin(clock*1.51-position.z*.102);
+          vec2 drift=vec2(.031+.017*seed,.011)+vec2(.035,.021)*gust*showers;
+          vec3 p=vec3(position.x,height,position.z);
+          p.xz+=max(0.,height-floorY)*drift;
           float lamp = 0.0;
           for (int i = 0; i < 4; i++) {
-            vec2 post = i == 0 ? vec2(-8.18, 10.51) : i == 1 ? vec2(10.9, 11.26) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+            vec2 post = i == 0 ? vec2(-8.18, 10.51) : i == 1 ? vec2(10.9, 11.26) : i == 2 ? vec2(11.22, 8.2) : vec2(-14.5, 12.5);
             lamp += exp(-dot(p.xz - post, p.xz - post) / 7.0) * step(p.y, 6.6);
           }
           vec4 seen = viewMatrix * vec4(p, 1.0);
           float far = -seen.z;
-          vTint = vec4(mix(vec3(0.46, 0.55, 0.66), vec3(1.0, 0.8, 0.54), min(1.0, lamp)), smoothstep(.105,1.,showers)*(.143+lamp*.34)*(1.-smoothstep(6.,26.,far))*smoothstep(.19,.84,far)*(1.-tip*.81));
+          vTint = vec4(mix(vec3(0.46, 0.55, 0.66), vec3(1.0, 0.8, 0.54), min(1.0, lamp)), smoothstep(.105,.96,showers)*(.122+lamp*.296)*smoothstep(seed*.718,seed*.718+.177,showers)*(1.-smoothstep(6.,26.,far))*smoothstep(.19,.84,far)*(1.-tip*.81));
           gl_Position = projectionMatrix * seen;
         }`,
       fragmentShader: 'varying vec4 vTint; void main() { gl_FragColor = vTint; }',
@@ -1782,7 +1863,7 @@
     scene.add(new THREE.LineSegments(wire, own(new THREE.LineBasicMaterial({ color: '#20272e' }))));
 
     // --- Behind the shop: a coin-op car wash and the cedar fence ---
-    const wash = frame(17.6, -16.5, 0);
+    const wash = frame(18, -16.5, 0);
     // Existing Poly Haven surfaces and fixtures share the same local metres
     // as the public paths. The pack is optional on installations without art.
     const equipment=[];
@@ -1856,9 +1937,9 @@
       shader.vertexShader='varying vec3 washPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nwashPoint=position;');
       shader.fragmentShader='varying vec3 washPoint;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         #include <map_fragment>
-        float x=abs(mod(washPoint.x-11.3,4.2)-2.1), d=-washPoint.z-16.5;
-        float edge=smoothstep(.02,.63,min(1.89-x,5.86-d));
-        float channel=length(vec2(max(x-.24,0.),max(abs(d-2.66)-1.86,0.)));
+        float x=abs(mod(washPoint.x-10.5,5.)-2.5), d=-washPoint.z-16.5;
+        float edge=smoothstep(.02,.63,min(2.29-x,7.86-d));
+        float channel=length(vec2(max(x-.24,0.),max(abs(d-3.66)-2.59,0.)));
         float film=1.-smoothstep(.1,1.57,channel+diffuseColor.g*.96+.14*sin(d*4.+x*7.));
         float track=1.-smoothstep(.07,.21,abs(x-.771+.043*sin(d*2.)));
         diffuseColor.rgb*=mix(vec3(.68,.76,.86),vec3(.26,.351,.48),film)*(.38+.62*edge)*(1.-.21*track);
@@ -1975,22 +2056,22 @@
       sheet(x,GROUND+.008,z,w+1.28,d+1.29,shadowMaterial,0,-Math.PI/2).renderOrder=1;
     }
 
-    // Three self-service bays with central drains behind the sloped apron.
-    wash.box(0,-.049,-2.57,13.4,.224,7.06,curb);
-    wash.box(0,1.45,-5.991,13.1,2.99,.236,metal);
-    wash.box(0,3.3,-3,13.2,.92,6.3,metal);
-    wash.wall(-6.6,2.85,6.6,3.76,.155,distressed,2.9);
-    wash.box(0,2.93,.2,13.24,.12,.06,steelBlue);
-    wash.box(0,3.82,-3,13.4,.12,6.5,dark);
-    board(wash,'wash','BROWN BEAR CAR WASH','#ffcf70',0,3.365,7.2,.75,.213,1024,112);
-    facing([[10.9,GROUND,-14.73],[24.3,GROUND,-14.73],[24.3,.066,-15.59],[10.9,.066,-15.59]],whole,distressed,[0,1,0]);
-    for(const u of [-6.3,-2.1,2.1,6.3]){
-      wash.box(u,1.453,-3,.42,2.82,6,steelBlue);
+    // Three 5 m centres, 4.58 m clear of the walls, with 7.86 m of usable depth.
+    wash.box(0,-.049,-3.57,15.8,.224,9.06,curb);
+    wash.box(0,1.6,-7.991,15.5,3.29,.236,metal);
+    wash.box(0,3.6,-4,15.6,.92,8.3,metal);
+    wash.wall(-7.8,3.15,7.8,4.06,.155,distressed,2.9);
+    wash.box(0,3.23,.2,15.64,.12,.06,steelBlue);
+    wash.box(0,4.12,-4,15.8,.12,8.5,dark);
+    board(wash,'wash','BROWN BEAR CAR WASH','#ffcf70',0,3.665,7.2,.75,.213,1024,112);
+    facing([[10.1,GROUND,-14.73],[25.9,GROUND,-14.73],[25.9,.066,-15.59],[10.1,.066,-15.59]],whole,distressed,[0,1,0]);
+    for(const u of [-7.5,-2.5,2.5,7.5]){
+      wash.box(u,1.603,-4,.42,3.12,8,steelBlue);
       wash.box(u,.475,.024,.46,.824,.116,steelBlue);
-      wash.wall(u-.208,.88,u+.208,2.85,.009,blockwork,1.74);
+      wash.wall(u-.208,.88,u+.208,3.15,.009,blockwork,1.74);
       for(const e of [-1,1]){
-        for(const [a,b,m] of [[.063,.515,waterline],[.515,1.34,blockwork],[1.34,1.534,waterline],[1.534,2.86,blockwork]])
-          wash.end(u+e*.216,a,b,-6,.014,m,2.02,e);
+        for(const [a,b,m] of [[.063,.515,waterline],[.515,1.34,blockwork],[1.34,1.534,waterline],[1.534,3.16,blockwork]])
+          wash.end(u+e*.216,a,b,-8,.014,m,2.02,e);
       }
     }
     const bayControl=plaque('WASH  /  $1.50','INSERT  6  QUARTERS');
@@ -2005,36 +2086,36 @@
     }),.59);
     const hoseMat=solid('#212529',.54);
     const lines=[];
-    for(const [i,u] of [-4.2,0,4.2].entries()){
-      const x=17.6+u;
-      top(x-2.08,-22.36,x+2.08,-15.57,.067,aggregate,2.26);
+    for(const [i,u] of [-5,0,5].entries()){
+      const x=18+u;
+      top(x-2.48,-24.36,x+2.48,-15.57,.067,aggregate,2.26);
       // Slotted steel grate with two carrier rails.
-      wash.box(u,.07,-2.66,.57,.009,3.7,ink);
-      for(let j=-18;j<=18;j++)wash.box(u,.078,-2.66+j*.098,.549,.012,.046,metal);
+      wash.box(u,.07,-3.66,.57,.009,5.18,ink);
+      for(let j=-26;j<=26;j++)wash.box(u,.078,-3.66+j*.098,.549,.012,.046,metal);
       for(const s of [-1,1]){
-        wash.box(u+s*.275,.079,-2.66,.033,.021,3.72,alloy0);
-        wash.box(u+s*1.4,2.757,-2.91,.091,.075,4.27,metal);
-        wash.box(u+s*1.4,2.714,-2.91,.074,.026,4.25,cool);
+        wash.box(u+s*.275,.079,-3.66,.033,.021,5.21,alloy0);
+        wash.box(u+s*1.68,3.057,-3.91,.091,.075,6.27,metal);
+        wash.box(u+s*1.68,3.014,-3.91,.074,.026,6.25,cool);
       }
-      for(const [a,b,m] of [[.067,.53,waterline],[.53,1.34,blockwork],[1.34,1.534,waterline],[1.534,2.86,blockwork]])
-        wash.wall(u-1.9,a,u+1.9,b,-5.856,m,2.02);
-      wash.box(u,2.79,-5.767,3.764,.076,.145,metal);
-      wash.box(u,1.41,-5.794,1.072,.981,.098,metal);
-      wash.wall(u-.502,1.023,u+.502,1.84,-5.737,shown(texture(512,400,(c,w,h)=>{
+      for(const [a,b,m] of [[.067,.53,waterline],[.53,1.34,blockwork],[1.34,1.534,waterline],[1.534,3.16,blockwork]])
+        wash.wall(u-2.3,a,u+2.3,b,-7.856,m,2.02);
+      wash.box(u,3.09,-7.767,4.564,.076,.145,metal);
+      wash.box(u,1.41,-7.794,1.072,.981,.098,metal);
+      wash.wall(u-.502,1.023,u+.502,1.84,-7.737,shown(texture(512,400,(c,w,h)=>{
         c.fillStyle='#efeadd';c.fillRect(0,0,w,h);c.fillStyle='#204a70';c.fillRect(0,0,w,122);
         c.fillStyle='#fff4d6';c.font='900 86px Arial';c.textAlign='center';c.fillText('BAY   0'+(i+1),256,92);
         c.font='bold 38px Arial';c.fillStyle='#19304b';
         ['PRE-SOAK   /   SOAP','HIGH PRESSURE RINSE','WAX   /   SPOT FREE'].forEach((line,j)=>c.fillText(line,256,181+56*j,471));
         c.fillStyle='#b3382e';c.fillRect(0,316,512,84);c.fillStyle='#fff8d6';c.fillText('NO ENGINE WASHING',256,370,476);
       }),.57));
-      furnish(wash,'bulkhead',u,2.269,-5.853,.89);
-      furnish(wash,'hose',u+1.08,1.39,-5.85,1.23);
-      wash.box(u+1.53,1.91,-5.774,.031,1.75,.031,metal);
-      wash.box(u+1.443,1.06,-5.775,.205,.031,.036,metal);
-      wash.box(u+1.364,1.109,-5.738,.057,.13,.091,chromed);
-      wash.box(u+1.364,1.187,-5.74,.132,.023,.04,red);
-      wash.box(u+1.276,1.039,-5.731,.163,.034,.035,hoseMat);
-      const pay=frame(x-1.878,-18.23,Math.PI/2);
+      furnish(wash,'bulkhead',u,2.269,-7.853,.89);
+      furnish(wash,'hose',u+1.08,1.39,-7.85,1.23);
+      wash.box(u+1.53,1.91,-7.774,.031,1.75,.031,metal);
+      wash.box(u+1.443,1.06,-7.775,.205,.031,.036,metal);
+      wash.box(u+1.364,1.109,-7.738,.057,.13,.091,chromed);
+      wash.box(u+1.364,1.187,-7.74,.132,.023,.04,red);
+      wash.box(u+1.276,1.039,-7.731,.163,.034,.035,hoseMat);
+      const pay=frame(x-2.278,-18.23,Math.PI/2);
       pay.box(0,1.37,.079,.515,.907,.187,alloy0);
       pay.wall(-.229,1.56,.229,1.736,.181,bayControl);
       pay.box(0,1.32,.177,.41,.411,.026,dark);
@@ -2059,28 +2140,169 @@
         })));
       }
       // Ceiling swivel, flexible pressure line and the stowed wand.
-      wash.box(u,2.688,-2.845,.12,.37,.12,metal);
-      wash.box(u+.587,2.519,-2.845,1.263,.058,.057,chromed);
-      const path=[[1.18,2.52,-2.845],[1.34,2.46,-2.845],[1.57,1.96,-2.8],[1.63,.41,-2.62],[1.65,.31,-2.16],[1.69,1.13,-1.91],[1.727,1.37,-1.921]];
+      wash.box(u,2.988,-2.845,.12,.37,.12,metal);
+      glow(x,-19.96,4.58,9.06,0,.093);
+      // Bay three takes its wand off the wall when the customer is present.
+      wash.box(u+2.16,1.17,-1.92,.261,.173,.18,metal);
+      for(const d of [-1.986,-1.849])wash.box(u+2.16,1.294,d,.14,.137,.021,metal);
+      if(i===2)continue;
+      wash.box(u+.772,2.819,-2.845,1.631,.058,.057,chromed);
+      const path=[[1.55,2.82,-2.845],[1.74,2.76,-2.845],[1.97,1.96,-2.8],[2.03,.41,-2.62],[2.05,.31,-2.16],[2.09,1.13,-1.91],[2.127,1.37,-1.921]];
       const curve=new THREE.CatmullRomCurve3(path.map(([a,y,b])=>new THREE.Vector3(...wash.at(u+a,y,b))));
       const tubeGeo=new THREE.TubeGeometry(curve,36,.021,7,false);
       for(const j of tubeGeo.index.array){const p=tubeGeo.attributes.position;lines.push(p.getX(j),p.getY(j),p.getZ(j));}
       tubeGeo.dispose();
-      wash.box(u+1.76,1.17,-1.92,.261,.173,.18,metal);
-      wash.box(u+1.73,1.42,-1.92,.085,.29,.092,ink);
-      wash.box(u+1.73,1.369,-2.013,.039,.035,.181,ink);
-      wash.box(u+1.73,1.437,-2.113,.038,.144,.027,ink);
-      wash.box(u+1.73,1.456,-2.041,.028,.097,.025,red);
-      for(const d of [-1.986,-1.849])wash.box(u+1.76,1.294,d,.14,.137,.021,metal);
-      wash.box(u+1.735,1.544,-2.05,.102,.081,.343,steelBlue);
-      wash.box(u+1.732,1.545,-2.535,.038,.039,.766,chromed);
-      wash.box(u+1.73,1.55,-2.916,.061,.069,.114,dark);
-      glow(x,-18.92,3.87,7.12,0,.093);
+      wash.box(u+2.13,1.42,-1.92,.085,.29,.092,ink);
+      wash.box(u+2.13,1.369,-2.013,.039,.035,.181,ink);
+      wash.box(u+2.13,1.437,-2.113,.038,.144,.027,ink);
+      wash.box(u+2.13,1.456,-2.041,.028,.097,.025,red);
+      wash.box(u+2.135,1.544,-2.05,.102,.081,.343,steelBlue);
+      wash.box(u+2.132,1.545,-2.535,.038,.039,.766,chromed);
+      wash.box(u+2.13,1.55,-2.916,.061,.069,.114,dark);
     }
     const hoses=own(new THREE.BufferGeometry());
     hoses.setAttribute('position',new THREE.Float32BufferAttribute(lines,3));hoses.computeVertexNormals();
     scene.add(new THREE.Mesh(hoses,hoseMat));
-    for (const [x0, x1] of [[8.6, 10.8], [24.4, 41]]) {
+    // Bay three uses the fitted Civic. Doors stay closed during the wash.
+    const washCycle=(()=>{
+      const V=THREE.Vector3,cx=22.83,cz=-20.53,wx=24.54,wz=-17.66;
+      const rig=new THREE.Group(),wand=new THREE.Group();
+      rig.name='Brown Bear bay 03';wand.name='Pressure lance';
+      scene.add(rig);rig.add(wand);
+      const boxGeo=own(new THREE.BoxGeometry(1,1,1));
+      const round=own(new THREE.CylinderGeometry(1,1,1,16));
+      const part=(geo,mat,x,y,z,width,height,depth)=>{
+        const m=new THREE.Mesh(geo,mat);
+        m.position.set(x,y,z);m.scale.set(width,height,depth);wand.add(m);return m;
+      };
+      // Two rubber grips, recessed trigger and brass quick couplers.
+      part(boxGeo,steelBlue,0,0,.023,.058,.068,.215);
+      part(round,hoseMat,0,-.061,0,.023,.168,.023).rotation.x=.21;
+      part(boxGeo,red,0,-.061,.046,.014,.045,.012).rotation.x=.26;
+      part(boxGeo,ink,0,-.086,.053,.014,.009,.061);
+      part(boxGeo,ink,0,-.06,.079,.014,.061,.009);
+      part(round,alloy0,0,-.152,-.019,.018,.043,.018).rotation.x=.21;
+      for(const [z,d,r,mat] of [[.346,.49,.011,chromed],[.204,.169,.024,ink],
+        [.133,.016,.026,alloy0],[.285,.013,.024,steelBlue],[.589,.046,.017,alloy0],[.616,.025,.019,hoseMat]]){
+        part(round,mat,0,0,z,r,d,r).rotation.x=Math.PI/2;
+      }
+      // One continuous hose. Update only its ring positions as the operator
+      // changes grip, keeping the ceiling swivel and the jack constrained.
+      wash.box(5.82,2.819,-2.845,1.696,.058,.057,chromed);
+      const pts=[[24.64,2.821,-19.345],[24.96,2.66,-19.29],[25.1,2.16,-19.09],
+        [25.08,.54,-18.821],[24.94,.26,-18.423],[24.52,.59,-18.18],[24.26,1.1,-18.04]].map(v=>new V(...v));
+      const curve=new THREE.CatmullRomCurve3(pts);
+      const tube=own(new THREE.TubeGeometry(curve,36,.015,7,false));
+      const line=new THREE.Mesh(tube,hoseMat);line.frustumCulled=false;rig.add(line);
+      const hp=tube.attributes.position,hn=tube.attributes.normal;
+      hp.setUsage(THREE.DynamicDrawUsage);hn.setUsage(THREE.DynamicDrawUsage);
+      const axis=new V(),right=new V(),up=new V(),p=new V();
+      function hose(){
+        pts[6].set(0,-.169,-.021).applyMatrix4(wand.matrix);
+        pts[5].copy(pts[6]);pts[5].x+=.095;pts[5].y-=.44;
+        for(let i=0;i<=36;i++){
+          curve.getPoint(i/36,p);curve.getTangent(i/36,axis);
+          if(!i)right.set(0,0,1);
+          up.crossVectors(axis,right).normalize();right.crossVectors(up,axis).normalize();
+          for(let j=0;j<=7;j++){
+            const a=j*2*Math.PI/7,c=-Math.cos(a),s=Math.sin(a),k=i*8+j;
+            const x=c*right.x+s*up.x,y=c*right.y+s*up.y,z=c*right.z+s*up.z;
+            hn.setXYZ(k,x,y,z);hp.setXYZ(k,p.x+.015*x,p.y+.015*y,p.z+.015*z);
+          }
+        }
+        hp.needsUpdate=hn.needsUpdate=true;
+      }
+      wand.position.set(25.13,1.51,-18.47);wand.rotation.y=Math.PI;
+      wand.updateMatrix();hose();
+      const seed=dice(970),count=light?584:1392;
+      const drops=Array.from({length:count},()=>[seed(),seed()-.5,seed()-.5,seed()]);
+      const spray=own(new THREE.BufferGeometry());
+      const pos=new THREE.Float32BufferAttribute(new Float32Array(3*count),3);
+      pos.setUsage(THREE.DynamicDrawUsage);spray.setAttribute('position',pos);
+      const mist=own(new THREE.PointsMaterial({size:.016,transparent:true,opacity:.32,
+        color:'#eef6ff',depthWrite:false,sizeAttenuation:true}));
+      mist.onBeforeCompile=s=>{
+        s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',
+          'diffuseColor.a*=1.-smoothstep(.12,.50,length(gl_PointCoord-.5));\n#include <opaque_fragment>');
+      };
+      const sprayCloud=new THREE.Points(spray,mist);
+      sprayCloud.frustumCulled=false;sprayCloud.visible=false;sprayCloud.name='Bay 03 rinse';rig.add(sprayCloud);
+      const tip=new V(),dir=new V(),hit=new V(),ray=new THREE.Raycaster(),targets=[];
+      const gesture={L:[0,0,0],R:[0,0,0],yaw:0,pitch:0,pressure:0};
+      const left=new V(),rightGrip=new V();
+      let model,active=false,last=-10,depth=1;
+      const shadow=sheet(cx,.093,cz,3.03,5.47,shadowMaterial,0,-Math.PI/2);
+      const feet=sheet(wx,.077,wz,1.11,.72,shadowMaterial,0,-Math.PI/2);
+      shadow.renderOrder=feet.renderOrder=1;shadow.visible=feet.visible=false;
+      const behind=(x,z)=>Math.abs(x-cx)<1.26&&Math.abs(z-cz)<2.59;
+      const occupied=(x,z)=>behind(x,z)||Math.hypot(x-wx,z-wz)<.48||Math.hypot(x-24.18,z+18.16)<.43;
+      return {
+        blocked(x,z){return active&&occupied(x,z);},
+        install(car){
+          model=car;model.name='Bay 03 Civic';
+          model.position.set(cx,.068,cz);model.rotation.y=-Math.PI/2;
+          model.updateMatrixWorld(true);
+          model.traverseVisible(o=>{if(o.isMesh)targets.push(o);});
+          model.visible=false;rig.add(model);
+        },
+        tick(cast,seconds,still,eye,sound){
+          // Never materialize a newly loaded model around a visitor.
+          if(!active&&model&&cast&&!occupied(eye.x,eye.z)){
+            active=model.visible=shadow.visible=feet.visible=true;
+          }
+          if(!active)return;
+          const distance=Math.hypot(eye.x-wx,eye.z-wz);
+          const t=still?2.25:seconds,phase=t%12;
+          const pressure=Math.min(1,Math.max(0,Math.min(phase-.2,10.9-phase)*4));
+          const pan=.182*Math.sin(t*1.23)+.058*Math.sin(t*2.17);
+          const yaw=-2.452+pan;
+          const pitch=.298+.083*Math.sin(t*1.72+.65)+.055*(1-pressure);
+          wand.rotation.set(pitch,yaw,.067*Math.cos(1.34*t),'YXZ');
+          wand.position.set(wx-.16+.041*Math.sin(1.33*t),1.335+.081*Math.sin(t*1.067),wz-.233);
+          wand.updateMatrix();
+          left.set(.008,-.015,.207).applyMatrix4(wand.matrix).toArray(gesture.L);
+          rightGrip.set(-.011,-.064,0).applyMatrix4(wand.matrix).toArray(gesture.R);
+          gesture.yaw=pan;gesture.pitch=pitch;gesture.pressure=pressure;
+          cast.person(3,wx,.068,wz,-2.452,0,0,false,.993,t,0,-1,0,
+            {slot:'rinse',costume:15,fabric:['#154947','#333e4b','#45352d','#fbdbc1'],wand:gesture,still});
+          sprayCloud.visible=distance<18&&pressure>.02;
+          sound?.pressure?.(wx,wz,pressure);
+          if(distance>23)return;
+          hose();
+          if(!sprayCloud.visible)return;
+          tip.set(0,0,.629).applyMatrix4(wand.matrix);
+          dir.set(0,0,1).applyQuaternion(wand.quaternion);
+          // Clip the jet against the actual windshield, hood or front fender.
+          // Sample at 12 Hz, then ease the impact to avoid visible stepping.
+          if(t<last||t-last>.081){
+            ray.set(tip,dir);ray.far=Math.min(4,(tip.y-.076)/-dir.y);
+            const impact=ray.intersectObjects(targets,false)[0];
+            depth=impact?.distance??ray.far;
+            if(t<last||t-last>.39)gesture.range=depth;
+            last=t;
+          }
+          gesture.range+=(depth-gesture.range)*.58;
+          hit.copy(tip).addScaledVector(dir,gesture.range);
+          right.set(Math.cos(yaw),0,-Math.sin(yaw));
+          for(let i=0;i<count;i++){
+            const d=drops[i],jet=i<count*.53;
+            if(jet){
+              const u=(t*6.14+d[0])%1;
+              p.copy(tip).lerp(hit,u).addScaledVector(right,d[1]*(.004+.137*u));
+              p.y+=d[2]*(.005+.056*u);
+            }else{
+              const u=(t*(1.63+d[3])+d[0])%1;
+              p.copy(hit).addScaledVector(dir,-u*(.112+.38*d[3]));
+              p.x+=d[1]*(.107+.59*u);p.z+=d[2]*(.126+.63*u);
+              p.y+=u*(.16+d[3]*.69)-1.13*u*u;
+            }
+            pos.setXYZ(i,p.x,Math.max(.074,p.y),p.z);
+          }
+          pos.needsUpdate=true;mist.opacity=.34*pressure;
+        }
+      };
+    })();
+    for (const [x0, x1] of [[8.6, 10.2], [25.8, 41]]) {
       const fence = frame(0, -18.4, 0);
       fence.wall(x0, -0.1, x1, 1.82, 0, plank, 1.6); fence.box((x0 + x1) / 2, 1.85, 0, x1 - x0, 0.06, 0.16, timber);
       for (let x = x0; x <= x1; x += 2.2) fence.box(x, 0.92, 0.07, 0.12, 2, 0.1, timber);
@@ -2234,23 +2456,21 @@
     });
 
     // --- Trees ---
-    // Distant stands and shrubs only. Curve each image around its stem.
+    // Only distant layers use photographic colour, on fixed folded crowns.
     const place = new THREE.Object3D();
     const grove = (map, color) => ({ wide: map.image.width / map.image.height, list: [], tints: [], mat: own(new THREE.ShaderMaterial({
       uniforms: { map: { value: map }, color: { value: new THREE.Color(color) }, haze, clock, sun, showers }, side: THREE.DoubleSide, alphaToCoverage: true,
       vertexShader: `attribute vec3 shade; uniform float clock,showers; varying vec2 vSpot; varying vec3 vWorld, vShade;
         void main() {
           vec3 foot = instanceMatrix[3].xyz;
-          float wide = length(instanceMatrix[0].xyz), tall = instanceMatrix[1].y;
-          vec2 way = normalize(cameraPosition.xz - foot.xz + vec2(1e-4));
+          float tall = instanceMatrix[1].y;
           float t=position.y;
           float across=dot(foot.xz,vec2(.93,.36));
           float gust=.68+.32*sin(.71*clock-.31*across);
           float wind=sin(.98*clock-.45*across)+.37*sin(1.97*clock+t*4.2-.83*across);
           float sway=wind*(.0035+.004*showers)*t*t*abs(tall)*gust;
-          float curve=position.x*position.x*wide*.59*(1.-t*.57);
-          vec2 p=foot.xz+vec2(way.y,-way.x)*position.x*wide-way*curve+vec2(.96,.29)*sway;
-          vWorld=vec3(p.x,foot.y+t*tall,p.y);
+          vWorld=(instanceMatrix*vec4(position,1.)).xyz;
+          vWorld.xz+=vec2(.96,.29)*sway;
           vSpot = vec2(shade.z > 0.0 ? uv.x : 1.0 - uv.x, uv.y); vShade = shade;
           gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
         }`,
@@ -2266,7 +2486,7 @@
           // The lot lamps reach the nearest branches.
           float warm = 0.0;
           for (int i = 0; i < 4; i++) {
-            vec2 post = i == 0 ? vec2(-8.18, 10.51) : i == 1 ? vec2(10.9, 11.26) : i == 2 ? vec2(12.4, 8.2) : vec2(-14.5, 12.5);
+            vec2 post = i == 0 ? vec2(-8.18, 10.51) : i == 1 ? vec2(10.9, 11.26) : i == 2 ? vec2(11.22, 8.2) : vec2(-14.5, 12.5);
             vec3 to = vWorld - vec3(post.x, 6.5, post.y);
             warm += exp(-dot(to, to) / 70.0);
           }
@@ -2281,21 +2501,66 @@
           #include <colorspace_fragment>
         }`,
     })) });
+    const understory=[[],[],[]],brushShade=[];
+    const stones=light||!models?.has('edge-rocks')?[]:EDGE['edge-rocks'].filter(([part])=>part==='boulder');
+    for(const [,x,,z,a,size] of stones)brushShade.push([x,z,2.73*size,a+Math.PI/2]);
+    // Tight, low planting at the exposed end of the grass median.
+    // Keep roots and wind-driven fronds outside the face of the stone.
+    if(stones.length)for(const [x,z,size,type] of [
+      [36.16,11.62,.42,0],[36.49,11.53,.21,1],[36.05,12.92,.36,1],[36.05,12.51,.22,0],
+      [37.63,11.76,.47,1],[37.47,11.64,.34,0],[36.78,13.46,.48,0],[37.28,13.5,.61,2],
+      [36.12,21.82,.56,2],[36.03,22.32,.31,0],[37.26,23.6,.55,1],[37.65,23.58,.36,0]
+    ]){
+      const a=x*11+z*3;
+      if(vergeGap(x,z,highway)<size*.83)continue;
+      understory[type].push([x,z,size,a]);
+      brushShade.push([x,z,size*1.57,a]);
+    }
     const plant = (bed, x, z, tall, wide = tall * bed.wide, deep = 1) => {
-      if(!clearRoad(x,z,wide*.42))return;
+      const gap=vergeGap(x,z,highway);
       const tone = 0.72 + random() * 0.42, side = random() < 0.5 ? -1 : 1;
-      for (const flip of mirrored ? [1, -1] : [1]) {
-        place.position.set(x, flip > 0 ? GROUND - 0.06 : GROUND + 0.06, z); place.rotation.set(0, 0, 0); place.scale.set(wide, tall * flip, 1); place.updateMatrix();
-        bed.list.push(place.matrix.clone()); bed.tints.push(tone, deep, side);
+      const angle=x*12.77+z*4.69+tall;
+      if(bed.scrub&&gap<4.25){
+        // Close range salal, sword ferns and young firs have individual
+        // leaf geometry. Vary the azimuth, shape and size at each root.
+        if(gap<.32)return;
+        const size=Math.min(tall*1.2,gap*1.16,1.88);
+        if(stones.some(([,sx,,sz,,scale])=>Math.hypot(x-sx,z-sz)<scale*.93+size*.81))return;
+        const type=Math.abs(Math.floor(x*11+z*7))%3;
+        understory[type].push([x,z,size,angle]);
+        brushShade.push([x,z,size*1.57,angle]);
+        return;
+      }
+      if(gap<wide*.52+.13)return;
+      for(const flip of mirrored ? [1,-1] : [1]){
+        place.position.set(x,GROUND-.057*flip,z);
+        place.rotation.set(0,angle,0);place.scale.set(wide,tall*flip,wide);place.updateMatrix();
+        bed.list.push(place.matrix.clone());bed.tints.push(tone,deep,side);
       }
     };
-    const settle = (beds) => beds.forEach(({ mat, list, tints }) => {
-      const shape=own(new THREE.PlaneGeometry(1,1,light?2:4,light?3:6));
-      shape.translate(0,.5,0);
-      shape.setAttribute('shade', new THREE.InstancedBufferAttribute(new Float32Array(tints), 3));
-      const mesh = own(new THREE.InstancedMesh(shape, mat, list.length));
-      list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-      mesh.frustumCulled = false;
+    const settle = beds=>beds.forEach(({mat,list,tints,scrub})=>{
+      // Rotations are baked on the ground. Vary crown width, depth,
+      // curvature and droop across interlocking, noncoplanar branches.
+      const shape=own(new THREE.BufferGeometry()),xyz=[],indices=[],uv=[];
+      const wings=light?2:3,rows=light?3:5,cols=4;
+      for(let i=0;i<wings;i++){
+        const a=i*Math.PI/wings,c=Math.cos(a),s=Math.sin(a);
+        for(let j=0;j<=rows;j++)for(let k=0;k<=cols;k++){
+          const h=j/rows,q=k/cols-.5,taper=1-.112*i;
+          const x=q*taper+.024*h*Math.sin(7*h+i*4);
+          const z=q*q*(1-h*.53)*(.49+.25*Math.sin(4*i+7*h))+.036*h*Math.sin(6*h+2*i);
+          xyz.push(c*x-s*z,h*(1-.049*i-.11*q*q),s*x+c*z);
+          uv.push(k/cols,h);
+          const u=xyz.length/3-1;
+          if(j&&k)indices.push(u-cols-2,u-1,u,u-cols-2,u,u-cols-1);
+        }
+      }
+      shape.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+      shape.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));shape.setIndex(indices);
+      shape.setAttribute('shade',new THREE.InstancedBufferAttribute(new Float32Array(tints),3));
+      const mesh=own(new THREE.InstancedMesh(shape,mat,list.length));
+      mesh.name=scrub?'Woodland thickets':'Distant forest';
+      list.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
       scene.add(mesh);
     });
     const trees = (models?.picture('fir-0') ? [0, 1, 2, 3] : [0, 1, 2]).map((k) => grove(pictured('fir-' + k, 384, 1024, (ctx, w, h) => {
@@ -2487,9 +2752,14 @@
       const mesh=own(new THREE.InstancedMesh(shape,conifer,reflect?list.length*2:list.length));
       mesh.name=young?'Island spruce':'Forest edge firs';
       let count=0;
+      // Fit each stand's actual crown to the verge, including low branches
+      // that can reach farther than the root when seen from curb height.
+      let reach=0;
+      for(let j=0;j<xyz.length;j+=3)reach=Math.max(reach,Math.hypot(xyz[j],xyz[j+2]));
       list.forEach(([x,z,h,spin])=>{
         const y=young?.057:GROUND-.013;
-        const wide=h*(.88+.23*r());
+        const width=h*(.88+.23*r());
+        const wide=young?width:Math.min(width,(vergeGap(x,z,highway)-.17)/reach);
         if(!young)floorShade.push([x,z,h]);
         for(const flip of reflect?[1,-1]:[1]){
           place.position.set(x,flip===1?y:GROUND*2-y,z);
@@ -2501,16 +2771,13 @@
     }
     const tree = (x,z,height,fringe=false) => {
       const kind=Math.floor(random()*trees.length);
-      if(!clearRoad(x,z,Math.max(1.25,height*.145)))return;
+      const island=typeof fringe==='number';
+      const gap=vergeGap(x,z,highway);
+      if(!island&&gap<Math.max(.96,height*.163))return;
+      if(!island&&gap<6.4)fringe=true;
       if(!fringe)return plant(trees[kind],x,z,height);
       const species=random()<.48?2:3;
-      if(mirrored&&fringe===true){
-        const bed=trees[kind];
-        place.position.set(x,GROUND+.065,z);place.rotation.set(0,0,0);
-        place.scale.set(height*bed.wide,-height,1);place.updateMatrix();
-        bed.list.push(place.matrix.clone());bed.tints.push(.79,1,1);
-      }
-      stands[fringe===true?species:fringe-1].push([x,z,height,random()*6.283]);
+      stands[island?fringe-1:species].push([x,z,height,random()*6.283]);
     };
     // Rows along an edge. Neighbours step forward and back by turns.
     const rows = (from, to, gap, depths, low, high, at) => depths.forEach((depth, r) => {
@@ -2527,14 +2794,14 @@
     }
     rows(-38, 62, 3.2, light ? [2.4, 10] : [2.4, 6, 10, 15], 9, 17, (u, d, h) => tree(u,PAVED[1]-d-(u>7&&u<28?4.95:0),h,d<3.6&&u>-18&&u<37));
     // Across the street side a gap is left for the mountain.
-    rows(-40, 62, 3.2, light ? [2, 9] : [2, 5.6, 9.6, 14, 19], 10, 17, (u, d, h) => { if (u < -11 || u > 0.5) tree(u, PAVED[3] + d + (u>-20 && u<26?15:0),h,d<3.25&&u>-20&&u<38); else if (d > 6) tree(u, PAVED[3] + d + (u>-20 && u<26?15:0),h*.34); });
+    rows(-40, 62, 3.2, light ? [2, 9] : [2, 5.6, 9.6, 14, 19], 10, 17, (u, d, h) => { if (u < -11 || u > 0.5) tree(u, PAVED[3] + d + (u>-22 && u<29?15.45:0),h,d<3.25&&u>-20&&u<38); else if (d > 6) tree(u, PAVED[3] + d + (u>-22 && u<29?15.45:0),h*.34); });
     tree(-13.4,13.6,4.2,1);tree(20.4,20.4,4.8,2);
     const edgeSeed=dice(4092);
     for(let x=40;x<63;x+=3.7){
       const h=9+edgeSeed()*6;
       const z=23.1+edgeSeed()*2;
-      if(clearRoad(x,z,1.62))stands[x<49?3:2].push([x,z,h,edgeSeed()*6.28]);
-      if(x>47)stands[3].push([x,11.9-edgeSeed()*1.8,h*.85,edgeSeed()*6.28]);
+      tree(x,z,h,true);
+      if(x>47)tree(x,11.9-edgeSeed()*1.8,h*.85,true);
     }
     settle(trees);
     stands.forEach((list,k)=>spruce(k,list));
@@ -2568,6 +2835,7 @@
     // Ferns and young shrubs close the foot of the forest.
     if (models?.picture('bush-0')) {
       const brush = [0, 1].map((k) => grove(pictured('bush-' + k, 640, 480, () => {}), '#56635f'));
+      for(const bed of brush)bed.scrub=true;
       const tuft = (x,z) => {
         const tall=.32+random()*random()*1.63;
         const opening=.5+.5*Math.sin(z*1.15+x*1.8);
@@ -2585,10 +2853,7 @@
         const z=i>=72?27+edgeSeed()*5:i%2?21.65+edgeSeed()*4.6:12.85-edgeSeed()*3.18;
         const x=i%2?38+edgeSeed()*26:46+edgeSeed()*18;
         const bed=brush[i%3?0:1],h=i>=72?2.2+edgeSeed()*1.6:.54+edgeSeed()*1.58;
-        if(!clearRoad(x,z,.73*h))continue;
-        place.position.set(x,GROUND-.09,z);place.rotation.set(0,0,0);
-        place.scale.set(h*1.48,h,1);place.updateMatrix();
-        bed.list.push(place.matrix.clone());bed.tints.push(.51+edgeSeed()*.56,1,i%4?1:-1);
+        plant(bed,x,z,h,h*1.48);
       }
       for(const dir of [-1,1])for(let i=0;i<62;i++){
         const p=highway.at(45+edgeSeed()*42,dir*(4.5+edgeSeed()*3.83));
@@ -2609,10 +2874,10 @@
       }
     };
     kerb(west,2.08,.16,44.56);
-    kerb(-3.1,south,27.2,.16);kerb(30,south,11.1,.16);
+    kerb(-3.02,south,27.04,.16);kerb(29.935,south,10.97,.16);
     kerb(-20,36.95,.16,25.18);kerb(3.7,49.54,47.4,.16);kerb(27.4,41.87,.16,15.34);
-    kerb(45.86,3.48,.16,15.52);kerb(40.68,11.24,10.36,.16);kerb(40.68,-4.28,10.36,.16);
-    kerb(east,-12.24,.16,15.92);kerb(east,12.67,.16,2.86); kerb(east, (north + ROAD[0] + ROAD[1]) / 2, 0.16, north - ROAD[0] - ROAD[1]);
+    kerb(45.86,3.48,.16,15.68);kerb(40.6,11.24,10.36,.16);kerb(40.6,-4.28,10.36,.16);
+    kerb(east,-12.24,.16,15.76);kerb(east,12.71,.16,2.78); kerb(east, (north + ROAD[0] + ROAD[1]) / 2, 0.16, north - ROAD[0] - ROAD[1]);
     const amberReflector=lit('#ec9b38',.39);
     amberReflector.customProgramCacheKey=()=>'river-retro-1';
     amberReflector.onBeforeCompile=s=>{
@@ -2663,8 +2928,12 @@
         Object.assign(shader.uniforms,{groveTime:clock,groveRain:showers});
         shader.vertexShader='uniform float groveTime,groveRain; varying float leafSky;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
           #include <begin_vertex>
-          vec3 w=(modelMatrix*vec4(position,1.)).xyz;
-          float h=${scanned?'max(0.,position.y*length(modelMatrix[1].xyz))':'position.y'};
+          mat4 basis=modelMatrix;
+          #ifdef USE_INSTANCING
+            basis*=instanceMatrix;
+          #endif
+          vec3 w=(basis*vec4(position,1.)).xyz;
+          float h=max(0.,position.y*length(basis[1].xyz));
           float flex=smoothstep(.025,.55,h);
           leafSky=.28+.72*smoothstep(.01,.51,h);
           float rain=groveRain;
@@ -2675,8 +2944,8 @@
           float breeze=flex*shelter*(.016+.029*rain)*gust;
           vec2 move=vec2(.78,.4)*(.56+sin(lag))+.28*vec2(sin(1.82*lag+w.z),cos(lag*1.53));
           vec3 offset=vec3(move.x,-.24*length(move)+.13*sin(lag*2.+w.x),move.y)*breeze;
-          transformed+=transpose(mat3(modelMatrix))*offset/vec3(dot(modelMatrix[0].xyz,modelMatrix[0].xyz),
-            dot(modelMatrix[1].xyz,modelMatrix[1].xyz),dot(modelMatrix[2].xyz,modelMatrix[2].xyz));
+          transformed+=transpose(mat3(basis))*offset/vec3(dot(basis[0].xyz,basis[0].xyz),
+            dot(basis[1].xyz,basis[1].xyz),dot(basis[2].xyz,basis[2].xyz));
         `);
         shader.fragmentShader='uniform float groveRain; varying float leafSky;\n'+shader.fragmentShader
           .replace('#include <color_fragment>', `
@@ -2786,7 +3055,7 @@
       alphaTest:light ? .51:.34,alphaToCoverage:!light,envMapIntensity:.17}));
     // Curved, cupped blades grow from actual branches, with extra height
     // toward the back. Each bed can be culled as one draw.
-    function plantBed(x,y,z,pots=false,wild=false){
+    function plantBed(x,y,z,pots=false,wild=false,clump=-1){
       const rng=dice(Math.round((x+100)*399+(z+10)*857));
       const coords=[],tones=[],st=[],faces=[];
       function blade(px,py,pz,angle,len,lift,arc,radius,tone,fern=false,stem=false){
@@ -2836,7 +3105,11 @@
           }
         }
       }
-      if(pots){
+      if(clump>=0){
+        if(clump!==1)sword(0,0,1.06);
+        if(clump!==0)salal(.023,.044,clump===1?1.26:.94);
+        if(clump===1)sword(-.237,.061,.43);
+      }else if(pots){
         salal(x<5?-.43:.33,.018,.53);
         sword(x<5?.034:-.42,.073,.465);
         sword(x<5?.441:.148,-.087,.385);
@@ -2846,6 +3119,11 @@
           const px=(i%2?-.23:.23)+(rng()-.5)*.17;
           const pz=(wild?8:4.12)*(i/(n-1)-.5)+.14*(rng()-.5);
           const size=(.77+.48*rng())*(wild?.86:1);
+          // Leave a clear maintenance collar around the light standard.
+          if(!wild&&x===10.9&&Math.abs(z+pz-11.26)<.87){
+            if(Math.abs(z+pz-11.26)>.45)sword(px,pz,.255);
+            continue;
+          }
           if(i%5===2||i%5===4)sword(px,pz,size);
           else salal(px,pz,size);
           if(!wild){
@@ -2859,6 +3137,7 @@
       geo.setAttribute('color',new THREE.Float32BufferAttribute(tones,3));
       geo.setAttribute('uv',new THREE.Float32BufferAttribute(st,2));
       geo.setIndex(faces);geo.computeVertexNormals();
+      if(clump>=0)return geo;
       const mesh=new THREE.Mesh(geo,frondMat);
       mesh.position.set(x,y,z); mesh.name='Salal and sword fern';scene.add(mesh);
     }
@@ -2881,6 +3160,7 @@
     for(const [x,z] of [[-13.4,12.6],[10.9,12.8],[-13.4,21.2],[20.4,21.2]]){
       both(x,-.02,z,1.5,.18,5,curb);
       top(x-.61,z-2.36,x+.61,z+2.36,.076,mulch,.91);
+      if(x===10.9)brushShade.push([x,11.26,1.14,0,.079]);
       plantBed(x,.075,z);
     }
     for(const x of [4.3,6.6]){
@@ -2890,6 +3170,29 @@
       }
     }
     if(!light)for(const z of [9.7,18.3])plantBed(-17.13,GROUND-.04,z,false,true);
+    // Clusters are instanced, with shadows rooted in the soil even where
+    // individual tips move under gusts. The same meshes work in clay.
+    understory.forEach((list,i)=>{
+      if(!list.length)return;
+      const geometry=plantBed(2+i,0,1,false,true,i);
+      const batch=own(new THREE.InstancedMesh(geometry,frondMat,list.length));
+      batch.name='Forest understory';
+      list.forEach(([x,z,size,a],n)=>{
+        place.position.set(x,GROUND-.024,z);place.rotation.set(0,a,0);
+        place.scale.set(size,size*(.93+.154*Math.sin(a)),size);place.updateMatrix();
+        batch.setMatrixAt(n,place.matrix);
+      });
+      scene.add(batch);
+    });
+    if(brushShade.length){
+      const base=own(new THREE.InstancedMesh(own(new THREE.PlaneGeometry(1,1)),shadowMaterial,brushShade.length));
+      base.name='Scrub contact shadows';
+      brushShade.forEach(([x,z,size,a,y=GROUND+.004],i)=>{
+        place.position.set(x,y,z);place.rotation.set(-Math.PI/2,0,a);
+        place.scale.set(size,size*.79,1);place.updateMatrix();base.setMatrixAt(i,place.matrix);
+      });
+      scene.add(base);
+    }
 
     // --- Parked cars of the time: a sedan, a wagon, a boxy 4x4 and a pickup ---
     const kinds = {
@@ -3020,7 +3323,7 @@
     flush();
     const consequence = window.GosterCedarProps?.build({ THREE, scene, own, texture, light });
     const river = window.GosterCedarRiver?.create({ THREE, scene, own, texture, light, air, warm, halo, spill,
-      sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars:reflectors, pool, consequence, vending, flow:reflections.flow, ground: GROUND });
+      sun, duskLight, showers, traffic, finishes, shiny, real, clock, shapes, cars:reflectors, pool, consequence, vending, washCycle, flow:reflections.flow, ground: GROUND });
     const cabins=[];
     // Pick the driver's or passenger's side glass at arm's length. The
     // windscreen, rear window and distant views retain the story actions.
@@ -3065,6 +3368,16 @@
         });
       }
       const wells = own(new THREE.BoxGeometry(1, 1, 1)), hollow = own(new THREE.MeshBasicMaterial({ color: '#040506' }));
+      // A continuous cast iron seat under each scanned valve cover. The
+      // lowest recessed detail is 42 mm above the scan origin.
+      if(models.has('props-out')){
+        const ring=own(new THREE.CylinderGeometry(.355,.366,.028,48));
+        const rim=made('metal','#463f39',.83,{metalness:.44});
+        for(const [x,z] of [[-1.35,16.6],[9.9,16.2]]){
+          const foot=new THREE.Mesh(ring,rim);
+          foot.position.set(x,GROUND-.01,z);scene.add(foot);
+        }
+      }
       const street = await models.arrange?.(THREE, 'props-out', SPOTS, own, { mirror: mirrored ? GROUND : null, tint: new THREE.Color('#8d99a8') });
       if (street && !gone()) { swayScans(street); await ready(street); if (!gone()) scene.add(street); }
       // Scanned stock in the windows, and what is put out on the walkway.
@@ -3092,7 +3405,31 @@
       if (!light) for (const name of ['edge-rocks', 'edge-plants']) {
         const found = await models.arrange?.(THREE, name, EDGE[name], own, { tint: new THREE.Color('#69747c') });
         if (gone()) return;
-        if (found) { if(name==='edge-plants')swayScans(found); await ready(found); if (gone()) return; scene.add(found); }
+        if (!found) continue;
+        if(name==='edge-plants')swayScans(found);
+        else for(const copy of found.children){
+          const stone=copy.getObjectByName('boulder');
+          if(!stone)continue;
+          stone.traverse(mesh=>{
+            if(!mesh.isMesh)return;
+            // Wet lower crust, lighter on exposed ridges. Keep the scan's
+            // UVs and geometry shared, with a subtle mineral tint per rock.
+            const g=mesh.geometry;
+            if(!g.hasAttribute('color')){
+              const p=g.getAttribute('position'),v=[];
+              for(let i=0;i<p.count;i++){
+                const dry=THREE.MathUtils.smoothstep(p.getY(i)+.04*Math.sin(p.getX(i)*28),.21,.63);
+                v.push(.49+.51*dry,.53+.47*dry,.52+.48*dry);
+              }
+              g.setAttribute('color',new THREE.Float32BufferAttribute(v,3));
+            }
+            const mat=mesh.material=own(mesh.material.clone());
+            const tint=Math.sin(copy.position.z*4.27);
+            mat.vertexColors=true;
+            mat.color.setRGB(.23+.04*tint,.43+.05*tint,.58-.08*tint);
+          });
+        }
+        await ready(found); if (gone()) return; scene.add(found);
       }
       const motors = window.GosterMotors?.create({THREE,own,texture,light,reflections,models});
       for (const name of new Set(parked.map((car) => car[3]))) {
@@ -3102,6 +3439,40 @@
         if (gone()) { model.userData.dispose(); return; }
         own({ dispose: model.userData.dispose });
         const [near, far] = ['near', 'far'].map((part) => model.getObjectByName(part));
+        if(name==='cruiser'){
+          // Repair the missing fuel-door sheet using the intact passenger
+          // quarter panel and its matching atlas UVs. Keep the filler cap.
+          near.traverse(part=>{
+            const g=part.geometry,p=g?.attributes.position;
+            if(!g?.index||p.count!==47419)return;
+            const ids=g.index.array;
+            const keep=[];
+            for(let i=0;i<ids.length;i+=3){
+              const a=ids[i],b=ids[i+1],c=ids[i+2];
+              if(a===21669&&b===21673&&c===21670)continue;
+              keep.push(a,b,c);
+            }
+            const chunks=[];
+            for(let i=0;i<ids.length;i+=3){
+              const face=[ids[i],ids[i+2],ids[i+1]];
+              if(!face.every(j=>p.getZ(j)>.805&&p.getY(j)<1.18&&p.getY(j)>.977&&p.getX(j)<-.739&&p.getX(j)>-1.65))continue;
+              if(!face.some(j=>p.getX(j)<-1.62))continue;
+              keep.push(...face.map(j=>p.count+chunks.push(j)-1));
+            }
+            const repaired=own(new THREE.BufferGeometry());
+            for(const [key,attr] of Object.entries(g.attributes)){
+              const m=attr.itemSize,buffer=new attr.array.constructor((p.count+chunks.length)*m);
+              buffer.set(attr.array);
+              chunks.forEach((a,i)=>{
+                const start=(p.count+i)*m;
+                buffer.set(attr.array.subarray(a*m,a*m+m),start);
+                if(key==='normal'||key==='position')buffer[start+2]*=-1;
+              });
+              repaired.setAttribute(key,new THREE.BufferAttribute(buffer,m,attr.normalized));
+            }
+            repaired.setIndex(keep);part.geometry=repaired;
+          });
+        }
         const paints = new Map(), group = new THREE.Group(), size = new THREE.Box3().setFromObject(far).getSize(new THREE.Vector3());
         const painted = (color) => {
           if (!paints.has(color)) paints.set(color, new Map(model.userData.looks.map((look) => {
@@ -3113,6 +3484,22 @@
           })));
           return paints.get(color);
         };
+        if(name==='civic'&&river){
+          const car=near.clone();
+          const lights=glass?.getObjectByName(name)?.clone();
+          car.traverse(part=>{
+            if(!part.isMesh)return;
+            if(lights&&['license','plate_letters.001'].includes(part.material.name))part.visible=false;
+            part.material=painted('#86382b').get(part.material);
+          });
+          if(lights){
+            lights.traverse(m=>{if(m.isMesh)m.material=lamp;});
+            motors?.plateFor(lights,name,22.83,false);
+            car.add(lights);
+          }
+          motors?.fit(car,name);
+          washCycle.install(car);
+        }
         if (name === 'volvo240' && river) {
           // One moving sedan. Preserve its shaped wheel islands, so the
           // moving driver and the parked cars agree at the same distance.
@@ -3155,6 +3542,79 @@
               if (frontPlate && ['license','plate_letters.001'].includes(part.material.name)) part.visible = false;
               part.material = painted(color).get(part.material);
             });
+            if(name==='cruiser'){
+              // Wheel centres from the rim circles of car-cruiser.glb. The
+              // recovery board and spare tilt together about the local Z axis.
+              // The crown of the tyre is at .37592 m, the lugs at .392 m.
+              // Fit just under the original sidewalls and keep the hub open.
+              const rubber=own(new THREE.MeshStandardMaterial({color:'#242326',roughness:.823,envMapIntensity:.45}));
+              const profile=[
+                [.214,-.128],[.261,-.145],[.307,-.160],[.353,-.148],
+                [.368,-.121],[.373,-.079],[.373,.079],[.368,.121],
+                [.353,.148],[.307,.160],[.261,.145],[.214,.128],[.214,-.128]
+              ];
+              const skin=own(new THREE.LatheGeometry(profile.map(q=>new THREE.Vector2(...q)),detail?48:32));
+              const tyres=own(new THREE.InstancedMesh(skin,rubber,5));
+              tyres.name='Cruiser tyre casings';
+              const mount=new THREE.Matrix4();let k=0;
+              for(const axle of [-.953422,1.712045])for(const side of [-1,1]){
+                mount.makeRotationX(Math.PI/2).setPosition(axle,.391869,side*.792593);
+                tyres.setMatrixAt(k++,mount);
+              }
+              mount.makeRotationZ(1.081899).setPosition(-2.019294,1.381056,.313792);
+              tyres.setMatrixAt(k,mount);
+              copy.add(tyres);
+              // Removing the floating black proxy under this SUV exposes
+              // its original suspension. Seal the wheel tubs behind it, and
+              // reinstate the missing centres of the two recovery cans.
+              // Batch the inserts so the five wheels still cost two draws.
+              const xyz=[],normals=[],indices=[],colors=[];
+              const place=(g,x,y,z,tint,rx=0,ry=0,rz=0)=>{
+                g.rotateX(rx);g.rotateY(ry);g.rotateZ(rz);g.translate(x,y,z);
+                const base=xyz.length/3,c=new THREE.Color(tint);
+                xyz.push(...g.attributes.position.array);
+                normals.push(...g.attributes.normal.array);
+                for(let i=0;i<g.attributes.position.count;i++)colors.push(c.r,c.g,c.b);
+                if(g.index)for(const n of g.index.array)indices.push(base+n);
+                else for(let j=base;j<xyz.length/3;j++)indices.push(j);
+                g.dispose();
+              };
+              for(const axle of [-.953422,1.712045])for(const side of [-1,1]){
+                const radius=axle<0?.502:.521;
+                const tub=new THREE.LatheGeometry([
+                  [.186,.477],[.389,.504],[.459,.586],[radius,.661],[radius+.022,.769]
+                ].map(([r,d])=>new THREE.Vector2(r,d)),22,.256,Math.PI-.512);
+                place(tub,axle,.392,0,0x282526,side*Math.PI/2,0,Math.PI/2);
+                const disc=(r,d,w,mat)=>place(new THREE.CylinderGeometry(r,r,w,32),axle,.39187,side*d,mat,Math.PI/2);
+                disc(.152,.761,.022,0x514d49);
+                // Stop short of the imported lug nuts and polished hub.
+                disc(.101,.773,.022,0x292827);
+                place(new THREE.BoxGeometry(.073,.12,.046),axle+.106,.39187,side*.777,0x383534);
+                // Hidden backing just inside the lower side moulding.
+                if(axle<0)place(new THREE.BoxGeometry(.243,.148,.049),-1.532,.828,side*.764,0x736256,-.111*side);
+              }
+              for(const [x,paint] of [[-2.0823,0x1c2641],[-1.988,0x861f1d]]){
+                const rect=new THREE.Shape();
+                rect.moveTo(-.133,1.007);rect.lineTo(.133,1.007);
+                rect.lineTo(.133,1.359);rect.lineTo(.1,1.394);rect.lineTo(-.093,1.394);
+                rect.lineTo(-.133,1.357);rect.closePath();
+                place(new THREE.ExtrudeGeometry(rect,{depth:.077,bevelThickness:.006,bevelSize:.006,bevelSegments:2}),
+                  x+.0385,0,-.31379,paint,0,-Math.PI/2);
+              }
+              for(const y of [1.098,1.343]){
+                place(new THREE.BoxGeometry(.216,.026,.303),-2.035,y,-.31379,0x343130);
+                place(new THREE.BoxGeometry(.007,.034,.061),-2.147,y,-.31379,0x857c72);
+                place(new THREE.BoxGeometry(.005,.017,.046),-2.151,y,-.31379,0x342f29);
+              }
+              const backing=own(new THREE.BufferGeometry());
+              for(const [key,list] of Object.entries({position:xyz,normal:normals,color:colors}))
+                backing.setAttribute(key,new THREE.Float32BufferAttribute(list,3));
+              backing.setIndex(indices);
+              const insert=new THREE.Mesh(backing,own(new THREE.MeshStandardMaterial({
+                vertexColors:true,side:THREE.DoubleSide,roughness:.753,metalness:.22
+              })));
+              insert.name='Cruiser wheel tubs and recovery rack';copy.add(insert);
+            }
             if(!adaptive)copy.position.set(x, GROUND, z);
             copy.rotation.y = angle; copy.scale.y = flip;
             container.add(copy);
@@ -3182,7 +3642,7 @@
           }
           // Detailed models already have curved liners. The distant cars
           // still need an opaque backing, but it must not cross a seat.
-          if(flip>0 && name!=='cruiser' && motors)continue;
+          if(name==='cruiser' || (flip>0 && motors))continue;
           const well = new THREE.Mesh(wells, hollow);
           well.position.set(x, flip > 0 ? GROUND + 0.43 : GROUND - 0.43, z); well.rotation.y = angle; well.scale.set(size.x * 0.8, 0.4, Math.min(size.z, 1.8) * 0.62);
           group.add(well);
@@ -3215,7 +3675,20 @@
   ];
   const W = PAVED[0], FLOOR = GROUND - 0.03;
   const EDGE = {
-    'edge-rocks': [['moss1', W - 1.6, FLOOR - 0.2, 9.4, 0.4, 0.8], ['moss3', W - 0.9, FLOOR - 0.1, 11.6, 2.2, 0.9], ['boulder', W - 1.2, FLOOR - 0.15, 16.2, 1.2, 0.7], ['stump', W - 1.9, FLOOR - 0.05, 13.4, 0.5, 0.95], ['trunk', W - 1.4, FLOOR + 0.02, 18.9, 1.9, 1.25], ['moss4', W - 1.1, FLOOR - 0.12, 21.8, 0.3, 0.9], ['sticks', W - 0.7, FLOOR, 7.2, 0.9, 1], ['moss2', W - 2.2, FLOOR - 0.2, 4.6, 2.6, 0.8], ['boulder', 36.8, FLOOR - 0.2, 12.4, 0.3, 0.9], ['moss1', 37.2, FLOOR - 0.2, 22.6, 1.3, 0.7]],
+    // The open-bottom moss scans also had gaps on their shoulders. Reuse
+    // the closed scan on a different bedding plane for each outcrop.
+    'edge-rocks': [
+      ['boulder', W - 1.6,FLOOR-.32,9.4,.4,1.03,-.27],
+      ['boulder', W - .95,FLOOR-.29,11.6,2.2,.61,.23],
+      ['boulder', W - 1.2,FLOOR-.21,16.2,1.2,.7],
+      ['stump', W - 1.9,FLOOR-.05,13.4,.5,.95],
+      ['trunk', W - 1.4,FLOOR+.02,18.9,1.9,1.25],
+      ['boulder', W - 1.1,FLOOR-.19,21.8,4.3,.63,-.23],
+      ['sticks', W - .7,FLOOR,7.2,.9,1],
+      ['boulder', W - 2.2,FLOOR-.35,4.6,2.6,1.08,.34],
+      ['boulder',36.8,FLOOR-.29,12.4,.3,.9],
+      ['boulder',37.2,FLOOR-.34,22.6,1.3,1.04,-.31]
+    ],
     'edge-plants': [['fern', W - 0.6, FLOOR, 10.4, 0.3, 1.1], ['fern2', W - 0.5, FLOOR, 12.5, 1.4, 1.3], ['fern', W - 0.9, FLOOR, 14.6, 2.4, 1.25], ['fern2', W - 0.6, FLOOR, 15.3, 0.8, 1.2], ['fern', W - 0.7, FLOOR, 17.6, 4.1, 1], ['fern', W - 0.8, FLOOR, 20.4, 5.2, 1.2], ['fern2', W - 0.5, FLOOR, 8.3, 3.3, 1.3], ['fern', W - 0.8, FLOOR, 6.1, 1.9, 1.15], ['bush', W - 0.45, FLOOR, 11.2, 0.6, 1.5], ['bush2', W - 0.5, FLOOR, 16.6, 0.2, 1.6], ['bush', W - 0.5, FLOOR, 19.4, 2.2, 1.4]],
   };
 
@@ -3225,10 +3698,10 @@
   // Scanned street furniture (Poly Haven, CC0), when this PC has it.
   const WALK = -0.009;
   const SPOTS = [
-    ['can', -2.55, WALK, 8.75, 0.4], ['hydrant', 6.04, WALK, 9.62, 0.2], ['manhole', -1.35, GROUND - 0.063, 16.6, 0.3], ['manhole', 9.9, GROUND - 0.063, 16.2, 1.1],
+    ['can', -2.55, WALK, 8.75, 0.4], ['hydrant', 6.04, WALK, 9.62, 0.2], ['manhole', -1.35, GROUND - 0.041, 16.6, 0.3], ['manhole', 9.9, GROUND - 0.041, 16.2, 1.1],
     ['planter', 4.3, WALK, 8.62, 0], ['planter', 6.6, WALK, 8.62, 0], ['fern', 4.1, 0.33, 8.62, 0.4, 0.85], ['fern', 4.6, 0.33, 8.6, 2.1, 0.75], ['fern', 6.4, 0.33, 8.62, 1.2, 0.85], ['shrub', 6.6, 0.36, 8.64, 0.2, 1.7], ['shrub', 4.0, 0.36, 8.6, 0.1, 1.5],
-    ['utility', 10.2, GROUND, 8.9, -0.5], ['carton', 8.35, WALK, -1.2, 0.2], ['carton', 8.4, 0.33, -1.15, -0.3, 0.9], ['crate', 8.4, WALK, -1.95, 0.6], ['bag', 8.4, WALK, -2.6, 0.4, 1.2], ['bag', 8.45, WALK, -3.15, 1.9, 1.1],
+    ['carton', 8.35, WALK, -1.2, 0.2], ['carton', 8.4, 0.33, -1.15, -0.3, 0.9], ['crate', 8.4, WALK, -1.95, 0.6], ['bag', 8.4, WALK, -2.6, 0.4, 1.2], ['bag', 8.45, WALK, -3.15, 1.9, 1.1],
   ];
 
-  window.GosterStorePlaza = Object.freeze({ build, blocks: [[-5.2, -2.2, 8.2, 9.1], [-7.1, -5.2, 8.9, 9.5], [3.5, 7.4, 8.2, 9.0]], rain, surroundings });
+  window.GosterStorePlaza = Object.freeze({ build, vergeGap, blocks: [[-5.2, -2.2, 8.2, 9.1], [-7.1, -5.2, 8.9, 9.5], [3.5, 7.4, 8.2, 9.0]], rain, surroundings });
 })();

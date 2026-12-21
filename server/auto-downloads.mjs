@@ -82,6 +82,36 @@ export function clearWatched(storage, db, offline, now = Date.now()) {
 // lease this same worker for one verified successor, never the watchlist.
 export function autoDownloads({ offline, storage, db, guide, worker, foreground, nextEpisode }) {
   const retry = new Map();
+  const failures = new Map();
+  // A lease can end normally, be revoked by Play, or fail after the search
+  // succeeded. Only delivery failures need a source retry. Bound repeated
+  // stalls without sidelining an interrupted, resumable episode for ten minutes.
+  function finishTarget() {
+    const key = progressKey(target);
+    const result = worker.preparationResult;
+    const ours = result && result.request === owner;
+    if (ours && result.status === 'failed') {
+      const attempts = Math.min(6, (failures.get(key) || 0) + 1);
+      failures.set(key, attempts);
+      retry.set(key, Date.now() + Math.min(600, 30 * 2 ** (attempts - 1)) * 1000);
+    } else {
+      failures.delete(key);
+      retry.delete(key);
+      // Partial is normally a space warning. Recheck capacity at the next
+      // pulse. Avoid looping on a damaged index if there is still room.
+      if (ours && result.status === 'partial' && result.reason !== 'space')
+        retry.set(key, Date.now() + 60000);
+    }
+    target = undefined;
+  }
+  function fits(title, status, offline) {
+    const room = offline ? status.offline.available : status.available;
+    if (room >= storage().block) return true;
+    // A file's last verified block may need less space than a normal block.
+    return room > 0 && status.items.some((item) =>
+      Boolean(item.offline) === offline && progressKey(item) === progressKey(title) &&
+      item.total > item.bytes && item.total - item.bytes <= room);
+  }
   // Title-page checks that found no source, by title and until when.
   const verdicts = new Map();
   // Openings fetched for titles that were then never played. A second look
@@ -161,7 +191,36 @@ export function autoDownloads({ offline, storage, db, guide, worker, foreground,
       }
     }
   }
-  async function pick(watching, signal, capabilities) {
+  async function pick(watching, signal, capabilities, offlineOnly) {
+    function waitingToRetry(key) {
+      if (!(retry.get(key) > Date.now())) return false;
+      state = failures.has(key)
+        ? 'Download interrupted. Keeping verified data for the next attempt.'
+        : 'Waiting to retry an unavailable source.';
+      return true;
+    }
+    if (!watching) {
+      // The PC owns the offline list. A browsing tab may close at any time,
+      // so its Saved for Later lease must never own an offline transfer.
+      const waiting = missing();
+      if (waiting.length) {
+        const status = storage().status();
+        for (const title of waiting) {
+          if (waitingToRetry(progressKey(title))) continue;
+          if (!fits(title, status, true)) {
+            state = 'Waiting for space in the offline library.';
+            continue;
+          }
+          if (!offlineOnly) {
+            state = 'Waiting for offline downloads.';
+            return [];
+          }
+          const { id, season, episode, limitBytes } = title;
+          return [{ id, season, episode, limitBytes, quality: '1080p', picture: 'sdr', offline: true }];
+        }
+      }
+      if (offlineOnly || storage().downloadMode !== 'saved') return [];
+    }
     const progress = db.items();
     const entries = db.snapshot().entries;
     const current = watching?.media ?? progress[0];
@@ -171,7 +230,7 @@ export function autoDownloads({ offline, storage, db, guide, worker, foreground,
     function offer(m) {
       if (!m || (!watching?.prefetch && m.episode && complete(db.progress(m)))) return;
       const key = progressKey(m);
-      if (seen.has(key) || (retry.get(key) || 0) > Date.now()) return;
+      if (seen.has(key) || waitingToRetry(key)) return;
       seen.add(key);
       const tier = watching?.filters?.quality;
       const cached = storage().candidates(m).filter((item) => !tier || tier === 'auto' || item.quality === tier);
@@ -199,14 +258,6 @@ export function autoDownloads({ offline, storage, db, guide, worker, foreground,
       }
     }
     if (watching) return queue;
-    // The offline list goes before Saved for Later, oldest wish first.
-    for (const title of missing()) {
-      if ((retry.get(progressKey(title)) || 0) > Date.now()) continue;
-      if (storage().status().offline.available < storage().block) break;
-      const { id, season, episode, limitBytes } = title;
-      return [{ id, season, episode, limitBytes, quality: '1080p', picture: 'sdr', offline: true }];
-    }
-    if (storage().downloadMode !== 'saved') return [];
     const saved = Object.entries(entries)
       .filter(([, entry]) => entry.value.watchlist)
       .sort((a, b) => b[1].revision - a[1].revision);
@@ -226,19 +277,20 @@ export function autoDownloads({ offline, storage, db, guide, worker, foreground,
   }
   async function run({ request, capabilities }, signal, session) {
     const { busy, watching } = foreground();
-    if (session && session !== watching) return;
+    if ((session ?? null) !== (watching ?? null)) return;
     if (busy) {
       state = 'Waiting for playback or preparation.';
       return;
     }
-    const queue = await pick(watching, signal, capabilities);
+    state = '';
+    const queue = await pick(watching, signal, capabilities, request === 'offline-library');
     signal.throwIfAborted();
     const selected = queue[0];
     if (!selected) {
-      state = watching ? 'No further episode queued.' : 'No downloads waiting.';
+      state ||= watching ? 'No further episode queued.' : 'No downloads waiting.';
       return;
     }
-    if (!selected.offline && storage().status().available < storage().block) {
+    if (!selected.offline && !selected.check && !fits(selected, storage().status(), false)) {
       state = 'Sync paused. No space left in the media cache.';
       return;
     }
@@ -262,7 +314,7 @@ export function autoDownloads({ offline, storage, db, guide, worker, foreground,
     state = selected.offline ? 'Saving a title for offline.' : selected.episode ? 'Syncing an episode.' : 'Syncing Saved for Later.';
     try {
       await worker.api('prepare', {
-        ...selected, quality: 'auto', ...session?.filters, capabilities, request,
+        quality: 'auto', ...selected, ...session?.filters, capabilities, request,
       }, signal);
     } catch {
       if (!signal.aborted) {
@@ -288,7 +340,7 @@ export function autoDownloads({ offline, storage, db, guide, worker, foreground,
       }
       // The title in front of the viewer goes before the Saved for Later
       // queue, which carries on at its next turn. A next episode keeps its place.
-      if (foreground().busy || foreground().watching || verdicts.get(key) > Date.now() || cached())
+      if (owner === 'offline-library' || foreground().busy || foreground().watching || verdicts.get(key) > Date.now() || cached())
         return { busy: true };
       await stop();
       if (task || worker.busy) return { busy: true };
@@ -348,21 +400,17 @@ export function autoDownloads({ offline, storage, db, guide, worker, foreground,
   }
   async function pulse(body, signal, session) {
     settle();
+    // Only the live player can request or renew a successor. In particular
+    // a timer for the offline list has no lease on that playback session.
+    if ((foreground().watching ?? null) !== (session ?? null)) return {};
+    if (session && session.nextRequest !== body.request) return {};
     if (!enabled(session) || !/^[a-z0-9-]{12,80}$/i.test(body.request)) return {};
     if (worker.active) {
       if (owner === body.request) worker.active.used = Date.now();
       return {};
     }
     if (task || worker.busy) return {};
-    if (target) {
-      if (
-        !storage()
-          .status()
-          .items.some((m) => progressKey(m) === progressKey(target) && m.complete)
-      )
-        retry.set(progressKey(target), Date.now() + 10 * 60000);
-      target = undefined;
-    }
+    if (target) finishTarget();
     owner = body.request;
     controller = new AbortController();
     const linked = AbortSignal.any([signal, controller.signal]);
