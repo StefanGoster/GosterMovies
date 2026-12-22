@@ -19,7 +19,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve, win32 } from 'node:path';
 import { CacheLease, validateOrigin, directOnly } from './cache-stream.mjs';
 
 export const CACHE_QUOTA = 90_000_000_000;
@@ -68,6 +69,24 @@ const safe = (path) => {
 function json(path) {
   if (safe(path).size > 8192) throw Error('Invalid cache record');
   return JSON.parse(readFileSync(path, 'utf8'));
+}
+// Only the installed host can select an existing, explicitly provisioned
+// cache. A damaged setting must never silently turn the old writer back on.
+const ownerId = (s) => typeof s === 'string' && /^[a-f0-9]{24}$/.test(s);
+export function cacheLocation(directory, local, platform = process.platform) {
+  if (!local) return { cacheDirectory: join(directory, 'test-cache') };
+  const settings = join(directory, 'cache-drive.json');
+  const disabled = { cacheUnavailable: 'Check the PC cache drive setting. Streaming without saving.' };
+  try {
+    if (!lstatSync(settings, { throwIfNoEntry: false }))
+      return { cacheDirectory: join(homedir(), 'GosterMovies-Cache') };
+    const { drive, owner } = json(settings);
+    if (platform !== 'win32' || typeof drive !== 'string' || !/^[D-Z]$/.test(drive) || !ownerId(owner))
+      return disabled;
+    return { cacheDirectory: win32.join(drive + ':\\', 'GosterMovies-Cache'), cacheOwner: owner };
+  } catch {
+    return disabled;
+  }
 }
 // A PID can already belong to another process after a reboot. If the
 // process is newer than the lock, it cannot be the original writer.
@@ -167,7 +186,10 @@ function validMeta(meta, id) {
 export class MediaCache {
   constructor(
     directory,
-    { quotaBytes = CACHE_QUOTA, offlineBytes = OFFLINE_QUOTA, reserveBytes = FLOOR, blockBytes = BLOCK, freeBytes } = {},
+    {
+      quotaBytes = CACHE_QUOTA, offlineBytes = OFFLINE_QUOTA, reserveBytes = FLOOR, blockBytes = BLOCK,
+      freeBytes, expectedOwner, unavailable, keeps = () => false,
+    } = {},
   ) {
     if (
       !validSize(quotaBytes) ||
@@ -180,7 +202,7 @@ export class MediaCache {
       reserveBytes < 0
     )
       throw RangeError('Invalid managed cache budget');
-    this.directory = resolve(directory);
+    this.directory = unavailable ? null : resolve(directory);
     this.quota = quotaBytes;
     this.offlineQuota = offlineBytes;
     this.floor = reserveBytes;
@@ -196,13 +218,15 @@ export class MediaCache {
     this.downloadMode = 'prepare';
     this.records = new Map();
     this.leases = new Set();
-    this.warning = '';
+    this.warning = unavailable || '';
     // Titles on the offline list are only cleared by taking them off it.
-    this.keeps = () => false;
-    this.active = true;
+    this.keeps = keeps;
+    this.active = false;
+    if (unavailable) return;
     try {
-      this.claim();
+      this.claim(expectedOwner);
       this.recover();
+      this.active = true;
       this.prune();
       this.timer = setInterval(() => this.prune(), 3600_000).unref();
     } catch {
@@ -213,11 +237,12 @@ export class MediaCache {
 
   // Never adopt an existing nonempty unrelated folder. Only touch files carrying
   // our random ownership prefix. No recursive cleanup or user-controlled paths.
-  claim() {
-    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+  claim(expectedOwner) {
+    // Never initialize or clean up a different disk that inherited this drive letter.
+    if (expectedOwner === undefined) mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     if (!lstatSync(this.directory).isDirectory()) throw Error('Invalid cache root');
     const mark = join(this.directory, '.goster-cache-v1');
-    if (!existsSync(mark)) {
+    if (expectedOwner === undefined && !existsSync(mark)) {
       if (readdirSync(this.directory).length) throw Error('Occupied cache root');
       writeFileSync(mark, JSON.stringify({ owner: randomBytes(12).toString('hex') }), {
         flag: 'wx',
@@ -225,7 +250,7 @@ export class MediaCache {
       });
     }
     const { owner } = json(mark);
-    if (!/^[a-f0-9]{24}$/.test(owner)) throw Error('Invalid owner');
+    if (!ownerId(owner) || (expectedOwner !== undefined && owner !== expectedOwner)) throw Error('Invalid owner');
     this.prefix = owner + '-';
     const lock = this.path('writer');
     if (existsSync(lock)) {
@@ -308,6 +333,7 @@ export class MediaCache {
     this.floor = FLOOR + data.remaining;
   }
   free() {
+    if (!this.directory) return 0;
     try {
       const n = this.freeBytes();
       return Number.isFinite(n) && n >= 0 ? n : 0;

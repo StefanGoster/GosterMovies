@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
-import { MediaCache, CACHE_QUOTA, OFFLINE_QUOTA, privateStorage, DATA_ALLOWANCE } from '../server/cache.mjs';
-import { existsSync, utimesSync } from 'node:fs';
+import { MediaCache, cacheLocation, CACHE_QUOTA, OFFLINE_QUOTA, privateStorage, DATA_ALLOWANCE } from '../server/cache.mjs';
+import { existsSync, linkSync, mkdirSync, symlinkSync, utimesSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { sample, seed } from './seed.mjs';
@@ -77,6 +77,87 @@ function blocks(root) {
     .filter((n) => n.endsWith('.block'))
     .map((n) => join(root, n));
 }
+
+test('only the installed PC reads a valid cache drive assignment, with no fallback on bad settings', (t) => {
+  const root = dir(t);
+  const setting = join(root, 'cache-drive.json');
+  const owner = 'f'.repeat(24);
+  assert.deepEqual(cacheLocation(root, true), { cacheDirectory: join(homedir(), 'GosterMovies-Cache') });
+  for (const drive of ['D:', 'C', 'D:/files', '//server', '../', null, ['D'], 3]) {
+    writeFileSync(setting, JSON.stringify({ drive, owner }));
+    assert.ok(cacheLocation(root, true, 'win32').cacheUnavailable);
+  }
+  for (const bad of ['{', 'null', JSON.stringify({ drive: 'D', owner: [owner] }), ' '.repeat(8193)]) {
+    writeFileSync(setting, bad);
+    assert.ok(cacheLocation(root, true, 'win32').cacheUnavailable);
+  }
+  writeFileSync(setting, JSON.stringify({ drive: 'D', owner }));
+  assert.deepEqual(cacheLocation(root, false, 'win32'), { cacheDirectory: join(root, 'test-cache') });
+  assert.ok(cacheLocation(root, true, 'linux').cacheUnavailable);
+  assert.deepEqual(cacheLocation(root, true, 'win32'), {
+    cacheDirectory: 'D:\\GosterMovies-Cache', cacheOwner: owner,
+  });
+  linkSync(setting, join(root, 'other'));
+  assert.ok(cacheLocation(root, true, 'win32').cacheUnavailable);
+});
+
+test('missing, foreign, redirected and busy cache roots leave direct streaming available without writing', async (t) => {
+  const root = dir(t);
+  const expectedOwner = 'b'.repeat(24);
+  const target = join(root, 'target');
+  const alias = join(root, 'alias');
+  const source = { url: 'http://127.0.0.1:1/fixture' };
+  async function direct(path) {
+    const cache = new MediaCache(path, { expectedOwner });
+    assert.equal(cache.active, false);
+    const lease = await cache.open({ source });
+    assert.equal(lease.source, source);
+    assert.equal(lease.status().cacheable, false);
+    assert.ok(lease.status().warning);
+    await cache.close();
+  }
+  await direct(target);
+  assert.equal(existsSync(target), false);
+  mkdirSync(target);
+  await direct(target);
+  assert.deepEqual(readdirSync(target), []);
+  const mark = join(target, '.goster-cache-v1');
+  writeFileSync(mark, JSON.stringify({ owner: expectedOwner }));
+  symlinkSync(target, alias, 'junction');
+  await direct(alias);
+  assert.deepEqual(readdirSync(target), ['.goster-cache-v1']);
+  const writer = new MediaCache(target, { expectedOwner });
+  assert.equal(writer.active, true);
+  await direct(target);
+  assert.equal(JSON.parse(readFileSync(writer.writer)).pid, process.pid);
+  await writer.close();
+  linkSync(mark, join(target, 'linked'));
+  await direct(target);
+});
+
+test('assigned cache writes full and tail blocks, then serves a cross-block seek after restart', async (t) => {
+  const { cache, root, state, args, media } = await fixture(t);
+  await cache.close();
+  const expectedOwner = JSON.parse(readFileSync(join(root, '.goster-cache-v1'))).owner;
+  const block = 2 * 1024 ** 2;
+  state.data = Buffer.alloc(block * 2 + 127, 0x55);
+  state.data.fill(0x71, block, 2 * block);
+  const first = new MediaCache(root, { expectedOwner });
+  t.after(() => first.close());
+  const lease = await first.open(args);
+  lease.describe({ duration: 120, quality: '1080p' });
+  await lease.prepare();
+  assert.equal(lease.status().complete, true);
+  await first.close();
+  assert.deepEqual(blocks(root).map((p) => statSync(p).size).sort((a, b) => a - b), [127, block, block]);
+  assert.ok(!readdirSync(root).some((n) => n.endsWith('.part')));
+  const next = new MediaCache(root, { expectedOwner });
+  t.after(() => next.close());
+  const before = state.requests.length;
+  const local = await next.open({ media, candidate: next.candidates(media)[0] });
+  assert.deepEqual(await get(local, block - 14, block + 30), state.data.subarray(block - 14, block + 31));
+  assert.equal(state.requests.length, before);
+});
 
 test('90 GB ownership, unrelated files, second writer, closed cache and unsafe roots', (t) => {
   const d = dir(t);

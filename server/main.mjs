@@ -1,6 +1,6 @@
 import { identity, privateDevices, proxyPort } from './tailscale.mjs';
 import { homeHTTPS } from './home-https.mjs';
-import { homedir } from 'node:os';
+import { cacheLocation } from './cache.mjs';
 import { createUpdater } from './updates.mjs';
 import http from 'node:http';
 import qrcode from 'qrcode-generator';
@@ -158,7 +158,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     catalogSearch: config.addons?.length || testing?.catalogFetch ? catalogSearch : undefined,
     protectData: local,
     resumeDelayMs: local ? 8000 : undefined,
-    cacheDirectory: local ? join(homedir(), 'GosterMovies-Cache') : join(directory, 'test-cache'),
+    ...cacheLocation(directory, local),
     ...testing,
     offline,
   });

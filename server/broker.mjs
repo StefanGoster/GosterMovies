@@ -307,6 +307,8 @@ export function broker(
     engineOptions = {},
     directory,
     cacheDirectory,
+    cacheOwner,
+    cacheUnavailable,
     cacheOptions,
     protectData = false,
     resumeDelayMs,
@@ -344,6 +346,9 @@ export function broker(
   }
   function restore(delay = resumeDelayMs) {
     if (shuttingDown || delay == null || !record || active || opening || pending) return;
+    // A missing drive tells us nothing about the saved transfer. Leave its
+    // ticket intact for the next startup with the original cache online.
+    if (!storage().active) return;
     const ticket = record.load();
     if (!ticket) return;
     const item = storage().interrupted(ticket);
@@ -399,12 +404,19 @@ export function broker(
     shared?.storage ??
     (() => {
       if (!cache) {
-        cache = new MediaCache(cacheDirectory, cacheOptions);
+        cache = new MediaCache(cacheDirectory, {
+          ...cacheOptions,
+          unavailable: cacheUnavailable,
+          expectedOwner: cacheOwner,
+          keeps: offline?.keeps,
+        });
         if (protectData) cache.protectPrivate(privateStorage(directory));
-        if (offline) cache.keeps = offline.keeps;
       }
       return cache;
     });
+  function requireCache() {
+    if (!storage().active) throw fault('CACHE', { message: storage().warning });
+  }
   let sync;
   // A single guide lookup per playback is shared by the visible countdown
   // and the worker. Never accept the successor identity from the client.
@@ -1796,7 +1808,7 @@ export function broker(
       s.lastGap = Date.now();
       health.observe(s, 'stall', values);
     }
-    if (event === 'first') releaseWatched(storage(), db, s.media);
+    if (event === 'first' && storage().active) releaseWatched(storage(), db, s.media);
     if (event === 'first' && s.finishSample) {
       s.finishSample().catch(() => {});
       s.finishSample = null;
@@ -1864,7 +1876,7 @@ export function broker(
       if (path === 'activity') return activity ? { ...activity, ...upcoming() } : sync?.activity() || {};
       if (path === 'warm' && !shared) {
         // Opening a title lets the PC find and connect a source before Play.
-        if (config.playback?.warm === false) return { disabled: true };
+        if (config.playback?.warm === false || !storage().active) return { disabled: true };
         if (shuttingDown || active || opening || pending || closing) return { busy: true };
         const { quality = 'auto', picture = 'auto', sound = 'auto', englishOnly = false } = body ?? {};
         let media;
@@ -1907,20 +1919,22 @@ export function broker(
         return { next: nextStatus(s, next) };
       }
       if (path === 'sync-downloads' && !shared) {
-        if (storage().downloadMode !== 'saved' || shuttingDown) return { disabled: true };
+        if (shuttingDown || !storage().active || storage().downloadMode !== 'saved') return { disabled: true };
         if (active?.nextRequest && !active.preparing) return prefetchNext(active);
         return downloads().pulse(body, signal);
       }
       if (path === 'offline-pulse' && !shared) {
         // The PC fills the offline list by itself, with or without an open tab.
-        if (shuttingDown) return {};
+        if (shuttingDown || !storage().active) return {};
         clearWatched(storage(), db, offline);
         offline?.balance(storage());
         if (!offline?.wanted().length) return {};
         return downloads().pulse({ request: 'offline-library', capabilities: OFFLINE }, signal);
       }
       if (path === 'offline' && !shared) {
-        if (!offline) return { unavailable: true };
+        // Even a read balances the list against cached films and may save it.
+        if (!offline || (!body?.action && !storage().active)) return { unavailable: true };
+        requireCache();
         if (['pause', 'remove'].includes(body?.action) && sync?.busy) await sync.stop('offline-library');
         const job = sync?.info().preparation;
         // Adding the title on screen ends its quick check, so saving can start.
@@ -1950,6 +1964,7 @@ export function broker(
           const item = storage().hint(media, resume);
           return { item, unavailable: (!item && sync?.unavailable(media)) || undefined };
         }
+        if (body && body.action !== 'cancel') requireCache();
         if (body) jobMessage = '';
         if (body?.action === 'downloads') {
           storage().downloads(body.mode);
@@ -2023,6 +2038,7 @@ export function broker(
         } catch {
           throw fault('IDENTITY');
         }
+        if (preparing) requireCache();
         // Delayed recovery traffic must not cancel a newer preparation.
         if (moved.has(body.previous) || moved.has(body.fromEpisode)) throw movedError();
         if (body.takeover && (pending || opening?.preparing || active?.preparing))
