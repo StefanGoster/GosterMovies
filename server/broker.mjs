@@ -1576,6 +1576,7 @@ export function broker(
             file: s.file,
             source,
             signal: s.signal,
+            probing: !ticket,
             saved: Boolean(shared),
             // Only the PC's own worker saves into the offline space.
             offline: Boolean(shared && preparing && req.offline === true),
@@ -1606,13 +1607,6 @@ export function broker(
           if (preparing && !s.cache.status().cacheable) throw fault('CACHE');
         }
         s.signal.throwIfAborted();
-        s.cache.describe({
-          candidate: c,
-          duration: s.duration,
-          quality: s.inputQuality || s.quality,
-          // Only an explicit Prepare marks its copy as the viewer's choice.
-          transport: preparing ? (req.warm === true ? 'warm' : 'prepare') : mode(s),
-        });
         s.language = s.audio.find((t) => t.id === s.selectedAudio).language;
         s.checkedAt = clock();
         s.rows = early.all ?? rows;
@@ -1648,6 +1642,17 @@ export function broker(
           };
           throw fault('TIMELINE');
         }
+        s.signal.throwIfAborted();
+        signal.throwIfAborted();
+        // A source can pass the decoder but fail to match the resume point.
+        // Only the chosen release gets to write new probe blocks to disk.
+        await s.cache.describe({
+          candidate: c,
+          duration: s.duration,
+          quality: s.inputQuality || s.quality,
+          // Only an explicit Prepare marks its copy as the viewer's choice.
+          transport: preparing ? (req.warm === true ? 'warm' : 'prepare') : mode(s),
+        });
         s.signal.throwIfAborted();
         signal.throwIfAborted();
         const { position, ...details } = resolution;

@@ -939,7 +939,11 @@ export async function prepare(s, source, request) {
 function tooSlow(s, request) {
   const bitrate = (s.rate * 8) / 1e6;
   const ready = s.cache?.status();
-  const runway = ready?.runway ?? (ready?.contiguous || 0) / s.rate;
+  // Decoder checks can already have the entire clip or a playable head
+  // in memory. These bytes are not yet committed to the cache.
+  const prefix = s.cache?.probePrefix?.();
+  if (prefix != null && prefix === s.bytes) return false;
+  const runway = prefix != null ? prefix / s.rate : ready?.runway ?? (ready?.contiguous || 0) / s.rate;
   const network = request.capabilities?.mbps || Infinity;
   return !ready?.complete && runway < 30 && Math.min(s.mbps ?? Infinity, network) < bitrate * 1.12;
 }

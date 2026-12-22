@@ -159,6 +159,64 @@ test('assigned cache writes full and tail blocks, then serves a cross-block seek
   assert.equal(state.requests.length, before);
 });
 
+test('rejected probes stay in memory, even after repeated seeks', async (t) => {
+  const { cache, root, args, state } = await fixture(t);
+  state.data = Buffer.from('abcdefghijklmnopqrstuvwxyz');
+  const before = readdirSync(root);
+  const probe = await cache.open({ ...args, probing: true, saved: true });
+  assert.deepEqual(await get(probe, 0, 23), state.data.subarray(0, 24));
+  const requests = state.requests.length;
+  assert.deepEqual(await get(probe, 0, 7), state.data.subarray(0, 8));
+  assert.equal(state.requests.length, requests);
+  assert.equal(probe.probe.size, 4);
+  assert.equal(probe.probePrefix(), 16);
+  assert.equal(probe.status().contiguous, 0);
+  assert.deepEqual(readdirSync(root), before);
+  assert.equal(cache.status().used, 0);
+  await probe.close();
+  assert.equal(cache.records.size, 0);
+  assert.deepEqual(readdirSync(root), before);
+});
+
+test('a rejected offline check cannot reclassify a previous partial download', async (t) => {
+  const { cache, root, args } = await fixture(t);
+  const first = await cache.open(args);
+  await get(first, 0, 3);
+  await first.close();
+  const index = join(root, readdirSync(root).find((name) => name.endsWith('.json')));
+  const original = readFileSync(index);
+  const probe = await cache.open({ ...args, probing: true, saved: true, offline: true });
+  await get(probe, 4, 15);
+  assert.equal(probe.probePrefix(), 16);
+  await probe.close();
+  assert.equal(cache.status().offline.used, 0);
+  assert.equal(cache.status().used, 4);
+  assert.deepEqual(readFileSync(index), original);
+});
+
+test('accepted probe promotes verified blocks, uses the offline quota and avoids a second request', async (t) => {
+  const { cache, root, args, state, make, media } = await fixture(t);
+  const lease = await cache.open({ ...args, probing: true, saved: true, offline: true });
+  await get(lease, 0, 7);
+  assert.equal(blocks(root).length, 0);
+  const requests = state.requests.length;
+  await Promise.all([
+    lease.describe({ duration: 20, quality: '1080p', transport: 'prepare' }),
+    get(lease, 0, 7),
+  ]);
+  assert.equal(state.requests.length, requests);
+  assert.equal(cache.status().offline.used, 8);
+  assert.equal(cache.status().used, 0);
+  assert.equal(cache.status().reserved, 0);
+  await lease.prepare();
+  await cache.close();
+  assert.ok(!readdirSync(root).some((n) => n.endsWith('.part')));
+  const next = make();
+  const stored = await next.open({ media, candidate: next.candidates(media)[0], probing: true });
+  assert.deepEqual(await get(stored, 0, state.data.length - 1), state.data);
+  assert.equal(next.status().offline.used, state.data.length);
+});
+
 test('90 GB ownership, unrelated files, second writer, closed cache and unsafe roots', (t) => {
   const d = dir(t);
   const cache = new MediaCache(d);

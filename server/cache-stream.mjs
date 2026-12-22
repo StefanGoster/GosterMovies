@@ -100,22 +100,29 @@ function rangeFor(range, total) {
   const end = match[1] && match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
   if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && start <= end) return [start, end];
 }
-function contiguous(r, offset) {
+function contiguous(r, offset, probe) {
   const { block, total } = r.meta;
   if (r.bytes === total) return total - offset;
   let n = Math.floor(offset / block);
   let bytes = -(offset % block);
-  while (r.chunks.has(n)) bytes += r.chunks.get(n++).size;
+  while (r.chunks.has(n) || probe?.has(n)) {
+    bytes += r.chunks.get(n)?.size ?? probe.get(n).length;
+    n++;
+  }
   return Math.max(0, bytes);
 }
 export class CacheLease {
-  constructor(cache, r, upstream, validator, signal, saved = false) {
+  constructor(cache, r, upstream, validator, signal, { saved, check, toOffline }) {
     this.cache = cache;
     this.record = r;
     this.identity = r.meta.identity;
     this.upstream = upstream;
     this.validator = validator;
     this.saved = saved;
+    // Most rejected sources only need a header and a few seek ranges. Keep
+    // at most four blocks (8 MiB) per check, separate from committed bytes.
+    this.probe = check ? new Map() : null;
+    this.toOffline = check && toOffline;
     this.controller = new AbortController();
     this.signal = AbortSignal.any([this.controller.signal, signal]);
     this.path = '/' + randomBytes(24).toString('hex');
@@ -143,6 +150,9 @@ export class CacheLease {
     this.source = { url: 'http://127.0.0.1:' + this.server.address().port + this.path };
     this.signal.addEventListener('abort', () => this.close(), { once: true });
   }
+  probePrefix() {
+    if (this.probe) return contiguous(this.record, 0, this.probe);
+  }
   describe({ duration, quality, transport, candidate }) {
     const { meta } = this.record;
     if (this.signal.aborted) return;
@@ -155,7 +165,23 @@ export class CacheLease {
     // A live restart can reuse the normalized descriptor. Only meta is saved.
     if (candidate && !candidate.cacheId) this.record.candidate = candidate;
     this.native = transport === 'native';
+    if (this.toOffline) meta.offline = true;
     this.cache.save(this.record);
+    if (this.probe) return this.acceptProbe();
+  }
+  async acceptProbe() {
+    this.signal.throwIfAborted();
+    const pieces = this.probe;
+    this.probe = null;
+    // Use the same reservations, hashes and atomic writes as playback.
+    // A late decoder read must not fetch the same piece during promotion.
+    this.committing = Promise.allSettled([...pieces].map(([n, data]) =>
+      this.cache.store(this.record, n, data, this.signal, !this.saved)));
+    const results = await this.committing;
+    this.committing = null;
+    this.signal.throwIfAborted();
+    const failed = results.find((item) => item.status === 'rejected');
+    if (failed) throw failed.reason;
   }
   offset(position = this.position) {
     const { duration, total } = this.record.meta;
@@ -465,14 +491,19 @@ export class CacheLease {
       this.samples.push({ at, end: performance.now(), first, size });
       if (this.samples.length > 12) this.samples.shift();
       this.signal.throwIfAborted();
-      await this.cache.store(r, n, data, this.signal, !this.saved);
+      if (this.probe) {
+        if (this.probe.size < 4) this.probe.set(n, data);
+      } else {
+        await this.cache.store(r, n, data, this.signal, !this.saved);
+      }
       return data;
     } finally {
       response.destroy();
     }
   }
   async load(n) {
-    const cached = await this.cache.read(this.record, n);
+    if (this.committing) await this.committing;
+    const cached = this.probe?.get(n) ?? await this.cache.read(this.record, n);
     this.signal.throwIfAborted();
     if (cached) {
       this.hitBytes += cached.length;
@@ -482,7 +513,7 @@ export class CacheLease {
     // A saved-title job also reads through the local gateway while probing.
     // Check space before fetching, then recheck at reservation after transfer.
     if (this.saved) {
-      const warning = this.cache.room(this.cache.length(this.record, n), false, this.record);
+      const warning = this.cache.room(this.cache.length(this.record, n), false, this.record, this.toOffline);
       if (warning) {
         this.cache.warn(this.record, warning);
         throw fault('CACHE_FULL', warning);
@@ -557,9 +588,10 @@ export class CacheLease {
         this.controller.abort();
         this.server.close();
         this.server.closeAllConnections();
-        await Promise.allSettled([...this.pending.values(), this.warming, this.filling]);
+        await Promise.allSettled([...this.pending.values(), this.warming, this.filling, this.committing]);
         const r = this.record;
-        this.cache.save(r);
+        if (!this.probe) this.cache.save(r);
+        this.probe?.clear();
         r.pins--;
         this.cache.leases.delete(this);
         if (!r.bytes) this.cache.evict(r);

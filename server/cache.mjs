@@ -428,10 +428,10 @@ export class MediaCache {
     }
     return this.status();
   }
-  room(bytes, evict = true, record) {
+  room(bytes, evict = true, record, toOffline = false) {
     // All decisions and reservations occur in one JS turn. Other ongoing writes
     // keep their entire reservation until their atomic rename or failed cleanup.
-    const saving = record?.meta.offline === true;
+    const saving = toOffline || record?.meta.offline === true;
     const need = () => {
       const own = this.offlineUse();
       return saving
@@ -595,7 +595,10 @@ export class MediaCache {
       };
     }
   }
-  async open({ media, candidate, file, source, signal = new AbortController().signal, saved = false, offline = false, limitBytes }) {
+  async open({
+    media, candidate, file, source, signal = new AbortController().signal,
+    saved = false, offline = false, limitBytes, probing = false,
+  }) {
     signal.throwIfAborted();
     let r, validator;
     const bypass = (warning) => directOnly(source, warning);
@@ -657,18 +660,20 @@ export class MediaCache {
         this.records.set(meta.identity, r);
       }
     }
-    if (offline && !isComplete(r)) {
+    const check = Boolean(probing && source && !r.meta.quality);
+    const toOffline = offline && !isComplete(r);
+    if (toOffline) {
       // The size is only certain now. A larger release than asked for is passed over.
       if (limitBytes > 0 && r.meta.total > limitBytes) {
         if (!r.bytes && !r.pins) this.records.delete(r.meta.identity);
         throw Object.assign(Error('This release is too large to save for offline.'), { code: 'FILTER' });
       }
-      r.meta.offline = true;
+      if (!check) r.meta.offline = true;
     }
     if (this.leases.size >= 4) throw Error('Too many active cache readers');
     r.pins++;
-    this.save(r);
-    const lease = new CacheLease(this, r, source, validator, signal, saved);
+    if (!check) this.save(r);
+    const lease = new CacheLease(this, r, source, validator, signal, { saved, check, toOffline });
     this.leases.add(lease);
     try {
       await lease.listen();
