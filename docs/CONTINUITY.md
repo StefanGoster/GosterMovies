@@ -114,7 +114,7 @@ The main catalog was extended on 18 December 2026 with 88 titles. A new title ne
 
 The public RU list lives in `dist/ru-data.js`. Do not seed it into personal archives. The player registers an individual preview on demand. Both the host and the client use this same file for identity and original-year matching. Keep the poster proxy restricted to exact provider hosts and paths.
 
-Next episode uses the active session and an episode guide. A foreground heartbeat can keep one successor warm on mobile without starting the watchlist queue. Browser autoplay and prefetch are independent, with automatic playback after a five-second countdown. Manual Next saves the partial position. Run `npm run test:ru` and `npm run test:next` for the isolated browser scenarios. Additional checks on physical Apple devices should include exiting native video, tapping Next and returning to fullscreen.
+Next episode uses the active session and an episode guide. A foreground heartbeat can keep one successor warm on mobile without starting the watchlist queue. Browser autoplay and prefetch are independent, with automatic playback after a five-second countdown. Manual Next saves the partial position. Previous episode (`playerPrevEpisode`, `playPrevious` in `dist/playback.js`) steps back one episode in the same season from the player and keeps the title page in step; the PC resumes that episode where it stopped, or from the start once finished. It is hidden on episode 1, since the last episode of the season before is not known. Run `npm run test:ru` and `npm run test:next` for the isolated browser scenarios. Additional checks on physical Apple devices should include exiting native video, tapping Next and returning to fullscreen.
 
 ## Last Windows verification
 
