@@ -147,6 +147,8 @@ try {
   for (const field of ['key', 'audio', 'position', 'previous']) assert.equal(later[field], undefined);
   const first = (await progress()).find(p => p.episode === 1);
   assert.ok(first.position > 0 && first.position < first.duration / 2);
+  await page.waitForSelector('#playerPrevEpisode:visible');
+  assert.match(await page.getAttribute('#playerPrevEpisode', 'aria-label'), /Previous episode.*S1 E1/);
   console.log('D-pad Next switched releases, preserved actual position and kept the chosen language');
 
   await page.click('#playerToggle');
@@ -171,6 +173,31 @@ try {
   assert.equal(plays.at(-1).season, 2);
   assert.equal(plays.at(-1).episode, 1);
   console.log('Timed autoplay crossed the season boundary, saved completion and stopped at the finale');
+  // Asleep through an episode: go back one from the player, which also
+  // moves the title page. A finished episode starts again from the top.
+  assert.equal(await page.isVisible('#playerPrevEpisode'), false);
+  await play(2, 1);
+  assert.equal(await page.isVisible('#playerPrevEpisode'), false);
+  await page.click('#playerStop');
+  await closed();
+  await play(1, 2);
+  await page.waitForSelector('#playerPrevEpisode:visible');
+  await page.waitForSelector('#playerNextEpisode:visible');
+  await page.focus('#playerStop');
+  await pad(15);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'playerPrevEpisode');
+  await pad(15);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'playerNextEpisode');
+  await pad(14, 0);
+  await playing(1, 1);
+  assert.equal(plays.at(-1).episode, 1);
+  assert.equal(plays.at(-1).restart, undefined);
+  assert.equal(await page.inputValue('#playEpisode'), '1');
+  assert.equal(await page.isVisible('#playerPrevEpisode'), false);
+  await page.waitForSelector('#playerNextEpisode:visible');
+  await page.click('#playerStop');
+  await closed();
+  console.log('Previous episode went back one, kept the guide in step and hid itself on episode 1');
   await page.focus('#playFilterToggle');
   for (const field of ['playAutoplay', 'playPrefetch', 'prepareBackground']) {
     await pad(13);
@@ -181,6 +208,18 @@ try {
   await openDevice(true);
   await series();
   await page.uncheck('#playPrefetch');
+  await play(1, 2);
+  await page.waitForSelector('#playerPrevEpisode:visible');
+  await page.waitForSelector('#playerNextEpisode:visible');
+  const header = await page.evaluate(() => {
+    const box = id => document.getElementById(id).getBoundingClientRect();
+    const [stop, back, next] = ['playerStop', 'playerPrevEpisode', 'playerNextEpisode'].map(box);
+    return { fits: next.right <= innerWidth && playerDialog.scrollWidth <= playerDialog.clientWidth,
+      order: stop.right <= back.left && back.right <= next.left, row: Math.abs(back.top - next.top) < 4 };
+  });
+  assert.deepEqual(header, { fits: true, order: true, row: true });
+  await page.tap('#playerStop');
+  await closed();
   await play(1, 1);
   await page.waitForSelector('#playerNextEpisode:visible');
   assert.equal(checks.at(-1).prefetch, false);

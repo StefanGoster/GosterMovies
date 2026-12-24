@@ -187,11 +187,14 @@ html:has(#playerDialog[open]) { overflow: hidden; }
   margin: 1rem .25rem 0;
   pointer-events: auto;
 }
+#playerPrevEpisode,
 #playerNextEpisode {
   flex: none;
   gap: .2rem;
   background: #17131cc9;
 }
+#playerPrevEpisode + #playerNextEpisode { margin-left: .4rem; }
+#playerPrevHint,
 #playerNextHint {
   display: block;
   color: var(--amber);
@@ -213,7 +216,10 @@ html:has(#playerDialog[open]) { overflow: hidden; }
 #playerNextCache { font-size: .9rem; color: var(--muted); }
 #playerNextSeconds { font-variant-numeric: tabular-nums; }
 @media(max-width: 610px) {
+  #playerPrevEpisode,
   #playerNextEpisode { margin-left: auto; padding-inline: .7rem; font-size: .85rem; }
+  #playerPrevEpisode:not([hidden]) + #playerNextEpisode { margin-left: .3rem; }
+  #playerPrevEpisode .episode-word,
   #playerNextEpisode .episode-word { display: none; }
   .player-header>div { min-width: 0; }
 }

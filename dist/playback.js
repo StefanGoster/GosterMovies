@@ -263,6 +263,7 @@
   const autoplay = $('playAutoplay');
   const prefetch = $('playPrefetch');
   const nextButton = $('playerNextEpisode');
+  const previousButton = $('playerPrevEpisode');
   const nextCard = $('playerNextCard');
   const canPrefetch = () => prefetch.checked && !window.GosterOffline?.active();
   const availableNext = next => Boolean(next) &&
@@ -313,6 +314,40 @@
     }
   }
 
+  // The episode before this one in the same season. Somebody who fell
+  // asleep can go back from the player without retyping the numbers.
+  // The PC resumes it where it stopped, or from the start once finished.
+  const previousOf = request => request.type === 'series' && request.season > 0 && request.episode > 1
+    ? { id: request.id, season: request.season, episode: request.episode - 1 } : null;
+  function showPrevious(state) {
+    const before = previousOf(state.request);
+    previousButton.hidden = !before || Boolean(state.ending);
+    if (!before) return;
+    $('playerPrevHint').textContent = episodeLabel(before);
+    const label = describe(['Previous episode', episodeLabel(before)]);
+    previousButton.title = label;
+    previousButton.setAttribute('aria-label', label);
+  }
+  function playPrevious(state) {
+    const before = state && previousOf(state.request);
+    if (!before || current !== state || !dialog.open || state.controller.signal.aborted) return;
+    if (window.GosterOffline?.active() && !window.GosterOffline.has(before)) {
+      window.GosterOffline.blocks(before);
+      return;
+    }
+    const request = { ...state.request, season: before.season, episode: before.episode };
+    current = null;
+    release(state);
+    if ($('filmDialog').open && detailMovie?.id === request.id) {
+      editedEpisode = true;
+      season.value = before.season;
+      episode.value = before.episode;
+      details(detailMovie, true);
+      window.GosterOffline?.detail(detailMovie);
+    }
+    start(request, { language: state.language, fromEpisode: state.session.session });
+  }
+
   function playNext(state) {
     if (!state?.next || current !== state || !dialog.open || state.controller.signal.aborted) return;
     // The network or local copy can disappear during the countdown.
@@ -355,7 +390,7 @@
     $('padChoices')?.close();
     confirmation(true);
     dialog.classList.add('up-next');
-    nextButton.hidden = true;
+    nextButton.hidden = previousButton.hidden = true;
     status.textContent = 'Checking the next episode…';
     wake();
     beat(session);
@@ -1051,7 +1086,7 @@
     clearTimeout(state.reconnect);
     clearInterval(state.poll);
     clearInterval(state.nextTimer);
-    nextButton.hidden = nextCard.hidden = true;
+    nextButton.hidden = nextCard.hidden = previousButton.hidden = true;
     dialog.classList.remove('up-next');
     state.detachedPrepare = leaving && state.request.preparing && state.request.background;
     state.controller.abort();
@@ -1357,6 +1392,7 @@
           state.from = null;
           if (state.request.type === 'series' && state.request.season > 0)
             state.nextCheck = checkNext(state);
+          showPrevious(state);
         }
         if (
           !state.sustained &&
@@ -2156,6 +2192,7 @@
     initAlerts();
     episodePreferences();
     nextButton.onclick = $('playerNext').onclick = () => playNext(current);
+    previousButton.onclick = () => playPrevious(current);
     for (const field of [...Object.values(formats), $('playEnglish')])
       field.onchange = () => {
         summarizeFilters();
