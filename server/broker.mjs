@@ -1876,8 +1876,10 @@ export function broker(
         return { entries: db.catalog(), identities };
       }
       if (path === 'archive') return body ? db.sync(body) : db.snapshot();
-      if (path === 'progress' && !body)
-        return { items: db.items().map(({ timeline, key, identity, sample, fileIndex, ...entry }) => entry) };
+      if (path === 'progress' && (!body || body.action === 'continue')) {
+        if (body) db.setContinueHidden(body);
+        return { items: db.items({ shelf: true }).map(({ timeline, key, identity, sample, fileIndex, ...entry }) => entry) };
+      }
       if (path === 'activity') return activity ? { ...activity, ...upcoming() } : sync?.activity() || {};
       if (path === 'warm' && !shared) {
         // Opening a title lets the PC find and connect a source before Play.

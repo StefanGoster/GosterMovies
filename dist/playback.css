@@ -92,6 +92,109 @@
   border-color: #51836c;
   color: #dbffe6;
 }
+/* Keep the saved position and the three everyday choices together. */
+#continueProgress {
+  flex: 1 1 100%;
+  margin: .1rem 0 .45rem;
+  font-size: max(.85rem, 14px);
+  font-variant-numeric: tabular-nums;
+}
+#continueProgress > div {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+#continueLabel { color: var(--text); font-weight: 600; }
+#continueMeter {
+  display: block;
+  width: 100%;
+  height: .34rem;
+  margin-top: .55rem;
+  border: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: #ffffff1c;
+  appearance: none;
+}
+#continueMeter::-webkit-progress-bar { background: transparent; }
+#continueMeter::-webkit-progress-value { background: var(--amber); border-radius: inherit; }
+#continueMeter::-moz-progress-bar { background: var(--amber); border-radius: inherit; }
+#detailPlayback.has-progress :is(#detailPlay, #detailMarkWatched) {
+  flex: 1 1 11rem;
+  min-width: 0;
+  min-height: max(48px, 2.75rem);
+  padding-inline: .65rem;
+  white-space: normal;
+}
+#detailContinue {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: .2rem .6rem;
+  text-align: left;
+  min-width: 0;
+  min-height: max(46px, 2.6rem);
+  margin-bottom: .55rem;
+  padding: .64rem .85rem;
+  border: 1px solid var(--item-edge, #ffffff22);
+  border-radius: var(--round, 10px);
+  background: #ffffff06;
+  color: var(--text);
+  font-size: max(.89rem, 14px);
+  line-height: 1.35;
+  font-weight: 550;
+  cursor: pointer;
+}
+#detailContinue .icon { width: 1.18rem; height: 1.18rem; }
+#detailContinue:not(.removed) #continuePlus { display: none; }
+#continueHint { color: var(--muted); font-size: max(.8rem, 13px); font-weight: 400; }
+#detailContinue.removed { color: #b7edcd; background: #6dd99a0c; border-color: #92ddb93d; }
+#detailContinue:is(:hover, :focus-visible) { background: #ffffff14; border-color: #ffffff50; }
+#detailContinue[aria-busy=true] { cursor: wait; opacity: .7; }
+#continueMessage.continue-error { flex-basis: 100%; color: var(--red); font-size: .9rem; }
+#playSettings { flex: 1 1 100%; min-width: 0; }
+#playSettings:has(> summary:not([hidden])) {
+  padding-inline: .8rem;
+  border: 1px solid #ffffff24;
+  border-radius: .7rem;
+  background: #ffffff05;
+}
+#playSettingsToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  font-size: max(.88rem, 14px);
+  font-weight: 550;
+  min-height: max(44px, 2.6rem);
+  list-style: none;
+  cursor: pointer;
+}
+#playSettingsToggle .icon { width: 1em; height: 1em; }
+#playSettings[open] summary .icon { transform: rotate(180deg); }
+#playSettings .prepare-option { padding-block: .35rem; }
+#playSettings .prepare-option:last-child { margin-bottom: .4rem; }
+#detailPlayback.has-progress :is(#detailPrepare, #detailOffline) {
+  flex-grow: 1;
+  min-height: max(46px, 2.6rem);
+  min-width: 0;
+  white-space: normal;
+}
+#detailPlayback.has-progress #preparedSource { color: var(--muted); }
+@media (max-width: 1000px) {
+  #detailContinue { grid-template-columns: auto minmax(0, 1fr); }
+  #continueHint { grid-column: 2; }
+}
+body.tv-mode #detailContinue { grid-template-columns: auto minmax(0, 1fr); }
+body.tv-mode #continueHint { grid-column: 2; }
+@media (max-width: 610px) {
+  #detailPlayback.has-progress :is(#detailPlay, #detailMarkWatched) { flex-basis: 100%; }
+  /* Leave all three actions in reach on shorter portrait screens. */
+  #filmDialog:has(#detailPlayback.has-progress) .detail-poster { height: min(28dvh, 240px); }
+}
 .resume-strip {
   position: absolute;
   inset: auto 0 0;

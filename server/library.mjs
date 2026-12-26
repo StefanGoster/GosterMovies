@@ -229,8 +229,26 @@ export function library(directory) {
     progress(media) {
       return db.progress[progressKey(media)];
     },
-    items() {
-      return Object.values(db.progress).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    items({ shelf = false } = {}) {
+      const rows = Object.values(db.progress).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      if (!shelf || !db.continueHidden) return rows;
+      return rows.map(row => db.continueHidden[row.id] === row.revision
+        ? { ...row, hiddenFromContinue: true } : row);
+    },
+    setContinueHidden({ id, revision, hidden }) {
+      if (typeof id !== 'string' || typeof hidden !== 'boolean' || !Number.isSafeInteger(revision) || revision < 1)
+        throw Error('Invalid Continue Watching change.');
+      // Match the newest unfinished episode. An old tab must never hide a newer viewing.
+      const latest = Object.values(db.progress).filter(row =>
+        row.id === id && row.position > 0 && row.position < row.duration)
+        .sort((a, b) => b.revision - a.revision)[0];
+      if (latest?.revision !== revision)
+        throw new Conflict('Your place changed on another device. Check the new position and try again.');
+      const continueHidden = { ...db.continueHidden };
+      if ((continueHidden[id] === revision) === hidden) return;
+      if (hidden) continueHidden[id] = revision;
+      else delete continueHidden[id];
+      save({ ...db, continueHidden, revision: db.revision + 1 });
     },
     remember(media, session, position, revision) {
       const key = progressKey(media);
@@ -254,7 +272,12 @@ export function library(directory) {
         revision: db.revision + 1,
         updatedAt: new Date().toISOString(),
       };
-      save({ ...db, progress: { ...db.progress, [key]: record }, revision: record.revision });
+      const next = { ...db, progress: { ...db.progress, [key]: record }, revision: record.revision };
+      if (Object.hasOwn(db.continueHidden ?? {}, id)) {
+        next.continueHidden = { ...db.continueHidden };
+        delete next.continueHidden[id];
+      }
+      save(next);
       return record.revision;
     },
   };

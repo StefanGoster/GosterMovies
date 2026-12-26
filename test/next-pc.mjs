@@ -201,6 +201,11 @@ try {
   await page.focus('#playFilterToggle');
   for (const field of ['playAutoplay', 'playPrefetch', 'prepareBackground']) {
     await pad(13);
+    if (field === 'prepareBackground' && await page.isVisible('#playSettingsToggle')) {
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'playSettingsToggle');
+      if (!await page.evaluate(() => playSettings.open)) await pad(0);
+      await pad(13);
+    }
     assert.equal(await page.evaluate(() => document.activeElement.id), field);
   }
   await page.close();

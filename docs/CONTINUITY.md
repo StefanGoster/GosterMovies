@@ -12,7 +12,9 @@ For a fresh review copy, use `git clone --branch codex/playback-reliability http
 
 The Home cover opens title details. Its sibling play button resumes directly. The shelf uses the latest in-progress playback revision and the revision when the title became watched. Both use the PC library's sequence. Preserve `watchedRevision` across unrelated edits. For older records, use the entry revision until the first such edit. Keep progress records intact so the user can undo the change or rewatch.
 
-Run `npm run test:continue` for temporary Chrome profiles, synthetic 1080p playback, the phone layout and simulated TV controls. The library tests cover the revision comparison data and persistence.
+The optional PC library map `continueHidden` records an explicit removal against that title's latest unfinished playback revision. POST to `/api/progress` with action `continue`, id, revision and a boolean hidden. A stale request returns 409. The PC returns the flag only with the progress list for the UI. Keep raw playheads, unrelated edits and cache selection independent. Restore removes the flag. A new playback save clears it for the whole title. The UI selects the latest unfinished episode before checking the flag to avoid surfacing older episodes. Open tabs refresh on focus and every 30 seconds while visible outside the player.
+
+Run `npm run test:continue` for temporary Chrome profiles, synthetic 1080p playback, removal and restoration across profiles, failed saves, the phone layout and simulated TV controls. The library tests cover revision checks and persistence across restart.
 
 ## Daily Home and the right Sense
 

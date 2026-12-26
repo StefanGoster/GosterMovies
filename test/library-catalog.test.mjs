@@ -182,3 +182,43 @@ test('Watched only dismisses older progress and preserves a later rewatch across
   assert.equal(entry.value.note, value.note);
   assert.equal(entry.value.rating, value.rating);
 });
+
+test('Continue Watching removal is reversible, durable and independent of history and playback', t => {
+  const { db, dir } = setup(t);
+  const id = movies[0].id;
+  const media = { id };
+  const session = { duration: 110, language: 'eng', key: 'fixture-key', timeline: { offset: 1 } };
+  const revision = db.remember(media, session, 19, 0);
+  db.sync({ entries: [{ id, ...value, ...inspiration, revision: 0 }] });
+  const before = JSON.parse(JSON.stringify(db.items())), history = db.snapshot().entries;
+  db.setContinueHidden({ id, revision, hidden: true });
+  const once = db.snapshot().revision;
+  db.setContinueHidden({ id, revision, hidden: true });
+  assert.equal(db.snapshot().revision, once);
+  const reopened = library(dir);
+  assert.deepEqual(reopened.snapshot().entries, history);
+  assert.deepEqual(reopened.items(), before);
+  assert.equal(reopened.items({ shelf: true })[0].hiddenFromContinue, true);
+  reopened.setContinueHidden({ id, revision, hidden: false });
+  assert.deepEqual(reopened.items({ shelf: true }), before);
+  reopened.setContinueHidden({ id, revision, hidden: true });
+  reopened.remember(media, session, 23, revision);
+  assert.equal(reopened.items({ shelf: true })[0].hiddenFromContinue, undefined);
+  assert.throws(() => reopened.setContinueHidden({ id, revision, hidden: true }), { status: 409 });
+  assert.throws(() => reopened.setContinueHidden({ id, revision, hidden: 'yes' }));
+  assert.deepEqual(reopened.snapshot().entries, history);
+});
+
+test('Continue Watching follows the newest unfinished episode without hiding or deleting older playheads', t => {
+  const { db } = setup(t);
+  const id = movies.find(m => m.type === 'series').id;
+  const session = { duration: 45 };
+  const first = { id, season: 1, episode: 1 }, second = { ...first, episode: 2 };
+  const a = db.remember(first, session, 7, 0), b = db.remember(second, session, 18, 0);
+  assert.throws(() => db.setContinueHidden({ id, revision: a, hidden: true }), { status: 409 });
+  db.setContinueHidden({ id, revision: b, hidden: true });
+  assert.equal(db.items({ shelf: true }).find(p => p.revision === b).hiddenFromContinue, true);
+  db.remember(first, session, 13, a);
+  assert.equal(db.items({ shelf: true }).some(p => p.hiddenFromContinue), false);
+  assert.equal(db.progress(second).position, 18);
+});

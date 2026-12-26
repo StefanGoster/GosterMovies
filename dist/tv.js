@@ -487,6 +487,14 @@
           filterPath.detailPlay[below ? 'down' : 'right'] = mark.id;
           filterPath.detailMarkWatched = { [below ? 'up' : 'left']: 'detailPlay', down: 'playFilterToggle' };
           if (below) filterPath.playFilterToggle.up = mark.id;
+          if (permitted($('detailContinue'))) {
+            if (!below) filterPath.detailPlay.down = 'detailContinue';
+            filterPath.detailMarkWatched.down = 'detailContinue';
+            filterPath.detailContinue = { up: below ? mark.id : 'detailPlay', down: permitted($('playSeason')) ? 'playSeason' : 'playQuality' };
+            filterPath.playQuality.up = filterPath.detailPrepare.up = 'detailContinue';
+            filterPath.detailOffline = { up: 'detailContinue', down: 'playFilterToggle' };
+            filterPath.playFilterToggle.up = 'playQuality';
+          }
         }
         if (permitted($('playAutoplay'))) {
           filterPath.playAutoplay = {up: filterPath.prepareBackground.up, down: 'playPrefetch'};
@@ -495,6 +503,17 @@
           for (var row of Object.values(filterPath)) {
             if (row.down === 'prepareBackground' && row !== filterPath.playPrefetch) row.down = 'playAutoplay';
           }
+        }
+        if (permitted($('playSettingsToggle'))) {
+          const settingsOpen = $('playSettings').open;
+          for (const row of Object.values(filterPath)) {
+            if (row.down === 'prepareBackground') row.down = 'playSettingsToggle';
+          }
+          filterPath.playSettingsToggle = {
+            up: filterPath.prepareBackground.up,
+            down: settingsOpen ? 'prepareBackground' : null
+          };
+          filterPath.prepareBackground.up = 'playSettingsToggle';
         }
         var stepTo = filterPath[current.id]?.[direction];
         if (stepTo && focus($(stepTo))) return;

@@ -488,8 +488,10 @@
     const scores = personalOrdering();
     const ordered = [...movies].sort((a, b) => scores.get(b.id) - scores.get(a.id) || a.title.localeCompare(b.title));
     const discovery = ordered.filter(movie => Discovery.recommendable(state[movie.id]) && !tonight.skipped.has(movie.id));
-    const recent = new Set(playback?.recent(state) || []);
-    const fresh = discovery.filter(movie => !recent.has(movie.id));
+    const recent = playback?.recent(state) || [];
+    // Removing a title from the row doesn't make it a fresh daily pick.
+    const started = new Set(playback?.recent() || []);
+    const fresh = discovery.filter(movie => !started.has(movie.id));
     const eligible = fresh.length ? fresh : discovery;
     const daily = Discovery.daily(eligible.length ? eligible : ordered.filter(movie =>
       state[movie.id].rating !== 'disliked' && !tonight.skipped.has(movie.id)), discoveryMetadata, edition.day, edition.visit);
@@ -497,7 +499,7 @@
     const feature = pool.find(movie => movie.id === featuredId) || pool[0];
     const readingPeople = new Set(['the-mentalist-2008-series', 'white-collar-2009-series', 'sherlock-2010-series', 'elementary-2012-series', 'hustle-2004-series', 'deceiver-1997', 'the-interview-1998', 'under-suspicion-2000', 'the-usual-suspects-1995', 'matchstick-men-2003', 'the-spanish-prisoner-1997', 'sneakers-1992', 'primal-fear-1996', 'the-prestige-2006']);
     const rows = [
-      { id: 'continue', title: 'Continue Watching', description: 'Open a cover for details or press ▶ to resume.', films: [...recent].map(id => byId.get(id)).filter(Boolean) },
+      { id: 'continue', title: 'Continue Watching', description: 'Open a cover for details or press ▶ to resume.', films: recent.map(id => byId.get(id)).filter(Boolean) },
       { id: 'tonight', title: daily.title, description: daily.description, films: daily.films },
       { id: 'watchlist', title: 'Saved for later', description: 'Your shortlist, ready when you are.', films: ordered.filter(movie => state[movie.id].watchlist).slice(0, 16) },
       { id: 'store-finds', title: 'Brought home', description: 'Your finds from search and GOSTBUSTERS.', films: discovery.filter(movie => movie.custom).slice(0, 12) },
@@ -1215,6 +1217,7 @@
     saveInspoDraft();
     if (!keepSequence) filmSequence = visibleIds.includes(id) ? [...visibleIds] : [id];
     activeFilm = id;
+    $('continueMessage').textContent = '';
     inspoDraftId = id;
     inspoDraftDirty = false;
     ratingsRevealed = false;
@@ -1258,6 +1261,29 @@
     openFilm(id);
   }
 
+  async function changeContinue() {
+    const id = activeFilm;
+    if (!id || !playback || playback.shelfBusy(id)) return;
+    const message = $('continueMessage');
+    message.className = 'sr-only';
+    message.textContent = '';
+    $('detailContinue').setAttribute('aria-busy', 'true');
+    try {
+      const removing = await playback.changeShelf(id);
+      if (activeFilm === id) message.textContent = removing
+        ? 'Removed from Continue Watching. Your place and viewing status are saved.'
+        : 'Restored to Continue Watching.';
+    } catch (error) {
+      if (activeFilm === id) {
+        message.className = 'continue-error';
+        message.textContent = error.status === 409 ? 'Your place changed on another device. Check it and try again.'
+          : 'Couldn’t confirm the change with the PC. Please try again.';
+      }
+    } finally {
+      if (activeFilm === id) $('detailContinue').setAttribute('aria-busy', 'false');
+    }
+  }
+
   function updateFilmState() {
     const entry = state[activeFilm] || (ru?.find(activeFilm) && { status: 'unmarked', watchlist: false });
     if (!entry) return;
@@ -1267,6 +1293,13 @@
     mark.setAttribute('aria-pressed', String(entry.status === 'watched'));
     mark.querySelector('span').textContent = entry.status === 'watched' ? 'Watched' :
       byId.get(activeFilm)?.type === 'series' ? 'Mark series watched' : 'Mark watched';
+    const shelf = playback?.shelfState(activeFilm, entry.status);
+    const removed = shelf === 'removed';
+    $('detailContinue').hidden = !shelf;
+    $('detailContinue').classList.toggle('removed', removed);
+    $('detailContinue').setAttribute('aria-busy', String(Boolean(playback?.shelfBusy(activeFilm))));
+    $('continueAction').textContent = removed ? 'Restore to Continue Watching' : 'Remove from Continue Watching';
+    $('continueHint').textContent = removed ? 'Removed · Your place is saved' : 'Keep my place and status';
     for (const control of document.querySelectorAll('[data-detail-status]')) control.setAttribute('aria-pressed', String(control.dataset.detailStatus === entry.status));
     $('detailStatus').closest('.detail-status-block').dataset.status = entry.status;
     $('detailRatingBlock').hidden = entry.status !== 'watched' || !ratingsRevealed;
@@ -1613,6 +1646,7 @@
     $('shareList').addEventListener('click', openSummary);
     $('copySummary').addEventListener('click', copySummary);
     $('selectShareText').addEventListener('click', selectSummary);
+    $('detailContinue').addEventListener('click', changeContinue);
     $('detailMarkWatched').addEventListener('click', () => {
       if (state[activeFilm]?.status !== 'watched') {
         setStatus(activeFilm, 'watched');

@@ -10,7 +10,9 @@ Home rotates four featured titles on a fresh visit. **New picks** advances the l
 
 Open the cover to see the title menu. Choose **Mark watched** to move a movie off this row, or use the full status menu to change your mind. **Mark series watched** applies to the whole show. On TV, press A on the cover, then move right from Resume (down if the buttons wrap). To jump straight back into playback, choose the ▶ strip at the bottom of the cover.
 
-Your place stays saved. Switching back to Unwatched restores the unfinished title to the row. If you start watching again later, new progress brings it back while keeping your Watched status.
+If you stopped because a title wasn’t for you, choose **Remove from Continue Watching**. On TV, move down from Resume or Mark watched. This removes the title from the row across devices and keeps your place, viewing status, ratings, notes, saved lists and offline copies. For a series the whole show leaves the row. Search for it later and choose **Restore to Continue Watching** to put it back. Playing it again until the PC saves new progress also brings it back.
+
+The progress bar shows the saved episode, percentage played and time left. Open **Download & notification settings** for background preparation, notifications and automatic source checks. If you marked a title watched instead of removing it, switching to Unwatched brings the unfinished title back. A later rewatch keeps your Watched status.
 
 ## Right Sense in GOSTBUSTERS
 

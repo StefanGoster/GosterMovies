@@ -128,19 +128,52 @@
       recent.get(id).revision > (title.watchedRevision ?? title.revision);
   }
 
+  function shelfState(id, status) {
+    const item = recent.get(id);
+    if (!item || (status === 'watched' && !rewatch(id, syncedTitles))) return null;
+    return item.hiddenFromContinue ? 'removed' : 'visible';
+  }
+
+  let progressRequest = 0;
+  const changingShelf = new Set();
+  function acceptProgress(items) {
+    const before = JSON.stringify([...recent.values()]);
+    recent.clear();
+    // Choose the latest unfinished episode before applying any shelf filter.
+    for (const item of items.sort((a, b) => b.revision - a.revision || new Date(b.updatedAt) - new Date(a.updatedAt))) {
+      if (item.position > 0 && item.duration > item.position && !recent.has(item.id))
+        recent.set(item.id, item);
+    }
+    if (before !== JSON.stringify([...recent.values()])) repaint();
+  }
+
   async function refresh() {
+    if (changingShelf.size) return;
+    const request = ++progressRequest;
     try {
       const { items } = await api('progress');
-      if (dialog.open) return;
-      const before = JSON.stringify([...recent.values()]);
-      recent.clear();
-      for (const item of items.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))) {
-        if (item.position > 0 && item.duration > item.position && !recent.has(item.id))
-          recent.set(item.id, item);
-      }
-      if (before !== JSON.stringify([...recent.values()])) repaint();
+      if (!dialog.open && request === progressRequest) acceptProgress(items);
     } catch (_) {
       /* Browsing remains available if the PC goes offline. */
+    }
+  }
+
+  async function changeShelf(id) {
+    const item = recent.get(id);
+    if (!item || changingShelf.has(id)) throw Error('Shelf selection unavailable.');
+    changingShelf.add(id);
+    ++progressRequest;
+    const hidden = !item.hiddenFromContinue;
+    try {
+      const { items } = await api('progress', {
+        action: 'continue', id, revision: item.revision, hidden,
+      }, AbortSignal.timeout(8000));
+      acceptProgress(items);
+      if (detailMovie?.id === id && hidden) leaveWarm();
+      return hidden;
+    } finally {
+      changingShelf.delete(id);
+      if (!changingShelf.size) refresh();
     }
   }
 
@@ -429,6 +462,21 @@
       $('prepareResume').checked = false;
       resetFilters();
       $('playFilters').open = false;
+      $('playSettings').open = !saved;
+    }
+    $('playSettingsToggle').hidden = !saved;
+    if (!saved) $('playSettings').open = true;
+    $('detailPlayback').classList.toggle('has-progress', Boolean(saved));
+    $('continueProgress').hidden = !saved;
+    if (saved) {
+      const seconds = Math.ceil(saved.duration - saved.position);
+      const mins = Math.ceil(seconds / 60);
+      const left = seconds < 60 ? seconds + ' sec' :
+        mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' hr' + (mins % 60 ? ' ' + mins % 60 + ' min' : '');
+      const ratio = saved.position / saved.duration;
+      $('continueLabel').textContent = describe([episodeLabel(saved), Math.floor(ratio * 100) + '% played']);
+      $('continueRemaining').textContent = left + ' left';
+      $('continueMeter').value = ratio;
     }
     if (!editedEpisode) {
       detailMovie = movie;
@@ -2233,6 +2281,9 @@
       start(current.request, { trackerOnly: true });
     };
     refresh();
+    setInterval(() => {
+      if (!document.hidden && !dialog.open) refresh();
+    }, 30000);
     window.addEventListener('focus', () => {
       if (!dialog.open) refresh();
     });
@@ -2377,7 +2428,10 @@
       syncedTitles = entries;
       if (changed) repaint?.();
     },
-    recent: (state) => [...recent.keys()].filter(id => state?.[id]?.status !== 'watched' || rewatch(id, syncedTitles)),
+    changeShelf,
+    shelfState,
+    shelfBusy: id => changingShelf.has(id),
+    recent: (state) => [...recent.keys()].filter(id => !state || shelfState(id, state[id]?.status) === 'visible'),
     fraction: (id) => recent.get(id).position / recent.get(id).duration,
     caption(id) {
       const item = recent.get(id);

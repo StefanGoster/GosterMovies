@@ -139,6 +139,7 @@ try {
 
   // The switch is remembered by this browser and stops the check.
   await view('Insomnia');
+  if (!await page.isVisible('#playWarm')) await page.click('#playSettingsToggle');
   await page.locator('#playWarm').uncheck();
   await close();
   await page.reload();
@@ -179,6 +180,7 @@ try {
       }, keys[action]);
   };
   const focused = () => page.evaluate(() => document.activeElement.id);
+  if (!await page.isVisible('#notifyReady')) await page.click('#playSettingsToggle');
   await page.locator('#notifyReady').focus();
   await pulse('down');
   assert.equal(await focused(), 'playWarm');

@@ -78,6 +78,39 @@ try {
   assert.match(await desktop.innerText('#detailPlay'), /Resume 0:09/);
   assert.equal(await desktop.isVisible('#detailStatus'), true);
   assert.equal(plays.length, 0);
+  assert.match(await desktop.innerText('#continueRemaining'), /sec left/);
+  assert.ok(await desktop.evaluate(() => continueMeter.value > .24 && continueMeter.value < .27));
+  const before = (await api('archive')).entries;
+  // A failed write cannot dismiss a title or display a false confirmation.
+  await desktop.route('**/api/progress', route => route.request().method() === 'POST'
+    ? route.fulfill({ status: 503, json: { message: 'Unavailable' } }) : route.continue());
+  await desktop.click('#detailContinue');
+  await desktop.waitForSelector('#continueMessage.continue-error');
+  assert.equal(await desktop.locator(card(movie)).count(), 1);
+  await desktop.unroute('**/api/progress');
+  await desktop.click('#detailContinue');
+  await desktop.waitForSelector('#detailContinue.removed[aria-busy="false"]');
+  assert.equal(await desktop.locator(card(movie)).count(), 0);
+  assert.equal(await desktop.locator(card(series)).count(), 1);
+  assert.deepEqual((await api('archive')).entries, before);
+  assert.equal((await api('progress')).items.find(p => p.id === movie.id).hiddenFromContinue, true);
+
+  const second = await visit(true, 'cinema');
+  assert.equal(await second.locator(card(movie)).count(), 0);
+  await second.fill('#filmSearch', 'Insomnia');
+  await second.tap('[aria-label^="View Insomnia ("]:visible');
+  await second.waitForSelector('#detailContinue.removed');
+  assert.match(await second.innerText('#detailPlay'), /Resume 0:09/);
+  await second.tap('#detailContinue');
+  await second.waitForSelector('#detailContinue:not(.removed)[aria-busy="false"]');
+  assert.deepEqual(await api('progress'), original);
+  assert.deepEqual((await api('archive')).entries, before);
+  await second.close();
+  await desktop.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await desktop.waitForSelector(cover(movie), {state: 'attached'});
+  assert.equal(plays.length, 0);
+  console.log('Removal kept status and exact progress, failed writes stayed visible and another device restored via search');
+
   await desktop.click('#detailMarkWatched');
   await desktop.waitForFunction(() => window.gmSynced && detailStatus.value === 'watched');
   assert.equal(await desktop.locator(card(movie)).count(), 0);
@@ -93,6 +126,13 @@ try {
   assert.equal(await phone.inputValue('#playEpisode'), '3');
   assert.equal(await phone.innerText('#detailMarkWatched'), 'Mark series watched');
   assert.ok(await phone.evaluate(() => filmDialog.scrollWidth <= filmDialog.clientWidth));
+  assert.match(await phone.innerText('#continueLabel'), /S2 E3/);
+  await phone.tap('#detailContinue');
+  await phone.waitForSelector('#detailContinue.removed[aria-busy="false"]');
+  assert.equal(await phone.locator(card(series)).count(), 0);
+  await phone.tap('#detailContinue');
+  await phone.waitForSelector('#detailContinue:not(.removed)[aria-busy="false"]');
+  assert.deepEqual(await api('progress'), original);
   await phone.selectOption('#detailStatus', 'possible');
   await phone.waitForFunction(() => window.gmSynced && detailStatus.value === 'possible');
   await phone.tap('#filmDialog [aria-label="Close title details"]');
@@ -123,6 +163,24 @@ try {
   await tv.focus(cover(movie));
   await pulse(tv, 0);
   await tv.waitForSelector('#detailPlay:focus');
+  await pulse(tv, 13);
+  await tv.waitForSelector('#detailContinue:focus');
+  await pulse(tv, 0);
+  await tv.waitForSelector('#detailContinue.removed:focus[aria-busy="false"]');
+  assert.equal(await tv.locator(card(movie)).count(), 0);
+  await pulse(tv, 0);
+  await tv.waitForSelector('#detailContinue:not(.removed):focus[aria-busy="false"]');
+  await tv.waitForSelector(cover(movie), {state: 'attached'});
+  for (const target of ['playQuality', 'playFilterToggle', 'playSettingsToggle']) {
+    await pulse(tv, 13);
+    assert.equal(await tv.evaluate(() => document.activeElement.id), target);
+  }
+  await pulse(tv, 0);
+  await pulse(tv, 13);
+  await tv.waitForSelector('#prepareBackground:focus');
+  for (let i = 0; i < 5; i++) await pulse(tv, 12);
+  await tv.waitForSelector('#detailPlay:focus');
+  console.log('TV removed and restored with A, reached download settings and returned to Resume');
   const below = await tv.evaluate(() =>
     detailMarkWatched.getBoundingClientRect().top >= detailPlay.getBoundingClientRect().bottom);
   await pulse(tv, below ? 13 : 15);
@@ -142,6 +200,15 @@ try {
   await revisited.tap(cover(movie));
   assert.match(await revisited.innerText('#detailPlay'), /Resume 0:18/);
   assert.equal(await revisited.inputValue('#detailStatus'), 'watched');
+  await revisited.tap('#detailContinue');
+  await revisited.waitForSelector('#detailContinue.removed[aria-busy="false"]');
+  assert.equal(await revisited.locator(card(movie)).count(), 0);
+  assert.equal((await api('archive')).entries[movie.id].value.status, 'watched');
+  const resumed = await api('play', { ...movie, quality:'auto', capabilities:{ h264:true } });
+  await api('stop', { session: resumed.session, revision: resumed.revision, position: 23 });
+  await revisited.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await revisited.waitForSelector(cover(movie), {state:'attached'});
+  assert.match(await revisited.innerText('#detailPlay'), /Resume 0:23/);
   assert.deepEqual(errors, []);
   console.log('Later rewatch appeared without clearing the watched status');
 } finally {
