@@ -84,18 +84,35 @@
   min-width: 6.5rem;
   min-height: max(46px, 2.6rem);
 }
+#detailMarkWatched {
+  min-height: max(46px, 2.6rem);
+}
+#detailMarkWatched[aria-pressed=true] {
+  background: #234035;
+  border-color: #51836c;
+  color: #dbffe6;
+}
 .resume-strip {
   position: absolute;
   inset: auto 0 0;
   display: flex;
-  gap: .5rem;
+  gap: .45rem;
   align-items: center;
-  background: linear-gradient(transparent,#09080be0);
-  padding: 2.6rem .7rem .6rem;
-  font-size: .85rem;
+  justify-content: center;
+  min-height: max(44px, 2.45rem);
+  border: 0;
+  border-top: 1px solid #ffffff26;
+  background: #09080bd9;
+  padding: .45rem .35rem;
+  font-size: .82rem;
+  line-height: 1.2;
   font-weight: 600;
   color: white;
+  cursor: pointer;
 }
+.resume-strip:is(:hover,:focus-visible) { background: #242128; }
+.resume-strip:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+.resume-strip .icon { flex: none; width: .95em; height: .95em; }
 .resume-strip progress {
   position: absolute;
   inset: auto 0 0;

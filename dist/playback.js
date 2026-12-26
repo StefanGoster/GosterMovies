@@ -119,6 +119,15 @@
     }
   }
 
+  let syncedTitles = {};
+  // A later viewing of a watched title is a rewatch. Older records use
+  // their original library revision without requiring a storage migration.
+  function rewatch(id, entries) {
+    const title = entries[id];
+    return title?.value.status === 'watched' &&
+      recent.get(id).revision > (title.watchedRevision ?? title.revision);
+  }
+
   async function refresh() {
     try {
       const { items } = await api('progress');
@@ -2363,7 +2372,12 @@
       if (!session?.session || !current.first || !dialog.open || !dialog.classList.contains('ready')) return null;
       return { session: session.session, position: Math.min(video.currentTime, session.duration) };
     },
-    recent: () => [...recent.keys()],
+    syncWatched(entries) {
+      const changed = [...recent.keys()].some(id => rewatch(id, entries) !== rewatch(id, syncedTitles));
+      syncedTitles = entries;
+      if (changed) repaint?.();
+    },
+    recent: (state) => [...recent.keys()].filter(id => state?.[id]?.status !== 'watched' || rewatch(id, syncedTitles)),
     fraction: (id) => recent.get(id).position / recent.get(id).duration,
     caption(id) {
       const item = recent.get(id);

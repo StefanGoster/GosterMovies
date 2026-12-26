@@ -169,7 +169,13 @@ export function library(directory) {
         throw new Conflict(
           'A newer selection is saved on the PC. Export this tab before resolving the conflict.',
         );
-      next.entries[id] = { value: parsed[id], revision: ++next.revision };
+      const entry = next.entries[id] = { value: parsed[id], revision: ++next.revision };
+      // The shelf compares the watched change with playback, not with later
+      // reactions, notes or watchlist edits. Never rewrite a saved playhead.
+      if (entry.value.status === 'watched') {
+        entry.watchedRevision = prev?.value.status === 'watched'
+          ? prev.watchedRevision ?? prev.revision : entry.revision;
+      }
     }
     if (next.revision !== db.revision || next.appliedUpdates.length !== db.appliedUpdates.length || !isDeepStrictEqual(additions, db.catalogAdditions)) save(next);
     return snapshot();

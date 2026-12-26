@@ -128,6 +128,7 @@
     }
     if (accepted.appliedUpdates.some((value) => !result.appliedUpdates.includes(value))) again = true;
     localStorage.setItem(key, JSON.stringify(result));
+    window.GosterPlayback?.syncWatched?.(result.entries);
     fresh = false;
     conflict = false;
     $('syncNotice').hidden = true;

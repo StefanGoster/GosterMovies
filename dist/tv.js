@@ -481,6 +481,13 @@
           notifyReady: {up: 'prepareResume', down: 'playWarm'},
           playWarm: {up: 'notifyReady'}
         };
+        if (permitted($('detailMarkWatched'))) {
+          const mark = $('detailMarkWatched');
+          const below = mark.getBoundingClientRect().top >= $('detailPlay').getBoundingClientRect().bottom;
+          filterPath.detailPlay[below ? 'down' : 'right'] = mark.id;
+          filterPath.detailMarkWatched = { [below ? 'up' : 'left']: 'detailPlay', down: 'playFilterToggle' };
+          if (below) filterPath.playFilterToggle.up = mark.id;
+        }
         if (permitted($('playAutoplay'))) {
           filterPath.playAutoplay = {up: filterPath.prepareBackground.up, down: 'playPrefetch'};
           filterPath.playPrefetch = {up: 'playAutoplay', down: 'prepareBackground'};

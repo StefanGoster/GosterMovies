@@ -8,6 +8,12 @@ Use a single writer at a time. In the same checkout, open Claude Code and ask it
 
 For a fresh review copy, use `git clone --branch codex/playback-reliability https://github.com/StefanGoster/GosterMovies.git` and `npm ci`. Follow [the PC guide](PC.md) for runtime dependencies. GitHub contains the software and synthetic tests. Only the installed Windows checkout has the owner's library, credentials, cache and runtime. Leave them in place. No AI credentials or new GitHub integrations are needed for a local handoff.
 
+## Continue Watching
+
+The Home cover opens title details. Its sibling play button resumes directly. The shelf uses the latest in-progress playback revision and the revision when the title became watched. Both use the PC library's sequence. Preserve `watchedRevision` across unrelated edits. For older records, use the entry revision until the first such edit. Keep progress records intact so the user can undo the change or rewatch.
+
+Run `npm run test:continue` for temporary Chrome profiles, synthetic 1080p playback, the phone layout and simulated TV controls. The library tests cover the revision comparison data and persistence.
+
 ## Daily Home and the right Sense
 
 `dist/discovery.js` builds a daily shelf and a separate four-title lineup. `dist/app.js` advances the device-local counter on a fresh Home session, date change or New picks. Use `npm run test:daily` for local midnight, selection and phone layout and `npm run test:looks` for all nine layouts.

@@ -488,7 +488,7 @@
     const scores = personalOrdering();
     const ordered = [...movies].sort((a, b) => scores.get(b.id) - scores.get(a.id) || a.title.localeCompare(b.title));
     const discovery = ordered.filter(movie => Discovery.recommendable(state[movie.id]) && !tonight.skipped.has(movie.id));
-    const recent = new Set(playback?.recent() || []);
+    const recent = new Set(playback?.recent(state) || []);
     const fresh = discovery.filter(movie => !recent.has(movie.id));
     const eligible = fresh.length ? fresh : discovery;
     const daily = Discovery.daily(eligible.length ? eligible : ordered.filter(movie =>
@@ -497,7 +497,7 @@
     const feature = pool.find(movie => movie.id === featuredId) || pool[0];
     const readingPeople = new Set(['the-mentalist-2008-series', 'white-collar-2009-series', 'sherlock-2010-series', 'elementary-2012-series', 'hustle-2004-series', 'deceiver-1997', 'the-interview-1998', 'under-suspicion-2000', 'the-usual-suspects-1995', 'matchstick-men-2003', 'the-spanish-prisoner-1997', 'sneakers-1992', 'primal-fear-1996', 'the-prestige-2006']);
     const rows = [
-      { id: 'continue', title: 'Continue Watching', description: 'Pick up where you left off.', films: [...recent].map(id => byId.get(id)).filter(Boolean) },
+      { id: 'continue', title: 'Continue Watching', description: 'Open a cover for details or press ▶ to resume.', films: [...recent].map(id => byId.get(id)).filter(Boolean) },
       { id: 'tonight', title: daily.title, description: daily.description, films: daily.films },
       { id: 'watchlist', title: 'Saved for later', description: 'Your shortlist, ready when you are.', films: ordered.filter(movie => state[movie.id].watchlist).slice(0, 16) },
       { id: 'store-finds', title: 'Brought home', description: 'Your finds from search and GOSTBUSTERS.', films: discovery.filter(movie => movie.custom).slice(0, 12) },
@@ -521,15 +521,17 @@
     open.dataset.movieId = movie.id;
     open.setAttribute('aria-label', 'View ' + movie.title + ' (' + movie.year + ') story details');
     open.append(poster(movie), el('span', 'poster-gradient'));
+    artwork.append(open);
     if (rowId === 'continue') {
-      open.dataset.action = 'play';
-      open.setAttribute('aria-label', 'Resume ' + movie.title + ' · ' + playback.caption(movie.id));
-      const resume = el('span', 'resume-strip');
+      const resume = button('resume-strip');
+      resume.dataset.action = 'play';
+      resume.dataset.movieId = movie.id;
+      resume.setAttribute('aria-label', 'Resume ' + movie.title + ' · ' + playback.caption(movie.id));
       const meter = el('progress');
       meter.max = 1;
       meter.value = playback.fraction(movie.id);
       resume.append(svg('play'), el('span', '', playback.caption(movie.id)), meter);
-      open.append(resume);
+      artwork.append(resume);
     }
     const badge = el('span', 'poster-status');
     badge.setAttribute('aria-hidden', 'true');
@@ -537,7 +539,7 @@
     bookmark.dataset.action = 'watchlist';
     bookmark.dataset.movieId = movie.id;
     bookmark.append(svg('bookmark'));
-    artwork.append(open, badge, bookmark);
+    artwork.append(badge, bookmark);
     const body = el('div', 'card-body');
     const heading = el('div', 'card-heading');
     heading.append(el('h3', 'movie-title', movie.title), el('span', 'movie-year', String(movie.year)));
@@ -1221,7 +1223,7 @@
     const russian = view.shelf === 'ru' && ru?.label(id);
     $('filmTitle').textContent = russian || movie.title;
     $('detailMeta').textContent = [...(russian && russian !== movie.title ? [movie.title] : []), (russian && ru.year(id)) || movie.year, movie.type === 'series' ? 'TV show' : runtimeText(movie) || 'Movie', ...(catalogSearch?.details ? [] : movie.cast || [])].join(' · ');
-    if ($('detailRecognition')) $('detailRecognition').open = entry.status === 'possible' || ['possible', 'unmarked'].includes(view.shelf);
+    if ($('detailRecognition')) $('detailRecognition').open = Boolean(playback?.caption(id)) || entry.status === 'possible' || ['possible', 'unmarked'].includes(view.shelf);
     let note = $('filmPersonalNote');
     if (!note) { note = el('p', 'personal-note'); note.id = 'filmPersonalNote'; $('detailMeta').after(note); }
     note.textContent = entry.note ?? personalNotes.get(movie.id) ?? '';
@@ -1260,6 +1262,11 @@
     const entry = state[activeFilm] || (ru?.find(activeFilm) && { status: 'unmarked', watchlist: false });
     if (!entry) return;
     $('detailStatus').value = entry.status;
+    const mark = $('detailMarkWatched');
+    mark.hidden = !playback?.caption(activeFilm);
+    mark.setAttribute('aria-pressed', String(entry.status === 'watched'));
+    mark.querySelector('span').textContent = entry.status === 'watched' ? 'Watched' :
+      byId.get(activeFilm)?.type === 'series' ? 'Mark series watched' : 'Mark watched';
     for (const control of document.querySelectorAll('[data-detail-status]')) control.setAttribute('aria-pressed', String(control.dataset.detailStatus === entry.status));
     $('detailStatus').closest('.detail-status-block').dataset.status = entry.status;
     $('detailRatingBlock').hidden = entry.status !== 'watched' || !ratingsRevealed;
@@ -1606,6 +1613,16 @@
     $('shareList').addEventListener('click', openSummary);
     $('copySummary').addEventListener('click', copySummary);
     $('selectShareText').addEventListener('click', selectSummary);
+    $('detailMarkWatched').addEventListener('click', () => {
+      if (state[activeFilm]?.status !== 'watched') {
+        setStatus(activeFilm, 'watched');
+        return;
+      }
+      // A second tap opens all status choices without guessing the previous one.
+      $('detailRecognition').open = true;
+      (document.body.classList.contains('tv-mode')
+        ? $('detailStatusButtons').querySelector('[aria-pressed=true]') : $('detailStatus')).focus();
+    });
     $('detailStatus').addEventListener('change', event => setStatus(activeFilm, event.target.value));
     $('detailStatusButtons')?.addEventListener('click', event => { const control = event.target.closest('[data-detail-status]'); if (control) setStatus(activeFilm, control.dataset.detailStatus); });
     $('detailWatchlist').addEventListener('click', () => toggleWatchlist(activeFilm));
@@ -1717,7 +1734,10 @@
     playback?.init(() => {
       homeRenderKey = '';
       if (view.shelf === 'home') renderHome();
-      if (activeFilm) playback.details(byId.get(activeFilm) || ru?.find(activeFilm), true);
+      if (activeFilm) {
+        playback.details(byId.get(activeFilm) || ru?.find(activeFilm), true);
+        updateFilmState();
+      }
     });
   }
 

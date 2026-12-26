@@ -155,3 +155,30 @@ test('store picks add flags to current PC state and validate new IDs before a si
   assert.equal(copy.catalog()[0].id, added.id);
   assert.equal(copy.snapshot().entries[added.id].value.inspo, true);
 });
+
+test('Watched only dismisses older progress and preserves a later rewatch across other edits', t => {
+  const { db, dir } = setup(t);
+  const media = { id: movies[0].id };
+  const session = { duration: 110, language: 'eng' };
+  const first = db.remember(media, session, 23, 0);
+  const saved = structuredClone(db.progress(media));
+  let entry = db.sync({ entries: [{ ...media, ...value, ...inspiration, revision: 0 }] }).entries[media.id];
+  assert.ok(entry.watchedRevision > first);
+  assert.deepEqual(db.progress(media), saved);
+  const rewatch = db.remember(media, session, 44, first);
+  const edited = db.sync({ entries: [
+    { ...media, ...entry.value, watchlist: false, revision: entry.revision },
+  ] }).entries[media.id];
+  assert.equal(edited.watchedRevision, entry.watchedRevision);
+  assert.ok(edited.watchedRevision < rewatch && rewatch < edited.revision);
+  const reopened = library(dir);
+  assert.deepEqual(reopened.snapshot().entries[media.id], edited);
+  assert.equal(reopened.progress(media).position, 44);
+  entry = reopened.sync({ entries: [
+    { ...media, ...edited.value, status: 'possible', revision: edited.revision },
+  ] }).entries[media.id];
+  assert.equal(entry.watchedRevision, undefined);
+  assert.equal(entry.value.inspoNote, inspiration.inspoNote);
+  assert.equal(entry.value.note, value.note);
+  assert.equal(entry.value.rating, value.rating);
+});

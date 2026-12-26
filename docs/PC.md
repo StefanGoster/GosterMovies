@@ -6,6 +6,12 @@ Open **GosterMovies** from Windows Start or visit [the PC host](http://127.0.0.1
 
 Home rotates four featured titles on a fresh visit. **New picks** advances the lineup. Choose any cover to feature it while browsing. The themed shelf changes at local midnight. Continue Watching and Saved for later keep their usual ordering. Picks come from your existing catalog. Each device stores only a local day and visit number for the rotation.
 
+## Continue Watching
+
+Open the cover to see the title menu. Choose **Mark watched** to move a movie off this row, or use the full status menu to change your mind. **Mark series watched** applies to the whole show. On TV, press A on the cover, then move right from Resume (down if the buttons wrap). To jump straight back into playback, choose the ▶ strip at the bottom of the cover.
+
+Your place stays saved. Switching back to Unwatched restores the unfinished title to the row. If you start watching again later, new progress brings it back while keeping your Watched status.
+
 ## Right Sense in GOSTBUSTERS
 
 Run GOSTLUM Sense 0.2.2 with **Play Cedar River with the right controller** on. Wake the right controller with PS. Use the tray's pointer and R2 to open GOSTBUSTERS on [this PC](http://127.0.0.1:8080/). The walk takes over automatically when focused. Let the stick return to center and release the trigger when entering. Menus and other apps give you the desktop pointer back.
