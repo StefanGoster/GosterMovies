@@ -18,7 +18,9 @@ Run `npm run test:continue` for temporary Chrome profiles, synthetic 1080p playb
 
 ## Daily Home and the right Sense
 
-`dist/discovery.js` builds a daily shelf and a separate four-title lineup. `dist/app.js` advances the device-local counter on a fresh Home session, date change or New picks. Use `npm run test:daily` for local midnight, selection and phone layout and `npm run test:looks` for all nine layouts.
+`dist/discovery.js` builds a daily shelf and four-title lineup alongside personalized Home rows. The pure `homePicks` function ranks titles from local signals and reserves each recommendation once. `dist/app.js` advances the device-local counter on a fresh Home session, date change or New picks. Keep store previews out of the private catalog until an explicit action. Completed playback is a local recommendation signal and never writes viewing status.
+
+Use `npm run test:daily` for midnight and phone layout, `npm run test:home-picks` for isolated store previews, controller browsing and generated playback, and `npm run test:looks` for all 30 layouts.
 
 GOSTLUM Sense 0.2.2 owns calibration and the Windows pipe. Only an authenticated direct PC walk at 127.0.0.1 can stream through `server/sense.mjs` to `dist/store-sense.js`. The tray release and game input timeouts protect the desktop handoff. See [PC controls](PC.md). `npm run test:sense` uses a mock tray and isolated Chrome. Verify physical input separately.
 

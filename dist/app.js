@@ -87,7 +87,7 @@
   let inspoDraftDirty = false;
   let videoStore = null;
   let vibe = null, ru = null, offline = null, offlineTab = null, offlineTopic = null;
-  const registeredRU = new Set();
+  const registeredPreviews = new Set();
   let catalogSearch = null;
   let pendingCatalog = [];
 
@@ -306,7 +306,6 @@
       changed = true;
       byId.set(movie.id, movie);
       editorialBaseline.set(movie.id, 25);
-      cards.set(movie.id, createCard(movie, movies.length));
       searchIndex.set(movie.id, normalized([movie.title, movie.year, ...(movie.cast || []), movie.description, ...(movie.recognition || []), categoryMap.get(movie.category)?.name].join(' ')));
     }
     if (changed) {
@@ -482,36 +481,58 @@
     if (edition?.day !== localDay(new Date())) renderHome();
   }
 
+  // Rental previews are public catalog cards. Only an explicit save or play
+  // uses the same registration path as a title selected on the RU page.
+  const rentalPreviews = new Map();
+  const rentalGenres = { crime: 'Crime', action: 'Action', drama: 'Drama', family: 'Family',
+    comedy: 'Comedy', horror: 'Horror', scifi: 'Sci-Fi', suspense: 'Thriller' };
+  function preview(id) {
+    return ru?.find(id) || rentalPreviews.get(id);
+  }
+  function rentals() {
+    if (!ExtraCatalog || !window.GosterStoreStock) return [];
+    const identity = m => m.year + '|' + normalized(m.title).replace(/[^\p{L}\p{N}]/gu, '');
+    const known = new Set(movies.map(m => ExtraCatalog.imdbId(m)));
+    const titles = new Set(movies.filter(m => m.type !== 'series').map(identity));
+    return window.GosterStoreStock.movies.filter(m => !known.has(m.imdbId) && !titles.has(identity(m)));
+  }
+  function rentalCard(movie) {
+    if (!rentalPreviews.has(movie.id)) {
+      const data = ExtraCatalog.validate({ ...movie, genres: [rentalGenres[movie.shelf]] });
+      rentalPreviews.set(movie.id, data);
+    }
+    return rentalPreviews.get(movie.id);
+  }
+
   function homeModel() {
     const now = new Date();
     if (edition?.day !== localDay(now)) startEdition(now);
     const scores = personalOrdering();
     const ordered = [...movies].sort((a, b) => scores.get(b.id) - scores.get(a.id) || a.title.localeCompare(b.title));
-    const discovery = ordered.filter(movie => Discovery.recommendable(state[movie.id]) && !tonight.skipped.has(movie.id));
     const recent = playback?.recent(state) || [];
-    // Removing a title from the row doesn't make it a fresh daily pick.
-    const started = new Set(playback?.recent() || []);
-    const fresh = discovery.filter(movie => !started.has(movie.id));
-    const eligible = fresh.length ? fresh : discovery;
-    const daily = Discovery.daily(eligible.length ? eligible : ordered.filter(movie =>
-      state[movie.id].rating !== 'disliked' && !tonight.skipped.has(movie.id)), discoveryMetadata, edition.day, edition.visit);
-    const pool = daily.pool;
+    const picks = Discovery.homePicks({
+      movies, state, scores, metadata: discoveryMetadata, day: edition.day, visit: edition.visit,
+      started: playback?.recent(), finished: playback?.finished(), skipped: tonight.skipped,
+      stock: rentals(), shelfOf: window.GosterStoreStock?.shelf
+    });
+    for (const row of picks.rows) {
+      if (row.id === 'rentals' || row.id === 'vault') row.films = row.films.map(rentalCard);
+    }
+    const pool = picks.pool;
     const feature = pool.find(movie => movie.id === featuredId) || pool[0];
-    const readingPeople = new Set(['the-mentalist-2008-series', 'white-collar-2009-series', 'sherlock-2010-series', 'elementary-2012-series', 'hustle-2004-series', 'deceiver-1997', 'the-interview-1998', 'under-suspicion-2000', 'the-usual-suspects-1995', 'matchstick-men-2003', 'the-spanish-prisoner-1997', 'sneakers-1992', 'primal-fear-1996', 'the-prestige-2006']);
     const rows = [
       { id: 'continue', title: 'Continue Watching', description: 'Open a cover for details or press ▶ to resume.', films: recent.map(id => byId.get(id)).filter(Boolean) },
-      { id: 'tonight', title: daily.title, description: daily.description, films: daily.films },
-      { id: 'watchlist', title: 'Saved for later', description: 'Your shortlist, ready when you are.', films: ordered.filter(movie => state[movie.id].watchlist).slice(0, 16) },
-      { id: 'store-finds', title: 'Brought home', description: 'Your finds from search and GOSTBUSTERS.', films: discovery.filter(movie => movie.custom).slice(0, 12) },
-      { id: 'symbols', title: 'Follow the symbols', description: 'Hidden worlds, ancient clues, and one more door to open.', films: discovery.filter(movie => !movie.custom && movie.category === 'symbols').slice(0, 12) },
-      { id: 'people', title: 'Everyone has a tell', description: 'Sharp minds, careful lies, and the details that give them away.', films: discovery.filter(movie => readingPeople.has(movie.id)).slice(0, 12) },
-      { id: 'atmosphere', title: 'Something feels off', description: 'Quiet places. Long shadows. Something beneath the surface.', films: discovery.filter(movie => !movie.custom && movie.category === 'atmospheric').slice(0, 12) },
-      { id: 'series', title: 'Stay a little longer', description: 'A series to get into.', films: discovery.filter(movie => movie.type === 'series').slice(0, 12) },
-      { id: 'possible', title: 'Does this ring a bell?', description: 'A quick look at the story might bring it back.', films: ordered.filter(movie => state[movie.id].status === 'possible').slice(0, 10) },
+      ...picks.rows.slice(0, 2),
+      { id: 'watchlist', title: 'Saved for later', description: 'Your shortlist, ready when you are.', films: ordered.filter(movie => state[movie.id].watchlist).slice(0, 24) },
+      ...picks.rows.slice(2),
+      { id: 'possible', title: 'Does this ring a bell?', description: 'You remember something. See if the story brings it back.', films: ordered.filter(movie => state[movie.id].status === 'possible').slice(0, 10) },
       { id: 'inspo', title: 'Keep the spark', description: 'Your references for the next thing you create.', films: ordered.filter(movie => state[movie.id].inspo).slice(0, 10) }
     ].filter(row => row.films.length);
-    if (!discovery.length) rows.push({ id: 'revisit', title: 'From your watched library', description: 'A familiar story can still make a good night.', films: ordered.filter(movie => state[movie.id].status === 'watched').slice(0, 12) });
-    return { feature, pool, rows, discoveryCount: discovery.length };
+    if (!pool.length) {
+      const revisits = ordered.filter(movie => state[movie.id].status === 'watched' && state[movie.id].rating !== 'disliked');
+      if (revisits.length) rows.push({ id: 'revisit', title: 'From your watched library', description: 'A familiar story can still make a good night.', films: revisits.slice(0, 12) });
+    }
+    return { feature, pool, rows, discoveryCount: picks.count };
   }
 
   function createHomeCard(movie, rowId) {
@@ -548,7 +569,7 @@
     if (movie.type === 'series') heading.append(el('span', 'movie-format', 'TV show'));
     body.append(heading);
     if (rowId === 'inspo') body.append(el('p', 'home-inspo-note', state[movie.id].inspoNote || 'Saved for creative inspiration'));
-    else if (discoveryMetadata[movie.id]?.runtimeMinutes && movie.type !== 'series') body.append(el('p', 'home-card-meta', runtimeText(movie)));
+    else if (runtimeText(movie)) body.append(el('p', 'home-card-meta', runtimeText(movie)));
     node.append(artwork, body);
     const card = { node, bookmark, badge, movieId: movie.id };
     homeCards.set(rowId + ':' + movie.id, card);
@@ -614,6 +635,13 @@
     actions.append(details);
     if (!playback) actions.append(choose);
     actions.append(save);
+    if (discoveryCount > homeFeaturePool.length) {
+      const browse = button('text-button home-browse', 'Browse ' + discoveryCount + ' picks');
+      browse.id = 'homeBrowsePicks';
+      browse.dataset.action = 'browse-picks';
+      browse.append(svg('chevron'));
+      actions.append(browse);
+    }
     let description = movie.description || '';
     if (description.length > 230) description = description.slice(0, 227).replace(/\s+\S*$/, '') + '…';
     const metadata = [movie.year, movie.type === 'series' ? 'Series' : runtimeText(movie) || 'Movie'];
@@ -655,7 +683,7 @@
   }
 
   function runtimeText(movie) {
-    const metadata = discoveryMetadata[movie.id];
+    const metadata = discoveryMetadata[movie.id] || movie;
     const minutes = metadata?.runtimeMinutes;
     if (movie.type === 'series' || !metadata?.runtimeSource || !Number.isFinite(minutes) || minutes <= 0) return '';
     return (minutes >= 60 ? Math.floor(minutes / 60) + 'h' : '') + (minutes % 60 ? (minutes >= 60 ? ' ' : '') + minutes % 60 + 'm' : '');
@@ -663,7 +691,7 @@
 
   function finishTime(movie) {
     if (!runtimeText(movie)) return '';
-    const end = new Date(Date.now() + discoveryMetadata[movie.id].runtimeMinutes * 60000);
+    const end = new Date(Date.now() + (discoveryMetadata[movie.id] || movie).runtimeMinutes * 60000);
     return 'Ends around ' + end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
 
@@ -801,8 +829,8 @@
       action: focused.dataset.action,
       mood: focused.dataset.mood
     } : null;
-    const key = JSON.stringify([edition.day, featuredId, homeFeaturePool.map(movie => movie.id),
-      model.rows.map(row => [row.id, row.title, row.films.map(movie => movie.id)])]);
+    const key = JSON.stringify([edition.day, homeFeaturePool.map(movie => movie.id),
+      model.rows.map(row => [row.id, row.title, row.description, row.films.map(movie => movie.id)])]);
     visibleIds = [...new Set([featuredId, ...model.rows.flatMap(row => row.films.map(movie => movie.id))].filter(Boolean))];
     if (key !== homeRenderKey) {
       const scrollPositions = new Map([...screen.querySelectorAll('.home-row')].map(row => [row.dataset.rowId, row.querySelector('.home-rail')?.scrollLeft || 0]));
@@ -820,6 +848,7 @@
         const copy = el('div');
         const title = el('h2', '', row.title);
         title.id = section.id + '-title';
+        title.append(el('span', 'home-pick-count', String(row.films.length)));
         copy.append(title, el('p', '', row.description));
         const controls = el('div', 'home-row-controls');
         const previous = button('icon-button');
@@ -846,10 +875,14 @@
       screen.replaceChildren(fragment);
       window.GosterLooks?.prepareRows(screen);
       homeRenderKey = key;
+    } else if (model.feature && screen.querySelector('.home-hero')?.dataset.movieId !== featuredId) {
+      // Changing the feature must not rebuild several hundred covers.
+      screen.querySelector('.home-hero').replaceWith(createHomeHero(model.feature, model.discoveryCount));
+      window.GosterLooks?.prepareRows(screen);
     }
     for (const card of homeCards.values()) {
-      const movie = byId.get(card.movieId);
-      const entry = state[card.movieId];
+      const movie = byId.get(card.movieId) || preview(card.movieId);
+      const entry = state[card.movieId] || { status: 'unmarked', watchlist: false };
       card.node.dataset.status = entry.status;
       card.bookmark.setAttribute('aria-pressed', String(entry.watchlist));
       card.bookmark.setAttribute('aria-label', movie.title + (entry.watchlist ? ', remove from watchlist' : ', save to watchlist'));
@@ -960,7 +993,6 @@
     if (migrated && !migrationDismissed) {
       $('migrationNotice').querySelector('span').textContent = 'Your existing history was loaded: ' + counts.watched + ' watched, ' + counts.watchlist + ' on your watchlist. The original saved copy is still available.';
     }
-    for (const movie of movies) updateCard(movie);
     const home = view.shelf === 'home';
     const inStore = view.shelf === 'store';
     const inVibe = view.shelf === 'vibe';
@@ -1005,7 +1037,7 @@
     }
     if (inOffline) {
       offline ??= window.GosterOffline.mount($('offlineScreen'), {
-        find: (id) => byId.get(id) || ru?.find(id),
+        find: (id) => byId.get(id) || preview(id),
         poster: posterURL,
         open: (id, selection) => openFilm(id, false, selection),
         browse: () => $('shelfNav').querySelector('[data-shelf=all]').click(),
@@ -1041,6 +1073,12 @@
       return;
     }
     const displayed = filteredMovies();
+    // Home has its own lightweight posters. Build full library cards with
+    // their status editors only when the corresponding titles are in view.
+    displayed.forEach((movie, index) => {
+      if (!cards.has(movie.id)) cards.set(movie.id, createCard(movie, index));
+      updateCard(movie);
+    });
     const grouped = view.shelf === 'all';
     const sections = grouped
       ? ['watched', 'possible', 'unwatched', 'unmarked'].map(status => ({ status, films: displayed.filter(movie => state[movie.id].status === status) }))
@@ -1130,7 +1168,7 @@
   // action. Use the same catalog registration as search, including PC sync.
   function ensureEntry(id) {
     if (state[id]) return true;
-    const entry = ru?.find(id);
+    const entry = preview(id);
     if (!entry) return false;
     try {
       registerCatalogEntries([entry]);
@@ -1211,7 +1249,7 @@
   }
 
   function openFilm(id, keepSequence = false, selection) {
-    const movie = byId.get(id) || ru?.find(id);
+    const movie = byId.get(id) || preview(id);
     if (!movie) return;
     const entry = state[id] || State.blank([movie], false)[id];
     saveInspoDraft();
@@ -1285,7 +1323,7 @@
   }
 
   function updateFilmState() {
-    const entry = state[activeFilm] || (ru?.find(activeFilm) && { status: 'unmarked', watchlist: false });
+    const entry = state[activeFilm] || (preview(activeFilm) && { status: 'unmarked', watchlist: false });
     if (!entry) return;
     $('detailStatus').value = entry.status;
     const mark = $('detailMarkWatched');
@@ -1538,12 +1576,12 @@
       read: () => saved,
       isCurrent: () => store.isCurrent(),
       async ensureTitle(id) {
-        if (registeredRU.has(id) || !ru?.find(id) || !id.startsWith('imdb-') || !window.gmApi) return;
+        if (registeredPreviews.has(id) || !preview(id) || !id.startsWith('imdb-') || !window.gmApi) return;
         // Wait for the PC to accept this identity before asking it to resolve
         // the episode, even when the normal cross-device sync is still busy.
-        const entry = byId.get(id) || ru.find(id);
+        const entry = byId.get(id) || preview(id);
         await window.gmApi('catalog', { entries: [entry] }, AbortSignal.timeout(12000));
-        registeredRU.add(id);
+        registeredPreviews.add(id);
         ensureEntry(id);
       },
       registerCatalog(entries) {
@@ -1572,8 +1610,7 @@
     const storeFilter = el('option', '', 'Added to your library');
     storeFilter.value = 'from-store';
     $('categoryFilter').append(storeFilter);
-    movies.forEach((movie, index) => {
-      cards.set(movie.id, createCard(movie, index));
+    movies.forEach(movie => {
       searchIndex.set(movie.id, normalized([movie.title, movie.year, ...(movie.cast || []), movie.description, ...(movie.recognition || []), categoryMap.get(movie.category)?.name].join(' ')));
     });
     $('collection').addEventListener('click', event => {
@@ -1596,6 +1633,15 @@
       if (action === 'details') openFilm(movieId);
       if (action === 'watchlist') toggleWatchlist(movieId);
       if (action === 'feature-next') surpriseFeature();
+      if (action === 'browse-picks') {
+        const row = $('home-row-for-you') || $('home-row-tonight') || $('home-row-rentals');
+        const first = row?.querySelector('.poster-button');
+        if (first) {
+          first.closest('.home-rail').scrollLeft = 0;
+          first.focus({ preventScroll: true });
+          row.scrollIntoView({ block: 'start', behavior: 'instant' });
+        }
+      }
       if (action === 'feature-select') {
         if (homeFeaturePool.some(movie => movie.id === movieId)) { featuredId = movieId; render({ retainFocus: true }); }
       }
@@ -1769,7 +1815,7 @@
       homeRenderKey = '';
       if (view.shelf === 'home') renderHome();
       if (activeFilm) {
-        playback.details(byId.get(activeFilm) || ru?.find(activeFilm), true);
+        playback.details(byId.get(activeFilm) || preview(activeFilm), true);
         updateFilmState();
       }
     });

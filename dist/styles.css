@@ -1367,3 +1367,26 @@ body:not(.tv-mode) .primary-shelves .nav-item:has(>.nav-logo){padding-inline:.45
   body:not(.tv-mode) .topbar .top-actions{grid-column:4;grid-row:1}
   body:not(.tv-mode) .topbar .top-actions .icon-button{width:40px;min-width:40px;height:40px;min-height:40px}
 }
+
+/* Direct access to the recommendation rows across desktop, TV and phone. */
+.home-hero-actions .home-browse {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  color: var(--text);
+  min-height: 44px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.home-browse .icon { width: 1.1em; height: 1.1em; }
+.home-row-heading .home-pick-count {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-start: .65em;
+  color: var(--muted);
+  font-size: max(13px, .61em);
+  font-weight: 500;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.home-row-heading h2 { overflow-wrap: anywhere; }

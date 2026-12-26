@@ -30,6 +30,7 @@
       : '';
   const sameEpisode = (a, b) => a.season == null || (a.season === b.season && a.episode === b.episode);
   const recent = new Map();
+  const finished = new Set();
   let repaint, detailMovie, editedEpisode, library, current, hideTimer, free;
   let cleanup = Promise.resolve();
 
@@ -137,14 +138,17 @@
   let progressRequest = 0;
   const changingShelf = new Set();
   function acceptProgress(items) {
-    const before = JSON.stringify([...recent.values()]);
+    const snapshot = () => JSON.stringify([[...recent.values()], [...finished]]);
+    const before = snapshot();
     recent.clear();
+    finished.clear();
     // Choose the latest unfinished episode before applying any shelf filter.
     for (const item of items.sort((a, b) => b.revision - a.revision || new Date(b.updatedAt) - new Date(a.updatedAt))) {
+      if (item.duration > 0 && item.position >= item.duration) finished.add(item.id);
       if (item.position > 0 && item.duration > item.position && !recent.has(item.id))
         recent.set(item.id, item);
     }
-    if (before !== JSON.stringify([...recent.values()])) repaint();
+    if (before !== snapshot()) repaint();
   }
 
   async function refresh() {
@@ -2431,6 +2435,7 @@
     changeShelf,
     shelfState,
     shelfBusy: id => changingShelf.has(id),
+    finished: () => [...finished],
     recent: (state) => [...recent.keys()].filter(id => !state || shelfState(id, state[id]?.status) === 'visible'),
     fraction: (id) => recent.get(id).position / recent.get(id).duration,
     caption(id) {

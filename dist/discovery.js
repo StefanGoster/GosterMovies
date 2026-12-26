@@ -138,6 +138,136 @@
     const pool = deck.slice(0, 4).map((_, i) => deck[(visit * step + i) % deck.length]);
     return { pool, title: program.title, description: program.description, films };
   }
+  // Home runs entirely on the local catalog. One set reserves a title for
+  // exactly one recommendation, including all four featured covers.
+  function homePicks({ movies, state, metadata = {}, scores, started = [], finished = [],
+    skipped = [], stock = [], shelfOf, day, visit }) {
+    const played = new Set(started), completed = new Set(finished), skip = new Set(skipped);
+    const signals = new Map(), seeds = [], available = [];
+    const entry = m => get(state, m.id) || {};
+    const shuffle = (id, key) => hash(day + '|' + key + '|' + id) / 4294967296;
+    const traits = m => {
+      const keys = new Set(['format:' + formatOf(m)]);
+      if (m.category) keys.add('category:' + m.category);
+      if (decade(m)) keys.add('era:' + decade(m));
+      if (shelfOf) keys.add('shelf:' + shelfOf(m));
+      for (const name of (m.cast || []).slice(0, 6)) keys.add('cast:' + name.toLowerCase());
+      for (const mood of moodsFor(m, get(metadata, m.id) || {})) keys.add('mood:' + mood);
+      for (const genre of m.genres || []) keys.add('genre:' + genre.toLowerCase());
+      for (const word of (m.recognition || []).join(' ').toLowerCase().match(/\p{L}{5,}/gu) || []) keys.add('cue:' + word);
+      return keys;
+    };
+    for (const movie of movies) {
+      const record = entry(movie);
+      const seen = record.status === 'watched' || record.watched || completed.has(movie.id);
+      if (seen || record.rating === 'disliked') {
+        const weight = ({ liked: 1, okay: .08, disliked: -1 })[record.rating] ?? .23;
+        const keys = traits(movie);
+        for (const key of keys) {
+          const signal = signals.get(key) || { total: 0, count: 0 };
+          signal.total += weight;
+          signal.count++;
+          signals.set(key, signal);
+        }
+        if (record.rating === 'liked' || !record.rating) seeds.push({ movie, keys, liked: record.rating === 'liked' });
+      } else if (recommendable(record) && !record.watchlist && !played.has(movie.id) && !skip.has(movie.id)) {
+        available.push(movie);
+      }
+    }
+    const weights = { category: 25, cast: 25, mood: 9, genre: 12, era: 10, format: 4, cue: 10, shelf: 12 };
+    function rank(movie) {
+      const keys = traits(movie);
+      let score = 0;
+      for (const key of keys) {
+        const signal = signals.get(key);
+        if (signal) score += weights[key.split(':')[0]] * signal.total / (signal.count + 2);
+      }
+      const base = Math.max(0, Math.min(70, get(scores, movie.id) || 0));
+      return { movie, keys, score: score + base * .22 };
+    }
+    const ranked = available.map(rank).sort(compareCandidates);
+    const feature = daily(ranked.map(r => r.movie), metadata, day, visit);
+    const used = new Set([...feature.pool, ...feature.films].map(m => m.id));
+    const rows = [];
+    function add(id, title, description, count, pool = ranked, match = () => true, minimum = 1) {
+      const list = pool.filter(r => !used.has(r.movie.id) && match(r))
+        .map(r => ({ movie: r.movie, score: r.score + 16 * shuffle(r.movie.id, visit + '|' + id) }))
+        .sort(compareCandidates).slice(0, count).map(r => r.movie);
+      if (list.length < minimum) return false;
+      list.forEach(m => used.add(m.id));
+      rows.push({ id, title, description, films: list });
+      return true;
+    }
+    const liked = seeds.filter(s => s.liked);
+    add('for-you', seeds.length ? 'Top picks for you' : 'Start here',
+      liked.length ? 'Stories, casts and eras that match your likes and watch history.' :
+      seeds.length ? 'More of the themes and familiar faces you’ve watched.' : 'A mix of movies and shows to try tonight.',
+      Math.min(18, Math.ceil(ranked.length / 4)));
+    const seedOrder = (a, b) => shuffle(a.movie.id, 'seeds') - shuffle(b.movie.id, 'seeds');
+    function inspiredBy(sources, count, kind) {
+      const featuredThemes = new Set();
+      const list = [...sources].sort(seedOrder);
+      if (!list.length) return;
+      const offset = visit * count % list.length;
+      const rotated = list.slice(offset).concat(list.slice(0, offset));
+      let shown = 0;
+      for (const seed of rotated) {
+        const m = seed.movie;
+        if (featuredThemes.has(m.category) && rotated.some(s => !featuredThemes.has(s.movie.category))) continue;
+        const similar = [];
+        for (const r of ranked) {
+          if (used.has(r.movie.id)) continue;
+          let overlap = 0;
+          for (const key of r.keys) {
+            if (!seed.keys.has(key)) continue;
+            if (key.startsWith('cast:')) overlap += 24;
+            if (key.startsWith('cue:')) overlap += 12;
+            if (key.startsWith('genre:')) overlap += 9;
+            if (key.startsWith('category:')) overlap += 10;
+            if (key.startsWith('mood:')) overlap += 4;
+          }
+          if (overlap < 9) continue;
+          similar.push({ movie: r.movie, score: r.score + overlap * 2 + 6 / (1 + Math.abs(m.year - r.movie.year)) });
+        }
+        if (add('because-' + kind + '-' + shown, 'Because you ' + kind + ' ' + m.title,
+          'Related stories, themes or cast members.', 12, similar, undefined, 4)) {
+          featuredThemes.add(m.category);
+          if (++shown === count) break;
+        }
+      }
+    }
+    inspiredBy(liked, 2, 'liked');
+    if (feature.films.length) rows.push({ id: 'tonight', title: feature.title, description: feature.description, films: feature.films });
+    inspiredBy(seeds.filter(s => !s.liked), 1, 'watched');
+    add('store-finds', 'Brought home', 'Your finds from search and GOSTBUSTERS.', 12, ranked, r => r.movie.custom);
+    add('series', 'Stay a little longer', 'Series to get into, picked for you.', 16, ranked, r => formatOf(r.movie) === 'series');
+    const rentals = stock.filter(m => !skip.has(m.id) && !played.has(m.id) && !completed.has(m.id) &&
+      !entry(m).watchlist && recommendable(entry(m))).map(rank);
+    add('rentals', 'From the GOSTBUSTERS shelves', 'Video store picks from the genres and decades you watch.', 18, rentals);
+    add('faces', 'Familiar faces', 'More roles for actors from your likes.', 12, ranked,
+      r => [...r.keys].some(key => key.startsWith('cast:') && signals.get(key)?.total > 0 &&
+        liked.some(seed => seed.keys.has(key))), 4);
+    add('short', 'Under 100 minutes', 'A full movie with time left in your evening.', 14, ranked, r =>
+      formatOf(r.movie) === 'movie' && (runtime(r.movie, get(metadata, r.movie.id) || {}).minutes ?? Infinity) < 100);
+    const themes = [
+      ['detectives', 'On the case', 'Unsolved murders, missing people and detectives who won’t let go.'],
+      ['symbols', 'Follow the symbols', 'Hidden worlds, ancient clues and a mystery to solve.'],
+      ['twists', 'Trust no one', 'Unreliable witnesses, double lives and stories that change shape.'],
+      ['atmospheric', 'Something feels off', 'Quiet places, uneasy stories and a creeping sense of danger.'],
+      ['conspiracies', 'Behind closed doors', 'Secrets, spies and cover-ups that reach the top.'],
+      ['character', 'Unlikely company', 'Unusual people and the trouble they get into.']
+    ];
+    const strength = key => {
+      const signal = signals.get('category:' + key);
+      return signal ? signal.total / (signal.count + 2) : 0;
+    };
+    for (const [category, title, description] of themes.sort((a,b) => strength(b[0]) - strength(a[0]))) {
+      add(category, title, description, 14, ranked, r => r.movie.category === category);
+    }
+    add('vault', 'One more aisle', 'More rentals from the ’90s and early 2000s.', 18, rentals);
+    return { ...feature, rows, count: used.size };
+  }
+
   function wildcard(remaining, chosen, filters) {
     if (!remaining.length) return null;
     var categories = new Set(chosen.map(function (item) { return item.movie.category; }));
@@ -303,5 +433,5 @@
     };
   }
 
-  return {choose, createSession, recommendable, preferences, related, moodsFor, daily};
+  return {choose, createSession, recommendable, preferences, related, moodsFor, daily, homePicks};
 });

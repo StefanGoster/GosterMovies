@@ -151,6 +151,11 @@
       control.id = 'detailOffline';
       control.onclick = async () => {
         const item = picked(), row = state?.items.find((entry) => key(entry) === key(item) && !entry.auto);
+        // A preview has no PC identity until the viewer takes an action.
+        if (!row) {
+          try { await window.gmArchive?.ensureTitle?.(item.id); }
+          catch { toast('The PC could not save this title. Please try again.'); return; }
+        }
         if (await send({ action: row ? 'remove' : 'add', ...item })) toast(row ? 'Taken off the offline list.' : 'On the offline list. The PC saves it at 1080p while nothing is playing.');
       };
       $('detailPrepare').after(control);

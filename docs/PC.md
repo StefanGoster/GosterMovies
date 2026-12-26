@@ -4,7 +4,11 @@ Open **GosterMovies** from Windows Start or visit [the PC host](http://127.0.0.1
 
 ## Daily picks
 
-Home rotates four featured titles on a fresh visit. **New picks** advances the lineup. Choose any cover to feature it while browsing. The themed shelf changes at local midnight. Continue Watching and Saved for later keep their usual ordering. Picks come from your existing catalog. Each device stores only a local day and visit number for the rotation.
+Select **Browse … picks** on Home to jump from the four featured covers to the recommendations. The number beside each row tells you how many titles you can scroll through. **New picks** rotates the featured lineup and mixes up the suggestions. The daily themed row changes at local midnight.
+
+Home uses watched titles, completed playback and reactions on your PC. Likes have more influence than an unrated watch. Rate a watched title in its menu to refine future picks. The rows show connections through cast, story clues, genres and eras. Watched, possibly watched, disliked, saved and unfinished titles stay out of fresh suggestions.
+
+Two rows offer more choices from GOSTBUSTERS. Looking at a preview leaves your personal catalog alone. Saving, preparing or playing a title registers it individually on the PC. A recommendation doesn’t guarantee a playable source.
 
 ## Continue Watching
 

@@ -38,6 +38,7 @@
     "test:display": "node test/player-display-pc.mjs",
     "test:continue": "node test/continue-pc.mjs",
     "test:daily": "node test/daily-home-pc.mjs",
+    "test:home-picks": "node test/home-picks-pc.mjs",
     "test:store": "node test/store-pc.mjs",
     "test:sense": "node test/sense-pc.mjs",
     "test:offline": "node test/offline-pc.mjs",

@@ -59,3 +59,67 @@ test('Small and empty shelves keep their remaining picks unique and usable', () 
     if (count > 1) assert.notEqual(pool[0], discovery.daily(sample, {}, 21000, 1).pool[0]);
   }
 });
+
+const library = Array.from({ length: 300 }, (_, i) => ({
+  id: 'pick-' + i, title: 'Fixture ' + i, type: i % 11 === 0 ? 'series' : 'movie',
+  category: ['detectives', 'conspiracies', 'atmospheric', 'twists', 'symbols', 'character'][i % 6],
+  year: 1980 + i % 40, cast: ['Performer ' + (i % 13)], recognition: ['Shared clue ' + i]
+}));
+const selected = plan => [...plan.pool, ...plan.rows.flatMap(row => row.films)].map(movie => movie.id);
+const forYou = plan => plan.rows.find(row => row.id === 'for-you').films;
+
+test('Home reserves each recommendation once and protects history, progress, skips and saved titles', () => {
+  const state = {
+    'pick-0': { status: 'watched', rating: 'liked' },
+    'pick-1': { status: 'watched' },
+    'pick-2': { status: 'watched', rating: 'okay' },
+    'pick-3': { status: 'unmarked', rating: 'disliked' },
+    'pick-4': { status: 'possible' },
+    'pick-5': { watchlist: true },
+    'pick-9': { status: 'watched', rating: 'liked' }
+  };
+  const options = { movies: library, state, started: ['pick-6'], finished: ['pick-7'], skipped: ['pick-8'],
+    day: 20001, visit: 0, stock: Array.from({length: 70}, (_, i) => ({
+      id:'rental-' + i, title:'Rental ' + i, year: 1995, shelf:'drama'
+    })), shelfOf: m => m.shelf || 'crime' };
+  const before = JSON.stringify(options);
+  const result = discovery.homePicks(options);
+  const all = selected(result);
+  assert.ok(all.length >= 170);
+  assert.equal(new Set(all).size, all.length);
+  assert.equal(result.count, all.length);
+  assert.ok(all.every(id => !/^pick-[0-9]$/.test(id)));
+  assert.deepEqual(result, discovery.homePicks(options));
+  const next = discovery.homePicks({ ...options, visit: 1 });
+  assert.notDeepEqual(ids(forYou(next)), ids(forYou(result)));
+  assert.equal(next.title, result.title);
+  assert.deepEqual(ids(next.films), ids(result.films));
+  assert.equal(JSON.stringify(options), before);
+  const reasons = result.rows.filter(row => row.id.startsWith('because-'));
+  assert.equal(reasons.filter(row => row.title.startsWith('Because you liked')).length, 2);
+  assert.ok(reasons.some(row => row.title.startsWith('Because you watched')));
+  for (const row of reasons) assert.match(row.title, /Fixture (0|1|7|9)$/);
+});
+
+test('Switching likes changes the top recommendations and dislikes pull similar titles down', () => {
+  const first = library[0], second = library[1];
+  const movies = library.map((m, i) => ({...m, cast: ['Actor ' + (i % 2)], category: i % 2 ? second.category : first.category }));
+  const picks = (a, b) => discovery.homePicks({ movies, day: 20003, visit: 0, state: {
+    [first.id]: { status: 'watched', rating: a }, [second.id]: { status: 'watched', rating: b }
+  }});
+  for (const [a, b, expected] of [['liked','disliked',first], ['disliked','liked',second]]) {
+    const plan = picks(a, b);
+    assert.ok(forYou(plan).every(m => m.category === expected.category));
+    assert.ok(plan.rows.some(r => r.title === 'Because you liked ' + expected.title));
+    assert.equal(plan.rows.filter(r => r.id.startsWith('because-')).length, 1);
+  }
+});
+
+test('Home never invents a rating or fills an empty catalog with excluded recommendations', () => {
+  const base = { movies: library.slice(0, 5), day: 20100, visit: 0, state: {} };
+  const initial = discovery.homePicks(base);
+  assert.equal(initial.count, 5);
+  assert.equal(initial.rows.some(row => row.id.startsWith('because-')), false);
+  assert.equal(discovery.homePicks({...base, started: ids(base.movies)}).count, 0);
+  assert.equal(discovery.homePicks({...base, movies: []}).count, 0);
+});

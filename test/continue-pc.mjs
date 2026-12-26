@@ -160,6 +160,8 @@ try {
     window.dispatchEvent(new Event('gamepadconnected'));
   });
   await tv.waitForSelector('body.tv-mode');
+  // Allow the reconnect guard to sample a neutral controller before A.
+  await tv.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await tv.focus(cover(movie));
   await pulse(tv, 0);
   await tv.waitForSelector('#detailPlay:focus');
