@@ -174,26 +174,15 @@ function jacket(button, index, redraw) {
   varnish.map.center.set(.5,.5);
   plane(group,1.97,2.92,varnish,0,0,.154);
 
-  // Keep the printed edition if the site has no usable (CORS-safe) cover.
-  const thumb = button.querySelector('img');
-  const print = new Image();
-  print.crossOrigin = 'anonymous';
-  print.referrerPolicy = 'no-referrer';
-  print.onload = () => {
+  const cancel = window.GosterArtwork.jacket(button.dataset.movieId,button.querySelector('img'),print=>{
     cover.image = coverPrint(title,year,index,print);
     cover.needsUpdate = true;
     redraw();
-  };
-  const load = () => {
-    const url = thumb.currentSrc || thumb.src;
-    if (url && print.src !== url) print.src = url;
-  };
-  if (thumb) { thumb.addEventListener('load',load); load(); }
+  });
   return {
     group, varnish, body, depth:Number(button.dataset.depth), hover:0,
     dispose() {
-      print.onload = null;
-      thumb?.removeEventListener('load',load);
+      cancel();
       release(group);
     }
   };

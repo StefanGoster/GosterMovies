@@ -429,7 +429,7 @@
     const movie = window.FILM_CATALOG?.movies.find((m) => m.id === item.id);
     const episode = item.episode ? 'S' + item.season + ' E' + item.episode : '';
     const quality = item.quality === '4k' ? '4K' : item.quality;
-    return [movie?.title || item.id, episode, quality].filter(Boolean).join(' · ');
+    return [movie?.title || window.GosterTorrents?.name(item.id) || (item.id?.startsWith('torrent-') ? 'Your torrent' : item.id), episode, quality].filter(Boolean).join(' · ');
   }
   function fraction(item) {
     if (!item.total) return '';

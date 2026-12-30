@@ -17,3 +17,19 @@ export function withoutPads(browser) {
   }
   return browser;
 }
+
+// Send one discrete press through the app’s normal polling loop.
+export async function pad(page){
+  await page.evaluate(()=>{
+    const pad=window.pad={connected:true,mapping:'standard',index:0,axes:[0,0,0,0],buttons:Array.from({length:18},()=>({pressed:false,value:0}))};
+    Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});dispatchEvent(new Event('gamepadconnected'));
+  });
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  return async(...buttons)=>{
+    for(const n of buttons)await page.evaluate(async n=>{
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      const key=window.pad.buttons[n];
+      key.pressed=true;await frame();await frame();key.pressed=false;await frame();await frame();
+    },n);
+  };
+}

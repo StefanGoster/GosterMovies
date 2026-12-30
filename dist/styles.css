@@ -1390,3 +1390,70 @@ body:not(.tv-mode) .primary-shelves .nav-item:has(>.nav-logo){padding-inline:.45
   font-variant-numeric: tabular-nums;
 }
 .home-row-heading h2 { overflow-wrap: anywhere; }
+
+/* TV shelves fit whole cases between the fixed navigation and button guide. */
+html.tv-mode #homeScreen .home-row .home-rail {
+  --cases: 5;
+  --spacing: .85rem;
+  gap: var(--spacing);
+  scroll-behavior: auto;
+  scroll-snap-type: x mandatory;
+}
+html.tv-mode #homeScreen .home-row .home-rail .home-card {
+  flex: 0 0 calc((100% - (var(--cases) - 1) * var(--spacing)) / var(--cases));
+  min-width: 0;
+  width: auto;
+}
+html.tv-mode:not([data-look=panorama]) #homeScreen .home-row .poster-wrap {
+  height: auto;
+  aspect-ratio: 2 / 3;
+  max-height: 46dvh;
+}
+html.tv-mode #homeScreen .home-row .movie-title {
+  line-height: 1.16;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+html.tv-mode #homeScreen .home-row .card-body { padding-block: .48rem; }
+html.tv-mode #homeScreen .home-row:focus-within .home-pick-count { color: #fff; }
+html.tv-mode #homeScreen .home-row .home-card:focus-within {
+  outline: .13rem solid white;
+  outline-offset: .15rem;
+  box-shadow: 0 0 0 .29rem var(--accent-line, #c63955);
+}
+html.tv-mode #homeScreen .home-card .poster-button:focus { outline: none; box-shadow: none; }
+html.tv-mode[data-look=panorama] #homeScreen .home-row .home-rail { --cases: 3; }
+@media (min-aspect-ratio: 11/5) {
+  html.tv-mode #homeScreen .home-row .home-rail { --cases: 6; }
+}
+@media (max-aspect-ratio: 3/2), (max-width: 1050px) {
+  html.tv-mode #homeScreen .home-row .home-rail { --cases: 4; }
+}
+@media (max-width: 850px) {
+  html.tv-mode #homeScreen .home-row .home-rail { --cases: 3; }
+  html.tv-mode[data-look=panorama] #homeScreen .home-row .home-rail { --cases: 2; }
+}
+@media (max-width: 610px) {
+  html.tv-mode #homeScreen .home-row .home-rail { --cases: 2; --spacing: .65rem; }
+  html.tv-mode[data-look=panorama] #homeScreen .home-row .home-rail { --cases: 1; }
+}
+
+body.comedy-view .home-discovery-bar .discovery-controls {
+  display:flex;flex-wrap:nowrap;gap:.55rem;min-width:0;overflow-x:auto;
+  scroll-padding-inline:.6rem;scroll-snap-type:x proximity;padding:.55rem;scrollbar-width:thin;
+}
+body.comedy-view .discovery-controls .mood-card {
+  flex:0 0 auto;min-height:var(--control);scroll-snap-align:start;
+  border-radius:2rem;padding:.55rem 1.05rem;white-space:nowrap;
+}
+body.comedy-view .home-hero .home-eyebrow {color:var(--accent-line,#ffb585)}
+body.comedy-view .home-hero .home-hero-note {display:none}
+html[data-look] body.tv-mode .primary-shelves .nav-item {padding-inline:.52rem}
+@media (min-width:761px) and (max-width:1350px) {
+  html[data-look] body.tv-mode .primary-shelves .nav-item {padding-inline:.38rem}
+  html[data-look] body.tv-mode .topbar .brand-logo {max-width:6.5rem}
+}

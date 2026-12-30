@@ -57,12 +57,12 @@
     image.src = copy;
   }, true);
   function keepCovers() {
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = 'rooms-' + new Date().toISOString().slice(0, 10);
     if (active() || saved(ASKED) === stamp || !['localhost', '127.0.0.1'].includes(location.hostname)) return;
     const items = new Map();
     const add = (id, url) => { if (/^tt\d{7,10}$/.test(id || '') && url) items.set(id, url); };
     for (const item of window.GosterRU || []) add(item.imdbId, 'https://images.metahub.space/poster/small/' + item.imdbId + '/img');
-    for (const movie of [...(window.GosterStoreStock?.movies || []), ...(window.FILM_CATALOG?.movies || [])]) {
+    for (const movie of [...(window.GosterComedy?.movies || []), ...(window.GosterStoreStock?.movies || []), ...(window.FILM_CATALOG?.movies || [])]) {
       const item = window.GosterArtwork?.entries?.[movie.id], meta = /\/(tt\d{7,10})\/img$/.exec(movie.poster || '');
       if (item) add(item.imdbId, (item.texture || item.poster).replace(/\/t\/p\/w\d+\//, '/t/p/w342/'));
       else if (meta) add(meta[1], movie.poster);

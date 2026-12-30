@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { forEngine } from './torrent-input.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, open, readdir, rm, writeFile } from 'node:fs/promises';
@@ -345,7 +346,7 @@ export class Engine {
     }
   }
 
-  async open({ hash, torrent }, externalSignal, ready = () => {}, metadataMs = 30000) {
+  async open({ hash, torrent, info }, externalSignal, ready = () => {}, metadataMs = 30000) {
     if (this.#starting || this.#closing) throw Error('Engine has already been used');
     if (!Number.isSafeInteger(metadataMs) || metadataMs < 250 || metadataMs > 60000)
       throw Error('Invalid metadata timeout');
@@ -360,7 +361,10 @@ export class Engine {
         // Only the local test harness supplies trusted in-memory metainfo.
         if (!this.#local || !Buffer.isBuffer(torrent) || torrent.length > 2 * MiB)
           throw Error('Unsupported torrent input');
-      } else link = magnet(hash, this.#trackers, this.#local);
+      } else {
+        link = magnet(hash, this.#trackers, this.#local);
+        if (info) torrent = forEngine(info, hash, this.#trackers);
+      }
       this.#starting = this.#start(signal);
       await this.#starting;
       signal.throwIfAborted();
@@ -369,7 +373,7 @@ export class Engine {
       const watch = AbortSignal.any([signal, AbortSignal.timeout(metadataMs)]);
       if (torrent) {
         const body = new FormData();
-        body.set('file', new Blob([torrent]), 'fixture.torrent');
+        body.set('file', new Blob([torrent]), 'video.torrent');
         result = await this.#request('/torrent/upload', body, watch, 8 * MiB);
       } else {
         result = await this.#request(

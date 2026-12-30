@@ -812,6 +812,7 @@
     return { panel, apply, adjusted: () => button.classList.contains('adjusted') };
   }
 
+  const isTorrent = state => state?.request?.id?.startsWith('torrent-') === true;
   function controls(ready, busy = false) {
     confirmation(false);
     display.apply();
@@ -821,7 +822,8 @@
       !ready;
     audio.parentElement.hidden = !ready || !audio.length;
     captions.parentElement.hidden = !ready || captions.length < 2;
-    source.parentElement.hidden = !source.length;
+    source.parentElement.hidden = !source.length || isTorrent(current);
+    quality.parentElement.hidden = isTorrent(current);
     source.disabled = quality.disabled = busy;
     $('playerResolution').hidden = !ready;
     $('playerFullscreen').disabled = fullscreenOnVideo && !ready;
@@ -857,7 +859,7 @@
 
   function sourceList(state) {
     source.replaceChildren();
-    if (!state.sources.length) return;
+    if (!state.sources.length || isTorrent(state)) return;
     const automatic = new Option('Automatic', '');
     source.add(automatic);
     const active = state.session;
@@ -1191,7 +1193,7 @@
 
   function retry(state, message) {
     status.textContent = message;
-    if (free) free.hidden = false;
+    if (free) free.hidden = isTorrent(state);
     $('playerKeep').hidden = true;
     const filtered = Boolean(filterLabel(state.request));
     $('playerReset').hidden = !filtered;
@@ -1905,7 +1907,7 @@
     $('playerInfo').textContent = describe([
       request.preparing && 'Preparing',
       episodeLabel(request),
-      activeFilters ? 'Filters · ' + activeFilters : 'Auto · 4K or 1080p preferred · 720p fallback',
+      isTorrent(state) ? 'Your torrent · Selected file' : activeFilters ? 'Filters · ' + activeFilters : 'Auto · 4K or 1080p preferred · 720p fallback',
     ]);
     controls(false, true);
     $('playerStop').focus();
@@ -1978,7 +1980,7 @@
         source.value = error.restartKey;
         askTimeline(state, error);
       } else if (
-        (!choice.key || choice.recover) &&
+        !isTorrent(state) && (!choice.key || choice.recover) &&
         [
           'EMPTY',
           'COOLING',
@@ -2026,11 +2028,11 @@
     if (prepare) {
       Object.assign(request, {
         preparing: true,
-        background: $('prepareBackground').checked,
-        resumeOnStartup: $('prepareResume').checked,
+        background: movie.id.startsWith('torrent-') || $('prepareBackground').checked,
+        resumeOnStartup: movie.id.startsWith('torrent-') ? selection?.resumeOnStartup === true : $('prepareResume').checked,
       });
       // Permission to reconnect on startup is for this one job only.
-      $('prepareResume').checked = false;
+      if (!movie.id.startsWith('torrent-')) $('prepareResume').checked = false;
     }
     start(request);
   }

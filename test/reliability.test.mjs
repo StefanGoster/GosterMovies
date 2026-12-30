@@ -1268,3 +1268,21 @@ test('Move playback only from the confirmed screen and ignore late saves, retrie
   assert.ok(health.log.some(row => row.event === 'handoff' && row.mode === 'confirmed'));
   assert.ok(!JSON.stringify(health.log).includes(prompt.takeover));
 });
+
+test('a proven stream keeps more weight than a brief start after several days, until it fails',t=>{
+  const dir=temp(t);
+  let now=Date.now();
+  const health=new Health(dir,()=>now);
+  const proven={key:'proven',caps},brief={key:'brief',caps};
+  for(const source of [proven,brief]){
+    health.observe(source,'probe',{mbps:20,bitrate:8,runway:10});
+    health.observe(source,'first',{startMs:1300});
+  }
+  health.observe(proven,'sustained');
+  now+=4*86400000;
+  const loaded=new Health(dir,()=>now);
+  assert.ok(loaded.rank(proven,caps)>55);
+  assert.ok(loaded.rank(brief,caps)<15);
+  loaded.observe(proven,'failure',{code:'DELIVERY'});
+  assert.ok(loaded.rank(proven,caps)<0);
+});

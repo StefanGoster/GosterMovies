@@ -14,7 +14,8 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 $entry = Join-Path $PSScriptRoot 'launch.mjs'
 if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { throw 'Missing application launcher.' }
 $icon = Join-Path $bin 'GosterMovies.ico'
-if (-not (Test-Path -LiteralPath $icon -PathType Leaf)) {
+$homeIcon = Join-Path $bin 'GosterHome.ico'
+if (-not (Test-Path -LiteralPath $icon -PathType Leaf) -or -not (Test-Path -LiteralPath $homeIcon -PathType Leaf)) {
     & $node (Join-Path $PSScriptRoot 'windows-icon.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'Could not build the GosterMovies icon with Chrome.' }
 }
@@ -30,7 +31,7 @@ function Install-GosterMoviesLink([string]$Folder,[string]$Name,[string]$Mode) {
     }
     $shortcut.TargetPath = $node
     $shortcut.WorkingDirectory = $root
-    $shortcut.IconLocation = "$icon,0"
+    $shortcut.IconLocation = if ($Name -eq 'Goster Home') { "$homeIcon,0" } else { "$icon,0" }
     $shortcut.Description = $Name
     $shortcut.Arguments = $arguments
     $shortcut.WindowStyle = 7
@@ -42,6 +43,7 @@ function Install-GosterMoviesLink([string]$Folder,[string]$Name,[string]$Mode) {
     Write-Output $path
 }
 Install-GosterMoviesLink ([Environment]::GetFolderPath('Programs')) 'GosterMovies' '--app'
+Install-GosterMoviesLink ([Environment]::GetFolderPath('Programs')) 'Goster Home' '--app --desktop'
 if ($StartAtSignIn) {
     Install-GosterMoviesLink ([Environment]::GetFolderPath('Startup')) 'GosterMovies background host' '--no-browser'
 }

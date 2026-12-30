@@ -12,6 +12,7 @@ import {
 import { autoDownloads, clearWatched, following, releaseWatched } from './auto-downloads.mjs';
 import { preparationRecord } from './prepare-resume.mjs';
 import { Engine, SHORTLIST } from './engine.mjs';
+import { torrentShelf, exactVideo } from './torrents.mjs';
 import {
   prepare, startPrepared, chooseTransport, qualityFor, output, dispose, Unavailable, cues, textTracks, CUE_WINDOW,
 } from './media.mjs';
@@ -229,7 +230,10 @@ export function prioritize(rows, req, health, resume, partial, limit, skipped = 
       (req.englishOnly && english ? 25 : 0) +
       (c.dvHint && !caps.hdrCodecs?.dv?.length ? -18 : c.hdrHint && caps.hdr ? 5 : 0) +
       (english ? 48 : c.multi ? 7 : russian ? 2 : 0) +
-      (c.seedHint === 0 ? -18 : 0) +
+      // A busy swarm listed by several directories is a useful tiebreaker.
+      // Never reward an explicitly empty swarm or outweigh measured delivery.
+      (c.seedHint > 0 ? Math.min(12, ((c.providers?.length || 1) - 1) * 4) : 0) +
+      (c.seedHint === 0 ? -25 : 0) +
       (record?.hasEnglish === false && !req.language ? -125 : 0) +
       seeded(c.seedHint) +
       c.score
@@ -335,6 +339,14 @@ export function broker(
     return { next: 'checking', more: backup.rows.length };
   };
   const record = directory && preparationRecord(directory);
+  const makeEngine = () => new EngineClass({
+    gst: true, trackers: config.trackers || [], ...engineOptions, localOnly: Boolean(fixtures),
+  });
+  const torrents = directory && !shared ? torrentShelf(directory, makeEngine) : null;
+  const resolveMedia = body => torrents && /^torrent-[a-f0-9]{64}$/.test(body?.id)
+    ? torrents.media(body) : lookup(body, db.catalog());
+  const selectVideo = (media, c, files) => media.direct
+    ? exactVideo(media, c, files) : selectFile(media, c, files);
   const restoring = Symbol('restoring');
   let pending,
     resumeTimer,
@@ -580,6 +592,7 @@ export function broker(
   async function find(media, signal, traceId, refresh = false, early) {
     const id = progressKey(media);
     const complete = storage().candidates(media);
+    if (media.direct) return complete.length ? complete : [media.candidate];
     const combine = (sources) => [
       ...complete,
       ...sources.filter((r) => !complete.some((c) => c.key === r.key)),
@@ -597,6 +610,7 @@ export function broker(
             timer = null;
             if (signal.aborted) return;
             const batch = combine(snapshot());
+            early.latest = batch;
             if (early.accept(batch)) first.resolve(batch);
           },
           Math.max(0, started + 350 - Date.now()),
@@ -779,7 +793,7 @@ export function broker(
     signal.throwIfAborted();
     const displaced = handoff(req, preparing);
     if (displaced) await stop(displaced);
-    if (!preparing && !shared && !active && sync && !req.recover && req.trackerOnly !== true) {
+    if (!media.direct && !preparing && !shared && !active && sync && !req.recover && req.trackerOnly !== true) {
       // The title page may already have this film checked and connected.
       // Play continues on that live source instead of connecting again.
       const warmed = await sync.claim(media, req, signal);
@@ -879,7 +893,8 @@ export function broker(
     };
     const providerReport = (report) => health.trace(traceId, 'provider', report);
     let rows;
-    if (pin) {
+    if (media.direct) rows = await find(media);
+    else if (pin) {
       const known = previous?.rows || (last?.id === progressKey(media) ? last.rows : []);
       const options = new Map(known.map((row) => [row.key, row]));
       if (pin.candidate) options.set(pin.key, pin.candidate);
@@ -895,7 +910,7 @@ export function broker(
       }
       if (options.has(pin.key)) rows = [...options.values()];
     }
-    let moreSources = Boolean(rows);
+    let moreSources = !media.direct && Boolean(rows);
     rows ??= trackerOnly
       ? await trackerOptions(media, config, signal, providerReport)
       : same && req.key === previous.key
@@ -910,7 +925,7 @@ export function broker(
         : await find(media, signal, traceId, false, automatic ? early : undefined);
     const ticket = req[restoring];
     const target = ticket || pin;
-    if (target && !rows.some((c) => c.key === target.key)) {
+    if (!media.direct && target && !rows.some((c) => c.key === target.key)) {
       const more =
         target.fallback && config.rutor === true && media.type === 'movie'
           ? await fallbackMovies(media, signal, providerReport)
@@ -1014,6 +1029,7 @@ export function broker(
     let extra, found;
     const searchExtra = () => {
       if (
+        media.direct ||
         !automatic ||
         chain.checkOnly ||
         trackerOnly ||
@@ -1128,6 +1144,12 @@ export function broker(
         }
         attempts = queue();
       }
+      // Feed late arrivals into the *next* attempt without waiting on the
+      // slowest directory. The current engine, cache pin and exclusions win.
+      if (!tryingPin && early.full && !early.all && early.latest && rows !== early.latest) {
+        rows = early.latest;
+        attempts = queue();
+      }
       if (
         !tryingPin && early.full &&
         (!attempts.length || attempts[0]?.quality === '720p' || (early.all && rows !== early.all))
@@ -1165,7 +1187,7 @@ export function broker(
       // checking the next release, keeping the same budget and exclusions.
       if (
         automatic &&
-        !trackerOnly &&
+        !trackerOnly && !media.direct &&
         !chain.refreshed &&
         !chain.engineUnavailable &&
         config.addons?.length &&
@@ -1273,7 +1295,7 @@ export function broker(
       const abort = () => s.controller.abort();
       const fastCheck = automatic && !reuse && pendingRows.length > 0;
       const reconnect = !preparing && !reuse && partial.has(c.key) && storage().reconnect(media, c);
-      const deep = Boolean(c.infoHash && !custom && (delayed || patient || reconnect || slowStarter(c)));
+      const deep = Boolean(c.infoHash && !custom && (media.direct || delayed || patient || reconnect || slowStarter(c)));
       s.deepCheck = deep;
       const metadataWindow = deep ? (preparing ? 45000 : 40000) : metadataMs;
       // Never interrupt a cached or exact resume opportunity for a faster alternate.
@@ -1388,14 +1410,19 @@ export function broker(
             };
           if (c.infoHash) {
             s.stage('engine');
-            s.engine =
-              adopted?.engine ??
-              new EngineClass({
-                gst: true,
-                trackers: config.trackers || [],
-                ...engineOptions,
-                localOnly: Boolean(fixtures),
-              });
+            const inspected = media.direct && torrents.claim(media);
+            s.engine = inspected?.engine ?? adopted?.engine ?? makeEngine();
+            const openFiles = (notify, ms) => {
+              if (inspected?.engine) {
+                notify();
+                return Promise.resolve(inspected.files);
+              }
+              const torrent = fixtures?.get(c.infoHash);
+              return s.engine.open({
+                hash: c.infoHash, torrent,
+                info: torrent || !media.direct ? undefined : inspected?.raw ?? torrents.storedInfo(media),
+              }, s.signal, notify, ms);
+            };
             const ready = () => {
               trace(s, 'engine-ready', s.engine.startup);
               s.stage('metadata');
@@ -1406,14 +1433,9 @@ export function broker(
               // any new bytes. Until then only hashed local blocks can play.
               s.file = reconnect;
               s.reconnecting = true;
-              const live = s.engine.open(
-                { hash: c.infoHash, torrent: fixtures?.get(c.infoHash) },
-                s.signal,
-                () => trace(s, 'engine-ready', s.engine.startup),
-                metadataWindow,
-              ).then((list) => {
+              const live = openFiles(() => trace(s, 'engine-ready', s.engine.startup), metadataWindow).then((list) => {
                 s.signal.throwIfAborted();
-                const file = selectFile(media, c, list);
+                const file = selectVideo(media, c, list);
                 if (!reconnect.matches(file)) throw fault('FILE');
                 s.file = file;
                 s.captions = captions(s, list);
@@ -1538,12 +1560,7 @@ export function broker(
                 throw fault(result.rejected[0].code, { matches: result.rejected[0].matches });
               files = result.files;
             } else {
-              const opening = s.engine.open(
-                { hash: c.infoHash, torrent: fixtures?.get(c.infoHash) },
-                s.signal,
-                ready,
-                windowMs,
-              );
+              const opening = openFiles(ready, windowMs);
               opening.catch(() => {});
               standbyNext(pendingRows, chain.limit - chain.used);
               files = await opening;
@@ -1552,7 +1569,7 @@ export function broker(
               const elapsed = Date.now() - stageStart;
               s.stage('file');
               trace(s, 'files', { count: files.length, indexHint: c.fileIdx, metadataMs: elapsed });
-              s.file = selectFile(media, c, files);
+              s.file = selectVideo(media, c, files);
               signal.throwIfAborted();
               s.signal.throwIfAborted();
               health.observe(s, 'selection', { provider: c.provider, indexer: c.indexer, metadataMs: elapsed });
@@ -1609,7 +1626,7 @@ export function broker(
         s.signal.throwIfAborted();
         s.language = s.audio.find((t) => t.id === s.selectedAudio).language;
         s.checkedAt = clock();
-        s.rows = early.all ?? rows;
+        s.rows = early.all ?? early.latest ?? rows;
         s.moreSources = moreSources || (reuse && s.moreSources);
 
         const stats = s.reconnecting ? null : await s.engine?.status().catch(() => null);
@@ -1638,7 +1655,7 @@ export function broker(
             restartRequired: true,
             unverifiedResume: legacy,
             resumePosition: stamp,
-            sources: list(early.all ?? rows, capabilities),
+            sources: list(early.all ?? early.latest ?? rows, capabilities),
           };
           throw fault('TIMELINE');
         }
@@ -1781,7 +1798,7 @@ export function broker(
       restartKey,
       unverifiedResume: Boolean(restartKey && legacy),
       resumePosition: restartKey ? stamp : undefined,
-      sources: list(early.all ?? rows, capabilities),
+      sources: list(early.all ?? early.latest ?? rows, capabilities),
     });
   }
 
@@ -1868,9 +1885,14 @@ export function broker(
       return s;
     },
     get busy() {
-      return Boolean(active || opening || closing || pending || sync?.busy);
+      return Boolean(active || opening || closing || pending || sync?.busy || torrents?.busy);
     },
     async api(path, body, signal = new AbortController().signal) {
+      if (path === 'torrents' && torrents) {
+        if (body.action === 'forget' && [active?.media.id, opening?.directId, opening?.selection?.id, pending?.id].includes(body.id))
+          throw new Conflict('Stop watching or preparing this file before removing it.');
+        return torrents.command(body, signal);
+      }
       if (path === 'catalog') {
         if (body) db.registerCatalog(body.entries);
         return { entries: db.catalog(), identities };
@@ -1959,7 +1981,7 @@ export function broker(
         if (body?.action === 'hint') {
           let media;
           try {
-            media = lookup(body, db.catalog());
+            media = resolveMedia(body);
           } catch {
             return {};
           }
@@ -2041,7 +2063,11 @@ export function broker(
         if (body && !warm) delete body.warm;
         let media;
         try {
-          media = lookup(body, db.catalog());
+          media = resolveMedia(body);
+          if (media.direct) {
+            if (body.trackerOnly || (body.key && body.key !== media.candidate.key)) throw fault('IDENTITY');
+            body.key = media.candidate.key;
+          }
         } catch {
           throw fault('IDENTITY');
         }
@@ -2051,7 +2077,9 @@ export function broker(
         if (body.takeover && (pending || opening?.preparing || active?.preparing))
           throw new Conflict('Preparation has started. Check the PC cache and retry.');
         if (
-          opening?.selection && !body.key && !body.trackerOnly &&
+          // An imported video always carries the one exact source key, even
+          // on Auto. A second screen must join that pending job as well.
+          opening?.selection && (!body.key || media.direct) && !body.trackerOnly &&
           progressKey(opening.selection) === progressKey(media)
         ) {
           // A phone can leave during the first provider check. Let a second
@@ -2136,7 +2164,7 @@ export function broker(
         const controller = new AbortController();
         delete chain.available;
         const replacing = body.previous && body.previous === active?.session ? active : null;
-        const task = (opening = { controller, request: body.request, preparing });
+        const task = (opening = { controller, request: body.request, preparing, directId: media.direct && media.id });
         if (preparing && body.background === true) {
           const { id, season, episode } = media;
           task.selection = {
@@ -2252,6 +2280,7 @@ export function broker(
       shuttingDown = true;
       clearTimeout(resumeTimer);
       clearInterval(timer);
+      await torrents?.close();
       await sync?.close();
       await cancel();
       await stop();

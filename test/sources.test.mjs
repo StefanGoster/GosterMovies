@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { movies } from '../server/library.mjs';
 import ids from '../server/ids.json' with { type: 'json' };
-import { combineMovies, discover, lookup, selectFile, trackerOptions } from '../server/sources.mjs';
+import { combineMovies, discover, lookup, selectFile, trackerOptions, withBackups } from '../server/sources.mjs';
 
 const movie = lookup({ id: 'insomnia-2002' });
 const series = lookup({ id: 'breaking-bad-2008-series', season: 1, episode: 2 });
@@ -354,4 +354,32 @@ test('focused search treats oversized and slow responses as unavailable', async 
   });
   assert.deepEqual(await check(), []);
   assert.deepEqual(reports, ['SIZE', 'TIMEOUT']);
+});
+
+test('the five-feed preset gains two torrent-only backups without rewriting custom configuration',()=>{
+  const addons=['torrentio.strem.fun','pipe.boringways.workers.dev','cometfortheweebs.midnightignite.me',
+    'meteorfortheweebs.midnightignite.me/stremio','torrentsdb.com'].map((host,i)=>({name:'Feed'+i,baseUrl:'https://'+host+'/manifest.json'}));
+  const config={addons};
+  const expanded=withBackups(config);
+  assert.equal(config.addons.length,5);
+  assert.deepEqual(expanded.addons.slice(-2).map(x=>[x.name,x.torrentsOnly]),[['MediaFusion',true],['Peerflix',true]]);
+  assert.equal(withBackups(expanded),expanded);
+  for(const custom of [{},{addons:[]},{addons,publicBackups:false},{addons:[...addons].reverse()},
+    {addons:[{...addons[0],privateOption:true},...addons.slice(1)]}])assert.equal(withBackups(custom),custom);
+});
+
+test('late compact sources are considered, duplicates enrich a result and backup URLs stay blocked',async t=>{
+  const backup={name:'Extra',baseUrl:'https://next.example/manifest.json',torrentsOnly:true};
+  t.mock.method(globalThis,'fetch',async url=>Response.json({streams:url.host==='next.example'?[
+    {url:'https://next.example/video.mp4',name:'1080p'},
+    ...Array.from({length:530},()=>({name:'no hash'})),
+    {infoHash:hash,title:'Insomnia.2002.1080p.HEVC  Size: 6 GiB'},{infoHash:'b'.repeat(40),title:'Insomnia.2002.720p'},
+  ]:[{infoHash:hash,title:'Insomnia.2002.1080p'}]}));
+  const rows=await discover(movie,{addons:[addon,backup]});
+  assert.equal(rows.length,2);
+  const merged=rows.find(r=>r.infoHash===hash);
+  assert.equal(merged.codecHint,'hevc');
+  assert.equal(merged.sizeHint,6*1024**3);
+  assert.deepEqual(merged.providers,['Archive','Extra']);
+  assert.ok(rows.every(r=>!r.url));
 });

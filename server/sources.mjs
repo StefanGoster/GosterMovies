@@ -6,6 +6,25 @@ import { rutorStreams } from './rutor.mjs';
 
 // How many configured feeds are asked for one title.
 const FEEDS = 12;
+// Existing PCs keep their exact local configuration. Extend the original
+// five-feed preset in memory only. Opt-outs and custom lists stay untouched.
+const stock = [
+  'https://torrentio.strem.fun/manifest.json',
+  'https://pipe.boringways.workers.dev/manifest.json',
+  'https://cometfortheweebs.midnightignite.me/manifest.json',
+  'https://meteorfortheweebs.midnightignite.me/stremio/manifest.json',
+  'https://torrentsdb.com/manifest.json',
+];
+export function withBackups(config) {
+  const addons = config.addons;
+  if (config.publicBackups === false || !Array.isArray(addons) || addons.length !== stock.length ||
+      !stock.every((url, i) => addons[i]?.baseUrl === url && Object.keys(addons[i]).every(k => ['name','baseUrl'].includes(k))))
+    return config;
+  return { ...config, addons: [...addons,
+    { name: 'MediaFusion', baseUrl: 'https://mediafusion.forthewizards.uk/manifest.json', torrentsOnly: true },
+    { name: 'Peerflix', baseUrl: 'https://peerflix.mov/manifest.json', torrentsOnly: true },
+  ] };
+}
 import { movies } from './library.mjs';
 import ids from './ids.json' with { type: 'json' };
 
@@ -303,7 +322,7 @@ function candidate(media, stream, config, addon, index) {
       item.fileIdx = stream.fileIdx;
     }
   } else {
-    if (stream.infoHash != null || stream.fileIdx != null) return;
+    if (addon?.torrentsOnly || stream.infoHash != null || stream.fileIdx != null) return;
     item.url = directURL(stream.url, addon, config);
     if (!item.url) return;
   }
@@ -471,7 +490,8 @@ async function streams(media, addon, signal, report, timeoutMs = 6500) {
     return [];
   }
   report.received = list.length;
-  return list.slice(0, 500);
+  // Some compact lists exceed 500 records within the existing 512 KiB cap.
+  return list.slice(0, 1000);
 }
 
 function providerFailure(error, signal) {
@@ -690,6 +710,8 @@ function merge(host, groups) {
     existing.multi ||= row.multi;
     existing.disc ||= row.disc;
     existing.quality ||= row.quality;
+    existing.codecHint ||= row.codecHint;
+    existing.sizeHint ||= row.sizeHint;
     existing.hdrHint ||= row.hdrHint;
     existing.dvHint ||= row.dvHint;
     existing.audioHints = [...new Set([...existing.audioHints, ...row.audioHints])];

@@ -219,6 +219,9 @@
     function automaticMode() { var automatic = defaultMode(); if (explicitPreference === null && enabled !== automatic) setMode(automatic, false); }
     function visible(node) {
       if (!node || !node.isConnected || node.disabled || node.getAttribute('aria-disabled') === 'true' || node.closest('[hidden],[inert],[aria-hidden="true"]')) return false;
+      // Closed <details> descendants can still have measurable boxes.
+      const closed = node.closest('details:not([open])');
+      if (closed && node !== closed.querySelector(':scope > summary')) return false;
       if (!node.getClientRects().length) return false;
       var style = window.getComputedStyle(node);
       return style.display !== 'none' && style.visibility !== 'hidden' && style.visibility !== 'collapse';
@@ -268,6 +271,84 @@
         window.scrollBy({top: Math.round((rect.top + rect.bottom - top - bottom) / 2), behavior: 'instant'});
       }
     }
+    // Keep the caption, progress and focus ring in the same safe area as the
+    // cover. scrollIntoView on the button alone leaves all three under the HUD.
+    function revealPoster(node) {
+      const card = node.closest('.movie-card');
+      const rail = card.closest('.home-rail');
+      const rect = card.getBoundingClientRect();
+      const bar = document.querySelector('.topbar')?.getBoundingClientRect();
+      const top = bar && bar.height < innerHeight / 2 ? bar.bottom : 0;
+      const bottom = innerHeight - (document.querySelector('.tv-control-help')?.offsetHeight || 0);
+      let start = rect.top;
+      if (rail) {
+        const bounds = rail.getBoundingClientRect();
+        const style = getComputedStyle(rail);
+        const left = bounds.left + parseFloat(style.paddingLeft);
+        const right = bounds.right - parseFloat(style.paddingRight);
+        const dx = rect.left < left - 2 ? rect.left - left : rect.right > right + 2 ? rect.right - right : 0;
+        if (dx) rail.scrollBy({left: dx, behavior: 'instant'});
+        const head = rail.closest('.home-row').getBoundingClientRect().top;
+        if (rect.bottom - head < bottom - top - 24) start = head;
+      }
+      if (start < top + 9 || rect.bottom > bottom - 9) {
+        const shift = (start + rect.bottom - top - bottom) / 2;
+        window.scrollBy({top: Math.round(shift), behavior: 'instant'});
+      }
+    }
+    window.gmTvReveal = node => (enabled || usingPad) && focus(node);
+    function nearestColumn(from, options) {
+      const bounds = from.getBoundingClientRect();
+      const x = bounds.left + bounds.width / 2;
+      let best, distance = Infinity;
+      for (const option of options) {
+        const r = option.getBoundingClientRect();
+        if (!r.width) continue;
+        const d = Math.abs(r.left + r.width / 2 - x);
+        if (d < distance) { distance = d; best = option; }
+      }
+      return best;
+    }
+    // Home can contain hundreds of posters. Only measure the adjacent row.
+    // Pointer arrows and overlaid bookmarks are not stops between shelves.
+    function homeStep(current, direction) {
+      const row = current.closest('.home-row');
+      const vertical = direction === 'up' || direction === 'down';
+      if (row && current.closest('.movie-card')) {
+        if (!vertical) {
+          const card = current.closest('.movie-card');
+          const next = direction === 'left' ? card.previousElementSibling : card.nextElementSibling;
+          focus(next?.querySelector('.poster-button'));
+          return true;
+        }
+        const next = direction === 'up' ? row.previousElementSibling : row.nextElementSibling;
+        if (next?.matches('.home-row')) {
+          focus(nearestColumn(current, next.querySelectorAll('.poster-button')));
+          return true;
+        }
+        if (direction === 'up' && focus(nearestColumn(current, document.querySelectorAll('#homeScreen .mood-card')))) return true;
+        return direction === 'down';
+      }
+      if (!vertical && current.matches('.mood-card')) {
+        const next = direction === 'left' ? current.previousElementSibling : current.nextElementSibling;
+        if (next?.matches('.mood-card')) return focus(next);
+      }
+      if (direction === 'down' && current.matches('.mood-card')) {
+        const first = $('homeScreen')?.querySelector('.home-rail');
+        if (first) return focus(nearestColumn(current, first.querySelectorAll('.poster-button')));
+      }
+      return false;
+    }
+    function menuStep(current, direction) {
+      const menu = $('toolsMenu');
+      if (!menu?.open) return false;
+      if (direction === 'left') { menu.open = false; focus(menu.querySelector('summary')); return true; }
+      const list = controls(menu);
+      const at = list.indexOf(current);
+      if (at < 0) focus(list[1] || list[0]);
+      else if (direction === 'down' || direction === 'up') focus(list[at + (direction === 'down' ? 1 : -1)]);
+      return true;
+    }
     function focus(node) {
       if (!permitted(node)) return false;
       node.focus({preventScroll: true});
@@ -275,7 +356,8 @@
       if (ring && ring !== node) ring.classList.remove('tv-focus');
       ring = node;
       if (enabled || usingPad) ring.classList.add('tv-focus');
-      if ((enabled || usingPad) && node.matches('.store-case,.ru-card')) revealCase(node);
+      if ((enabled || usingPad) && node.matches('.poster-button') && node.closest('.movie-card')) revealPoster(node);
+      else if ((enabled || usingPad) && node.matches('.store-case,.ru-card')) revealCase(node);
       else if ((enabled || usingPad) && node.matches('.store-camera-button,.store-shelf-button')) {
         var stage = node.closest('.store-scene-stage');
         var rect = stage.getBoundingClientRect();
@@ -343,10 +425,41 @@
         focus(locate(description));
       });
     }
+    function torrentStep(current, direction) {
+      const panel = $('torrentDialog');
+      const choices = controls(panel);
+      const rows = choices.filter(n => n.matches('.torrent-row'));
+      const options = choices.filter(n => n.matches('.torrent-actions button'));
+      const left = direction === 'left', down = direction === 'down';
+      const at = rows.indexOf(current);
+      const chosen = rows.find(n => n.getAttribute('aria-pressed') === 'true') || rows[0];
+      if (at >= 0) {
+        if (direction === 'up') focus(rows[at-1] || options[0] || (permitted($('torrentBack')) ? $('torrentBack') : $('torrentBrowse')));
+        else if (down) focus(rows[at+1]);
+        else if (left && options.length) focus(options[0]);
+        return;
+      }
+      if (options.includes(current)) {
+        if (direction === 'up') focus($('torrentBack'));
+        else if (down) focus(chosen);
+        else focus(options[options.indexOf(current) + (left ? -1 : 1)]);
+        return;
+      }
+      if (current.id === 'torrentBack') return focus(down ? options[0] || chosen : $('torrentClose'));
+      if (current.id === 'torrentClose') return focus(choices[1]);
+      if (current.id === 'torrentBrowse') return focus(down ? rows[0] : $('torrentLink'));
+      if (down) return focus($('torrentBrowse'));
+      if (direction === 'up') return focus($('torrentClose'));
+      focus($(left ? 'torrentLink' : 'torrentCheck'));
+    }
     function navigate(direction) {
+      var current = document.activeElement;
+      if (topDialog()?.id === 'gosterHome') return $('gosterHome').direction(direction);
+      if (topDialog()?.id === 'cabinet') return $('cabinet').direction(direction);
+      if (topDialog()?.id === 'torrentDialog') return torrentStep(current, direction);
+      if (!topDialog() && (menuStep(current, direction) || homeStep(current, direction))) return;
       var candidates = controls();
       if (!candidates.length) return;
-      var current = document.activeElement;
       if (!candidates.includes(current)) { focus(firstControl()); return; }
       if (document.body.classList.contains('ru-view') && !topDialog()) {
         var tab = document.querySelector('.ru-tab[aria-pressed=true]');
@@ -532,15 +645,6 @@
         if (neighbour && neighbour.matches('.catalog-card') && focus(neighbour)) return;
       }
       var rail = current.closest('.home-rail');
-      if (rail && (direction === 'left' || direction === 'right')) {
-        // Include clipped cards here: focusing the adjacent poster scrolls it into view.
-        var posters = Array.from(rail.querySelectorAll('.poster-button')).filter(visible);
-        var card = current.closest('.movie-card');
-        var position = posters.findIndex(function (node) { return node.closest('.movie-card') === card; });
-        var adjacent = posters[position + (direction === 'left' ? -1 : 1)];
-        if (position >= 0 && adjacent) focus(adjacent);
-        return;
-      }
       var targets = candidates.filter(function (node) { return node !== current; });
       if (direction === 'up' || direction === 'down') {
         targets = targets.filter(function (node) {
@@ -555,6 +659,12 @@
     function select() {
       var current = document.activeElement;
       if (!permitted(current) || current === document.body) { focus(firstControl()); return; }
+      if (current.matches('#toolsMenu > summary')) {
+        current.click();
+        if ($('toolsMenu').open) focus(controls($('toolsMenu'))[1]);
+        return;
+      }
+      if (current.matches('#torrentLink,#hName,#hURL') && usingPad) return openSearch(false,current);
       if (current.id === 'filmSearch' || current.id === 'storeSearch' || current.id === 'ruSearch') { openSearch(false, current); return; }
       if (current.matches('#filmDialog textarea:not([readonly]), #shotDialog textarea')) { openSearch(false,current); return; }
       if (current.tagName === 'SELECT') {
@@ -572,6 +682,9 @@
     }
     function back() {
       var dialog = topDialog();
+      if (dialog?.id === 'gosterHome') return dialog.back();
+      if (dialog?.id === 'cabinet') return dialog.back();
+      if (dialog?.id === 'torrentDialog') return globalThis.GosterTorrents.back();
       if (dialog) { dialog.close(); return; }
       var menu = $('toolsMenu');
       if (menu && menu.open) { menu.open = false; focus(menu.querySelector('summary')); return; }
@@ -644,7 +757,9 @@
       var count;
       if (rail) {
         var stride = Math.abs(items[1].getBoundingClientRect().left - start.left);
-        count = Math.max(1, Math.floor(rail.clientWidth / (stride || start.width)));
+        const style = getComputedStyle(rail);
+        const usable = rail.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        count = Math.max(1, 1 + Math.floor((usable - start.width + 2) / (stride || start.width)));
       } else {
         var columns = items.findIndex(el => el.getBoundingClientRect().top > start.top + start.height / 2);
         if (columns < 1) return;
@@ -699,7 +814,7 @@
       }
       group('Browse', [
         ['A / B', 'Select / back'], ['X', 'Toggle watchlist'], ['Y', 'Search'],
-        ['LB / RB', 'Shelves or adjacent titles'], ['LT / RT', 'Page through covers']
+        ['LB / RB', 'Shelves or adjacent titles'], ['LT / RT', 'Page through covers'], ['L3 / R3', 'Open torrent / 3D shelf']
       ]);
       group('Player', [
         ['X', 'Play / pause'], ['Y', 'Full screen'], ['LB / RB', 'Skip 10 seconds'],
@@ -708,6 +823,12 @@
       group('Always available', [['Menu / Start', 'Toggle TV mode'], ['View / Select', 'Show or hide shortcuts']]);
       group('On-screen keyboard', [['X / Y', 'Delete / space'], ['RT', 'Done or save note']]);
       var footer = node('footer');
+      if (globalThis.GosterTorrents) {
+        const direct = node('button','button secondary','Open torrent');
+        direct.id = 'tvTorrent';
+        direct.onclick = () => { shortcuts.close(); globalThis.GosterTorrents.open(); };
+        footer.append(direct);
+      }
       var mode = node('button', 'button secondary');
       mode.id = 'tvQuickMode';
       mode.onclick = toggleMode;
@@ -740,8 +861,11 @@
       var punctuation = node('div','tv-keyboard-actions');
       punctuation.hidden = true;
       var upper = false;
-      searchDialog.prepare = function (editing) {
-        note.hidden = punctuation.hidden = !editing;
+      searchDialog.prepare = function (editing, playlist) {
+        note.hidden = !editing;
+        punctuation.hidden = !editing && !playlist;
+        for (const item of punctuation.children) if (item !== shift)
+          item.hidden = item.hasAttribute('data-playlist') ? !playlist : !editing;
         field.hidden = editing;
         input = editing ? note : field;
         label.htmlFor = input.id;
@@ -780,6 +904,12 @@
         key.onclick = function () { edit(item[1]); };
         punctuation.append(key);
       });
+      for(const mark of ['-', '_']) {
+        const key = node('button','button secondary',mark);
+        key.setAttribute('data-playlist','');
+        key.onclick = () => edit(mark);
+        punctuation.append(key);
+      }
       var actions = node('div', 'tv-key-actions tv-keyboard-actions');
       [['Space', ' '], ['Backspace', 'backspace'], ['Clear', 'clear']].forEach(function (item) {
         var key = node('button', 'button secondary tv-key-action', item[0]); key.addEventListener('click', function () { edit(item[1]); }); actions.append(key);
@@ -822,7 +952,7 @@
       if (!target) return;
       var editing = target.tagName === 'TEXTAREA';
       var dialog = topDialog();
-      if (dialog && dialog.id !== 'filmDialog' && dialog !== searchDialog && !(editing && dialog.id === 'shotDialog')) { say('Close this panel before searching.'); return; }
+      if (dialog && dialog.id !== 'filmDialog' && dialog !== searchDialog && !target.matches('#torrentLink,#hName,#hURL') && !(editing && dialog.id === 'shotDialog')) { say('Close this panel before searching.'); return; }
       if (dialog && dialog.id === 'filmDialog' && !editing) dialog.close();
       if (!searchDialog) makeSearch();
       if (searchDialog.open) { focus(keyboardTyping ? $('tvSearchProxy') : searchDialog.querySelector('.tv-key')); return; }
@@ -831,8 +961,16 @@
       var inStore = target.id === 'storeSearch';
       $('tvSearchTitle').textContent = editing ? 'Edit your note' : inStore ? 'Search GOSTBUSTERS' : 'Search your library';
       $('tvSearchPrompt').textContent = editing ? 'Movie note' : inStore ? 'Find a film from 1990–2012' : 'Search titles, actors, or story details';
-      var input = searchDialog.prepare(editing);
+      var input = searchDialog.prepare(editing, target.matches('#hURL,#hName'));
       input.placeholder = editing ? target.placeholder : inStore ? 'Find a film from back then' : 'Title, actor, or a detail you remember';
+      if (target.id === 'torrentLink') {
+        $('tvSearchTitle').textContent = 'Enter info hash';
+        $('tvSearchPrompt').textContent = input.placeholder = '40 letters and numbers, or paste a magnet link';
+      }
+      if (target.matches('#hName,#hURL')) {
+        $('tvSearchTitle').textContent = 'Pin a playlist';
+        $('tvSearchPrompt').textContent = input.placeholder = target.id==='hURL' ? 'Playlist ID (starts with PL, RD, OLAK, UU or VL)' : target.placeholder;
+      }
       if (target.id === 'ruSearch') {
         $('tvSearchTitle').textContent = 'Search RU';
         $('tvSearchPrompt').textContent = input.placeholder = 'English title, transliteration, year or genre';
@@ -883,6 +1021,9 @@
       var dialog = topDialog();
       if (action === 'tv') return toggleMode();
       if (action === 'help') return toggleShortcuts();
+      if (dialog?.id === 'gosterHome' && dialog.gamepad(action)) return;
+      if (dialog?.id === 'cabinet' && dialog.gamepad(action)) return;
+      if (!dialog && action === 'subtitles' && window.gmBrowseShelf) return window.gmBrowseShelf();
       if (dialog && dialog === searchDialog && !['back','select'].includes(action)) return dialog.shortcut(action);
       if (dialog && dialog.id === 'playerDialog') {
         if (['previousPage','nextPage','audio','subtitles'].includes(action)) {
@@ -913,6 +1054,7 @@
         if (permitted(adjacent) && !typing(document.activeElement)) adjacent.click();
         return;
       }
+      if (!dialog && action === 'audio' && globalThis.GosterTorrents) return globalThis.GosterTorrents.open();
       if (!dialog && (action === 'previousPage' || action === 'nextPage')) return pageJump(action === 'nextPage' ? 1 : -1);
       if (action === 'back') back();
       else if (action === 'search') openSearch(false);
@@ -973,6 +1115,19 @@
       ring = target;
       if (enabled || usingPad) ring.classList.add('tv-focus');
       if ((enabled || usingPad) && target.matches('.store-case,.ru-card')) revealCase(target);
+      if ((enabled || usingPad) && target.matches('.home-card .poster-button')) {
+        const row = target.closest('.home-row');
+        const cards = row.querySelectorAll('.home-card');
+        const label = row.querySelector('.home-pick-count');
+        if (label) label.textContent = (Array.prototype.indexOf.call(cards, target.closest('.home-card')) + 1) + ' / ' + cards.length;
+      }
+    });
+    document.addEventListener('focusout', function (event) {
+      const row = event.target.closest('.home-row');
+      if (row && !row.contains(event.relatedTarget)) {
+        const label = row.querySelector('.home-pick-count');
+        if (label) label.textContent = row.querySelectorAll('.home-card').length;
+      }
     });
     document.addEventListener('pointerdown', function () {
       usingPad = false;
@@ -1008,6 +1163,9 @@
       var direction = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'}[event.key];
       if (direction && active && (active.matches('#playerDialog input, #detailPlayback input') ||
           (active.matches('#playerDialog select, #detailPlayback select') && (direction === 'left' || direction === 'right')))) {
+        event.preventDefault(); event.stopImmediatePropagation(); navigate(direction); return;
+      }
+      if (active?.matches('#torrentLink,#hName,#hURL') && ['up','down'].includes(direction)) {
         event.preventDefault(); event.stopImmediatePropagation(); navigate(direction); return;
       }
       if (direction && !typing(active)) {

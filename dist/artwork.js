@@ -3201,6 +3201,79 @@
     image.src = cached;
     return true;
   }
+  // Feature buttons often have only an archive key, and their lazy HTML
+  // thumbnails can be hidden. Resolve the title before requesting a WebGL
+  // texture. A usable <img> alone does not imply permission to upload to GL.
+  function jacketURLs(movie, thumb) {
+    const item = record(movie);
+    const src = thumb?.currentSrc || thumb?.src || '';
+    const key = typeof movie === 'string' ? movie : movie?.id;
+    const id = item?.imdbId || metahubIdentity(movie) ||
+      (/^imdb-tt\d{7,10}$/.test(key) ? key.slice(5) : '') ||
+      /^https:\/\/images\.metahub\.space\/poster\/\w+\/(tt\d{7,10})\/img$/.exec(src)?.[1];
+    const pc = typeof window !== 'undefined' && typeof window.gmApi === 'function';
+    const saved = pc && id ? '/covers/' + id : '';
+    const host = pc && id ? '/artwork/' + id + '.jpg' : '';
+    const offline = typeof window !== 'undefined' && window.GosterOffline;
+    const local = thumb?.getAttribute('src')?.startsWith('/covers/') ? src : '';
+    const known = offline?.local?.(src) || offline?.local?.(host);
+    const urls = [local, known, saved];
+    if (!offline?.active?.()) {
+      if (item) urls.push(texture(movie), item.small, saved, host);
+      else urls.push(saved, host, texture(movie));
+      urls.push(src, item?.poster || movie?.poster);
+    } else urls.push(saved);
+    return [...new Set(urls.filter(Boolean))];
+  }
+  // Only retain a small decoded working set. Concurrent title, hero and
+  // shelf requests for the same cover share a single image decode.
+  const ready = new Map(), loading = new Map();
+  function jacket(movie, thumb, onReady, unavailable, {upgrade = false, highOnly = false} = {}) {
+    const local = url => /^\/covers\//.test(url) || (typeof location !== 'undefined' && url.startsWith(location.origin + '/covers/'));
+    const urls = jacketURLs(movie, thumb).filter(url => !highOnly || !local(url));
+    let delivered = 0;
+    const accept = (image, url) => {
+      if (image.naturalWidth > delivered) {
+        delivered = image.naturalWidth;
+        onReady(image);
+      }
+      if (upgrade && local(url) && delivered < 475) next();
+    };
+    let cancelled = false;
+    const next = () => {
+      if (cancelled) return;
+      const url = urls.shift();
+      if (!url) return delivered ? undefined : unavailable?.();
+      const existing = ready.get(url);
+      if (existing) {
+        ready.delete(url); ready.set(url, existing);
+        accept(existing,url);
+        return;
+      }
+      let promise = loading.get(url);
+      if (!promise) {
+        promise = new Promise(resolve => {
+          const image = new Image();
+          image.crossOrigin = 'anonymous';
+          image.referrerPolicy = 'no-referrer';
+          image.onload = () => resolve(image.naturalWidth ? image : null);
+          image.onerror = () => resolve(null);
+          image.src = url;
+        }).then(image => {
+          loading.delete(url);
+          if (image && image.naturalWidth * image.naturalHeight <= 1024 * 1024) {
+            ready.set(url,image);
+            if (ready.size > 32) ready.delete(ready.keys().next().value);
+          }
+          return image;
+        });
+        loading.set(url,promise);
+      }
+      promise.then(image => { if (!cancelled) image ? accept(image,url) : next(); });
+    };
+    next();
+    return () => { cancelled = true; };
+  }
   function srcset(movie) {
     var item = record(movie);
     if (!item || !item.width) return '';
@@ -3213,6 +3286,6 @@
     var item = record(movie);
     return item ? item.source : movie && (movie.posterSource || movie.source) || '';
   }
-  return Object.freeze({poster: poster, srcset: srcset, texture: texture, source: source, cachePath: cachePath, retryCached: retryCached,
+  return Object.freeze({jacket, jacketURLs, poster: poster, srcset: srcset, texture: texture, source: source, cachePath: cachePath, retryCached: retryCached,
     entries: entries, coverage: Object.freeze({verified: Object.keys(entries).length, total: 340, provider: 'TMDB'})});
 });

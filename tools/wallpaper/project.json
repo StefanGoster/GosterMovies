@@ -1,0 +1,67 @@
+{
+  "title": "Goster Home",
+  "type": "web",
+  "file": "index.html",
+  "preview": "preview.jpg",
+  "description": "A portable stereo, six rooms and an optional Windows media display. Everything renders locally.",
+  "general": {
+    "properties": {
+      "room": {
+        "text": "Room",
+        "type": "combo",
+        "value": "kowloon",
+        "options": [
+          {
+            "value": "kowloon",
+            "label": "Kowloon"
+          },
+          {
+            "value": "reading",
+            "label": "After Hours"
+          },
+          {
+            "value": "dossier",
+            "label": "Case Files"
+          },
+          {
+            "value": "north",
+            "label": "Northern Lights"
+          },
+          {
+            "value": "cirrus",
+            "label": "Cloud Nine"
+          },
+          {
+            "value": "punchline",
+            "label": "Laugh Track"
+          }
+        ],
+        "order": 1
+      },
+      "motion": {
+        "text": "Motion",
+        "type": "bool",
+        "value": true,
+        "order": 2
+      },
+      "clock": {
+        "text": "Show clock",
+        "type": "bool",
+        "value": true,
+        "order": 3
+      },
+      "clock24": {
+        "text": "24-hour time",
+        "type": "bool",
+        "value": false,
+        "order": 4
+      },
+      "showmedia": {
+        "text": "Show media title on the desktop",
+        "type": "bool",
+        "value": false,
+        "order": 5
+      }
+    }
+  }
+}

@@ -236,3 +236,49 @@
     margin: auto;
   }
 }
+
+#torrentDialog {
+  width: min(42rem,94vw); max-height: 90dvh; padding: clamp(18px,3vw,36px);
+  color: #f5f6fa; border-radius: 1rem; border: 1px solid #ffffff25;
+  background: radial-gradient(ellipse at 100% 0,#432337,transparent 53%),#14151b;
+  overflow: auto; overscroll-behavior: contain; scroll-padding-block: 1.2rem;
+}
+#torrentDialog .dialog-header { align-items: start; margin-bottom: .7rem; }
+#torrentDialog h2 { margin: .2rem 0; font-size: clamp(1.5rem,4.3vh,2.3rem); }
+#torrentDialog .eyebrow { color: #ffadbc; font-size: .7rem; letter-spacing: .17em; }
+#torrentDialog h3 { font-size: .95rem; margin: .95rem 0 .55rem; }
+#torrentForm label { font-size: .88rem; }
+#torrentForm div, .torrent-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin: .5rem 0; }
+#torrentDialog .button, #torrentDialog .text-button { font-size: .92rem; min-height: max(44px,var(--control)); }
+#torrentLink {
+  padding: .65rem .85rem; background: #090a10b3; color: #fafbff; min-width: 0; flex: 1 1 12rem;
+  font-size: max(16px,.88rem); border-radius: .55rem; border: 1px solid #ffffff42;
+}
+#torrentBrowse { width: 100%; justify-content: center; gap: .6rem; border: 1px dashed #ffffff52; }
+#torrentDialog .torrent-tip, #torrentDialog small { color: #b7bece; font-size: max(13px,.78rem); line-height: 1.42; }
+#torrentDialog .torrent-tip { margin: .6rem 0; }
+#torrentDialog small { display: block; font-weight: 400; }
+#torrentStatus:not(:empty) { padding: .7rem; font-size: .88rem; background: #242635; border-radius: .5rem; margin: .5rem 0; }
+#torrentStatus.warning { color: #ffccd4; background: #46232e; }
+#torrentDialog .torrent-current { overflow-wrap: anywhere; padding: .5rem 0; }
+#torrentDialog .torrent-current strong { font-size: 1.14rem; }
+#torrentList { display: grid; gap: .4rem; }
+#torrentDialog .torrent-row {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .14rem .6rem;
+  border: 1px solid #ffffff1f; background: #ffffff06; color: inherit; text-align: left;
+  font-size: .95rem; padding: .75rem; overflow-wrap: anywhere; border-radius: .55rem;
+}
+#torrentDialog .torrent-row small { grid-column: 1; }
+#torrentDialog .torrent-row::after { content: '›'; grid-column: 2; grid-row: 1/3; align-self: center; font-size: 1.35em; }
+#torrentDialog .torrent-row:is(:hover,[aria-pressed=true]) { background: #ffffff12; border-color: #ffadbc; }
+#torrentDialog :is(input,button):is(:focus-visible,.tv-focus) { outline: 3px solid white; outline-offset: 2px; }
+#torrentForget { color: #ffb8c4; }
+#torrentBack { color: #e1d4db; }
+#torrentPlay { min-width: 8rem; }
+@media (max-width: 600px) {
+  #torrentForm button, #torrentLink { flex-basis: 100%; min-height: 46px; }
+  #torrentBrowse small { display: none; }
+  #torrentDialog .torrent-actions button { flex: 1 0 44%; }
+}
+
+#torrentDialog #torrentResume[aria-pressed="true"] { background:#e5ffe9;color:#103d28; }

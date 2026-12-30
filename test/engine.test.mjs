@@ -55,6 +55,7 @@ test('missing and untrusted builds give distinct startup errors without running 
   await mkdir(join(folder, 'server'));
   await mkdir(join(folder, '.runtime'));
   await copyFile(join(root, 'server', 'engine.mjs'), file);
+  await copyFile(join(root, 'server', 'torrent-input.mjs'), join(folder, 'server', 'torrent-input.mjs'));
   const { Engine: Isolated } = await import(pathToFileURL(file));
   const open = () => new Isolated({ gst: true, localOnly: true }).open({ torrent: Buffer.alloc(1) });
   await assert.rejects(open(), { code: 'ENGINE', engineReason: 'missing-binary', retryable: false });

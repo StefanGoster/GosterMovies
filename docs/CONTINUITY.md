@@ -16,11 +16,17 @@ The optional PC library map `continueHidden` records an explicit removal against
 
 Run `npm run test:continue` for temporary Chrome profiles, synthetic 1080p playback, removal and restoration across profiles, failed saves, the phone layout and simulated TV controls. The library tests cover revision checks and persistence across restart.
 
+## Windows desk, rooms and direct files
+
+Read [Goster Home](GOSTER-HOME.md) and [PC sources](PC.md#open-torrent). Keep the desktop bridge in `server/desktop.mjs` and `server/HomeMedia.cs` restricted to the PC listener. Never use a real player's transport or start a real game in unattended testing. Use the isolated desktop, media, rooms, wallpaper and torrent checks described in the guide. The scene builder must only copy the fixed wallpaper file list. Respect existing local projects.
+
+`server/torrent-input.mjs` validates public metadata before `server/torrents.mjs` assigns exact-file identities. The broker owns a magnet engine after claiming it. Check the live-opening race as well as completed Prepare, sign-in restart and metadata reuse. The main player, progress and managed eviction remain shared with the library.
+
 ## Daily Home and the right Sense
 
 `dist/discovery.js` builds a daily shelf and four-title lineup alongside personalized Home rows. The pure `homePicks` function ranks titles from local signals and reserves each recommendation once. `dist/app.js` advances the device-local counter on a fresh Home session, date change or New picks. Keep store previews out of the private catalog until an explicit action. Completed playback is a local recommendation signal and never writes viewing status.
 
-Use `npm run test:daily` for midnight and phone layout, `npm run test:home-picks` for isolated store previews, controller browsing and generated playback, and `npm run test:looks` for all 30 layouts.
+Use `npm run test:daily` for midnight and phone layout, `npm run test:home-picks` for isolated store previews, controller browsing and generated playback, and `npm run test:looks` for all 36 layouts.
 
 GOSTLUM Sense 0.2.2 owns calibration and the Windows pipe. Only an authenticated direct PC walk at 127.0.0.1 can stream through `server/sense.mjs` to `dist/store-sense.js`. The tray release and game input timeouts protect the desktop handoff. See [PC controls](PC.md). `npm run test:sense` uses a mock tray and isolated Chrome. Verify physical input separately.
 

@@ -51,7 +51,9 @@ if (!process.argv.includes('--no-browser')) {
     process.env.ProgramFiles && join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
     process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'),
   ].find(file => file && existsSync(file));
-  const browser = spawn(app || 'explorer.exe', [app ? '--app=' + origin : origin],
+  const desktop = process.argv.includes('--desktop');
+  const url = desktop ? origin + '/#desktop' : origin;
+  const browser = spawn(app || 'explorer.exe', app ? [...(desktop ? ['--start-maximized'] : []), '--app=' + url] : [url],
     { detached: true, stdio: 'ignore', windowsHide: !app });
   browser.unref();
 }

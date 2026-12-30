@@ -315,7 +315,9 @@ export class Health {
   rank(candidate, caps, r = this.lookup(candidate, caps), retry = false) {
     if (!r) return 0;
     if (this.deferred(candidate, caps, r) && !(retry && this.retryable(candidate, caps, r))) return -600;
-    const fresh = Math.exp(-(this.now() - r.at) / (2 * DAY));
+    // A release that actually sustained playback stays useful beyond
+    // a weekend. Transient failures and brief probes age much faster.
+    const fresh = Math.exp(-(this.now() - r.at) / ((r.sustained && !r.code ? 8 : 2) * DAY));
     const rate = r.bitrate > 0 && r.mbps > 0 ? r.mbps / r.bitrate : null;
     return (
       fresh *
@@ -337,6 +339,8 @@ const knownServices = new Set([
   'Comet',
   'Meteor',
   'TorrentsDB',
+  'Peerflix',
+  'MediaFusion',
   'RuTor',
   'Host',
   'Commons',

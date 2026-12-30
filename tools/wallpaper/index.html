@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'">
+<title>Goster Home</title>
+<style>
+  :root {background:#09101b;color:white;color-scheme:dark;font:500 min(1.44vw,2.64vh)/1.16 "Segoe UI Variable Text","Segoe UI",sans-serif;letter-spacing:-.02em}
+  *{margin:0;box-sizing:border-box}
+  body {user-select:none;overflow:hidden;background:linear-gradient(90deg,#070918b0,transparent 62%)}
+  canvas,body::before {position:absolute;inset:0;width:100%;height:100%}
+  body::before {content:"";z-index:1;background:linear-gradient(90deg,#060815a1 20%,transparent 70%),linear-gradient(0deg,#070912b8,transparent 32%)}
+  body.fallback {background:#0a111a url(still.jpg) 50% 50%/cover;height:100vh}
+  .fallback canvas {display:none}
+  main {position:absolute;z-index:2;left:17vw;top:49%;width:36vw;transform:translateY(-50%);text-shadow:0 .15em 1.6em #0004}
+  header {color:var(--ice,#b2f9ff);text-transform:uppercase;letter-spacing:.26em;font:600 .68em Consolas,monospace;display:flex;align-items:center;gap:.77em;margin-bottom:2.6em}
+  header::before {content:"";display:inline-block;width:2em;height:.22em;background:currentColor}
+  #date {font-weight:540;font-size:1.35em;letter-spacing:-.028em}
+  time {display:inline-block;font:620 min(10.7vw,19vh)/1.1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.079em;
+    padding:.05em .05em .08em 0;margin-left:-.051em;color:transparent;background:linear-gradient(#fff 45%,var(--ice,#d1fcff));background-clip:text;text-shadow:none}
+  #ampm {color:var(--ice,#b2f9ff);letter-spacing:.08em;margin-left:.7em;vertical-align:.92em}
+  #media {overflow:hidden;width:90%;padding-left:1.12em;border-left:.14em solid var(--ice,#b2f9ff);margin-top:1.65em}
+  #media b,#media span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #media b {font-size:1.38em;font-weight:610;letter-spacing:-.035em}
+  #media span {font-size:.9em;color:#fffd;margin-top:.38em}
+  #line {margin-top:.93em;height:3px;background:#fff3}
+  #line i {background:var(--ice,#b2f9ff);display:block;height:100%;transform-origin:left}
+  @media(max-aspect-ratio:1/1) {
+    :root {font-size:3.5vw}
+    main {left:12vw;top:73%;width:80vw}
+    time {font-size:19vw}
+    body::before {background:linear-gradient(0deg,#070918ea 20%,transparent 64%)}
+  }
+</style>
+</head>
+<body>
+<canvas id="deck" aria-hidden="true"></canvas>
+<main>
+<header>Goster Home</header>
+<div id="clock"><div id="date"></div><time id="time"></time><span id="ampm"></span></div>
+<section id="media" hidden><b id="track"></b><span id="artist"></span><div id="line" hidden><i></i></div></section>
+</main>
+<script src="scenes.js"></script>
+<script src="wallpaper.js"></script>
+</body>
+</html>

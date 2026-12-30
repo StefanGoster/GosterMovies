@@ -15,7 +15,8 @@ const host = await startHost({ port: 0, directory, testing: {
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--enable-unsafe-swiftshader'] });
 const LOOKS = ['cinema', 'glass', 'side', 'magazine', 'rental', 'blackout', 'premiere', 'panorama', 'lineup', 'parallax',
   'pressing', 'orbit', 'splice', 'alcove', 'passage', 'tuner', 'mirage', 'helix', 'folio', 'marquee',
-  'drift', 'bloom', 'metro', 'prism', 'motor', 'ripple', 'vault', 'polaroid', 'fold', 'drive'];
+  'drift', 'bloom', 'metro', 'prism', 'motor', 'ripple', 'vault', 'polaroid', 'fold', 'drive',
+  'reading', 'kowloon', 'punchline', 'dossier', 'north', 'cirrus'];
 
 async function open(options, { tv = false, look, art = false, webgl = false } = {}) {
   const page = await browser.newPage(options);
@@ -190,10 +191,10 @@ async function choosing() {
   await connect();
   await openLooks();
   assert.equal(await page.locator('.look-card').count(), LOOKS.length);
-  const groups = ['classic', 'scene', 'world'];
+  const groups = ['classic', 'scene', 'world', 'set'];
   const tabs = page.locator('.look-groups button:visible');
   assert.deepEqual(await tabs.evaluateAll(ns => ns.map(n => n.dataset.group)), groups);
-  assert.deepEqual(await tabs.allTextContents(), ['Classic', '3D looks', 'Worlds']);
+  assert.deepEqual(await tabs.allTextContents(), ['Classic', '3D looks', 'Worlds', 'Rooms']);
   await press(15);
   await press(0);
   await page.waitForFunction(() => document.documentElement.dataset.look === 'glass');
@@ -253,7 +254,7 @@ async function choosing() {
     const index = groups.indexOf(group);
     const direction = index < (from ? groups.indexOf(from) : groups.length) ? 14 : 15;
     const tab = '.look-groups button[data-group=' + group + ']';
-    await walk(direction, tab, 3);
+    await walk(direction, tab, 4);
     await press(0);
     assert.equal(await page.locator(tab).getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await visibleLooks(), LOOKS.slice(index * 10, index * 10 + 10));
@@ -313,7 +314,7 @@ async function choosing() {
   assert.ok(await hasFocus(dialCenter));
   await press(0);
   await page.waitForSelector('#lookDialog[open]');
-  assert.deepEqual(await visibleLooks(), LOOKS.slice(20));
+  assert.deepEqual(await visibleLooks(), LOOKS.slice(20, 30));
   assert.ok(await hasFocus('.look-card[data-look=bloom][aria-pressed=true]'));
   await changeGroup('classic');
   await walk(15, '.look-card[data-look=side]', 2);

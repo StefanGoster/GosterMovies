@@ -51,7 +51,10 @@ test('Serve handoff enforces Basic, origin, browser session, durable pairing and
   writeFileSync(join(dir,'tailscale-device.json'),JSON.stringify(settings));
   const figure=Buffer.from('synthetic room fixture');
   writeFileSync(join(dir,'clerk.glb'),figure);
-  const options={directory:dir,port:0,config:{},testing:{tailStatus:status}};
+  // This listener also runs on loopback. Enabling the PC side must never
+  // grant game or Windows media controls to a paired remote browser.
+  const desktopBridge={command:async()=>({games:[]}),art:async()=>({bytes:figure,type:'image/jpeg'})};
+  const options={directory:dir,port:0,config:{},testing:{tailStatus:status,desktop:desktopBridge}};
   let app=await startHost(options);
   t.after(()=>app.close());
   const response=(path,headers={},body)=>new Promise((resolve,reject)=>{
@@ -91,7 +94,9 @@ test('Serve handoff enforces Basic, origin, browser session, durable pairing and
   assert.equal((await response('/clerk.glb',{...api,origin:'https://other.invalid'})).code,403);
   assert.equal((await response('/api/archive',api)).code,200);
   assert.equal((await response('/api/archive',{...api,cookie})).code,401);
-  for(const name of ['devices','updates','sync-downloads','cache'])
+  assert.equal((await response('/pc-art/'+'a'.repeat(64),api)).code,403);
+  assert.equal((await response('/api/desktop',api,{action:'sessions'})).code,403);
+  for(const name of ['devices','updates','sync-downloads','cache','desktop'])
     assert.equal((await response('/api/'+name,api,{action:'downloads'})).code,403);
   const pick={id:(await import('../server/library.mjs')).movies.find(m => m.year === 1999 && m.type !== 'series').id,field:'watchlist'};
   assert.equal((await response('/api/store-pick',{...api,origin:'https://other.invalid'},pick)).code,403);

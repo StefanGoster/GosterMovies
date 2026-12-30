@@ -16,7 +16,7 @@ function texture(c) {
 }
 
 function jacket(title,year,plate,large,image) {
-  const w=large?512:256;
+  const w=large?600:384;
   const c=sheet(w,w*1.5);
   c.imageSmoothingQuality='high';
   c.drawImage(collectionPrint(title,year,plate,image),0,0,w,w*1.5);
@@ -31,29 +31,14 @@ function jacket(title,year,plate,large,image) {
   b.fillText(title,24,28,437); b.font='24px monospace'; b.fillText(year,485,28,82);
   return {front:texture(c),side:texture(b),title,year};
 }
-// Square label stock with a dedicated title band. Cropping a tall poster to
-// a circle would leave a line of cut-off letters at the edges of the disc.
-function printedDisc(art) {
-  const c=sheet(320,320);
-  const image=art.front.image;
-  c.drawImage(image,0,image.height*.28,image.width,image.height*.4,0,0,320,320);
-  const dye=c.createLinearGradient(0,0,0,320);
-  for (const [stop,ink] of [[0,'#0b0c16'],[.23,'#10142100'],[.57,'#10142100'],[.68,'#09101df5'],[1,'#020517']])
-    dye.addColorStop(stop,ink);
-  c.fillStyle=dye;c.fillRect(0,0,320,320);
-  c.fillStyle='#fbfcff';c.font='bold 23px Arial';c.textAlign='center';
-  c.fillText(art.title,160,239,199);
-  c.font='bold 14px monospace';c.fillText(art.year,160,261,98);
-  return texture(c);
-}
 const hash=s=>Array.from(s).reduce((a,b)=>(a*31+b.codePointAt(0))>>>0,0);
 
 export function shelves(redraw) {
   const cache=new Map();
   function forget(key) {
     const entry=cache.get(key);
-    if (entry.pending) entry.pending.onload=entry.pending.onerror=null;
-    entry.front?.dispose(); entry.side?.dispose(); entry.disc?.dispose();
+    entry.cancel?.();
+    entry.front?.dispose(); entry.side?.dispose();
     cache.delete(key);
   }
   function label(el,large) {
@@ -64,27 +49,27 @@ export function shelves(redraw) {
       card.querySelector('strong,h2,h3')?.textContent || el.textContent;
     const year=card.querySelector('.poster-fallback span,.movie-year')?.textContent ||
       card.querySelector('.catalog-caption,span')?.textContent?.match(/\d{4}/)?.[0] || '';
-    const id=title+'|'+year+'|'+source+'|'+large;
+    const id=(img?.dataset.artId || card.dataset.movieId || title)+'|'+year+'|'+source+'|'+large;
     let entry=cache.get(id);
     if (entry) {
       cache.delete(id); cache.set(id,entry);
       return entry;
     }
-    if (img && !img.complete) return null;
+    // Keep real HTML artwork showing while the GPU copy loads. A denied
+    // cross-origin read must never replace a working poster with a mockup.
     entry={index:hash(title)};
     cache.set(id,entry);
     if (cache.size>48) forget(cache.keys().next().value);
-    const fill=image=>Object.assign(entry,jacket(title,year,entry.index,large,image));
-    if (!img?.naturalWidth) fill();
-    else if (new URL(source,document.baseURI).origin===location.origin || source.startsWith('data:')) fill(img);
-    else {
-      // Leave the original HTML image visible if the host disallows WebGL use.
-      const copy=entry.pending=new Image();
-      copy.crossOrigin='anonymous'; copy.referrerPolicy='no-referrer';
-      copy.onload=()=>{ fill(copy); entry.pending=null; redraw(); };
-      copy.onerror=()=>{entry.pending=null;};
-      copy.src=source;
-    }
+    const fill=image=>{
+      Object.assign(entry,jacket(title,year,entry.index,large,image));
+      entry.photographic=Boolean(image);
+      redraw();
+    };
+    const key=img?.dataset.artId || card.dataset.movieId || el.closest('[data-movie-id]')?.dataset.movieId;
+    if (img?.naturalWidth && (new URL(source,document.baseURI).origin===location.origin || source.startsWith('data:'))) fill(img);
+    else entry.cancel=window.GosterArtwork.jacket(key,img,fill,()=>{
+      if (!img || (img.complete && !img.naturalWidth)) fill();
+    });
     return entry;
   }
 
@@ -130,27 +115,6 @@ export function shelves(redraw) {
       }`
   }));
   gloss.position.z=.203;sleeve.add(gloss);
-  const labelDisc=new T.Mesh(new T.RingGeometry(.235,1.7,72),new T.ShaderMaterial({
-    uniforms:{...units,cover:{value:null},tray:{value:0}},
-    vertexShader:`varying vec2 p;void main(){p=position.xy/1.7;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec2 p;uniform sampler2D cover;uniform vec3 accent;uniform float t,tray;
-      void main(){
-        float r=length(p),a=atan(p.y,p.x);
-        vec3 ink=texture2D(cover,p*.5+.5).rgb;
-        vec3 spectrum=.53+.47*cos(12.*a+t*2.+vec3(.3,2.1,4.2)+r*3.);
-        vec3 flash=mix(vec3(.76),spectrum,.81)*(.22+.78*pow(abs(cos(2.*a+.38*t)),7.));
-        vec3 foil=ink*.92+flash*(.04+.21*smoothstep(-.49,-.29,p.y));
-        if(r>.92||r<.29)foil=flash;
-        if(r<.23)foil=vec3(.016);
-        if(abs(r-.22)<.013||r>.986)foil=vec3(.85);
-        if(tray>.5&&abs(r-.85)<.018)foil=accent;
-        gl_FragColor=vec4(foil,1.);
-        #include <colorspace_fragment>
-      }`
-  }));
-  labelDisc.position.z=.23; g.add(labelDisc);
-  const mount=new T.Mesh(new T.BoxGeometry(3.82,3.82,.3),edge);
-  g.add(mount);
   const border=new T.Mesh(new T.PlaneGeometry(3.64,5.45),new T.MeshBasicMaterial());
   border.position.z=.197;sleeve.add(border);
   const silk=new T.Mesh(new T.PlaneGeometry(3.42,5.13,22,26),new T.ShaderMaterial({
@@ -192,6 +156,7 @@ export function shelves(redraw) {
   const last=new WeakMap();
   function paint(renderer,node,aspect,s,large) {
     const art=label(node,large);
+    node.toggleAttribute('data-poster-texture', Boolean(art?.photographic));
     if (!art?.front) return false;
     const {name,time,x,y,scroll,accent,reduced,focus,dt}=s;
     const phase=art.index%119;
@@ -200,30 +165,25 @@ export function shelves(redraw) {
     camera.aspect=aspect;
     camera.updateProjectionMatrix();
     const wave=reduced?0:Math.sin(time*.97+phase+scroll*.64);
-    const round=!large&&(name==='drift'||name==='motor');
-    const angle=name==='fold' ? .3:round ? .18:.21;
+    // Keep the entire original poster readable even in the disc and vinyl
+    // themes. Their moving disc peeks out behind the jacket on selection.
+    const sleeveOnly = !large && (name==='drift'||name==='motor');
+    const angle=name==='fold' ? .22:.15;
     const sway=name==='ripple'||name==='polaroid'||name==='bloom';
-    const open=large ? .91:lift;
-    const scale=round?(name==='drift'?1.45:1.32)*Math.min(1,aspect):
-      (large ? .68:.868-.157*open)*Math.min(1,aspect*1.53);
+    const open=large ? .63 : lift*(sleeveOnly ? .44 : .21);
+    const scale=(large ? .77 : .93-.04*open)*Math.min(1,aspect*1.57);
     g.scale.setScalar(scale);
-    g.rotation.set(.018-y*.083,angle+.165*x+.071*wave+open*.13,sway ? .058*Math.sin(phase)+.043*wave:-.022*wave);
-    g.position.set(round?0:-open*.378,.073*wave+.12*lift,0);
-    if(round)g.rotation.z+=.127*wave+lift*(name==='motor' ? .07 : .42);
+    g.rotation.set(.014-y*.052,(angle+.105*x+.045*wave)*(1-lift*.85),sway ? .038*Math.sin(phase)+.026*wave:-.014*wave);
+    g.position.set(-open*.29,.038*wave+.05*lift,0);
     if(name==='metro')g.rotation.z=0;
-    if(name==='prism')g.rotation.y+=.14;
     disc.rotation.set(0,-.1*open,.4*wave);
     disc.position.set(1.72*open,.1+open*.46,-.29);
-    disc.visible=!round&&open>.025;
-    mount.visible=round&&name==='motor';
-    labelDisc.visible=round;
-    if(round) labelDisc.material.uniforms.cover.value=art.disc??=printedDisc(art);
-    labelDisc.material.uniforms.tray.value=Number(mount.visible);
+    disc.visible=open>.025;
     silk.visible=!large&&(name==='ripple'||name==='fold');
     silk.material.uniforms.cover.value=art.front;
     silk.material.uniforms.clock.value=time+phase;
     silk.material.uniforms.fold.value=Number(name==='fold');
-    sleeve.visible=!round&&!silk.visible;
+    sleeve.visible=!silk.visible;
     const photo=name==='polaroid';
     const matte=photo||name==='metro'||name==='vault'||name==='prism'||name==='drive'||name==='bloom';
     const scalePrint=photo ? .902:matte ? .952:1;
@@ -250,7 +210,7 @@ export function shelves(redraw) {
   function dispose() {
     for (const key of cache.keys()) forget(key);
     shadow.material.map.dispose();
-    const meshes=[box,front,spine,disc,gloss,shadow,labelDisc,mount,border,silk];
+    const meshes=[box,front,spine,disc,gloss,shadow,border,silk];
     for(const geo of new Set(meshes.map(mesh=>mesh.geometry)))geo.dispose();
     for(const mat of new Set(meshes.map(mesh=>mesh.material)))mat.dispose();
   }

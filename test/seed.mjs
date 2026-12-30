@@ -157,7 +157,7 @@ async function listen(server) {
   return server.address().port;
 }
 
-export async function seed(files, { metadata = false, metadataDelayMs = 0, unchokeDelayMs = 0 } = {}) {
+export async function seed(files, { metadata = false, metadataDelayMs = 0, unchokeDelayMs = 0, privateTorrent = true } = {}) {
   const data = Buffer.concat(Object.values(files));
   const size = 256 * 1024,
     pieces = [];
@@ -167,7 +167,7 @@ export async function seed(files, { metadata = false, metadataDelayMs = 0, uncho
     name: 'Test',
     'piece length': size,
     pieces: Buffer.concat(pieces),
-    private: 1,
+    private: Number(privateTorrent),
   };
   const raw = bencode(info),
     digest = sha(raw),

@@ -16,6 +16,9 @@ const modules = {
   fold:()=>import('./world-fold.js'),
   drive:()=>import('./world-drive.js'),
 };
+for (const name of ['reading', 'kowloon', 'punchline', 'dossier', 'north', 'cirrus']) {
+  modules[name]=()=>import('./studio-sets.js').then(api=>api.stage(name));
+}
 const tiles='.poster-wrap,.tonight-art,.catalog-card>img,.catalog-card>.catalog-print';
 const clamp=T.MathUtils.clamp;
 export function startStage() {
@@ -106,7 +109,9 @@ export function startStage() {
     wake();
   }
   function mark(next) {
-    for (const el of activeTiles) if(!next.has(el)) el.removeAttribute('data-jacket');
+    for (const el of activeTiles) if(!next.has(el)) {
+      el.removeAttribute('data-jacket'); el.removeAttribute('data-poster-texture');
+    }
     for (const el of next) if(!activeTiles.has(el)) el.setAttribute('data-jacket','');
     activeTiles=next;
   }

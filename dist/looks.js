@@ -35,17 +35,40 @@
     polaroid: ['Instant', 'Pull a print from the camera.', 'world'],
     fold: ['Fold', 'Unfold a paper sculpture.', 'world'],
     drive: ['Night Drive', 'Fly through a city of billboards.', 'world'],
+    reading: ['After Hours', 'Pull a case from a walnut shelf under warm brass lamps.', 'set'],
+    kowloon: ['Kowloon', 'Browse a neon-lit waterfront in the rain.', 'set'],
+    punchline: ['Laugh Track', 'Take the stage under a vintage comedy marquee.', 'set'],
+    dossier: ['Case Files', 'Follow the clues across a detective’s pinboard.', 'set'],
+    north: ['Northern Lights', 'Turn the cases under an aurora over a frozen lake.', 'set'],
+    cirrus: ['Cloud Nine', 'Drift through a sunset in the clouds.', 'set'],
   };
+  const sets = Object.keys(LOOKS).filter(n => LOOKS[n][2] === 'set');
   const threeD = Object.keys(LOOKS).filter(name => LOOKS[name][2] === 'scene');
   const worlds = Object.keys(LOOKS).filter(name => LOOKS[name][2] === 'world');
+  const isWorld = name => worlds.includes(name) || sets.includes(name);
+  const groupOf = name => sets.includes(name) ? sets : worlds.includes(name) ? worlds : threeD;
+  const FOLLOW = 'gm-match-rooms-v1';
+  const roomFor = { home:'reading', comedy:'punchline', all:'kowloon', watchlist:'north', inspo:'cirrus', watched:'dossier',
+    possible:'dossier', unwatched:'kowloon', unmarked:'dossier', new:'cirrus' };
+  let section = 'home', follow = false, previousChoice;
   const root = document.documentElement;
   const known = (name) => (Object.hasOwn(LOOKS, name) ? name : 'cinema');
   let chosen = 'cinema';
   try { chosen = known(localStorage.getItem(KEY)); } catch { /* The standard look is used. */ }
+  try {
+    const setting = localStorage.getItem(FOLLOW);
+    // On an unconfigured Windows display, introduce the room for each
+    // section. A previous theme or an explicit off switch always wins.
+    follow = setting === 'on' || (setting === null && localStorage.getItem(KEY) === null &&
+      Boolean(document.querySelector('meta[name="goster-desktop"]')));
+  } catch {}
+  previousChoice = chosen;
+  if (follow) chosen = roomFor.home;
   function setLook() {
     root.dataset.look = chosen;
-    root.toggleAttribute('data-world', worlds.includes(chosen));
-    root.toggleAttribute('data-scene', worlds.includes(chosen) || threeD.includes(chosen));
+    root.toggleAttribute('data-set', sets.includes(chosen));
+    root.toggleAttribute('data-world', isWorld(chosen));
+    root.toggleAttribute('data-scene', isWorld(chosen) || threeD.includes(chosen));
   }
   setLook();
 
@@ -54,7 +77,7 @@
   let previousPick;
   let stage, loadingStage, kind;
   function syncStage() {
-    const desired = worlds.includes(chosen) ? 'world' : threeD.includes(chosen) ? 'collection' : chosen === 'parallax' ? 'parallax' : null;
+    const desired = isWorld(chosen) ? 'world' : threeD.includes(chosen) ? 'collection' : chosen === 'parallax' ? 'parallax' : null;
     if (kind !== desired || stage?.disposed) {
       stage?.dispose();
       stage = null;
@@ -120,7 +143,7 @@
     dressCases(screen);
     const lineup = screen.querySelector('.home-feature-switcher');
     if (lineup) {
-      const index = (worlds.includes(chosen) ? worlds : threeD).indexOf(chosen);
+      const index = groupOf(chosen).indexOf(chosen);
       let dial = lineup.querySelector('.scene-dial');
       if (index < 0) dial?.remove();
       else {
@@ -135,7 +158,7 @@
             b.setAttribute('aria-label', dir < 0 ? 'Previous 3D look' : dir ? 'Next 3D look' : 'Choose a 3D look');
             b.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + icon + '"/></svg>';
             b.onclick = () => {
-              const options = worlds.includes(chosen) ? worlds : threeD;
+              const options = groupOf(chosen);
               if (dir) use(options[(options.indexOf(chosen) + dir + options.length) % options.length]);
               else {
                 b.focus({preventScroll:true});
@@ -168,7 +191,22 @@
     }
   }
 
+  function followSection(name) {
+    section = name;
+    if (follow && chosen !== (roomFor[section] || previousChoice)) apply(roomFor[section] || previousChoice);
+  }
+  function setFollow(value) {
+    follow = value;
+    document.getElementById('lookFollow')?.setAttribute('aria-pressed',String(follow));
+    try { localStorage.setItem(FOLLOW, follow ? 'on' : 'off'); } catch {}
+  }
   function use(name) {
+    setFollow(false);
+    previousChoice = known(name);
+    try { localStorage.setItem(KEY, previousChoice); } catch {}
+    apply(previousChoice);
+  }
+  function apply(name) {
     const previous = chosen;
     chosen = known(name);
     setLook();
@@ -176,7 +214,6 @@
       if (previous === 'panorama') document.querySelectorAll('.look-still').forEach(image => image.remove());
       prepareRows(document);
     }
-    try { localStorage.setItem(KEY, chosen); } catch { /* It lasts until this tab closes. */ }
     for (const card of document.querySelectorAll('.look-card')) card.setAttribute('aria-pressed', String(card.dataset.look === chosen));
     const label = document.querySelector('#lookOpen small');
     if (label) label.textContent = LOOKS[chosen][0];
@@ -246,16 +283,29 @@
     groups.className = 'look-groups';
     groups.setAttribute('role', 'group');
     groups.setAttribute('aria-label','Look categories');
-    const category = name => worlds.includes(name) ? 'world' : threeD.includes(name) ? 'scene' : 'classic';
+    const automatic = document.createElement('button');
+    automatic.id = 'lookFollow';
+    automatic.type = 'button';
+    automatic.setAttribute('aria-pressed', String(follow));
+    automatic.textContent = 'Match rooms to sections';
+    automatic.onclick = () => {
+      setFollow(!follow);
+      apply(follow ? roomFor[section] || previousChoice : previousChoice);
+      dialog.close();
+    };
+    choices.before(automatic);
+    const category = name => sets.includes(name) ? 'set' : worlds.includes(name) ? 'world' : threeD.includes(name) ? 'scene' : 'classic';
     function showGroup(type) {
       choices.classList.toggle('spatial', type !== 'classic');
+      choices.classList.toggle('sets', type === 'set');
+      automatic.hidden = type !== 'set';
       for (const b of groups.children) b.setAttribute('aria-pressed', String(b.dataset.group === type));
       for (const card of choices.children) card.hidden = category(card.dataset.look) !== type;
-      hint.textContent = type === 'world' ? 'Full-page 3D. Drag the artwork or explore the shelves.' :
+      hint.textContent = type === 'set' ? 'Choose one room, or let each section have its own.' : type === 'world' ? 'Full-page 3D. Drag the artwork or explore the shelves.' :
         type === 'scene' ? 'Drag the artwork on Home or select a numbered film.' : classicHint;
       choices.scrollTop = 0;
     }
-    for (const [type, label] of [['classic','Classic'],['scene','3D looks'],['world','Worlds']]) {
+    for (const [type, label] of [['classic','Classic'],['scene','3D looks'],['world','Worlds'],['set','Rooms']]) {
       const tab = document.createElement('button');
       tab.type = 'button';
       tab.textContent = label;
@@ -295,21 +345,37 @@
     open.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Choose a look</span><small></small>';
     open.querySelector('small').textContent = LOOKS[chosen][0];
     let returnTo;
-    open.onclick = () => {
-      returnTo = document.activeElement?.closest('.scene-dial button');
+    const show = (rooms, source) => {
+      returnTo = source || document.activeElement?.closest('.scene-dial button');
       menu.open = false;
-      showGroup(category(chosen));
+      showGroup(rooms ? 'set' : category(chosen));
       dialog.showModal();
-      choices.querySelector('[aria-pressed=true]').focus();
+      (choices.querySelector('[aria-pressed=true]:not([hidden])') || choices.querySelector('button:not([hidden])')).focus();
     };
+    open.onclick = () => show(false);
+    document.addEventListener('gm-rooms', event => show(true, event.target));
     dialog.addEventListener('close', () => {
       if (returnTo?.isConnected) returnTo.focus({preventScroll:true});
       else menu.querySelector('summary').focus();
       returnTo = null;
     });
     after.after(open);
+    // Use consistent line weights and alignment for late-added PC actions.
+    const glyphs = {tvHelp:'pad',torrentOpen:'torrent',pcSettings:'disk',pcPairShortcut:'devices',
+      exportList:'save',importList:'upload',restoreList:'back',reviewCopies:'copy',recoveryExport:'save',aboutArchive:'info'};
+    const decorate = () => {
+      for(const [id,icon] of Object.entries(glyphs)){
+        const item=document.getElementById(id);
+        if(!item||item.querySelector('.icon'))continue;
+        item.insertAdjacentHTML('afterbegin','<svg class="icon" aria-hidden="true"><use href="#i-'+icon+'"/></svg>');
+      }
+    };
+    decorate();
+    menu.addEventListener('toggle',decorate);
     syncStage();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
-  window.GosterLooks = Object.freeze({ names: Object.keys(LOOKS), use, current: () => chosen, prepareRows });
+  window.GosterLooks = Object.freeze({ names: Object.keys(LOOKS), use, current: () => chosen, prepareRows, followSection,
+    roomNames: Object.freeze(sets.map(id => Object.freeze([id,LOOKS[id][0]]))),
+    room: () => sets.includes(chosen) ? chosen : roomFor[section] || 'reading' });
 })();

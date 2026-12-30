@@ -16,23 +16,8 @@ const scenes = {
   marquee: () => import('./scene-marquee.js'),
 };
 
-export function releases(scene, items = []) {
-  const resources = new Set(items.map(item => item.map));
-  for (const item of items) item.cancel();
-  scene?.traverse(object => {
-    if (object.isInstancedMesh) resources.add(object);
-    if (object.geometry) resources.add(object.geometry);
-    for (const mat of [object.material].flat()) {
-      if (!mat || resources.has(mat)) continue;
-      resources.add(mat);
-      for (const value of Object.values(mat)) if (value?.isTexture) resources.add(value);
-      for (const uniform of Object.values(mat.uniforms || {})) {
-        if (uniform.value?.isTexture) resources.add(uniform.value);
-      }
-    }
-  });
-  resources.forEach(resource => resource.dispose());
-}
+import { releases } from './release-scene.js';
+export { releases };
 
 function print(button, index, redraw) {
   const words = button.querySelector('.feature-switch-copy');
@@ -41,28 +26,14 @@ function print(button, index, redraw) {
   const map = new T.CanvasTexture(collectionPrint(title, year, index));
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
-  const image = new Image();
-  image.crossOrigin = 'anonymous';
-  image.referrerPolicy = 'no-referrer';
-  image.onload = () => {
+  const thumb = button.querySelector('img');
+  const cancel = window.GosterArtwork.jacket(button.dataset.movieId, thumb, image => {
     map.image = collectionPrint(title, year, index, image);
+    map.userData.poster = true;
     map.needsUpdate = true;
     redraw();
-  };
-  const thumb = button.querySelector('img');
-  // The small DOM thumbnail is lazy and hidden in this layout. Ask for the
-  // bounded jacket rendition directly, preserving local/offline cover paths.
-  const local = thumb?.getAttribute('src')?.startsWith('/');
-  const texture = window.GosterArtwork?.texture(button.dataset.movieId);
-  const url = local ? thumb.src : window.GosterOffline?.active() ? '' : texture || thumb?.currentSrc || thumb?.src;
-  if (url) {
-    const cached = window.GosterArtwork?.cachePath(button.dataset.movieId);
-    if (!local && cached) image.onerror = () => { image.onerror = null; image.src = cached; };
-    image.src = url;
-  }
-  return { title, year, index, map, id:button.dataset.movieId, redraw, cancel() {
-    image.onload = image.onerror = null;
-  } };
+  }, undefined, {upgrade:true});
+  return { title, year, index, map, id:button.dataset.movieId, redraw, cancel };
 }
 
 const clamp = n => Math.max(-1, Math.min(1, n));
@@ -89,7 +60,7 @@ export function startStage(world = null) {
   let buttons = [], hero, items = [], key, scene, camera, pose, targets, drag, visible = true;
   let frame = 0, last = 0, count = 0, active = 0, cursor = 0, goal = 0, hover = -1;
   let x = 0, y = 0, tx = 0, ty = 0, width = 0, height = 0;
-  const paused = () => (!world && (!visible || !pose)) || events.signal.aborted || document.hidden || player?.open || store?.hidden === false;
+  const paused = () => (!world && (!visible || !pose)) || events.signal.aborted || document.hidden || player?.open || document.getElementById('cabinet')?.open || document.getElementById('gosterHome')?.open || store?.hidden === false;
   function redraw() {
     if (!frame && !paused()) frame = requestAnimationFrame(draw);
   }
@@ -190,6 +161,7 @@ export function startStage(world = null) {
         renderer.render(scene, camera);
       }
       canvas.dataset.frame = ++count;
+      canvas.dataset.posters = items.filter(item => item.map.userData.poster).length;
       hero.classList.add('collection-ready');
       if (cursor !== goal || x !== tx || y !== ty) redraw();
     } catch { dispose(); }
@@ -319,6 +291,7 @@ export function startStage(world = null) {
   listen(window, 'blur', reset);
   listen(reduced, 'change', reset);
   listen(document, 'visibilitychange', reset);
+  listen(window, 'gm-home-closed', reset);
   listen(window, 'gostermovies:navigate', sync);
   listen(surface, 'webglcontextlost', dispose);
   const resize = new ResizeObserver(redraw);

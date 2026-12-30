@@ -135,3 +135,8 @@ Shots.json
 shots/
 Shots/
 **/update-backups/
+
+# Private game launcher choices and direct source selections
+home-games.json
+torrent-shelf.json
+torrent-meta/

@@ -11,7 +11,9 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 import { broker } from './broker.mjs';
+import { withBackups } from './sources.mjs';
 import { library } from './library.mjs';
+import { windowsHome } from './desktop.mjs';
 import { shotNotebook } from './shots.mjs';
 import { cleanupEngines } from './engine.mjs';
 import { createSearch, searchCatalog } from './discovery.mjs';
@@ -44,6 +46,7 @@ const allowed = new Set([
   'lucky.js',
   'lucky.css',
   'pc-settings.js',
+  'torrents.js',
   'host.js',
   'looks.js',
   'looks.css',
@@ -56,6 +59,12 @@ const allowed = new Set([
   'worlds.css',
   'worlds.js',
   'world-cases.js',
+  'set-art.js',
+  'studio-sets.js',
+  'screening.js',
+  'shelf-stage.js',
+  'finish.css',
+  ...['reading', 'kowloon', 'punchline', 'dossier', 'north', 'cirrus'].map(name => 'set-' + name + '.webp'),
   ...['drift','bloom','metro','prism','motor','ripple','vault','polaroid','fold','drive']
     .flatMap(name => ['world-' + name + '.js', 'world-' + name + '.webp']),
   ...['pressing', 'orbit', 'splice', 'alcove', 'passage', 'tuner', 'mirage', 'helix', 'folio', 'marquee']
@@ -74,6 +83,7 @@ const allowed = new Set([
   'discovery.js',
   'discovery-data.js',
   'artwork.js',
+  'comedy.js',
   'video-store.js',
   'store-surfaces.js', 'store-materials.js',
   'store-plaza.js',
@@ -109,6 +119,11 @@ const allowed = new Set([
   'video-store-3d.js',
   'cinema.js',
   'video-store.css',
+  'desktop.css',
+  'desktop.js',
+  'desktop-deck.js',
+  'release-scene.js',
+  'brand-home.svg',
   'brand-goster.svg',
   'brand-gostbusters.svg',
   'brand-vibe.svg',
@@ -142,7 +157,7 @@ async function json(req, maxBytes = 3 * 1024 * 1024) {
 const page = () => new Map([...allowed].map((name) => [name, readFileSync(join(root, vendor[name] ?? join('dist', name)))]));
 export async function startHost({ directory = join(root, '.private'), port = 8080, config, testing } = {}) {
   const settings = join(directory, 'config.json');
-  config ??= existsSync(settings) ? JSON.parse(readFileSync(settings, 'utf8')) : {};
+  config ??= existsSync(settings) ? withBackups(JSON.parse(readFileSync(settings, 'utf8'))) : {};
   const files = page();
   await cleanupEngines();
   const db = library(directory);
@@ -150,6 +165,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     ? createSearch({ fetchImpl: testing.catalogFetch })
     : searchCatalog;
   const local = !testing && port === 8080 && directory === join(root, '.private');
+  const home = local && process.platform === 'win32' ? windowsHome(directory) : testing?.desktop;
   const sense = senseStream(local && process.platform === 'win32'
     ? '\\\\.\\pipe\\GOSTLUM.Sense.Cedar.v1' : testing?.sensePipe);
   const offline = offlineLibrary(directory, join(local ? join(root, '.runtime') : directory, 'covers'), db, testing?.offline);
@@ -165,7 +181,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
   const updates = createUpdater({
     directory,
     enabled: local,
-    busy: () => player.busy,
+    busy: () => player.busy || Boolean(home?.busy),
     shutdown: async () => {
       await close();
       process.exit(0);
@@ -283,6 +299,17 @@ export async function startHost({ directory = join(root, '.private'), port = 808
             session + '; HttpOnly; SameSite=Strict; Path=/' + (remote ? '; Secure' : ''),
           );
         } else if (!authenticated) return fail(401);
+        // This capability is never delegated to a Wi-Fi or Tailscale listener.
+        // A reverse proxy can also originate on loopback, so check the listener.
+        const desktop = home && !remote && !proxy && req.socket.remoteAddress === '127.0.0.1';
+        if (name.startsWith('pc-art/')) {
+          if (!desktop) return fail(403);
+          if (req.method !== 'GET' || !/^\/pc-art\/[a-f0-9]{64}$/.test(req.url)) return fail(404);
+          const art = await home.art(name.slice(7));
+          if (!art) return fail(404);
+          res.setHeader('Content-Type', art.type);
+          return res.end(art.bytes);
+        }
         // A fixed public destination. This never contains a pairing ticket, host address or session.
         if (req.url === '/api/store-shop-qr' && req.method === 'GET') {
           const shop = qrcode(0, 'M');
@@ -328,7 +355,8 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           if (name === 'index.html')
             data = data
               .toString()
-              .replace('<head>', '<head><meta name="goster-build" content="' + updates.installed + '">')
+              .replace('<head>', '<head><meta name="goster-build" content="' + updates.installed + '">' +
+                (desktop ? '<meta name="goster-desktop" content="windows">' : ''))
               .replace('src="host.js"', 'data-pc-host src="host.js"');
           res.setHeader(
             'Content-Type',
@@ -382,6 +410,17 @@ export async function startHost({ directory = join(root, '.private'), port = 808
           )
             return fail(403);
           const path = name.slice(4);
+          if (path === 'desktop') {
+            if (!desktop) return fail(403);
+            if (req.method !== 'POST') return fail(405);
+            if (req.url !== '/api/desktop') return fail(400);
+            if (updates.switching) return fail(503);
+            const body = await json(req, 512);
+            if (updates.switching || res.destroyed) return fail(503);
+            const data = await home.command(body);
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(data));
+          }
           if (path === 'sense') {
             if (remote || proxy || req.socket.remoteAddress !== '127.0.0.1') return fail(403);
             if (req.method !== 'GET') return fail(405);
@@ -483,6 +522,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
   async function close() {
     clearInterval(filler);
     offline.close();
+    home?.close?.();
     await devices?.close();
     for (const srv of servers) {
       srv.close();
