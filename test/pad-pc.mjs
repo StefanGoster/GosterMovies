@@ -254,6 +254,12 @@ try {
     assert.equal(await page.isChecked('#notifyReady'), false);
     assert.equal(await focused(), 'detailPlay');
     await pulse('right');
+    assert.equal(await focused(), 'playQuality');
+    await pulse('right');
+    await picker('Data use on this device');
+    await pulse('down', 'down', 'back');
+    assert.equal(await page.inputValue('#playData'), 'original');
+    await pulse('left');
     await picker('Quality');
     await pulse('down', 'down', 'select');
     await pulse('down', 'select', 'down');
@@ -353,6 +359,13 @@ try {
   );
   await playing(10);
   assert.equal(host.player.active.language, 'fra');
+  await moveTo('playerData');
+  await picker('Data use on this device');
+  await pulse('down', 'down');
+  assert.equal(await page.locator('#padChoices :focus').innerText(), 'Weak LTE');
+  await pulse('back');
+  assert.equal(await focused(), 'playerData');
+  assert.equal(host.player.active.travel, undefined);
   await moveTo('playerSource');
   const original = host.player.active.key;
   await picker('Source');

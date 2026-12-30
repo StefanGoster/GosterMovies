@@ -22,6 +22,7 @@
     "test:fullscreen": "node test/fullscreen-pc.mjs",
     "test:mobile-save": "node test/mobile-save-pc.mjs",
     "test:mobile-recovery": "node test/mobile-recovery-pc.mjs",
+    "test:travel": "node test/travel-pc.mjs",
     "test:source-diagnosis": "node test/source-diagnosis-pc.mjs",
     "test:timestamps": "node test/timestamps-pc.mjs",
     "test:captions": "node test/captions-pc.mjs",

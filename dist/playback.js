@@ -12,6 +12,41 @@
   const quality = $('playerQuality'),
     seek = $('playerSeek'),
     status = $('playerStatus');
+  const data = $('playData'), playerData = $('playerData');
+  const dataKey = 'gm-stream-mode-v1';
+  const dataNotes = {
+    travel: 'Travel auto starts small and adapts between 240p and 540p.',
+    weak: 'Weak LTE uses up to 240p. Allow about 120 MB per hour.',
+    saver: 'Saver uses up to 360p. Allow about 250 MB per hour.',
+    balanced: 'Balanced uses up to 540p. Allow about 550 MB per hour.',
+  };
+  function showDataMode(value) {
+    const limited = Object.hasOwn(dataNotes, value);
+    for (const field of [data, playerData]) {
+      field.value = limited ? value : 'original';
+      field.toggleAttribute('data-limited', limited);
+    }
+    const hint = $('playDataHint');
+    hint.hidden = !limited;
+    hint.textContent = limited
+      ? dataNotes[value] + ' This browser gets SDR and stereo. The PC keeps the original.'
+      : '';
+  }
+  function initDataMode() {
+    playerData.replaceChildren(...Array.from(data.options, option => option.cloneNode(true)));
+    let saved;
+    try { saved = localStorage.getItem(dataKey); } catch {}
+    showDataMode(saved);
+    data.onchange = playerData.onchange = event => {
+      showDataMode(event.target.value);
+      try { localStorage.setItem(dataKey, data.value); } catch {}
+      if (event.target !== playerData || !current?.ready || !current.session) return;
+      // A data switch is a transport change, never a new source search.
+      const { key, selectedAudio } = current.session;
+      if (video.paused) current.held = true;
+      start(current.request, { key, audio: selectedAudio, manual: current.manual });
+    };
+  }
   const season = $('playSeason'),
     episode = $('playEpisode');
   const automaticFilters = { quality: 'auto', picture: 'auto', sound: 'auto', englishOnly: false };
@@ -240,6 +275,9 @@
       let next = 15000;
       try {
         const body = { ...request, capabilities: await capabilities(), request: token };
+        // The PC checks the full-size source. A tablet in data saver mode
+        // only receives the smaller output after Play.
+        if (data.value !== 'original') body.capabilities.mbps = null;
         if (warmRequest !== token || warmKey !== key) return;
         const result = await api('warm', body, AbortSignal.timeout(8000));
         if (warmRequest !== token || warmKey !== key) return;
@@ -824,7 +862,7 @@
     captions.parentElement.hidden = !ready || captions.length < 2;
     source.parentElement.hidden = !source.length || isTorrent(current);
     quality.parentElement.hidden = isTorrent(current);
-    source.disabled = quality.disabled = busy;
+    source.disabled = quality.disabled = playerData.disabled = busy;
     $('playerResolution').hidden = !ready;
     $('playerFullscreen').disabled = fullscreenOnVideo && !ready;
     if (busy) {
@@ -1110,6 +1148,10 @@
         if (error.status === 409 || /revision|conflict|newer/i.test(error.message)) {
           session.conflict = true;
           notice('Another device has newer progress. Your position here won’t replace it.');
+        } else if (session.travel && error.status !== 422 && secondsAhead() > 1 && !video.error) {
+          // A slow heartbeat must not throw away pictures already on the tablet.
+          session.failures++;
+          if (!document.hidden && !session.paused) notice('Signal lost. Playing from the buffer…');
         } else if (++session.failures >= 2 && !session.paused && !document.hidden) {
           recover(current, 'LOAD', error.status === 422 ? 'expired' : 'network');
         } else if (!session.paused && !document.hidden) {
@@ -1266,13 +1308,14 @@
       return fail(state, 'Playback keeps dropping. Check the PC connection and retry.');
     interruptions.push(now);
     state.interruptions = interruptions;
-    const disconnected = reason === 'expired' || reason === 'network';
+    const disconnected = reason === 'expired' || reason === 'network' ||
+      (session.travel && (session.failures > 0 || video.error?.code === 2));
     if (disconnected && state.renewed)
       return fail(state, 'The PC connection was lost. Please reconnect and retry.');
     const repair =
       state.mobile &&
       state.avc &&
-      !session.repair &&
+      !session.repair && !session.travel &&
       session.videoCodec === 'hevc' &&
       session.dynamicRange === 'SDR' &&
       state.request.quality !== '4k' &&
@@ -1408,6 +1451,14 @@
     const on = (name, fn) => video.addEventListener(name, fn, { signal: state.controller.signal });
     const check = () => {
       if (!video.videoWidth) return;
+      if (session.travel) {
+        const known = session.travel.variants.some(v =>
+          v.width === video.videoWidth && v.height === video.videoHeight);
+        if (!known || (state.request.quality !== 'auto' && state.request.quality !== session.quality))
+          return recover(state, 'QUALITY');
+        $('playerResolution').textContent = video.videoHeight + 'p';
+        return;
+      }
       const actual = dimensions(video.videoWidth, video.videoHeight);
       if (
         !actual ||
@@ -1642,7 +1693,7 @@
       await beat(session);
       if (current !== state || !session.paused) return;
       session.paused = false;
-      if (session.failures) return recover(state, 'LOAD', 'network');
+      if (session.failures && !(session.travel && secondsAhead() > 1)) return recover(state, 'LOAD', 'network');
       if (session.deferredRecovery) {
         const { code, reason, stageMs } = session.deferredRecovery;
         return recover(state, code, reason, stageMs);
@@ -1684,6 +1735,12 @@
     player.addEventListener('error', (event) => {
       if (state === current && event.detail.severity === shaka.util.Error.Severity.CRITICAL) {
         state.playerError = event.detail.code;
+        if (session.travel && event.detail.category === shaka.util.Error.Category.NETWORK) {
+          // Keep decoding buffered pictures during a dead spot. Shaka stops
+          // fetching VOD on a failed segment unless it is explicitly retried.
+          if (state.ready && !video.paused && secondsAhead() > 1 && player.retryStreaming(2)) return;
+          return recover(state, 'LOAD', 'network');
+        }
         recover(state, 'LOAD');
       }
     });
@@ -1693,18 +1750,24 @@
     ]) {
       player.addEventListener(event, () => report(state, name));
     }
-    status.textContent = describe([skipped(session.skipped), 'Buffering…']);
-    state.timeout = setTimeout(() => recover(state, 'LOAD'), 35000);
-    const retryParameters = { maxAttempts: 2, timeout: 18000, stallTimeout: 9000 };
+    const travel = session.travel;
+    status.textContent = describe([skipped(session.skipped), travel ? 'Buffering for travel…' : 'Buffering…']);
+    state.timeout = setTimeout(() => recover(state, 'LOAD'), travel ? 60000 : 35000);
+    const retryParameters = travel
+      ? { maxAttempts: 5, timeout: 30000, stallTimeout: 12000, baseDelay: 500, backoffFactor: 1.6 }
+      : { maxAttempts: 2, timeout: 18000, stallTimeout: 9000 };
     player.configure({
-      abr: { enabled: false },
-      restrictions: { minWidth: session.width, minHeight: session.height },
+      abr: travel?.mode === 'travel' ? {
+        enabled: true, useNetworkInformation: false, defaultBandwidthEstimate: 250000,
+        switchInterval: 10, bandwidthUpgradeTarget: 0.65, bandwidthDowngradeTarget: 0.85,
+      } : { enabled: false },
+      restrictions: travel ? {} : { minWidth: session.width, minHeight: session.height },
       streaming: {
-        bufferingGoal: state.mobile ? 24 : 16,
+        bufferingGoal: travel ? 120 : state.mobile ? 24 : 16,
         // Keep same-origin segment requests in the authenticated browser
         // when MediaSource or ManagedMediaSource is available.
         preferNativeHls: false,
-        rebufferingGoal: 2,
+        rebufferingGoal: travel ? 4 : 2,
         // Evicting inside the active GOP can remove up to its next keyframe.
         // Keep two long keyframe intervals behind the playhead on the bridge.
         // A computer's browser frees old video by itself and never cuts into
@@ -1756,14 +1819,17 @@
     $('playerDuration').textContent = clock(session.duration);
     $('playerInfo').textContent = describe([
       episodeLabel(state.request),
-      session.repair ? 'H.264 · PC compatibility mode' : session.videoCodec?.toUpperCase(),
-      session.dynamicRange && session.dynamicRange !== 'SDR' && session.dynamicRange,
+      travel ? playerData.selectedOptions[0].text + ' · SDR' :
+        session.repair ? 'H.264 · PC compatibility mode' : session.videoCodec?.toUpperCase(),
+      !travel && session.dynamicRange && session.dynamicRange !== 'SDR' && session.dynamicRange,
       session.audioOutput,
       session.cut,
       skipped(session.skipped),
     ]);
     const resolution = dimensions(session.width, session.height);
-    $('playerResolution').textContent = resolution === '4k' ? '4K' : resolution;
+    $('playerResolution').textContent = travel
+      ? (video.videoHeight || travel.variants[0].height) + 'p'
+      : resolution === '4k' ? '4K' : resolution;
     state.ready = true;
     clearTimeout(state.reconnect);
     controls(true);
@@ -1924,6 +1990,7 @@
       state.capabilities = caps;
       state.avc = caps.h264;
       const body = { ...request, capabilities: caps, request: state.id };
+      if (!request.preparing && data.value !== 'original') body.streamMode = data.value;
       if (!state.mobile) body.split = true;
       if (request.type === 'series' && request.season > 0 && !request.preparing)
         body.prefetch = canPrefetch();
@@ -2250,6 +2317,7 @@
 
   function init(callback) {
     repaint = callback;
+    initDataMode();
     display = initDisplay();
     syncWhileOpen();
     initAlerts();

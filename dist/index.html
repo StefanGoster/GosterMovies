@@ -123,7 +123,15 @@
   <label hidden>Season<input id="playSeason" type="number" min="0" max="999" step="1" value="1" required></label>
   <label hidden>Episode<input id="playEpisode" type="number" min="1" max="9999" step="1" value="1" required></label>
   <label>Quality<select id="playQuality"><option value="auto">Auto</option><option value="1080p">1080p</option><option value="4k">4K</option><option value="720p">720p</option></select></label>
+  <label class="stream-data">Data use<select id="playData" aria-describedby="playDataHint" autocomplete="off">
+    <option value="original">Original</option>
+    <option value="travel">Travel auto</option>
+    <option value="weak">Weak LTE</option>
+    <option value="saver">Saver · 360p</option>
+    <option value="balanced">Balanced · 540p</option>
+  </select></label>
   <button id="detailPrepare" class="button secondary">Prepare movie</button>
+  <p id="playDataHint" role="status" hidden></p>
   <details id="playFilters">
     <summary id="playFilterToggle">Source filters<span id="playFilterSummary" aria-live="polite">Auto</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
     <div class="filter-fields">
@@ -226,6 +234,7 @@
       <label hidden>Audio<select id="playerAudio"></select></label>
       <label hidden>Subtitles (CC)<select id="playerSubtitles"></select></label>
       <label>Quality<select id="playerQuality"><option value="auto">Auto</option><option value="1080p">1080p</option><option value="4k">4K</option><option value="720p">720p</option></select></label>
+      <label class="stream-data">Data use<select id="playerData" autocomplete="off"></select></label>
       <label hidden>Source<select id="playerSource"></select></label>
       <button id="playerShot" type="button" aria-label="Save shot" title="Save this shot (S)"><svg class="icon" aria-hidden="true"><use href="#i-shot"/></svg></button>
       <button id="playerFullscreen" aria-label="Full screen"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg></button>

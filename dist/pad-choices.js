@@ -17,6 +17,8 @@
         playerAudio: 'Audio',
         playerSource: 'Source',
         playerQuality: 'Playback quality',
+        playerData: 'Data use on this device',
+        playData: 'Data use on this device',
         playQuality: 'Quality',
         playPicture: 'Picture range',
         playSound: 'Source audio',

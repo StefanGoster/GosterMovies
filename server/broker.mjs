@@ -13,6 +13,7 @@ import { autoDownloads, clearWatched, following, releaseWatched } from './auto-d
 import { preparationRecord } from './prepare-resume.mjs';
 import { Engine, SHORTLIST } from './engine.mjs';
 import { torrentShelf, exactVideo } from './torrents.mjs';
+import { validStreamMode } from './travel.mjs';
 import {
   prepare, startPrepared, chooseTransport, qualityFor, output, dispose, Unavailable, cues, textTracks, CUE_WINDOW,
 } from './media.mjs';
@@ -85,7 +86,8 @@ function view(s, sources, position, revision) {
     dynamicRange: s.range,
     repair: s.repair,
     split: s.split || undefined,
-    audioOutput: s.dolbyAudio && (s.direct ? s.dolbyAudio : s.native ? undefined : 'AAC stereo'),
+    travel: s.travel,
+    audioOutput: s.travel ? 'AAC stereo' : s.dolbyAudio && (s.direct ? s.dolbyAudio : s.native ? undefined : 'AAC stereo'),
     audio,
     selectedAudio,
     duration,
@@ -578,7 +580,7 @@ export function broker(
       // A title-page session only lives while that page keeps asking for it.
       const lease = active.warm && active.preparing
         ? 45000
-        : active.paused ? Math.max(ttl, 15 * 60000) : active.hidden ? Math.max(ttl, 150000) : ttl;
+        : active.paused ? Math.max(ttl, 15 * 60000) : active.hidden || active.travel ? Math.max(ttl, 150000) : ttl;
       if (Date.now() - active.used > lease || Date.now() > active.until) stop().catch(() => {});
     },
     Math.min(5000, ttl),
@@ -1626,7 +1628,13 @@ export function broker(
         s.signal.throwIfAborted();
         s.language = s.audio.find((t) => t.id === s.selectedAudio).language;
         s.checkedAt = clock();
+        const known = reuse && s.rows?.find(row => row.key === s.key && !row.cacheId);
         s.rows = early.all ?? early.latest ?? rows;
+        // A completed cache entry can replace the catalog row between two
+        // playback settings changes. Keep the label of the exact live file.
+        if (known && s.identity)
+          s.rows = s.rows.map(row => row.key === s.key && row.cacheId === s.identity
+            ? { ...row, label: known.label + ' · On this PC' } : row);
         s.moreSources = moreSources || (reuse && s.moreSources);
 
         const stats = s.reconnecting ? null : await s.engine?.status().catch(() => null);
@@ -2058,6 +2066,8 @@ export function broker(
       const checkOnly = Boolean(shared && path === 'check-saved');
       if (path === 'play' || path === 'prepare' || checkOnly) {
         const preparing = checkOnly || path === 'prepare';
+        if (!validStreamMode(body?.streamMode)) throw fault('FILTER');
+        if (body?.streamMode && preparing) delete body.streamMode;
         // Only the PC's own worker may ask for a title-page check.
         const warm = Boolean(shared && preparing && body?.warm === true);
         if (body && !warm) delete body.warm;

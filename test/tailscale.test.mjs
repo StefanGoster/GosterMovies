@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import { startHost } from '../server/main.mjs';
 import { privateDevices } from '../server/tailscale.mjs';
 
@@ -59,8 +60,9 @@ test('Serve handoff enforces Basic, origin, browser session, durable pairing and
   t.after(()=>app.close());
   const response=(path,headers={},body)=>new Promise((resolve,reject)=>{
     const req=http.request({host:'127.0.0.1',port:app.testProxyPort,path,headers:{...forwarded,...headers},method:body?'POST':'GET'},res=>{
-      res.resume();
-      resolve({code:res.statusCode,headers:res.headers,cookie:res.headers['set-cookie']?.[0]});
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve({code:res.statusCode,headers:res.headers,cookie:res.headers['set-cookie']?.[0],bytes:Buffer.concat(chunks)}));
     });
     req.on('error',reject);
     req.end(body?JSON.stringify(body):undefined);
@@ -83,6 +85,19 @@ test('Serve handoff enforces Basic, origin, browser session, durable pairing and
   assert.equal(login.code,200);
   assert.match(login.cookie,/HttpOnly; SameSite=Strict; Path=\/; Secure/);
   const api={authorization,origin:'https://'+host,cookie:login.cookie.split(';')[0],'x-gostermovies':'1','content-type':'application/json'};
+  const zip = { ...api, 'accept-encoding': 'br, gzip, deflate' };
+  for (const path of ['/', '/playback.js', '/vendor/shaka.js', '/styles.css']) {
+    const plain = await response(path, { ...api, 'accept-encoding': 'gzip;q=0, identity' });
+    const packed = await response(path, zip);
+    assert.equal(packed.code, 200);
+    assert.equal(packed.headers['content-encoding'], 'gzip');
+    assert.equal(packed.headers.vary, 'Accept-Encoding');
+    assert.equal(plain.headers['content-encoding'], undefined);
+    assert.deepEqual(gunzipSync(packed.bytes), plain.bytes);
+    assert.ok(packed.bytes.length < plain.bytes.length / 2);
+  }
+  assert.equal((await response('/api/archive', zip)).headers['content-encoding'], undefined);
+  assert.equal((await response('/vendor/shaka.js', { 'accept-encoding': 'gzip' })).code, 401);
   assert.equal((await response('/clerk.glb',{authorization})).code,401);
   const model=await response('/clerk.glb',api);
   assert.equal(model.code,200);

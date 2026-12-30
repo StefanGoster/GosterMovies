@@ -45,6 +45,22 @@ Press **Menu / Start** to switch between TV and desktop. **View / Select** or **
 - Seek on the timeline, use **J / K / L** to go back, pause or go forward, and use **Stop** to release the stream. Continue Watching requires elapsed playback. The four manual viewing states remain independent.
 - Direct peer connections expose your address and the requested torrent hash to other participants. Only use media you have permission to access. Source queries send the requested IMDb ID and episode to configured providers for Play, Prepare, Find alternatives, enabled next-episode caching, Always sync or an opened title with **Check sources as soon as I open a title** checked. With that option off, ordinary browsing starts no media transfers. Watchlist edits alone never do.
 
+### Weak LTE and travel
+
+Open the private site in the browser already paired on your iPad or phone. Choose **Data use** on the title before Play, or tap the video and use **Data use** in the player. Leave the device connected to Tailscale. The PC can stay locked while its GosterMovies host runs.
+
+| Data use | Delivery to this browser |
+| --- | --- |
+| Original | Default. Preserves normal playback and supported HDR or surround output. |
+| Weak LTE | Up to 240p. Allow about 120 MB per hour of video and audio. Start here with poor reception. |
+| Travel auto | Starts small and adapts to measured delivery between 240p, 360p and 540p. |
+| Saver | Up to 360p. Allow about 250 MB per hour. |
+| Balanced | Up to 540p. Allow about 550 MB per hour. |
+
+The estimates vary with motion, protocol overhead, retries and seeking. These modes change only the stream to this browser. **Quality** still selects the original source. The PC keeps the same file, language selection and playhead when switching data modes. The smaller stream uses H.264 SDR and stereo AAC. Use **Original** again at home. The browser remembers this choice on this site.
+
+Choose **Prepare** to fill the PC cache. That can help slow sources. To cover short drops in reception, let the player build up the **seconds buffered** on your device. The in-page streaming player aims for up to two minutes in data-saving modes. Native playback on some devices manages its own buffer. A complete loss of LTE can outlast either buffer. The PC must remain online and able to read the original source.
+
 ### RU
 
 Select **RU** from the main navigation. Movies, series and documentaries lead the page, followed by animation and international productions with a Russian connection. Use **See all** on a section or search within RU by Russian or English title, transliteration, genre or year. The collection includes Russian and Soviet work. **Browse the full catalog** opens the broader search. The titles in RU come from a curated list. The catalog does not guarantee a usable stream for every title.

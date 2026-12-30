@@ -582,8 +582,9 @@
         var expanded = $('playFilters').open, stacked = matchMedia('(max-width:470px)').matches;
         var filterPath = {
           detailPlay: {down: 'playFilterToggle'},
-          detailPrepare: {down: 'playFilterToggle'},
-          playQuality: {down: 'playFilterToggle'},
+          detailPrepare: {left: 'playData', down: 'playFilterToggle'},
+          playQuality: {right: 'playData', down: 'playFilterToggle'},
+          playData: {left: 'playQuality', right: 'detailPrepare', down: 'playFilterToggle'},
           playFilterToggle: {up: 'detailPlay', down: expanded ? 'playPicture' : 'prepareBackground'},
           playPicture: {up: 'playFilterToggle', right: 'playSound', down: stacked ? 'playSound' : 'playEnglish'},
           playSound: {up: stacked ? 'playPicture' : 'playFilterToggle', left: 'playPicture', down: stacked ? 'playEnglish' : 'playReset'},
@@ -604,7 +605,7 @@
             if (!below) filterPath.detailPlay.down = 'detailContinue';
             filterPath.detailMarkWatched.down = 'detailContinue';
             filterPath.detailContinue = { up: below ? mark.id : 'detailPlay', down: permitted($('playSeason')) ? 'playSeason' : 'playQuality' };
-            filterPath.playQuality.up = filterPath.detailPrepare.up = 'detailContinue';
+            filterPath.playQuality.up = filterPath.playData.up = filterPath.detailPrepare.up = 'detailContinue';
             filterPath.detailOffline = { up: 'detailContinue', down: 'playFilterToggle' };
             filterPath.playFilterToggle.up = 'playQuality';
           }

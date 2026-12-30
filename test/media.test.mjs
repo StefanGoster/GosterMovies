@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { analyze, prepare, dispose, cues, textTracks, CUE_WINDOW, Unavailable } from '../server/media.mjs';
+import { analyze, prepare, chooseTransport, output, dispose, cues, textTracks, CUE_WINDOW, Unavailable } from '../server/media.mjs';
+import { master, travelOutput, travelVideo, validStreamMode } from '../server/travel.mjs';
 import { decodeOrderTimes, sample, subtitled } from './seed.mjs';
 
 const media = {
@@ -65,6 +66,82 @@ function session(t, status) {
   t.after(() => dispose(s));
   return s;
 }
+
+test('travel profiles only downscale delivery, reject invented levels and keep widescreen aspect ratios', () => {
+  for (const mode of ['gigantic', '../weak', {}, null, true, 240]) {
+    assert.equal(validStreamMode(mode), false);
+    assert.equal(travelOutput({ width: 1920, height: 1080 }, mode), undefined);
+  }
+  const uhd = { width: 3840, height: 1600 };
+  assert.equal(travelOutput(uhd, 'original'), undefined);
+  const auto = travelOutput(uhd, 'travel');
+  assert.deepEqual(auto.variants.map(v => [v.width, v.height]), [[426, 178], [640, 266], [960, 400]]);
+  const all = master(auto);
+  assert.equal((all.match(/#EXT-X-STREAM-INF/g) || []).length, 3);
+  assert.match(all, /weak\.m3u8/);
+  assert.doesNotMatch(master(travelOutput(uhd, 'weak')), /saver|balanced|https?:/);
+});
+
+test('travel maps 10-bit PQ and HLG to limited-range BT.709 with stereo AAC', media, () => {
+  for (const [range, trc] of [['HDR10', 'smpte2084'], ['HLG', 'arib-std-b67']]) {
+    const level = travelOutput({ width: 1920, height: 1080 }, 'weak').variants[0];
+    const input = 'testsrc2=s=1920x1080:r=24,format=yuv420p10le,' +
+      'setparams=color_primaries=bt2020:colorspace=bt2020nc:color_trc=' + trc;
+    const bytes = execFileSync('ffmpeg', [
+      '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', input,
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '1',
+      ...travelVideo({ range }, level, 0), '-f', 'mpegts', 'pipe:1',
+    ], { windowsHide: true, timeout: 10000 });
+    const { streams: [picture, audio] } = JSON.parse(execFileSync('ffprobe',
+      ['-v', 'error', '-show_streams', '-of', 'json', 'pipe:0'],
+      { windowsHide: true, input: bytes, timeout: 5000 }));
+    assert.deepEqual([picture.width, picture.height, picture.pix_fmt, picture.codec_name], [426, 240, 'yuv420p', 'h264']);
+    assert.deepEqual([picture.color_range, picture.color_space, picture.color_transfer, picture.color_primaries],
+      ['tv', 'bt709', 'bt709', 'bt709']);
+    assert.deepEqual([audio.codec_name, audio.channels], ['aac', 2]);
+  }
+});
+
+test('weak LTE uses the original file even with a small downlink, bounds playlists and restores original', media, async t => {
+  const { source } = await origin(t);
+  const s = session(t);
+  await prepare(s, source, { quality: '1080p', streamMode: 'weak', capabilities: { h264: true, mbps: 0.35 } });
+  assert.equal(s.quality, '1080p');
+  assert.equal(s.width, 1920);
+  assert.ok(!s.segments && !s.direct && !s.native && !s.repair && !s.copyAudio);
+  const identity = s.sample;
+  const testHost = await serve(t, (req, res) =>
+    output(s, req.url.split('/').pop(), req, res).catch(() => res.destroy()));
+  const get = name => fetch(testHost.url + '/' + name, { signal: AbortSignal.timeout(12000) });
+  assert.match(await (await get('index.m3u8')).text(), /426x240/);
+  assert.match(await (await get('weak.m3u8')).text(), /#EXTINF:4\.0000,\nweak-0\.ts/);
+  for (const path of ['balanced.m3u8', 'saver-0.ts', 'weak-40.ts', '0.ts', 'video.mp4'])
+    assert.equal((await get(path)).status, 404);
+  assert.equal(s.workers.size, 0);
+  const piece = async name => {
+    const r = await get(name);
+    assert.equal(r.status, 200);
+    const data = Buffer.from(await r.arrayBuffer());
+    assert.equal(data[0], 0x47);
+    return data;
+  };
+  const first = await piece('weak-0.ts');
+  assert.ok(first.length > 10000 && first.length < 150000, 'bound the actual transport size');
+  assert.deepEqual(await piece('weak-0.ts'), first);
+  await chooseTransport(s, { ...request, streamMode: 'travel' });
+  await piece('weak-0.ts');
+  await piece('balanced-1.ts');
+  assert.equal(s.segments.variant.id, 'balanced');
+  await piece('saver-0.ts');
+  await chooseTransport(s, request);
+  assert.equal(s.travel, undefined);
+  assert.equal(s.sample, identity);
+  assert.equal(s.selectedAudio, 2);
+  assert.ok(s.segments && !s.segments.variant);
+  assert.equal((await get('weak.m3u8')).status, 404);
+  await dispose(s);
+  assert.equal(s.workers.size, 0);
+});
 
 test(
   'Unvalidated direct mirrors retain playback and a content sample, never just a length',

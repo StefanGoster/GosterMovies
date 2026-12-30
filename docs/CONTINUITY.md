@@ -8,6 +8,12 @@ Use a single writer at a time. In the same checkout, open Claude Code and ask it
 
 For a fresh review copy, use `git clone --branch codex/playback-reliability https://github.com/StefanGoster/GosterMovies.git` and `npm ci`. Follow [the PC guide](PC.md) for runtime dependencies. GitHub contains the software and synthetic tests. Only the installed Windows checkout has the owner's library, credentials, cache and runtime. Leave them in place. No AI credentials or new GitHub integrations are needed for a local handoff.
 
+## Per-browser mobile delivery
+
+See [Weak LTE and travel](PC.md#weak-lte-and-travel). The device's local `gm-stream-mode-v1` preference goes to Play as `streamMode`. No library migration is involved. The broker validates the mode, keeps normal source checks and tracks the original dimensions, quality, track and release. The active session's optional `travel` describes the browser renditions. `server/travel.mjs` defines the capped levels and compatible HDR tone mapping. `server/media.mjs` supplies their HLS playlists and changes the one in-memory segment encoder on demand. The cache continues to hold only source bytes. Browser checks in `dist/playback.js` validate output dimensions against the advertised levels separately from the selected source tier. Only paired remote listeners compress eligible static app assets.
+
+Run `npm run test:travel` on Windows with Chrome and FFmpeg. The test uses synthetic video, a paced browser route, lost requests, audio switching, a pause, a seek, adaptive switching and a return to the original. Run `test/media.test.mjs`, `test/tailscale.test.mjs` and the controller and mobile recovery suites too. An actual iPad over cellular and native iOS buffering require a device check. Keep diagnostics, browser sessions and local media outside Git.
+
 ## Continue Watching
 
 The Home cover opens title details. Its sibling play button resumes directly. The shelf uses the latest in-progress playback revision and the revision when the title became watched. Both use the PC library's sequence. Preserve `watchedRevision` across unrelated edits. For older records, use the entry revision until the first such edit. Keep progress records intact so the user can undo the change or rewatch.

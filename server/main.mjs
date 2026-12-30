@@ -5,6 +5,8 @@ import { createUpdater } from './updates.mjs';
 import http from 'node:http';
 import qrcode from 'qrcode-generator';
 import https from 'node:https';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { readFileSync, readdirSync, existsSync, lstatSync } from 'node:fs';
 import { once } from 'node:events';
@@ -22,6 +24,11 @@ import { offlineLibrary } from './offline.mjs';
 import { senseStream } from './sense.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const compress = promisify(gzip);
+const acceptsGzip = header => (header || '').split(',').some(entry => {
+  const match = /^\s*gzip(?:\s*;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?\s*$/i.exec(entry);
+  return match && (match[1] === undefined || Number(match[1]) > 0);
+});
 const allowed = new Set([
   'index.html',
   'data.js',
@@ -200,6 +207,9 @@ export async function startHost({ directory = join(root, '.private'), port = 808
   const servers = [];
   async function listen(tls, proxy = false) {
     const remote = Boolean(tls);
+    // Bound the cache to this listener's static allowlist. Never compress
+    // pairing responses, personal data, API payloads or media this way.
+    const compressed = new Map();
     const password = tls?.password;
     if (
       remote &&
@@ -368,6 +378,22 @@ export async function startHost({ directory = join(root, '.private'), port = 808
                   ? 'image/svg+xml'
                   : 'text/css') + '; charset=utf-8',
           );
+          if (remote && data.length > 1024 && /\.(?:js|css|html|svg)$/.test(name) && name !== 'personal-updates.js') {
+            res.setHeader('Vary', 'Accept-Encoding');
+            if (acceptsGzip(h['accept-encoding'])) {
+              if (!compressed.has(name)) {
+                compressed.set(name, compress(data, { level: 5 }).catch(() => {
+                  compressed.delete(name);
+                  return null;
+                }));
+              }
+              const bytes = await compressed.get(name);
+              if (bytes) {
+                res.setHeader('Content-Encoding', 'gzip');
+                return res.end(bytes);
+              }
+            }
+          }
           return res.end(data);
         }
         if (name.startsWith('covers/') && req.method === 'GET') {

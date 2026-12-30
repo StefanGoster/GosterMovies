@@ -7,6 +7,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fault } from './health.mjs';
+import { isTravelMode, master, travelOutput, travelSpan, travelVideo } from './travel.mjs';
 
 const MiB = 1024 ** 2;
 const SEG = 6;
@@ -18,7 +19,7 @@ const SEG = 6;
 const SPLIT = 2;
 const SPLIT_FROM = 15e6;
 const limit = 96 * MiB;
-const span = (s) => (s.split ? SPLIT : SEG);
+const span = (s) => (s.travel ? travelSpan : s.split ? SPLIT : SEG);
 export const input = [
   '-v',
   'error',
@@ -220,7 +221,9 @@ export function analyze(probe, caps, quality, choice = {}) {
     single &&
     probe.format.format_name.includes('mp4') &&
     (copyAudio || (nativeDolby && !choice.bridge));
-  const { range, stripDV } = picture(video, codec, caps, mp4);
+  // A direct Dolby Vision stream is only safe in the original player.
+  // Travel needs a known SDR or backwards-compatible HDR base to encode.
+  const { range, stripDV } = picture(video, codec, caps, mp4 && !isTravelMode(choice.streamMode));
   if (choice.picture && choice.picture !== 'auto') {
     const tag = { SDR: 'sdr', HDR10: 'hdr10', HLG: 'hlg', 'Dolby Vision': 'dv' }[range];
     if (choice.picture === 'hdr' ? tag === 'sdr' : choice.picture !== tag) throw fault('FILTER');
@@ -642,7 +645,7 @@ export async function cues(s, index, start, signal) {
   store.set(key, rows);
   return rows;
 }
-function playlist(duration, length = SEG) {
+function playlist(duration, length = SEG, prefix = '') {
   const lines = [
     '#EXTM3U',
     '#EXT-X-VERSION:3',
@@ -651,7 +654,7 @@ function playlist(duration, length = SEG) {
     '#EXT-X-MEDIA-SEQUENCE:0',
   ];
   for (let i = 0; i * length < duration; i++)
-    lines.push('#EXTINF:' + Math.min(length, duration - i * length).toFixed(4) + ',', i + '.ts');
+    lines.push('#EXTINF:' + Math.min(length, duration - i * length).toFixed(4) + ',', prefix + i + '.ts');
   return lines.concat('#EXT-X-ENDLIST', '').join('\n');
 }
 
@@ -719,8 +722,9 @@ function bridgeVideo(s, n) {
 // FFmpeg pushes one transport segment at a time to a private RAM sink.
 // Backpressure on the next request stops the demuxer when the player stops reading.
 class Segments {
-  constructor(session) {
+  constructor(session, variant) {
     this.s = session;
+    this.variant = variant;
     this.incoming = new Map();
     this.early = 0;
     this.head = [];
@@ -747,7 +751,7 @@ class Segments {
     // the first TS segment silent and trigger Shaka 3018 on long GOPs.
     // In repair mode both tracks are re-encoded at the requested time.
     const seek = [
-      ...(s.repair ? [] : ['-noaccurate_seek']),
+      ...(s.repair || this.variant ? [] : ['-noaccurate_seek']),
       '-ss',
       String(n * span(s)),
       '-copyts',
@@ -790,8 +794,10 @@ class Segments {
       '0:' + s.selectedAudio,
       '-map_metadata',
       '-1',
-      ...bridgeVideo(s, n),
-      ...(s.copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
+      ...(this.variant ? travelVideo(s, this.variant, n) : [
+        ...bridgeVideo(s, n),
+        ...(s.copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
+      ]),
       '-f',
       'segment',
       '-segment_format',
@@ -944,7 +950,9 @@ function tooSlow(s, request) {
   const prefix = s.cache?.probePrefix?.();
   if (prefix != null && prefix === s.bytes) return false;
   const runway = prefix != null ? prefix / s.rate : ready?.runway ?? (ready?.contiguous || 0) / s.rate;
-  const network = request.capabilities?.mbps || Infinity;
+  // Device downlink applies to the small rendition only. Still check that
+  // the PC can read the original release at its actual rate.
+  const network = isTravelMode(request.streamMode) ? Infinity : request.capabilities?.mbps || Infinity;
   return !ready?.complete && runway < 30 && Math.min(s.mbps ?? Infinity, network) < bitrate * 1.12;
 }
 // A live Prepare already measured and probed this exact stream. Keep its
@@ -972,6 +980,15 @@ export async function chooseTransport(s, request) {
   s.native = null;
   Object.assign(s, analyze(s.probe, request.capabilities || {}, request.quality, request));
   s.stage?.('transport');
+  s.travel = travelOutput(s, request.streamMode);
+  if (s.travel) {
+    if (request.capabilities?.h264 !== true)
+      throw new Unavailable('Data saver needs H.264. Choose Original on this device.');
+    // Keep source dimensions and codec for the cache, source health and
+    // resume logic. Only the browser rendition is smaller.
+    Object.assign(s, { direct: false, repair: false, inputQuality: undefined, split: false, copyAudio: false });
+    return;
+  }
   repairOutput(s, request);
   s.split = request.split === true && !s.repair && !s.direct && s.rate * 8 >= SPLIT_FROM;
   if (s.repair) {
@@ -1004,6 +1021,27 @@ export async function chooseTransport(s, request) {
   s.segments = new Segments(s);
 }
 export async function output(s, name, req, res) {
+  if (s.travel) {
+    if (name === 'index.m3u8') {
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      return res.end(master(s.travel));
+    }
+    const file = /^([a-z]+)(?:\.m3u8|-(\d{1,5})\.ts)$/.exec(name);
+    const level = file && s.travel.variants.find(v => v.id === file[1]);
+    if (!level) return res.writeHead(404).end();
+    if (!file[2]) {
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      return res.end(playlist(s.duration, travelSpan, level.id + '-'));
+    }
+    if (+file[2] * travelSpan >= s.duration) return res.writeHead(404).end();
+    // Even an adaptive playlist runs just one on-demand encoder. Changing
+    // levels seeks to the same segment in the same file and drops the old worker.
+    if (s.segments?.variant !== level) {
+      s.segments?.reset();
+      s.segments = new Segments(s, level);
+    }
+    name = file[2] + '.ts';
+  }
   if (s.native) {
     if (name === 'index.m3u8') {
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');

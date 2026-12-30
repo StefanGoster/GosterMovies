@@ -29,6 +29,15 @@
   cursor: pointer;
 }
 #detailPlayback input { width: 5rem; cursor: text; }
+#detailPlayback label.stream-data { flex: 0 1 9.4rem; }
+#detailPlayback #playDataHint {
+  margin: 0;
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: max(.82rem, 13px);
+  line-height: 1.5;
+}
+.stream-data select[data-limited] { border-color: var(--amber, #ffc666); }
 #playFilters {
   flex: 1 1 100%;
   min-width: 0;
@@ -336,6 +345,7 @@ html:has(#playerDialog[open]) { overflow: hidden; }
 #playerNextCache { font-size: .9rem; color: var(--muted); }
 #playerNextSeconds { font-variant-numeric: tabular-nums; }
 @media(max-width: 610px) {
+  #detailPlayback label.stream-data { flex: 1 1 8.5rem; }
   #playerPrevEpisode,
   #playerNextEpisode { margin-left: auto; padding-inline: .7rem; font-size: .85rem; }
   #playerPrevEpisode:not([hidden]) + #playerNextEpisode { margin-left: .3rem; }
