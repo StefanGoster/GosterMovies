@@ -98,7 +98,9 @@ try {
     try {
       const response = await route.fetch({ maxRetries: 0 });
       const length = (await response.body()).length;
-      if (file.startsWith('balanced-') && segments.length >= dropAfter) kbps = 345;
+      // Adaptation includes encode and seek time. A busy PC may first
+      // settle on 360p instead of 540p. Drop the link from either high level.
+      if (/^(saver|balanced)-/.test(file) && segments.length >= dropAfter) kbps = 345;
       if (kbps) {
         // Serialize bytes across all requests. Avoid a separate full-speed
         // lane for every simultaneous request. Include radio latency.
