@@ -16,10 +16,10 @@ const directory = mkdtempSync(join(tmpdir(), 'gm-travel-'));
 const item = { id: 'insomnia-2002', type: 'movie', title: 'Travel pattern', year: 2002 };
 const source = createServer();
 let host, browser, page, kbps = 350, blocked = false, nextPacket = 0;
-let interrupted = 0;
+let interrupted = 0, dropAfter = Infinity;
 const plays = [], errors = [], segments = [], events = [];
-async function until(check) {
-  for (let i = 0; i < 200; i++) {
+async function until(check, attempts = 200) {
+  for (let i = 0; i < attempts; i++) {
     if (await check()) return;
     await wait(100);
   }
@@ -51,7 +51,7 @@ const stop = async () => {
 };
 
 try {
-  const duration = 72;
+  const duration = 96;
   const movie = await sample({ duration, reordered: 'h264' });
   source.on('request', (req, res) => {
     const [from, to] = (req.headers.range || 'bytes=0-').slice(6).split('-');
@@ -98,6 +98,7 @@ try {
     try {
       const response = await route.fetch({ maxRetries: 0 });
       const length = (await response.body()).length;
+      if (file.startsWith('balanced-') && segments.length >= dropAfter) kbps = 345;
       if (kbps) {
         // Serialize bytes across all requests. Avoid a separate full-speed
         // lane for every simultaneous request. Include radio latency.
@@ -168,6 +169,8 @@ try {
   assert.equal(host.player.active.key, key);
   assert.equal(host.player.active.language, 'fra');
   const adaptiveFrom = segments.length;
+  kbps = 4800;
+  dropAfter = adaptiveFrom + 8;
   await select('travel');
   await until(() => host.player.active?.travel?.mode === 'travel');
   await started(0, pause + 1.0);
@@ -176,7 +179,12 @@ try {
   await until(() => auto().some(s => /^(saver|balanced)-/.test(s.file)));
   assert.match(auto()[0].file, /^weak-/, 'start with the weakest link in mind');
   await until(async () => (await video()).width > 426);
-  console.log('Automatic quality on a recovered link:', auto().map(s => s.file).join(' '));
+  await until(() => kbps === 345);
+  await until(() => segments.slice(dropAfter).some(s => s.file.startsWith('weak-') && s.status === 200), 350);
+  await started(426, pause + 6);
+  assert.equal(plays.filter(p => p.streamMode === 'travel').length, 1);
+  console.log('Automatic quality at 4800 then 345 kbps:', auto().map(s => s.file).join(' '));
+  kbps = 0;
   await select('original');
   await started(1920, pause + 1.5);
   assert.equal(host.player.active.key, key);

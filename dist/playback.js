@@ -1753,8 +1753,10 @@
     const travel = session.travel;
     status.textContent = describe([skipped(session.skipped), travel ? 'Buffering for travel…' : 'Buffering…']);
     state.timeout = setTimeout(() => recover(state, 'LOAD'), travel ? 60000 : 35000);
+    // A 540p segment already in flight can take 12–16 seconds after a
+    // sudden LTE drop. Finish that sample so ABR can learn the new speed.
     const retryParameters = travel
-      ? { maxAttempts: 5, timeout: 30000, stallTimeout: 12000, baseDelay: 500, backoffFactor: 1.6 }
+      ? { maxAttempts: 5, timeout: 30000, connectionTimeout: 20000, stallTimeout: 20000, baseDelay: 500, backoffFactor: 1.6 }
       : { maxAttempts: 2, timeout: 18000, stallTimeout: 9000 };
     player.configure({
       abr: travel?.mode === 'travel' ? {

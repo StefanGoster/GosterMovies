@@ -40,7 +40,7 @@ export function master({ variants }) {
 
 // Downscale before the float conversion. Only supported PQ/HLG base layers
 // reach this path. The original high dynamic range file stays on the PC.
-export function travelVideo({ range }, v, n) {
+export function travelVideo({ range }, v) {
   const filter = ['scale=' + v.width + ':' + v.height + ':flags=bicubic'];
   if (range === 'HDR10' || range === 'HLG') {
     const transfer = range === 'HDR10' ? 'smpte2084' : 'arib-std-b67';
@@ -55,7 +55,9 @@ export function travelVideo({ range }, v, n) {
     '-pix_fmt', 'yuv420p', '-profile:v', 'main', '-level:v', '3.1', '-fpsmax', '30',
     '-b:v', v.video + 'k', '-maxrate', v.peak + 'k', '-bufsize', v.peak + 'k',
     '-bf', '0', '-g', '240', '-sc_threshold', '0', '-forced-idr', '1',
-    '-force_key_frames', 'expr:gte(t,' + n * travelSpan + '+n_forced*' + travelSpan + ')',
+    // FFmpeg evaluates t relative to the first encoded frame even with
+    // copied output timestamps. Adding the seek offset here delays the IDR.
+    '-force_key_frames', 'expr:gte(t,n_forced*' + travelSpan + ')',
     '-c:a', 'aac', '-b:a', v.audio + 'k', '-ar', '48000', '-ac', '2',
   ];
 }

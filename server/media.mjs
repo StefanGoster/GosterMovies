@@ -690,7 +690,7 @@ function repairOutput(s, request) {
   });
 }
 
-function bridgeVideo(s, n) {
+function bridgeVideo(s) {
   // A piece that starts between keyframes is parsed on its own as well.
   if (s.split)
     return [
@@ -715,7 +715,7 @@ function bridgeVideo(s, n) {
     '-c:v', 'libx264', '-threads:v', '6', '-preset', 'veryfast',
     '-pix_fmt', 'yuv420p', '-crf', '20', '-maxrate', '8500k', '-bufsize', '12000k',
     '-bf', '0', '-g', '600', '-sc_threshold', '0', '-forced-idr', '1',
-    '-force_key_frames', 'expr:gte(t,' + n * SEG + '+n_forced*' + SEG + ')',
+    '-force_key_frames', 'expr:gte(t,n_forced*' + SEG + ')',
   ];
 }
 
@@ -794,8 +794,8 @@ class Segments {
       '0:' + s.selectedAudio,
       '-map_metadata',
       '-1',
-      ...(this.variant ? travelVideo(s, this.variant, n) : [
-        ...bridgeVideo(s, n),
+      ...(this.variant ? travelVideo(s, this.variant) : [
+        ...bridgeVideo(s),
         ...(s.copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
       ]),
       '-f',

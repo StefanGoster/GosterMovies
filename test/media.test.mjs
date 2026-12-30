@@ -90,7 +90,7 @@ test('travel maps 10-bit PQ and HLG to limited-range BT.709 with stereo AAC', me
     const bytes = execFileSync('ffmpeg', [
       '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', input,
       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '1',
-      ...travelVideo({ range }, level, 0), '-f', 'mpegts', 'pipe:1',
+      ...travelVideo({ range }, level), '-f', 'mpegts', 'pipe:1',
     ], { windowsHide: true, timeout: 10000 });
     const { streams: [picture, audio] } = JSON.parse(execFileSync('ffprobe',
       ['-v', 'error', '-show_streams', '-of', 'json', 'pipe:0'],
@@ -128,6 +128,16 @@ test('weak LTE uses the original file even with a small downlink, bounds playlis
   const first = await piece('weak-0.ts');
   assert.ok(first.length > 10000 && first.length < 150000, 'bound the actual transport size');
   assert.deepEqual(await piece('weak-0.ts'), first);
+  // A seek must reset the encoder clock without shifting the media timeline.
+  // A late IDR can otherwise turn the 4-second mobile piece into 10 seconds.
+  const jump = await piece('weak-2.ts');
+  const { streams: [jumped] } = JSON.parse(execFileSync('ffprobe', [
+    '-v', 'error', '-select_streams', 'v:0', '-count_frames', '-show_entries',
+    'stream=start_time,nb_read_frames', '-of', 'json', 'pipe:0',
+  ], { windowsHide: true, input: jump, timeout: 5000 }));
+  assert.ok(Math.abs(Number(jumped.start_time) - 8) < 0.1);
+  assert.equal(Number(jumped.nb_read_frames), 4 * 24);
+  await piece('weak-3.ts');
   await chooseTransport(s, { ...request, streamMode: 'travel' });
   await piece('weak-0.ts');
   await piece('balanced-1.ts');
