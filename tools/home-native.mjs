@@ -36,7 +36,7 @@ async function observe(test,timeout){
   do{
     const report=await screenReport();
     if(test(report))return report;
-    if(report.state==='retry'&&report.detail!=='display-change')throw Error('The wallpaper needs attention ('+report.detail+').');
+    if(report.state==='retry'&&!['display-change','already-running'].includes(report.detail))throw Error('The wallpaper needs attention ('+report.detail+').');
     await wait(550);
   }while(Date.now()<until);
   throw Error('The display handover could not be verified.');

@@ -110,7 +110,40 @@ internal static class ScreenLayoutTest {
             using(var img=new Bitmap(files[0]))Assert(img.Width==2560&&img.Height==1440);
         }finally{Directory.Delete(temp,true);}
     }
-    [STAThread] public static int Main(){
+    static bool SecondProcess(string suffix){
+        var info=new System.Diagnostics.ProcessStartInfo(
+            System.Reflection.Assembly.GetExecutingAssembly().Location,suffix);
+        info.UseShellExecute=false;info.CreateNoWindow=true;
+        using(var proc=System.Diagnostics.Process.Start(info)){
+            Assert(proc.WaitForExit(5000));
+            Assert(proc.ExitCode==0||proc.ExitCode==42);
+            return proc.ExitCode==0;
+        }
+    }
+    static void TestDesktopLease(){
+        Assert(DesktopLease.Live("desktop"));
+        foreach(string mode in new[]{null,"","preview","probe","DESKTOP","desk"})
+            Assert(!DesktopLease.Live(mode));
+        string id=Guid.NewGuid().ToString();
+        string name=@"Local\GosterHome.Fixture."+id;
+        using(var first=DesktopLease.Acquire(name)){
+            Assert(first!=null);
+            Assert(!SecondProcess(id));
+            using(var other=DesktopLease.Acquire(name)){Assert(other==null);}
+            using(var again=DesktopLease.Acquire(name)){Assert(again==null);}
+        }
+        Assert(SecondProcess(id));
+        using(var restarted=DesktopLease.Acquire(name)){Assert(restarted!=null);}
+    }
+    [STAThread] public static int Main(string[] args){
+        if(args.Length==1){
+            var handle=DesktopLease.Acquire(@"Local\GosterHome.Fixture."+Guid.Parse(args[0]));
+            if(handle==null)return 42;
+            // No Dispose. Even an unclean shutdown must relinquish ownership.
+            GC.KeepAlive(handle);
+            return 0;
+        }
+        TestDesktopLease();
         TestRail();TestPrint();
         TestMenu();
         ClipCheck();
@@ -155,7 +188,7 @@ internal static class ScreenLayoutTest {
         Assert(!HomeDock.TaskBand(820,217,1767,217,93));
         Assert(!HomeDock.TaskBand(820,298,1767,217,93));
         Assert(!HomeDock.TaskBand(5,198,1767,217,93));
-        Console.WriteLine("Paired travel, private photo, tray controls, icon sizes, overlay, dock occlusion and races, maximized browser, fullscreen, portrait, edge bounds and clip seeks passed.");
+        Console.WriteLine("Cross-process desktop lease, paired travel, private photo, tray controls, icon sizes, overlay, dock occlusion and races, maximized browser, fullscreen, portrait, edge bounds and clip seeks passed.");
         return 0;
     }
 }

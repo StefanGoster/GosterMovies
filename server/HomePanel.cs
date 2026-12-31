@@ -13,7 +13,6 @@ internal sealed class HomePanel : Form {
     const string Site="https://desktop.goster.invalid/preferences.html";
     CoreWebView2Controller controller;
     readonly double scale;
-    readonly bool preview;
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
     bool finished,loaded,opening,parked;
     int generation;
@@ -22,25 +21,22 @@ internal sealed class HomePanel : Form {
     readonly Icon artwork;
     readonly Action<string> send;
     readonly Func<string> init;
-    public HomePanel(Screen monitor,bool sample,Action<string> message,Func<string> boot){
-        preview=sample;send=message;init=boot;
+    public HomePanel(Screen monitor,Action<string> message,Func<string> boot){
+        send=message;init=boot;
         var area=monitor.WorkingArea;
         scale=Math.Min(2.25,Math.Max(1,Math.Min(area.Height/1140.0,area.Width/1610.0)));
         AutoScaleMode=AutoScaleMode.None;
         Text="Goster Home";
         StartPosition=FormStartPosition.Manual;
         BackColor=Color.FromArgb(28,26,23);
-        if(!preview){
-            artwork=HomeTray.Artwork(48);
-            Icon=artwork;ShowIcon=true;
-        }
-        ShowInTaskbar=!preview;
+        artwork=HomeTray.Artwork(48);
+        Icon=artwork;ShowIcon=true;ShowInTaskbar=true;
         MinimumSize=new Size(Math.Min(742,area.Width),Math.Min(552,area.Height));
         int w=Math.Min((int)Math.Round(1192*scale),(int)(area.Width*.94));
         int h=Math.Min((int)Math.Round(878*scale),(int)(area.Height*.93));
         Bounds=new Rectangle(area.Left+(area.Width-w)/2,area.Top+(area.Height-h)/2,w,h);
         Resize+=delegate{
-            if(!preview&&!finished&&restore!=null){
+            if(!finished&&restore!=null){
                 if(WindowState==FormWindowState.Minimized)parked=true;
                 else if(parked){
                     parked=false;
@@ -61,10 +57,10 @@ internal sealed class HomePanel : Form {
         FormClosed+=delegate{Release();};
         Disposed+=delegate{Release();};
     }
-    public bool HasButton {get{return !preview&&ShowInTaskbar&&IsHandleCreated&&ShellLayer.IsWindowVisible(Handle);}}
+    public bool HasButton {get{return ShowInTaskbar&&IsHandleCreated&&ShellLayer.IsWindowVisible(Handle);}}
     public bool Minimized {get{return HasButton&&IsIconic(Handle);}}
     public void Register(Action onOpen,Action onExit){
-        if(preview||finished)return;
+        if(finished)return;
         WindowState=FormWindowState.Minimized;
         var hwnd=Handle;
         // The launcher may have specified SW_HIDE for the first show.
@@ -91,7 +87,7 @@ internal sealed class HomePanel : Form {
         if(artwork!=null)artwork.Dispose();
     }
     public void SelectPanel(){
-        if(finished||preview)return;
+        if(finished)return;
         parked=false;
         if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
         Show();Activate();
@@ -99,11 +95,6 @@ internal sealed class HomePanel : Form {
     }
     public void Post(string json){
         if(!finished&&loaded&&controller!=null&&json!=null)controller.CoreWebView2.PostWebMessageAsJson(json);
-    }
-    public async Task Capture(string folder){
-        if(!preview||!loaded||finished||controller==null)return;
-        using(var stream=new FileStream(Path.Combine(folder,"preferences.png"),FileMode.Create,FileAccess.Write))
-            await controller.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
     }
     public async Task Start(CoreWebView2Environment env){
         if(finished)return;

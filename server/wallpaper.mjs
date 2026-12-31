@@ -202,6 +202,13 @@ export function wallpaperDesk(options){
   // This latch lives with the host. Exit leaves startup, RocketDock and
   // the user's original desktop configuration untouched.
   let dismissed=false,launchId;
+  // A maintenance restart can inherit the prior Exit without touching
+  // preferences or turning off normal startup at the next Windows sign-in.
+  let inheritExit=options.startClosed??(process.env.GOSTER_HOME_START_CLOSED==='1');
+  function leaveClosed(settings){
+    launchId=settings?.launchId;dismissed=true;
+    stop();state='exited';
+  }
   function send(proc,packet){
     if(!proc||proc!==worker||proc.stdin.destroyed||!proc.stdin.writable)return null;
     return proc.stdin.write(JSON.stringify(packet)+'\n');
@@ -243,8 +250,7 @@ export function wallpaperDesk(options){
       try{msg=JSON.parse(line);}catch{return;}
       if(msg?.kind==='exit'){
         if(state==='running'&&Object.keys(msg).length===1){
-          launchId=active?.launchId;dismissed=true;
-          stop();state='exited';
+          leaveClosed(active);
         }
         return;
       }
@@ -317,7 +323,8 @@ export function wallpaperDesk(options){
     try{
       const settings=await settingsAt(directory);
       if(closing)return;
-      if(settings?.version!==1||settings.enabled!==true){dismissed=false;active=null;resume=attempt=0;stop();return;}
+      if(settings?.version!==1||settings.enabled!==true){inheritExit=dismissed=false;active=null;resume=attempt=0;stop();return;}
+      if(inheritExit){inheritExit=false;active=settings;leaveClosed(active);return;}
       if(dismissed&&settings.launchId===launchId)return;
       dismissed=false;
       if(worker&&active?.dock!==settings.dock){

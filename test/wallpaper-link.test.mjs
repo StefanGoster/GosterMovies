@@ -255,3 +255,21 @@ test('Exit stays off until explicitly reopened, leaving host, uploads and add-on
   assert.match(launchId,/^[0-9a-f-]{36}$/);assert.deepEqual(preserved,saved);
   await assert.rejects(reopen(directory,{...saved,enabled:false},'vista'));
 });
+test('A maintenance restart can inherit Exit and leave the desktop untouched',async t=>{
+  const directory=await temp(t);
+  const saved={...settings,launchId:'previous'};
+  await writeSettings(directory,saved);
+  let builds=0;
+  const supervisor=wallpaperDesk({directory,player:{},startClosed:true,
+    build:async()=>{builds++;throw Error('No native launches in this fixture');}});
+  t.after(()=>supervisor.close());
+  supervisor.start();
+  for(let i=0;i<100&&supervisor.report().state!=='exited';i++)await wait(20);
+  assert.equal(supervisor.report().state,'exited');
+  assert.equal(builds,0);
+  assert.deepEqual(await settingsAt(directory),saved);
+  await writeSettings(directory,{...saved,launchId:'explicit-open'});
+  for(let i=0;i<200&&!builds;i++)await wait(20);
+  assert.equal(builds,1);
+  assert.equal(supervisor.report().state,'retry');
+});

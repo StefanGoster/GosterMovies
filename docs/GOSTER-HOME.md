@@ -20,6 +20,8 @@ The amber window on the Windows taskbar opens Settings on the main display. Done
 
 Click the matching icon in the notification area to open Settings. Windows may place it under the up arrow. Right-click it for the left display, add-ons, **Pause wallpaper**, or **Exit Goster Home**. Exit closes the wallpaper, player controls and top dock. The movie host remains available. The desktop stays off for the rest of this host session until you select **Goster Home** in Start. A fresh host at sign-in starts the desktop again.
 
+Only one native wallpaper can own the desktop in each Windows session, including during an upgrade. The taskbar button and notification icon belong to that same process. Run visual checks in a headless browser. The native renderer rejects preview and probe commands before touching the desktop. During maintenance, if the host reported `exited`, pass `GOSTER_HOME_START_CLOSED=1` only to the replacement host to preserve Exit. Opening Goster Home from Start still resumes it.
+
 The native Windows taskbar stays in charge. The extra switcher is optional. In **Add-ons**, **Hide unavailable shortcuts** skips broken links in the imported dock without modifying its original settings. If installed separately, TranslucentTB controls the Windows taskbar finish. Its tray menu can return the taskbar to the system style.
 
 ### Using the players

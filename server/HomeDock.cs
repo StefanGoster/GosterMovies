@@ -392,12 +392,6 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
             UpdateLayeredWindow(Handle,IntPtr.Zero,ref at,ref size,dc,ref from,0,ref alpha,2);
         } finally {SelectObject(dc,old);DeleteObject(bm);DeleteDC(dc);}
     }
-    internal void Preview(string destination){
-        if(buffer==null)return;
-        amount=1;hover=4;int k=0;
-        foreach(var item in items)item.zoom=(float)Math.Exp(-Math.Pow(k++-4,2)*.82);
-        Draw();buffer.Save(destination,ImageFormat.Png);Hide();
-    }
     void Open(int index){
         var item=items[index];
         try{

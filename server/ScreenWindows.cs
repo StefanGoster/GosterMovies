@@ -10,6 +10,22 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Accessibility;
 
+// The name is stable across builds, profiles and host restarts. Local is
+// scoped to the Windows session. Keep a handle for the renderer lifetime,
+// without thread ownership, so abnormal termination releases it as well.
+internal static class DesktopLease {
+    const string Name=@"Local\GosterHome.Desktop.v1";
+    internal static bool Live(string mode){return mode=="desktop";}
+    internal static IDisposable Acquire(){return Acquire(Name);}
+    internal static IDisposable Acquire(string name){
+        bool first;
+        var lease=new System.Threading.Mutex(false,name,out first);
+        if(first)return lease;
+        lease.Dispose();
+        return null;
+    }
+}
+
 internal static class ShellLayer {
     [DllImport("user32.dll")] internal static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
@@ -103,6 +119,11 @@ internal static class ShellLayer {
         int a,b;
         GetWindowThreadProcessId(root,out a);GetWindowThreadProcessId(desktop,out b);
         return a!=0 && a==b && Window(desktop).Contains(SystemInformation.VirtualScreen);
+    }
+    // Older builds predate the lease. Defer while their surfaces drain,
+    // without changing window order or terminating any process.
+    internal static bool HasWallpaper(){
+        return FindWindowEx(desktop,IntPtr.Zero,null,WallpaperWindow.Title(0))!=IntPtr.Zero;
     }
     internal static int Hertz(Screen screen){
         IntPtr d=Marshal.AllocHGlobal(220);
@@ -318,12 +339,13 @@ internal static class ShellLayer {
 
 internal sealed class WallpaperWindow : NativeWindow, IDisposable {
     public readonly Screen Screen;
+    internal static string Title(int index){return "Goster desktop surface "+index;}
     public WallpaperWindow(Screen screen,int index){
         Screen=screen;
         var box=screen.Bounds;
         var p=ShellLayer.Local(box.Location);
         var config=new CreateParams {
-            Caption="Goster desktop surface "+index,Parent=ShellLayer.Desktop,
+            Caption=Title(index),Parent=ShellLayer.Desktop,
             Style=0x46000000, // CHILD, CLIPCHILDREN, CLIPSIBLINGS
             ExStyle=0x08280080, // NOACTIVATE, NOREDIRECTIONBITMAP, LAYERED, TOOLWINDOW
             X=p.X,Y=p.Y,Width=box.Width,Height=box.Height
@@ -331,9 +353,8 @@ internal sealed class WallpaperWindow : NativeWindow, IDisposable {
         CreateHandle(config);
         if(!ShellLayer.SetLayeredWindowAttributes(Handle,0,255,2))throw new InvalidOperationException("Layer unavailable");
     }
-    public void Reveal(bool behind=false){
-        // Keep QA captures behind the live desktop on the same computer.
-        ShellLayer.SetWindowPos(Handle,behind?new IntPtr(1):IntPtr.Zero,0,0,0,0,0x0053);
+    public void Reveal(){
+        ShellLayer.SetWindowPos(Handle,IntPtr.Zero,0,0,0,0,0x0053);
     }
     public bool Attached { get {return ShellLayer.IsWindow(Handle)&&
         ShellLayer.GetParent(Handle)==ShellLayer.Desktop&&ShellLayer.Window(Handle)==Screen.Bounds;} }
