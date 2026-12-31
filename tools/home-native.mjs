@@ -1,6 +1,7 @@
 // Explicit, reversible switch to the PC-hosted wallpaper. Nothing in the
 // installer is accessible from a browser, a paired device or a cover.
 import {execFile} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {promisify} from 'node:util';
 import {join,resolve} from 'node:path';
 import {mkdir,readFile,writeFile,unlink,lstat} from 'node:fs/promises';
@@ -42,7 +43,7 @@ async function observe(test,timeout){
 }
 export async function activate({directory=dir,before,replace,build,system=systemOption,confirm,check=observe}){
   let legacy,attempted=false;
-  const want={version:1,enabled:true,bar:true,dock:true,...before,replaced:replace};
+  const want={version:1,enabled:true,bar:false,dock:true,...before,replaced:replace};
   want.enabled=true;
   if(replace){
     const status=await system('check');
@@ -69,6 +70,13 @@ export async function activate({directory=dir,before,replace,build,system=system
     throw e;
   }
 }
+export async function reopen(directory,before,build,check=observe){
+  if(before?.enabled!==true)throw Error('Desktop disabled.');
+  // An explicit Start shortcut wakes the existing supervisor without
+  // swapping desktop applications or changing Windows preferences.
+  await writeSettings(directory,{...before,launchId:randomUUID()});
+  return check(r=>ready(r,build),50000);
+}
 export async function nativeCommand(op,{replace=false,confirm}={}){
   if(process.platform!=='win32'||!['install','apply','restore','status'].includes(op))throw Error('Use install, apply, restore or status on Windows.');
   const before=await settingsAt(dir);
@@ -89,6 +97,10 @@ export async function nativeCommand(op,{replace=false,confirm}={}){
   const build=await screenBuild({online:op==='install'});
   await run(process.execPath,['tools/launch.mjs','--no-browser'],{cwd:root,windowsHide:true,timeout:22000});
   const current=await screenReport();
+  if(op==='apply'&&before?.enabled&&current.state==='exited'){
+    const result=await reopen(dir,before,build.id);
+    console.log('Resumed Goster Home on '+result.screens.length+' display(s).');return;
+  }
   if(before?.enabled&&ready(current,build.id)&&(!replace||before.replaced)){
     console.log('Running Windows desktop build '+build.id);return;
   }

@@ -37,7 +37,29 @@ internal static class ScreenLayoutTest {
             try{using(var bad=new LoopFile(path,1,8)){Assert(false);}}catch(IOException){}
         }finally{File.Delete(path);}
     }
-    public static int Main(){
+    static void TestMenu(){
+        string page="";bool quit=false,pause=false;
+        foreach(int size in new[]{16,24,32,48}){
+            using(var icon=HomeTray.Artwork(size))Assert(icon.Width==size&&icon.Height==size);
+        }
+        // Exercise the native entries in memory. No tray icon is registered.
+        using(var tray=new HomeTray(s=>page=s,true,delegate{pause=!pause;},delegate{quit=true;})){
+            var items=tray.Commands.Items;
+            Assert(!tray.Registered&&items.Count==7);
+            items[0].PerformClick();Assert(page=="wide");
+            items[1].PerformClick();Assert(page=="seat");
+            items[2].PerformClick();Assert(page=="apps");
+            items[4].PerformClick();tray.Paused(pause);Assert(pause&&items[4].Text=="Resume wallpaper");
+            items[4].PerformClick();tray.Paused(pause);Assert(!pause&&items[4].Text=="Pause wallpaper");
+            Assert(!quit);items[6].PerformClick();Assert(quit);
+        }
+        using(var single=new HomeTray(s=>page=s,false,delegate{},delegate{})){
+            Assert(single.Commands.Items.Count==6);
+            single.Commands.Items[1].PerformClick();Assert(page=="apps");
+        }
+    }
+    [STAThread] public static int Main(){
+        TestMenu();
         ClipCheck();
         var main=new Rectangle(0,0,3840,2160);
         var left=new Rectangle(-1080,91,1080,1920);
@@ -80,7 +102,7 @@ internal static class ScreenLayoutTest {
         Assert(!HomeDock.TaskBand(820,217,1767,217,93));
         Assert(!HomeDock.TaskBand(820,298,1767,217,93));
         Assert(!HomeDock.TaskBand(5,198,1767,217,93));
-        Console.WriteLine("Overlay, dock occlusion and races, maximized browser, fullscreen, portrait, edge bounds and clip seeks passed.");
+        Console.WriteLine("Tray controls, icon sizes, overlay, dock occlusion and races, maximized browser, fullscreen, portrait, edge bounds and clip seeks passed.");
         return 0;
     }
 }

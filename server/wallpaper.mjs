@@ -184,11 +184,11 @@ export async function panelAction(data,preferences,gallery){
     return {side,local:state[side]==='local'};
   }
   if(op==='options'&&Object.keys(data).length===1||
-      op==='change'&&['bar','dock','all'].includes(name)&&typeof value==='boolean'&&Object.keys(data).length===3){
+      op==='change'&&['bar','dock','all','hideMissing'].includes(name)&&typeof value==='boolean'&&Object.keys(data).length===3){
     const state=gallery.snapshot().state;
     const opts=await preferences(data).catch(()=>({}));
     if(op==='change'&&opts[name]!==value)throw Error('Unable to change preference');
-    return {wide:state.wide==='local',seat:state.seat==='local',dock:opts.dock,bar:opts.bar,all:opts.all};
+    return {wide:state.wide==='local',seat:state.seat==='local',dock:opts.dock,bar:opts.bar,all:opts.all,hideMissing:opts.hideMissing===true};
   }
   throw Error('Bad option');
 }
@@ -198,7 +198,10 @@ export function wallpaperDesk(options){
   const preferences=options.preferences||addonSettings(directory);
   let surfaces,released=Promise.resolve();
   let worker,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
-  let attempt=0,resume=0,state='off',prior;
+  let attempt=0,resume=0,state='off',prior,identity;
+  // This latch lives with the host. Exit leaves startup, RocketDock and
+  // the user's original desktop configuration untouched.
+  let dismissed=false,launchId;
   function send(proc,packet){
     if(!proc||proc!==worker||proc.stdin.destroyed||!proc.stdin.writable)return null;
     return proc.stdin.write(JSON.stringify(packet)+'\n');
@@ -212,7 +215,7 @@ export function wallpaperDesk(options){
       child.stdin.end('{"cmd":"stop"}\n');
       setTimeout(()=>{if(child.exitCode===null&&!child.killed)child.kill();},3500).unref();
     }
-    state='off';layout=[];dock=undefined;prior=undefined;
+    state='off';layout=[];dock=undefined;identity=undefined;prior=undefined;
   }
   function trouble(error){
     detail=/^[\w-]{1,96}$/.test(error)?error:'initialization';
@@ -238,11 +241,21 @@ export function wallpaperDesk(options){
       if(child!==worker||closing||line.length>6000)return;
       let msg;
       try{msg=JSON.parse(line);}catch{return;}
+      if(msg?.kind==='exit'){
+        if(state==='running'&&Object.keys(msg).length===1){
+          launchId=active?.launchId;dismissed=true;
+          stop();state='exited';
+        }
+        return;
+      }
+      if(!msg||typeof msg!=='object')return;
       if(msg.kind==='error'){trouble(msg.code);return;}
       if(msg.kind==='decode'){gallery.decoded(msg.i,msg.id,msg.ok===true,msg.token);return;}
+      if(msg.kind==='dock'&&state==='running'){dock=msg.dock;return;}
       if(msg.kind==='attached'&&Array.isArray(msg.screens)){
         if(!msg.screens.length||msg.screens.some(s=>!s.attached))return trouble('placement');
         clearTimeout(startup);state='running';layout=msg.screens;dock=msg.dock;attempt=0;
+        identity={tray:msg.tray===true,button:msg.button===true,startedMinimized:msg.minimized===true};
         gallery.start(layout).then(()=>{
           if(worker!==child||closing)return;
           const {i,state}=gallery.snapshot();
@@ -290,7 +303,7 @@ export function wallpaperDesk(options){
       }catch{send(child,{cmd:'send',i,json:JSON.stringify({seq,error:true})});}
       finally{pending--;}
     });
-    send(child,{cmd:'init',profile:join(runtime,'screen-profile'),mode:'desktop',dock:settings.dock===true,bar:settings.bar===true});
+    send(child,{cmd:'init',profile:join(runtime,'screen-profile'),mode:'desktop',hideMissing:settings.hideMissing===true,dock:settings.dock===true,bar:settings.bar===true});
     function activity(){
       const s=player.active;
       const activity=s&&!s.preparing&&!s.paused?'movie':'';
@@ -304,11 +317,14 @@ export function wallpaperDesk(options){
     try{
       const settings=await settingsAt(directory);
       if(closing)return;
-      if(settings?.version!==1||settings.enabled!==true){active=null;resume=attempt=0;stop();return;}
+      if(settings?.version!==1||settings.enabled!==true){dismissed=false;active=null;resume=attempt=0;stop();return;}
+      if(dismissed&&settings.launchId===launchId)return;
+      dismissed=false;
       if(worker&&active?.dock!==settings.dock){
         send(worker,{cmd:'dock',flag:settings.dock===true});
         if(dock)dock.enabled=settings.dock===true;
       }
+      if(worker&&active?.hideMissing!==settings.hideMissing)send(worker,{cmd:'shortcuts',flag:settings.hideMissing===true});
       if(worker&&active?.bar!==settings.bar)send(worker,{cmd:'bar',flag:settings.bar===true});
       active=settings;
       if(!worker&&Date.now()>=resume)await begin(settings);
@@ -320,7 +336,7 @@ export function wallpaperDesk(options){
       if(watch||closing)return;
       watch=setInterval(reconcile,2500).unref();reconcile();
     },
-    report(){return {state,build:buildId,detail,dock,bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i),background:surfaces?.report(i)}))};},
+    report(){return {state,build:buildId,detail,dock,identity,bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i),background:surfaces?.report(i)}))};},
     close(){closing=true;clearInterval(watch);stop();return released;},
   };
 }

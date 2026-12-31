@@ -84,6 +84,8 @@ select option{background-color:#2b2621;color:var(--paper)}
 .gesture:after{content:"";position:absolute;top:54px;left:26px;width:53px;height:4px;background:currentColor;border-radius:4px;box-shadow:0 -4px 14px #ffc18a8c}
 .gesture.dock:before{height:70px;width:43px}
 .gesture.dock:after{width:30px;left:37px;top:9px}
+.gesture.hideMissing:before{height:51px;width:51px;border-radius:16px}
+.gesture.hideMissing:after{width:31px;left:37px;top:35px;transform:rotate(-45deg);box-shadow:none}
 .gesture.all:after{width:24px;height:23px;left:40px;top:30px;background:repeating-linear-gradient(to bottom,#efcaa9 0 3px,#312920 3px 7px)}
 footer{padding-block:12px;min-height:72px;border-top:1px solid var(--line);background:#201e1be0;gap:14px}
 footer svg{width:22px;color:var(--gold)}

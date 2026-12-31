@@ -14,7 +14,7 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 $entry = Join-Path $PSScriptRoot 'launch.mjs'
 if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { throw 'Missing application launcher.' }
 $icon = Join-Path $bin 'GosterMovies.ico'
-$homeIcon = Join-Path $bin 'GosterHomeAmber.ico'
+$homeIcon = Join-Path $bin 'GosterHomeVista.ico'
 $wallEntry = Join-Path $PSScriptRoot 'home-wallpaper.mjs'
 $registered = (Test-Path -LiteralPath (Join-Path $root '.private\home-native.json') -PathType Leaf) -or
     (Test-Path -LiteralPath (Join-Path $root '.private\home-wallpaper.json') -PathType Leaf)
@@ -24,10 +24,8 @@ if (-not $HomeOnly -and -not (Test-Path -LiteralPath $icon -PathType Leaf)) {
     & $node (Join-Path $PSScriptRoot 'windows-icon.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'Could not build the GosterMovies icon with Chrome.' }
 }
-if (-not (Test-Path -LiteralPath $homeIcon -PathType Leaf)) {
-    & $node (Join-Path $PSScriptRoot 'windows-icon.mjs') --home-only
-    if ($LASTEXITCODE -ne 0) { throw 'Could not build the Goster Home icon with Chrome.' }
-}
+& $node (Join-Path $PSScriptRoot 'home-icon.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Could not verify the Goster Home icon.' }
 $shell = New-Object -ComObject WScript.Shell
 function Install-GosterMoviesLink([string]$Folder,[string]$Name,[string]$Mode,[string]$ScriptPath=$entry) {
     $path = Join-Path $Folder ($Name + '.lnk')

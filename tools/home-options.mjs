@@ -43,7 +43,7 @@ export async function settingsAt(dir){
   if(!stat)return null;
   if(!stat.isFile()||stat.size>8192)throw Error('Unknown settings file. Preferences preserved.');
   const saved=JSON.parse(await readFile(path,'utf8'));
-  if(saved?.version!==1||typeof saved.enabled!=='boolean'||['bar','dock','replaced'].some(k=>k in saved&&typeof saved[k]!=='boolean'))
+  if(saved?.version!==1||typeof saved.enabled!=='boolean'||['bar','dock','replaced','hideMissing'].some(k=>k in saved&&typeof saved[k]!=='boolean'))
     throw Error('Unrecognized preferences. Nothing changed.');
   return saved;
 }
@@ -61,7 +61,7 @@ export function addonSettings(dir,system=systemOption){
       const {op,name,value}=data;
       if((op!=='options'&&op!=='change')||Object.keys(data).some(k=>!['op','name','value'].includes(k))
         ||(op==='options'&&Object.keys(data).length!==1)
-        ||(op==='change'&&(!['dock','bar','all'].includes(name)||typeof value!=='boolean')))throw Error('Invalid option');
+        ||(op==='change'&&(!['dock','bar','all','hideMissing'].includes(name)||typeof value!=='boolean')))throw Error('Invalid option');
       const current=await settingsAt(dir);
       if(!current?.enabled)throw Error('Disabled');
       if(op==='change'){
@@ -74,7 +74,7 @@ export function addonSettings(dir,system=systemOption){
       }
       const start=await system(name==='all'?(value?'show':'hide'):'status').catch(()=>({}));
       if(name==='all'&&(!start.available||start.all!==value))throw Error('Unavailable');
-      return {bar:current.bar===true,dock:current.dock===true,all:start.available?start.all:null};
+      return {hideMissing:current.hideMissing===true,bar:current.bar===true,dock:current.dock===true,all:start.available?start.all:null};
     });
     pending=task.catch(()=>{});
     return task;

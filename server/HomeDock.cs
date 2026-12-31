@@ -119,7 +119,7 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
             }
         }catch{return null;}
     }
-    internal HomeDock(Screen leftDisplay,Action configure,bool switcher=false){
+    internal HomeDock(Screen leftDisplay,Action configure,bool switcher=false,bool hideMissing=false){
         monitor=leftDisplay;settings=configure;
         clearance=new DockClearance(()=>ShellLayer.DockClear(Band,Handle));
         tasks=switcher;
@@ -141,16 +141,22 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
             int count=Number(key,"count",0,50);
             for(int i=0;i<count;i++){
                 var r=i+"-";
-                if(Read(key,r+"IsSeparator")=="1"){items.Add(new Item{divider=true});continue;}
+                if(Read(key,r+"IsSeparator")=="1"){
+                    if(items.Count>0&&!items.Last().divider)items.Add(new Item{divider=true});
+                    continue;
+                }
                 var cmd=Environment.ExpandEnvironmentVariables(Read(key,r+"Command")).Trim('"');
                 bool restricted=Read(key,r+"DockletFile").Length>0||Read(key,r+"Arguments").Length>0;
+                bool unavailable=restricted||(!Special(cmd)&&!LocalTarget(cmd));
+                if(unavailable&&hideMissing)continue;
                 var item=new Item{target=cmd,working=Read(key,r+"WorkingDirectory"),
                     normal=Glyph(Read(key,r+"FileName")),alternate=Glyph(Read(key,r+"FileName2")),
-                    missing=restricted||(!Special(cmd)&&!LocalTarget(cmd))};
-                if(item.normal==null)continue;
+                    missing=unavailable};
+                if(item.normal==null){if(item.alternate!=null)item.alternate.Dispose();continue;}
                 items.Add(item);
             }
         }
+        if(items.Count>0&&items.Last().divider)items.RemoveAt(items.Count-1);
         if(Count==0)return;
         float slots=items.Sum(i=>i.divider?.37f:1f);
         unit=Math.Min(normal,monitor.Bounds.Width/(slots+2.2f));

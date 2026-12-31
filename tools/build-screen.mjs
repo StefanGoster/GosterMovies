@@ -1,5 +1,6 @@
 // The optional desktop renderer uses the installed Evergreen WebView2.
 // No SDK or personal data is checked in. Fetch only during explicit install.
+import {homeIcon} from './home-icon.mjs';
 import {coachFiles} from './coach/pack.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -16,10 +17,10 @@ const sdk=join(cache,'Microsoft.Web.WebView2.'+version+'.nupkg');
 const url='https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/'+version+'/microsoft.web.webview2.'+version+'.nupkg';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const core='Microsoft.Web.WebView2.Core.dll';
-const native=['HomeScreen.cs','HomePanel.cs','HomeBackground.cs','HomeDock.cs','ScreenWindows.cs'];
-const products=['GosterScreen.exe','WebView2Loader.dll',core,'LICENSE.txt','NOTICE.txt',
+const native=['HomeScreen.cs','HomePanel.cs','HomeTray.cs','HomeBackground.cs','HomeDock.cs','ScreenWindows.cs'];
+const products=['GosterScreen.exe','GosterHome.ico','WebView2Loader.dll',core,'LICENSE.txt','NOTICE.txt',
   'scene/index.html','scene/wallpaper.js','scene/preferences.html','scene/preferences.js','scene/preferences.css','scene/scenes.js','scene/project.json','scene/Three-LICENSE.txt'];
-const scripts=['tools/build-screen.mjs','tools/build-wallpaper.mjs','tools/coach/pack.mjs',
+const scripts=['tools/home-icon.mjs','tools/coach/raster.mjs','tools/build-screen.mjs','tools/build-wallpaper.mjs','tools/coach/pack.mjs',
   ...['index.html','preferences.html','preferences.css','preferences.js','home-config.js','project.json','library.js','journey.js','scenery.js','tree-data.js','woodland.js','landmarks.js','coast.js','timepiece.js','linen.js','passage.js','placement.js','equipment.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
   'tools/home-objects.json','tools/cache-props.mjs',
   ...native.map(f=>'server/'+f),
@@ -77,8 +78,11 @@ async function compile(folder){
   const framework=join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319');
   const refs=['System.Windows.Forms.dll','System.Drawing.dll','System.Web.Extensions.dll','Accessibility.dll',
     join(folder,core)];
+  const icon=join(folder,'GosterHome.ico');
+  await writeFile(icon,homeIcon(),{flag:'wx'});
   try{
     await run(join(framework,'csc.exe'),['/nologo','/target:winexe','/platform:x64','/optimize+',
+      '/win32icon:'+icon,'/resource:'+icon+',GosterHome.ico',
       '/win32manifest:'+join(root,'server','HomeScreen.manifest'),
       '/out:'+join(folder,'GosterScreen.exe'),...refs.map(r=>'/reference:'+r),
       ...native.map(s=>join(root,'server',s))],{windowsHide:true,timeout:35000});

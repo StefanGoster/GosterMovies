@@ -17,7 +17,8 @@
   };
   const addons={
     dock:['Top dock','Hover over the top edge of the left display. The dock stays hidden if an app covers any part of its strip.'],
-    bar:['App switcher','Pause near the bottom centre of your main display, just above the Windows taskbar. Move to the very edge for Windows.'],
+    hideMissing:['Hide unavailable shortcuts','Skip broken links in the top dock. Turn this off to see them again. Your original shortcuts stay intact.'],
+    bar:['Extra app switcher','Show an extra strip of running apps above the Windows taskbar. Leave this off for the Windows taskbar alone.'],
     all:['All apps in Start','Show the app list below your Windows pins. Turning this off leaves your pins in place.']
   };
   const hint='Point at any setting to see what it does.';
@@ -267,7 +268,7 @@
     legend('Add-ons','Turn on the Windows features you want to use.');
     const rows=el('div','addons');body.append(rows);
     for(const [id,[label,tip]] of Object.entries(addons)){
-      const enabled=options[id],can=typeof enabled==='boolean'&&(id!=='dock'||info.seat);
+      const enabled=options[id],can=typeof enabled==='boolean'&&(!['dock','hideMissing'].includes(id)||info.seat);
       const toggleButton=toggle(label,id,tip,enabled===true,async()=>{
         if(busy)return;
         busy=true;redraw();
@@ -277,7 +278,7 @@
         }catch{busy=false;redraw();help('This setting could not be saved. The previous value is still shown.',true);}
       });
       toggleButton.disabled=!can||busy;
-      const line=row(label,toggleButton,tip,can?tip:starting?'Checking this PC…':id==='dock'&&!info.seat?'Connect a portrait display to the left.':'Unavailable on this version of Windows.',rows);
+      const line=row(label,toggleButton,tip,can?tip:starting?'Checking this PC…':['dock','hideMissing'].includes(id)&&!info.seat?'Connect a portrait display to the left.':'Unavailable on this version of Windows.',rows);
       line.prepend(el('i','gesture '+id));
     }
   }
@@ -330,7 +331,7 @@
   window.addEventListener('storage',e=>{if(tab&&tab!=='apps'&&prefs.key(tab==='seat')===e.key)go(tab);});
   host.addEventListener('message',async({data})=>{
     if(data?.seq)return issued.get(data.seq)?.(data);
-    if(tab||data?.type!=='init')return;
+    if(data?.type!=='init')return;
     info=data;$('seat').hidden=!info.seat;go(data.page);
     try{options=await request({op:'options'});}catch{help('Add-ons are unavailable. Display settings still work.',true);}
     starting=false;redraw();

@@ -29,7 +29,7 @@ try{
   });
   await profile.addInitScript(()=>{
     let receive;
-    const events=window.events=[],options={seat:true,wide:true,dock:true,bar:false,all:false};
+    const events=window.events=[],options={seat:true,wide:true,dock:true,hideMissing:false,bar:false,all:false};
     const send=window.host=data=>receive({data});
     function handle(raw){
       if(!raw.startsWith('{')){events.push(raw);return;}
@@ -164,7 +164,8 @@ try{
   if(caps.coach){await hit('set-view-seat');await expectDisplay('classic','passage');}
   await seat.locator('#gear').click();
   assert.equal(await seat.evaluate(()=>events.includes('preferences:seat')),true);
-  await hit('apps');await hit('set-bar');
+  await hit('apps');await hit('set-hideMissing');
+  await panel.waitForSelector('#set-hideMissing[aria-pressed=true]');await hit('set-bar');
   await panel.waitForSelector('#set-bar[aria-pressed=true]');await checkFit();await capture(panel,'apps');
   for(const [width,height] of [[760,554],[940,708],[1192,838]]){
     await panel.setViewportSize({width,height});

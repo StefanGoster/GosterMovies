@@ -138,7 +138,7 @@ test('Settings can only operate known add-ons and switch a display back to local
   const prefs=async data=>{seen.push(data);return {all:null,dock:true,bar:false};};
   const gallery={snapshot:()=>({i:1,state}),action:async(i,d)=>{seen.push({i,...d});return {...state,wide:'local'};}};
   const send=d=>panelAction(d,prefs,gallery);
-  assert.deepEqual(await send({op:'options'}),{wide:false,seat:true,dock:true,bar:false,all:null});
+  assert.deepEqual(await send({op:'options'}),{wide:false,seat:true,dock:true,bar:false,all:null,hideMissing:false});
   assert.deepEqual(await send({op:'background',side:'wide'}),{side:'wide',local:true});
   assert.deepEqual(seen.at(-1),{i:1,op:'background',side:'wide',id:'local'});
   for(const bad of [null,{op:'open'},{op:'options',url:'extra'},{op:'change',name:'bar',value:1},

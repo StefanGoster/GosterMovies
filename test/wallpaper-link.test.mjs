@@ -8,7 +8,7 @@ import {EventEmitter} from 'node:events';
 import {setTimeout as wait} from 'node:timers/promises';
 import {desktopContent,deskAddress,wallpaperDesk} from '../server/wallpaper.mjs';
 import {settingsAt,writeSettings,addonSettings} from '../tools/home-options.mjs';
-import {ready,activate} from '../tools/home-native.mjs';
+import {ready,activate,reopen} from '../tools/home-native.mjs';
 import {casePosition,caseTravel,railSelection} from '../tools/wallpaper/placement.js';
 import {playerPose,objectPose,joinery,project,floor,ceiling} from '../tools/wallpaper/recess.js';
 
@@ -123,7 +123,7 @@ test('add-ons persist locally, validate each option and expose no OS or installe
   const options=addonSettings(dir,async op=>{calls.push(op);return {available:true,all:op==='show'};});
   await assert.rejects(options({op:'options'}));
   await writeSettings(dir,settings);
-  assert.deepEqual(await options({op:'options'}),{dock:true,bar:true,all:false});
+  assert.deepEqual(await options({op:'options'}),{dock:true,bar:true,all:false,hideMissing:false});
   for(const bad of [{name:'undo',value:false},{name:'dock',value:'false'},{name:'bar',value:true,file:'a'}]){
     await assert.rejects(options({op:'change',...bad}));
   }
@@ -201,4 +201,57 @@ test('the opening, loaded player and front shelf stay in bounds across both moni
       assert.ok(toe>=first.y-first.height/2-.0001||depth>.896,'clear the shelf edge before setting the case down');
     }
   }
+});
+test('Exit stays off until explicitly reopened, leaving host, uploads and add-ons alone',async t=>{
+  const directory=await temp(t),commands=[],children=[];
+  const launch=()=>{
+    const child=new EventEmitter();
+    child.stdout=new PassThrough();child.stdin=new PassThrough();child.exitCode=null;
+    child.stdin.on('data',chunk=>commands.push(JSON.parse(chunk.toString('utf8'))));
+    child.stdin.on('end',()=>{child.exitCode=0;child.emit('exit',0);});
+    children.push(child);
+    return child;
+  };
+  const player={active:{paused:false,preparing:false}};
+  const supervisor=wallpaperDesk({directory,player,build:async()=>({id:'vista',dir:directory,exe:'fixture'}),launch});
+  t.after(()=>supervisor.close());
+  const saved={...settings,replaced:true,bar:false};
+  await writeSettings(directory,saved);supervisor.start();
+  async function until(condition){
+    for(let i=0;i<180;i++){if(condition())return;await wait(25);}
+    assert.fail('Supervisor state did not change');
+  }
+  const attach=()=>{
+    children.at(-1).stdout.write(JSON.stringify({kind:'attached',tray:true,button:true,minimized:true,
+      screens:[{attached:true,hz:120},{attached:true,hz:60}]})+'\n');
+  };
+  await until(()=>children.length===1);
+  const original=children[0];
+  original.stdout.write('{"kind":"exit"}\n');
+  assert.equal(supervisor.report().state,'starting');
+  attach();
+  await until(()=>supervisor.report().state==='running');
+  assert.deepEqual(supervisor.report().identity,{tray:true,button:true,startedMinimized:true});
+  // Untrusted web payloads and malformed packets must never become lifecycle events.
+  original.stdout.write('{"kind":"exit","url":"extra"}\n');
+  original.stdout.write(JSON.stringify({kind:'request',i:0,json:JSON.stringify({seq:1,data:{op:'exit'}})})+'\n');
+  await wait(35);assert.equal(supervisor.report().state,'running');
+  original.stdout.write('{"kind":"exit"}\n');
+  await until(()=>supervisor.report().state==='exited');
+  await wait(2660);
+  assert.equal(children.length,1);
+  assert.equal(commands.at(-1).cmd,'stop');
+  assert.deepEqual(await settingsAt(directory),saved);
+  assert.equal(player.active.paused,false);
+  await reopen(directory,saved,'vista',async ready=>{
+    await until(()=>children.length===2);
+    attach();await until(()=>ready(supervisor.report()));
+    assert.equal(commands.at(-1).activity,'movie');
+    original.stdout.write('{"kind":"exit"}\n');
+    await wait(50);assert.equal(supervisor.report().state,'running');
+    return supervisor.report();
+  });
+  const {launchId,...preserved}=await settingsAt(directory);
+  assert.match(launchId,/^[0-9a-f-]{36}$/);assert.deepEqual(preserved,saved);
+  await assert.rejects(reopen(directory,{...saved,enabled:false},'vista'));
 });

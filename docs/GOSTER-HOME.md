@@ -14,6 +14,14 @@ On a PC without the paired installation, **Goster Home** opens the desk. You can
 
 **GosterMovies** in Start and [the usual address](http://127.0.0.1:8080/) still open the film library directly. The film library and desk use the same host. Explorer, the taskbar and existing sign-in settings stay in place.
 
+### Goster Home in Windows
+
+The amber window on the Windows taskbar opens Settings on the main display. Done, Escape and the close button return it to the taskbar. The controls use a browser view only when opened.
+
+Click the matching icon in the notification area to open Settings. Windows may place it under the up arrow. Right-click it for the left display, add-ons, **Pause wallpaper**, or **Exit Goster Home**. Exit closes the wallpaper, player controls and top dock. The movie host remains available. The desktop stays off for the rest of this host session until you select **Goster Home** in Start. A fresh host at sign-in starts the desktop again.
+
+The native Windows taskbar stays in charge. The extra switcher is optional. In **Add-ons**, **Hide unavailable shortcuts** skips broken links in the imported dock without modifying its original settings. If installed separately, TranslucentTB controls the Windows taskbar finish. Its tray menu can return the taskbar to the system style.
+
 ### Using the players
 
 Choose **Classic**, **Tape** or **Vinyl** on the desk. Flip Classic to see the polished back, turn over the tape or spin the record. Drag around the click wheel or click **Wheel** to use the keyboard or a controller. Up and down scroll, the centre or A selects and Menu or B goes back. **Cover Flow** changes the room. Select **Settings** on Classic to choose a silver or black finish.
