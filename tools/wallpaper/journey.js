@@ -21,7 +21,7 @@ export function timetable(time,stops,interval=144){
 
 export function travel({get,release,wake,stage,available,initial}){
   const cache=new Map(),missing=new Set();
-  let panoramaStart=0;
+  let panoramaStart=0,resuming=false;
   let line=initial.route,stops=itinerary(line,available),start=0,last='teton',closed=false,leg=-1,missed=false,interval=initial.dwell;
   if(stops.length>1&&+interval<144&&stops[0]==='teton')panoramaStart=-72;
   function load(key){
@@ -63,7 +63,7 @@ export function travel({get,release,wake,stage,available,initial}){
     }
   }
   const ready=Promise.resolve(load(stops[0]));
-  return {ready,sample(time,settings,renderer){
+  return {ready,sample(time,settings,renderer,tripTime){
     if(settings.route!==line||settings.dwell!==interval){
       const sameRoute=line===settings.route;
       line=settings.route;interval=settings.dwell;leg=-1;missed=false;
@@ -71,22 +71,29 @@ export function travel({get,release,wake,stage,available,initial}){
       const index=sameRoute?Math.max(0,stops.indexOf(last)):0;
       start=time-index*timetable(0,stops,interval).duration;
     }
-    const {duration,key,next,gate,left,sector}=timetable(time-start,stops,settings.dwell);
+    const synced=Number.isFinite(tripTime);
+    const position=synced?tripTime:time-start;
+    const {duration,key,next,gate,left,sector}=timetable(position,stops,settings.dwell);
     // Start the next large landscape early enough to decode even under
     // contention. There is never a library of route textures in GPU memory.
     const upcoming=left<=Math.min(28,duration-8)&&next!==key;
     const entering=leg!==sector;
-    if(entering){leg=sector;missed=false;}
+    if(entering){
+      // A returning screen may join a leg already visible on the other
+      // display. Let that first decode finish even well past the tunnel.
+      resuming=synced&&(leg<0||Math.abs(leg-sector)>1||gate>.61||gate<0);
+      leg=sector;missed=false;
+    }
     // A late decode is useful only until the tunnel exit. Once sunlight
     // returns, carry the current view through to the next covered switch.
     // The first stop is an explicit user selection and can arrive at rest.
-    if(!entering&&sector>0&&key!==last&&gate>.61)missed=true;
+    if(!entering&&!resuming&&sector>0&&key!==last&&gate>.61)missed=true;
     if(!missed){
       load(key);
       if(key!==last&&(key==='teton'||cache.get(key)?.texture)){
         // Start the local landmarks at the window for each new stop.
         // The tracks, foreground and carriage keep a continuous clock.
-        panoramaStart=start+sector*duration-(key==='teton'&&duration<144&&stops.length>1?72:0);
+        panoramaStart=time-position+sector*duration-(key==='teton'&&duration<144&&stops.length>1?72:0);
         // An explicit selection can arrive before the staged upload
         // completes. Use the intact decoded image in that case.
         cancel(cache.get(key));
@@ -96,8 +103,10 @@ export function travel({get,release,wake,stage,available,initial}){
     if(upcoming)load(next);
     trim([last,...(!missed&&key!==last?[key]:[]),...(upcoming?[next]:[])]);
     if(upcoming&&next!==last)prepare(renderer,cache.get(next));
-    const local=((time-panoramaStart)%144+144)%144;
-    return {place:locations.indexOf(last),key:last,local,range:cache.get(last)?.texture,gate,unavailable:missing.has(key)||missed};
+    const phase=synced&&key===last?position-(stops.length>1?sector*duration:0)
+      +(key==='teton'&&duration<144&&stops.length>1?72:0):time-panoramaStart;
+    const local=(phase%144+144)%144;
+    return {place:locations.indexOf(last),key:last,next,left,duration,local,range:cache.get(last)?.texture,gate,unavailable:missing.has(key)||missed};
   },dispose(){
     closed=true;trim([]);
   }};

@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {setImmediate} from 'node:timers/promises';
 import {panelAction} from '../server/wallpaper.mjs';
+import {trainTime} from '../tools/wallpaper/window-controls.js';
 import {itinerary,complete,timetable,travel} from '../tools/wallpaper/journey.js';
 
 test('single and combined rides count only selected stops and loop inside the tunnel',()=>{
@@ -144,4 +145,34 @@ test('Settings can only operate known add-ons and switch a display back to local
   for(const bad of [null,{op:'open'},{op:'options',url:'extra'},{op:'change',name:'bar',value:1},
     {op:'change',name:'other',value:true},{op:'background',side:'wide',id:'external'}])await assert.rejects(send(bad));
   assert.equal(seen.length,2);
+});
+
+test('the two windows share local travel after a pause or a late join',async()=>{
+  const wide=fixture('teton,fuji,picchu'),small=fixture('teton,fuji,picchu');
+  await Promise.all([wide.view.ready,small.view.ready]);
+  const read=(f,t,pos)=>f.view.sample(t,f.prefs,{initTexture(){}},pos);
+  read(wide,0,0);
+  read(wide,18,135);await setImmediate();
+  read(wide,25,142);
+  read(small,27,144);await setImmediate();
+  for(const elapsed of [27,32,44]){
+    const a=read(wide,elapsed,elapsed+117),b=read(small,elapsed,elapsed+117);
+    assert.equal(a.key,'fuji');assert.equal(a.key,b.key);
+    assert.equal(a.gate,b.gate);assert.equal(a.local,b.local);
+  }
+  wide.view.dispose();small.view.dispose();
+});
+
+test('a ticket jump never leaks into a new itinerary even without clock acknowledgments',()=>{
+  const commands=[],link={on(){},rail:s=>commands.push(s)},ride=trainTime(link,()=>{},true);
+  const settings={route:'teton,fuji',dwell:'144'};
+  const sample=time=>ride.sample({time,still:false},settings);
+  assert.equal(sample(11).time,11);ride.toggle();
+  assert.equal(sample(13).time,11.64);
+  assert.equal(ride.advance({left:120,gate:24}),true);
+  assert.equal(sample(14).position,128.64);
+  settings.route='fuji,giza';
+  assert.equal(sample(15).position,0);assert.equal(sample(17).position,2);
+  ride.dispose();
+  assert.deepEqual(commands,['on','pace','next,116000','off']);
 });

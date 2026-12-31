@@ -192,11 +192,64 @@ body[data-space=passage] #gear:is(:hover,:focus-visible,[data-hot]){opacity:.96}
 body[data-space=passage] #appearance .row:has(#room,#font,#mode,#calendarToggle){display:none}
 body[data-space=passage] #addons .row:has(#models,#captions,#shortcuts){display:none}
 body[data-main=yes] :is(#gear,#lamp,#portals),body[data-space=passage][data-side=room] :is(#gear,.row:has(#clockStyle)){display:none}
+/* Aligned to the physical window, table and lens in render.py. The
+   exterior remains free of HUD elements until a real object is hovered. */
+#trainTools{position:absolute;inset:0;pointer-events:none;z-index:2;perspective:160vh}
+body:is(.inside,.peer,.returning,.fallback) #trainTools,body[data-video] #trainTools{display:none}
+#trainTools button{pointer-events:auto}
+#trainTools .object{position:absolute;isolation:isolate}
+#trainTools .object span{position:absolute;bottom:calc(100% + 1.7vh);left:50%;padding:.59em .97em;
+ background:linear-gradient(160deg,#35261cfa,#1b1410f2);color:#fff0d8;box-shadow:0 .26em 1.1em #1b0c083a,inset 0 0 0 1px #ffe0ae30;
+ white-space:nowrap;border-radius:3em;opacity:0;translate:-50% .53em;transition:opacity .18s,translate .24s;
+ font-size:max(13px,.89em);font-weight:530;letter-spacing:-.009em}
+#trainTools .object:is(:hover,[data-hot],:focus-visible) span{opacity:1;translate:-50%}
+#trainTools .object i{position:absolute;opacity:0;transition:opacity .26s}
+#trainTools .object:is(:hover,[data-hot]) i{opacity:.55}
+#trainTools.printing .object{visibility:hidden}
+#camera{left:73.42%;top:77.67%;width:10.45%;height:15.8%;border-radius:18% 44% 22% 39%}
+#camera i{left:9%;top:46%;width:30%;height:38%;border-radius:100%;
+ background:radial-gradient(ellipse at 33% 21%,#fffae8 0%,#e4ba7742 16%,#ffce5c03 52%);rotate:-28deg;box-shadow:inset 0 0 .2em #ffeece80}
+#takeTime{left:53.19%;top:76%;width:10%;height:13.38%;border-radius:44%}
+#takeTime i{top:15%;left:24%;width:50%;height:16%;border-radius:100%;border:1px solid #ffebc7;box-shadow:0 .05em .36em #ffe1c87c}
+#boarding{left:37.56%;width:14.83%;top:89.7%;height:6.7%;rotate:-7deg}
+#boarding span{rotate:7deg}
+#boarding i{right:3.4%;bottom:18%;height:74%;aspect-ratio:1;border-radius:50%;box-shadow:inset 0 0 0 .1em #85331f;scale:1 .94}
+#print{position:absolute;inset:12% auto auto 26%;width:48%;transform:rotate(-2.35deg);color:#342414;
+  padding:1.05vw 1.05vw .7vw;box-shadow:0 2.9vw 4vw -1vw #1a0d096b,0 .6vw 1.55vw -.2vw #190d0b66,inset 0 0 0 1px #fff9e4;
+  background:linear-gradient(129deg,#fff7e1,#f5eddc 37%,#fff9ed);border-radius:.25em;pointer-events:auto;
+  animation:eject .83s cubic-bezier(.18,.82,.19,1) both}
+#photo{width:100%;aspect-ratio:16/9;display:block;object-fit:cover;box-shadow:0 0 0 1px #3916001a;
+  animation:develop 1.54s ease-out both}
+#print footer{display:flex;gap:.7em;align-items:center;min-height:4.52vw;padding-top:.51vw}
+#photoLocation{font:italic 1.55em/1.2 Georgia,serif;letter-spacing:-.032em;flex:auto}
+#photoDate{text-shadow:none;margin:0;letter-spacing:0;color:#896e54;font:500 .85em/1.18 'Segoe UI',sans-serif;padding-right:.58em}
+#print button{padding:.65em 1.1em;border-radius:2em;font-weight:570;background:#332117;color:#fff3dc;font-size:.92em;
+  min-width:7.55em;text-align:center;transition:background .18s}
+#print #closePhoto{padding:.69em;min-width:0;color:#422915;background:#31180812;display:grid;place-items:center}
+#print #closePhoto svg{height:1.23em;width:1.23em}
+#print button:disabled{opacity:.7}
+#print button:is(:hover,[data-hot]),#print #closePhoto:is(:hover,[data-hot]){background:#8c4d2a;color:white}
+@keyframes eject{from{opacity:0;transform:translate3d(27vw,45vh,-26vh) rotate(14deg) rotateX(49deg) scale(.1)}37%{opacity:1}
+  to{opacity:1;transform:rotate(-2.35deg)}}
+@keyframes develop{0%{filter:sepia(1) contrast(.7) brightness(2.5)}to{filter:none}}
+@media(prefers-reduced-motion:reduce){#print,#photo{animation:none}#trainTools .object span{transition:none}}
 </style>
 </head>
 <body>
 <video id="backdrop" muted loop playsinline hidden disablepictureinpicture></video>
 <canvas id="deck" aria-hidden="true"></canvas>
+<section id="trainTools" aria-label="Observation car" hidden>
+  <button id="boarding" class="object" aria-label="Next stop"><i></i><span>Next stop</span></button>
+  <button id="takeTime" class="object" aria-pressed="false" aria-label="Slow the ride"><i></i><span>Slow the ride</span></button>
+  <button id="camera" class="object" aria-label="Take a photo"><i></i><span>Take a photo</span></button>
+  <div id="print" role="group" aria-label="Photo from the train" hidden>
+    <img id="photo" draggable="false" alt="Landscape from the observation car">
+    <footer><strong id="photoLocation"></strong><time id="photoDate"></time>
+      <button id="savePhoto" aria-live="polite">Save photo</button>
+      <button id="closePhoto" aria-label="Put the photo away"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M5 15 15 5"/></svg></button>
+    </footer>
+  </div>
+</section>
 <div id="shade"></div>
 <div id="transportNote" role="status" hidden></div>
 <button id="lamp" aria-label="Toggle the pendant light" aria-pressed="true"></button>

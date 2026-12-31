@@ -5,7 +5,7 @@ import {withoutPads} from './no-pad.mjs';
 import {sample} from './seed.mjs';
 import {bundle} from '../tools/build-wallpaper.mjs';
 import {join,relative,sep} from 'node:path';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 
@@ -32,6 +32,11 @@ try{
     const events=window.events=[],options={seat:true,wide:true,dock:true,hideMissing:false,bar:false,all:false};
     const send=window.host=data=>receive({data});
     function handle(raw){
+      if(raw.startsWith('print:')){
+        const valid=raw.startsWith('print:/9j/')&&raw.length>30000&&raw.length<5600006;
+        events.push(valid?'photo-valid':'photo-invalid');
+        send({type:'printed',ok:valid});return;
+      }
       if(!raw.startsWith('{')){events.push(raw);return;}
       const {seq,data}=JSON.parse(raw);
       if(data.op!=='status')events.push(data.op);
@@ -89,6 +94,47 @@ try{
   assert.match(await panel.locator('#live').innerText(),/120 Hz/);
   await checkFit();await capture(panel,'ride');
   if(caps.trip){
+    const visit=async id=>{
+      await wide.evaluate(id=>{
+        const button=document.querySelector('#'+id),b=button.getBoundingClientRect();
+        const x=b.x+b.width/2,y=b.y+b.height/2;
+        for(const phase of ['move','down','up'])host({type:'mouse',phase,x,y});
+        if(!button.hasAttribute('data-hot'))throw Error('Blocked '+id);
+      },id);
+    };
+    await wide.waitForFunction(()=>events.includes('rail:on')&&events.some(e=>e.startsWith('area:')&&e.split(';').length===3));
+    await visit('takeTime');
+    await wide.waitForSelector('#takeTime[aria-pressed=true]');
+    await visit('takeTime');
+    await wide.waitForSelector('#takeTime[aria-pressed=false]');
+    await visit('camera');
+    await wide.waitForSelector('#print.ready');
+    assert.equal(await wide.locator('#photoLocation').innerText(),'Grand Teton');
+    assert.equal(await wide.evaluate(()=>events.filter(e=>e.startsWith('area:')).at(-1).split(';').length),2);
+    const scene=await wide.evaluate(()=>{
+      const frame=document.querySelector('#photo');
+      const c=document.createElement('canvas');c.width=160;c.height=90;
+      const ctx=c.getContext('2d');ctx.drawImage(frame,0,0,160,90);
+      const pixels=ctx.getImageData(0,0,160,90).data;
+      return [frame.naturalWidth,frame.naturalHeight,new Set(pixels).size];
+    });
+    assert.deepEqual(scene.slice(0,2),[2560,1440]);assert.ok(scene[2]>110);
+    await capture(wide,'postcard');
+    if(process.env.GOSTER_PANEL_PREVIEW==='1'){
+      const picture=await wide.evaluate(()=>new Promise(ok=>{
+        const c=document.createElement('canvas');c.width=2560;c.height=1440;
+        c.getContext('2d').drawImage(document.querySelector('#photo'),0,0);
+        ok(c.toDataURL('image/png').split(',')[1]);
+      }));
+      await writeFile('scratch/panel-photo.png',Buffer.from(picture,'base64'));
+    }
+    await visit('savePhoto');
+    await wide.waitForFunction(()=>document.querySelector('#savePhoto').textContent==='Saved in Pictures');
+    await visit('closePhoto');await wide.waitForSelector('#print',{state:'hidden'});
+    await visit('boarding');
+    await wide.waitForFunction(()=>events.some(m=>m.startsWith('rail:next,')));
+    assert.equal(await wide.evaluate(()=>events.filter(m=>m==='photo-valid').length),1);
+    assert.equal(await wide.evaluate(()=>events.filter(m=>m==='rail:pace').length),2);
     assert.equal(await panel.locator('.stop').count(),6);
     await hit('set-play-one');
     await hit('set-stop-picchu');
@@ -106,6 +152,8 @@ try{
     await wide.waitForFunction(()=>events.includes('ready')&&document.body.dataset.wires==='off');
     await wide.evaluate(({url,token})=>host({type:'background',mode:'video',url,token,id:'c'.repeat(64)}),{url:clipUrl,token});
     await wide.waitForFunction(()=>document.body.dataset.video==='wide'&&document.querySelector('#backdrop').currentTime>.1);
+    await wide.waitForSelector('#trainTools',{state:'hidden'});
+    await wide.waitForFunction(()=>events.includes('rail:off')&&events.filter(e=>e.startsWith('area:')).at(-1)==='area:');
     const holding=await wide.evaluate(()=>{
       const video=document.querySelector('#backdrop'),deck=document.querySelector('#deck');
       deck.addEventListener('desk-drawn',()=>window.restored=true,{once:true});
@@ -114,6 +162,7 @@ try{
     });
     assert.equal(holding,true);
     await wide.waitForFunction(()=>window.restored);
+    await wide.waitForSelector('#trainTools',{state:'visible'});
     assert.equal(await wide.evaluate(()=>document.querySelector('#backdrop').hasAttribute('src')),false);
   }
   await hit('seat');await checkFit();await capture(panel,'left');

@@ -544,7 +544,12 @@ function trackside(scene,trees,grain,woodland,sunDir){
     }
   }
   const wings=flight(scene,mat),regional=sights(scene,mat,district,sequence);
-  return {dispose:()=>edge?.dispose(),update(clock,place,local){
+  return {dispose:()=>edge?.dispose(),tracks(hidden){
+    for(const {piece,make} of groups)if(make===embankment||make===telegraph){
+      if(hidden){piece.userData.wasVisible=piece.visible;piece.visible=false;}
+      else piece.visible=piece.userData.wasVisible;
+    }
+  },update(clock,place,local){
     zone.value=place;
     wings(clock);
     const distance=clock*pace;
@@ -608,12 +613,41 @@ export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,te
   const aperture=new T.Scene(),illumination=new T.WebGLRenderTarget(128,64,{depthBuffer:false});
   layer(aperture,{outside:{value:tracks.texture},gate,place,sunDir},sunlight);
   const horizon={value:ridge};
-  layer(scene,{sky:{value:sky},skies:{value:skies||sky},salon:{value:salon||sky},hasSalon:{value:!!salon},
+  const plate=layer(scene,{sky:{value:sky},skies:{value:skies||sky},salon:{value:salon||sky},hasSalon:{value:!!salon},
     basalt:{value:basalt||sky},hasRock:{value:!!basalt},grain:{value:grain},clock:time,turn,
     place,gate,sunDir,weather,ranges:horizon,shore:{value:reflected.texture},nearby:{value:tracks.texture}},bay);
   let needBake=true;
   const clear=new T.Color();
-  return {camera,lightMap:illumination.texture,tick(renderer,inputs,stop){
+  function photograph(renderer){
+    // A separate pass contains only the landscape. It never has access
+    // to an OS surface, web video, player, active album or another app.
+    const w=2560,h=1440,print=new T.WebGLRenderTarget(w,h,{depthBuffer:false});
+    const clean=new T.WebGLRenderTarget(w,h,{samples:4});
+    const old=renderer.getRenderTarget(),alpha=renderer.getClearAlpha(),u=plate.material.uniforms.nearby;
+    renderer.getClearColor(clear);
+    const pixels=new Uint8Array(w*h*4);
+    try{
+      route.tracks(true);
+      renderer.setRenderTarget(clean);renderer.setClearColor(0,0);renderer.clear();
+      renderer.render(below,camera);
+      u.value=clean.texture;
+      renderer.setRenderTarget(print);renderer.clear();
+      renderer.render(plate,camera);
+      renderer.readRenderTargetPixels(print,0,0,w,h,pixels);
+    }finally{
+      u.value=tracks.texture;
+      route.tracks(false);
+      renderer.setRenderTarget(old);renderer.setClearColor(clear,alpha);
+      clean.dispose();print.dispose();
+    }
+    const canvas=document.createElement('canvas');
+    canvas.width=w;canvas.height=h;
+    const context=canvas.getContext('2d',{alpha:false}),data=context.createImageData(w,h);
+    for(let y=0;y<h;y++)data.data.set(pixels.subarray(y*w*4,(y+1)*w*4),(h-y-1)*w*4);
+    context.putImageData(data,0,0);
+    return canvas;
+  }
+  return {camera,photograph,lightMap:illumination.texture,tick(renderer,inputs,stop){
     place.value=stop.place;gate.value=stop.gate;
     weather.value=document.body.dataset.weather!=='off';
     sunDir.value.fromArray(lights[stop.place]);

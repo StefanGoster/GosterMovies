@@ -25,6 +25,9 @@ internal sealed class HomeScreen : ApplicationContext {
     CoreWebView2Environment environment;
     HomePanel panel;
     HomeTray tray;
+    HomeTrain train;
+    bool printing;
+    long lastPrint=-5000;
     string section="wide";
     int panelNumber;
     bool showBar,hideMissing;
@@ -206,6 +209,7 @@ internal sealed class HomeScreen : ApplicationContext {
         screens=Screen.AllScreens.OrderByDescending(s=>s.Primary).Take(4).ToArray();
         int n=screens.Length;
         if(n==0){Fail("waiting-monitor");return;}
+        train=new HomeTrain(n);
         backgrounds=new HomeBackground[n];
         controls=new DesktopControl[n];
         windows=new WallpaperWindow[n];controllers=new CoreWebView2Controller[n];
@@ -241,6 +245,29 @@ internal sealed class HomeScreen : ApplicationContext {
             if(!bg.Select(c.mode,c.id,c.token,c.parts,c.page))throw new IOException();
             Post(c.i,new {type="background",mode=c.mode,id=c.id,token=c.token,url=bg.Prefix,plan=c.plan});
         }catch{Send(new{kind="decode",i=c.i,id=c.id,token=c.token,ok=false});}
+    }
+    void TrainState(){
+        for(int i=0;i<screens.Length;i++)if(train.Riding(i))Post(i,train.Packet());
+    }
+    void Rail(int i,string command){
+        long time=clock.ElapsedMilliseconds;
+        train.Update(time,modes);
+        if(!train.Action(i,command))return;
+        train.Update(time,modes);TrainState();
+    }
+    async void Print(int i,string data){
+        long now=clock.ElapsedMilliseconds;
+        bool canPrint=i==0&&train.Riding(i)&&!preview&&!probe&&modes[i]==""&&
+            !printing&&now-lastPrint>=1200&&data.Length<=5600000;
+        bool saved=false;
+        if(canPrint){
+            printing=true;lastPrint=now;
+            try{
+                saved=await Task.Run(()=>TrainPrint.Save(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),data,DateTime.Now));
+            }catch{}
+            finally{printing=false;}
+        }
+        Post(i,new{type="printed",ok=saved});
     }
     void Configure(int i,CoreWebView2Controller ctrl){
         var web=ctrl.CoreWebView2;
@@ -281,7 +308,14 @@ internal sealed class HomeScreen : ApplicationContext {
             if(e.Source!=uri||closing)return;
             string data;
             try{data=e.TryGetWebMessageAsString();}catch{return;}
-            if(data==null||data.Length>2200)return;
+            if(data==null)return;
+            if(data.StartsWith("print:",StringComparison.Ordinal)){
+                if(data.Length<=5600006)Print(i,data.Substring(6));
+                else Post(i,new{type="printed",ok=false});
+                return;
+            }
+            if(data.Length>2200)return;
+            if(data.StartsWith("rail:",StringComparison.Ordinal)&&data.Length<44){Rail(i,data.Substring(5));return;}
             if(data=="preferences:seat"||data=="preferences:wide"||data=="preferences:apps"){
                 OpenPanel(data.Substring(12));return;
             }
@@ -292,7 +326,7 @@ internal sealed class HomeScreen : ApplicationContext {
                 return;
             }
             if(data.StartsWith("area:",StringComparison.Ordinal)){
-                if(controls[i]!=null&&data.Length<72)controls[i].Area(data.Substring(5));
+                if(controls[i]!=null&&data.Length<192)controls[i].Area(data.Substring(5));
                 return;
             }
             if(data=="ready"){
@@ -335,11 +369,13 @@ internal sealed class HomeScreen : ApplicationContext {
                     Fail("display-change");return;
                 }
             }
+            bool changed=false;
             for(int i=0;i<screens.Length;i++){
                 string mode=quiet!=""?quiet:covered[i]?"hidden":"";
                 if(mode==modes[i])continue;
-                modes[i]=mode;Post(i,new {type="quiet",value=mode});
+                modes[i]=mode;changed=true;Post(i,new {type="quiet",value=mode});
             }
+            if(train.Update(t,modes)||changed)TrainState();
         }
         Point p=Point.Empty;bool valid=quiet!="away"&&ShellLayer.Cursor(out p);
         bool busy=quiet!=""&&quiet!="paused";

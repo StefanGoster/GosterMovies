@@ -1,0 +1,180 @@
+// The two WebViews get an anchor on wake and speed changes. Ordinary
+// frames read only a monotonic clock. There is no per-frame IPC.
+export function trainTime(link,wake,main){
+  let packet,joined='',route='',rate='',lastStop='',adjust=0,at=0;
+  let lastLocal,pace=1,current=0,resetting=false;
+  const disconnect=link?.on('rail',m=>{
+    if(!Number.isFinite(m.time)||!Number.isFinite(m.shift)||!Number.isFinite(m.sent))return;
+    packet=m;resetting=false;
+    at=performance.now()-Math.max(0,Math.min(1500,Date.now()-m.sent));
+    wake();
+  });
+  function send(command){
+    link?.rail?.(command);
+  }
+  return {
+    get slow(){return packet?!!packet.slow:pace!==1;},
+    get still(){return joined==='still';},
+    remember(key){lastStop=key;},
+    advance(stop){
+      const delta=stop.left+(joined==='still'?4:-4);
+      if(!Number.isFinite(delta)||delta<.08||Math.abs(stop.gate)<3.95)return false;
+      send('next,'+Math.round(delta*1000));
+      if(!packet){adjust+=delta;pace=1;}
+      wake();return true;
+    },
+    toggle(){
+      send('pace');
+      if(!packet){pace=pace===1?.32:1;}
+      wake();
+    },
+    sample(inputs,settings){
+      const moving=!inputs.still;
+      const mode=moving?'on':'still';
+      if(mode!==joined){joined=mode;send(mode);}
+      if(packet){
+        const delta=packet.active&&moving?Math.max(0,performance.now()-at)*.001:0;
+        current=packet.time+delta*(packet.slow?.32:1);
+        if(!resetting)adjust=packet.shift;
+      }else{
+        current=lastLocal===undefined?inputs.time:current+Math.max(0,inputs.time-lastLocal)*pace;
+        lastLocal=inputs.time;
+      }
+      if(main&&route&&(settings.route!==route||settings.dwell!==rate)){
+        const index=settings.route===route?Math.max(0,route.split(',').indexOf(lastStop)):0;
+        const cursor=index*Number(settings.dwell||144);
+        adjust=cursor-current;
+        if(packet){resetting=true;send('start,'+Math.round(cursor*1000));}
+      }
+      route=settings.route;rate=settings.dwell;
+      return {time:current,position:packet||adjust||link?Math.max(0,current+adjust):undefined};
+    },
+    dispose(){if(joined)send('off');disconnect?.();}
+  };
+}
+
+export function tableControls(wake,clock){
+  const link=window.wallDesk,places=window.gosterOptions?.landmarks||{};
+  const el=id=>document.getElementById(id);
+  const table=el('trainTools');
+  if(!link||!table)return;
+  const cup=el('takeTime'),ticket=el('boarding'),shutter=el('camera');
+  const print=el('print'),picture=el('photo'),keep=el('savePhoto'),close=el('closePhoto');
+  const controller=new AbortController(),signal=controller.signal;
+  const listen=(n,key,fn)=>n.addEventListener(key,fn,{signal});
+  let view,renderer,stop,blob,negative,working=false,timeout,revision=0,upcoming='',slow=false,still=false,until=0,blocked=false;
+  function setArea(){
+    const active=print.hidden?[cup,ticket,shutter]:[keep,close];
+    const zones=[];
+    for(const control of active){
+      const r=control.getBoundingClientRect();
+      const x=Math.max(0,Math.floor(r.x)),y=Math.max(0,Math.floor(r.y));
+      const w=Math.min(innerWidth,Math.ceil(r.right))-x,h=Math.min(innerHeight,Math.ceil(r.bottom))-y;
+      if(w>0&&h>0)zones.push([x,y,w,h].join(','));
+    }
+    link.area(zones.join(';'));
+  }
+  const sizes=new ResizeObserver(setArea);
+  for(const node of [cup,ticket,shutter,print])sizes.observe(node);
+  listen(window,'resize',setArea);
+  function clear(){
+    ++revision;
+    clearTimeout(timeout);
+    print.hidden=true;keep.disabled=false;keep.textContent='Save photo';
+    print.classList.remove('ready');
+    picture.removeAttribute('src');table.classList.remove('printing');
+    if(blob)URL.revokeObjectURL(blob);
+    blob=negative=undefined;setArea();
+  }
+  function retreat(ms=14000){
+    clearTimeout(timeout);
+    timeout=setTimeout(()=>{
+      if(print.querySelector('[data-hot],:hover')||working)retreat(4200);
+      else clear();
+    },ms);
+  }
+  function title(node,text){
+    node.setAttribute('aria-label',text);
+    node.querySelector('span').textContent=text;
+  }
+  function animate(node,motion){
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    node.getAnimations().forEach(a=>a.cancel());
+    node.animate(motion,{duration:690,easing:'cubic-bezier(.17,.71,.2,1)'});
+  }
+  listen(cup,'click',()=>{
+    if(!print.hidden||!stop)return;
+    if(clock.still){link.preferences('wide');return;}
+    clock.toggle();until=performance.now()+4200;
+    animate(cup.querySelector('i'),[{opacity:0,transform:'scale(.32)'},{opacity:.87,transform:'scale(.96)'},{opacity:0,transform:'scale(1.2)'}]);
+  });
+  listen(ticket,'click',()=>{
+    if(!print.hidden||!stop||blocked)return;
+    if(stop.next===stop.key){link.preferences('wide');return;}
+    if(clock.advance(stop)){
+      animate(ticket.querySelector('i'),[{opacity:0,transform:'scale(2.3)'},{opacity:.96,transform:'scale(.95)',offset:.24},{opacity:0,transform:'scale(1)'}]);
+    }
+  });
+  listen(shutter,'click',()=>{
+    if(working||!print.hidden||!view||!stop)return;
+    const name=places[stop.key]||'Observation car';
+    const n=++revision;
+    working=true;
+    animate(shutter.querySelector('i'),[{opacity:.06,transform:'scale(1.2)'},{opacity:.96,transform:'scale(.62)'},{opacity:0,transform:'scale(.06)'}]);
+    try{
+      const film=view.photograph(renderer);
+      film.toBlob(image=>{
+        working=false;
+        if(!image||signal.aborted||n!==revision)return;
+        negative=image;blob=URL.createObjectURL(image);
+        picture.src=blob;
+        el('photoLocation').textContent=name;
+        el('photoDate').textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+        print.hidden=false;table.classList.add('printing');setArea();
+        retreat();
+      },'image/jpeg',.968);
+    }catch{working=false;title(shutter,'Try the camera again');}
+  });
+  listen(print,'animationend',()=>{if(!print.hidden){print.classList.add('ready');setArea();}});
+  listen(close,'click',clear);
+  listen(keep,'click',async()=>{
+    if(!blob||!negative||working||keep.disabled)return;
+    keep.disabled=true;working=true;
+    const n=revision;
+    keep.textContent='Saving…';
+    try{
+      const data=negative;
+      const jpeg=await new Promise((ok,fail)=>{
+        const reader=new FileReader();
+        reader.onload=()=>ok(reader.result.split(',')[1]);
+        reader.onerror=()=>fail(Error('Read failed'));
+        reader.readAsDataURL(data);
+      });
+      if(signal.aborted||n!==revision)return;
+      await link.print(jpeg);
+      if(n===revision){keep.textContent='Saved in Pictures';retreat(3000);}
+    }catch{
+      if(n===revision){keep.textContent='Retry save';keep.disabled=false;}
+    }finally{working=false;setArea();}
+  });
+  const hide=link.on('quiet',mode=>{if(mode&&!print.hidden)clear();});
+  table.hidden=false;setArea();
+  return {
+    update(outside,r,here){
+      stop=here;view=outside;renderer=r;
+      if(upcoming!==stop.next||blocked!==(Math.abs(stop.gate)<4)){
+        blocked=Math.abs(stop.gate)<4;upcoming=stop.next;
+        title(ticket,blocked?'Passing through':stop.next===stop.key?'Choose a route':'Next · '+(places[stop.next]||'Next stop'));
+        ticket.setAttribute('aria-disabled',String(blocked));
+      }
+      if(slow!==clock.slow||still!==clock.still){
+        still=clock.still;slow=clock.slow;cup.setAttribute('aria-pressed',String(slow));
+        title(cup,still?'Change trip speed':slow?'Return to full speed':'Slow the ride');
+      }
+      return Math.max(0,(until-performance.now())/4200);
+    },
+    dispose(){
+      hide?.();controller.abort();sizes.disconnect();clear();table.hidden=true;link.area('');
+    }
+  };
+}

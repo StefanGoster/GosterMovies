@@ -84,11 +84,14 @@ Choose the artwork label while looking at a case to import a JPEG, PNG or WebP w
 
 ### The two displays
 
-With the [local art pack](../tools/coach/README.md) the main landscape display is a moving train window with a fixed camera. The clock, music player, controls and shelves live on the portrait display. Each monitor saves its own choices.
+With the [local art pack](../tools/coach/README.md) the main landscape display is a moving train window with a fixed camera. The clock, music player and shelves live on the portrait display. Each monitor saves its own choices.
 
 Open the **sliders** at the top right of the portrait wallpaper, choose **Settings** on Classic or use the gear in the top dock. The large settings window opens on the main display. Point at a control or focus it with Tab for a plain-language explanation at the bottom. Changes apply immediately. Use **Done** or Esc to close it. **Reset display** asks for a second click and affects only that display's layout preferences.
 
 #### Main display
+
+- Hover over a table object to see its action. Click the **coffee** for slow travel and again for normal speed. The **ticket** brings the next tunnel closer and resumes full speed. In a single view the ticket opens Settings.
+- Click the **camera** for a dated instant print. This is a fresh 2560 × 1440 render of the view, with the table, wires and rail removed. It has no access to the desktop. **Save photo** writes one new JPEG under **Pictures → Goster Home**. An unsaved print disappears after a short pause. Click **×** to put it away now.
 
 - **Single view** keeps one place in sight without tunnels. Choose a landscape to switch.
 - **Route** numbers the stops in travel order. Click to remove a stop or add it to the end. The last stop stays selected. For a custom order, start in Single view, choose the first place, switch to Route and add the rest.

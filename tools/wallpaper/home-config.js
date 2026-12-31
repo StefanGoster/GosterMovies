@@ -15,6 +15,7 @@
     'Constantia':['Constantia,serif',400,'-.051em'],
   };
   const itinerary=['teton','fuji','giza','picchu','amalfi','matterhorn'];
+  const landmarks={teton:'Grand Teton',fuji:'Mount Fuji',giza:'Giza',picchu:'Machu Picchu',amalfi:'Positano',matterhorn:'Matterhorn'};
   const choices=['smooth','120','90','60','30','still'];
   const defaults={layout:'auto',calendar:true,clock:true,clock24:false,seconds:false,lamp:true,
     showmedia:false,speed:'smooth',room:'reading',font:'Segoe Display',shortcuts:true,models:true,
@@ -41,5 +42,5 @@
     localStorage.setItem(key(portrait),JSON.stringify(p));
     return p;
   }
-  window.gosterOptions={rooms,fonts,names,choices,itinerary,defaults,key,normalize,read,save};
+  window.gosterOptions={rooms,fonts,names,choices,itinerary,landmarks,defaults,key,normalize,read,save};
 })();

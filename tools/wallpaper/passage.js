@@ -3,6 +3,7 @@
 import * as T from './vendor/three.module.js';
 import {period,coastline,field,layer} from './coast.js';
 
+import {trainTime,tableControls} from './window-controls.js';
 import {travel} from './journey.js';
 import {linen} from './linen.js';
 import {timepiece} from './timepiece.js';
@@ -11,6 +12,7 @@ const cabin=`
 uniform sampler2D directLight,indirectLight,grain,occlusion;
 uniform float clock,turn;
 varying vec2 vUv;
+uniform float heat;
 float curl(vec2 p){return texture2D(grain,p/256.).r-.5;}
 float steam(vec2 p){
   float y=p.y;
@@ -30,7 +32,7 @@ float steam(vec2 p){
       curl(vec2(plume*3.+phase,s*4.+.5))*.26;
     body+=exp(-abs(plume+wisps)*3.6)*max(.0,.3+wisps);
   }
-  return min(.36,body*.39*lift);
+  return min(.43,body*(.39+.49*heat)*lift);
 }
 void main(){
   vec4 sun=texture2D(directLight,vUv);
@@ -111,7 +113,8 @@ export function passage(wake,portrait){
   const textures={},grain=field(),time={value:0},turn={value:0};
   const loader=new T.ImageBitmapLoader().setOptions({imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'});
   const base=portrait?'seat':'window';
-  let view,cloth,readyToDraw=false,closed=false;
+  let view,cloth,table,readyToDraw=false,closed=false;
+  const clock=portrait?null:trainTime(window.wallDesk,wake,true),heat={value:0};
   const directLight={value:null};
   const release=t=>{t?.dispose?.();t?.image?.close?.();};
   async function picture(n){
@@ -166,22 +169,26 @@ export function passage(wake,portrait){
     else{
       view=coastline({scene,sky:textures.horizon,skies:textures.skies,salon:textures['salon-sun'],basalt:textures.basalt,trees:textures['grove-sun'],
         grain,time,turn,terrain:textures.teton,woodland:textures.woodland});
+      if(window.wallDesk?.primary)table=tableControls(wake,clock);
       delete textures.woodland;
       if(textures['linen-sun']&&textures['linen-shade'])cloth=linen(scene,textures,turn,view.lightMap);
       delete textures.teton;
       directLight.value=textures['window-sun'];
       layer(scene,{directLight,indirectLight:{value:textures[base+'-shade']},
-        grain:{value:grain},occlusion:{value:view.lightMap},clock:time,turn},cabin,true);
+        grain:{value:grain},occlusion:{value:view.lightMap},clock:time,turn,heat},cabin,true);
     }
     readyToDraw=true;wake();
   });
   return {ready,portrait,get loaded(){return readyToDraw;},get light(){return view?.light??1;},draw(renderer,inputs){
     if(!readyToDraw)return false;
-    time.value=inputs.time%period;
+    const stamp=clock?.sample(inputs,settings);
+    time.value=(stamp?.time??inputs.time)%period;
     turn.value=time.value*(Math.PI*2/period);
     if(cloth)cloth.visible=settings.curtain!=='off';
     if(trip){
-      const stop=trip.sample(inputs.time,settings,renderer);
+      const stop=trip.sample(stamp.time,settings,renderer,stamp.position);
+      clock.remember(stop.key);
+      heat.value=table?.update(view,renderer,stop)||0;
       if(settings.stop!==stop.key)settings.stop=stop.key;
       if(stop.unavailable)settings.routeError='offline';
       else if(settings.routeError)delete settings.routeError;
@@ -194,7 +201,7 @@ export function passage(wake,portrait){
     return true;
   },dispose(){
     closed=true;
-    trip?.dispose();grain.dispose();view?.dispose();
+    table?.dispose();clock?.dispose();trip?.dispose();grain.dispose();view?.dispose();
     for(const t of Object.values(textures))release(t);
     scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
   }};

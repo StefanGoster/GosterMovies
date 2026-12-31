@@ -23,7 +23,7 @@ function scenes(pack,models,coach,native){
     ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets','player-motion','listening-room','record','classic-face','classic-player','desktop-deck'].map(n=>['./'+n+'.js','dist/'+n+'.js']),
     ...(models.length||coach?[['./rounded.js','node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js']]:[]),
     ...(native?[['./projection.js','tools/wallpaper/projection.js']]:[]),
-    ...(coach?['journey','scenery','tree-data','woodland','landmarks','coast','timepiece','linen','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
+    ...(coach?['journey','scenery','tree-data','woodland','landmarks','coast','timepiece','linen','window-controls','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
     ...(models.length?[
       ['./geometry.js','node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'],
       ['./recess.js','tools/wallpaper/recess.js'],

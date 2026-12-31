@@ -58,7 +58,60 @@ internal static class ScreenLayoutTest {
             single.Commands.Items[1].PerformClick();Assert(page=="apps");
         }
     }
+    static void TestRail(){
+        var ride=new HomeTrain(2);
+        var modes=new[]{"","hidden"};
+        Assert(!ride.Update(0,modes)&&!ride.Moving);
+        Assert(ride.Action(0,"on")&&ride.Update(0,modes)&&ride.Moving);
+        ride.Update(1000,modes);Assert(ride.Time==1);
+        Assert(ride.Action(1,"on")&&!ride.Action(1,"pace")&&!ride.Action(1,"next,91000"));
+        modes=new[]{"hidden",""};ride.Update(1400,modes);Assert(ride.Moving);
+        modes[1]="hidden";Assert(ride.Update(1800,modes)&&!ride.Moving);
+        double stop=ride.Time;
+        ride.Update(2800,modes);Assert(ride.Time==stop);
+        modes[0]="";ride.Update(3600,modes);
+        Assert(ride.Action(0,"pace")&&ride.Slow);
+        ride.Update(4600,modes);Assert(Math.Abs(ride.Time-stop-.32)<1e-6);
+        Assert(!ride.Action(0,"next,-1")&&!ride.Action(0,"next,300000"));
+        Assert(ride.Action(0,"next,18000")&&!ride.Slow);
+        Assert(!ride.Action(0,"next,18000")&&Math.Abs(ride.Phase-ride.Time-18)<1e-6);
+        Assert(ride.Action(0,"start,24000")&&ride.Phase==24);
+        modes[0]="movie";ride.Update(4800,modes);Assert(!ride.Moving);
+        Assert(ride.Action(0,"still")&&ride.Riding(0));
+        modes[0]="";Assert(!ride.Update(4900,modes)&&!ride.Moving);
+        Assert(ride.Action(0,"on")&&ride.Update(5000,modes)&&ride.Moving);
+        var beforeSleep=ride.Time;
+        Assert(ride.Update(30000,modes)&&ride.Time==beforeSleep);
+        Assert(ride.Action(0,"off")&&ride.Update(30100,modes)&&!ride.Riding(0));
+        var display=new Rectangle(-1080,-50,1080,1920);
+        var regions=DesktopControl.Regions(display,"0,0,101,60;301,220,35,76");
+        Assert(regions.Length==2&&regions[0].X==-1080&&regions[1].Y==170);
+        foreach(string s in new[]{"","0,0,0,2","1,1,8,8;2,4,3,-1","0,0,5,5;2,0,1080,1","1,1,2147483647,1"})
+            Assert(DesktopControl.Regions(display,s).Length==0);
+    }
+    static void TestPrint(){
+        string temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());
+        Directory.CreateDirectory(temp);
+        string folder=Path.Combine(temp,"Goster Home");
+        try{
+            DateTime stamp=new DateTime(2020,1,3,4,28,33);
+            Assert(!TrainPrint.Save(temp,"",stamp));
+            Assert(!TrainPrint.Save(temp,new string('a',140),stamp));
+            foreach(int side in new[]{256,2560})using(var image=new Bitmap(side,1440))
+            using(var encoded=new MemoryStream()){
+                using(var a=Graphics.FromImage(image)){a.Clear(Color.Sienna);}
+                image.Save(encoded,System.Drawing.Imaging.ImageFormat.Jpeg);
+                var data=Convert.ToBase64String(encoded.ToArray());
+                Assert(TrainPrint.Save(temp,data,stamp)==(side==2560));
+                Assert(!TrainPrint.Save(temp,data,stamp));
+            }
+            var files=Directory.GetFiles(folder);
+            Assert(files.Length==1&&Path.GetFileName(files[0])=="Goster Home 2020-01-03 04-28-33-000.jpg");
+            using(var img=new Bitmap(files[0]))Assert(img.Width==2560&&img.Height==1440);
+        }finally{Directory.Delete(temp,true);}
+    }
     [STAThread] public static int Main(){
+        TestRail();TestPrint();
         TestMenu();
         ClipCheck();
         var main=new Rectangle(0,0,3840,2160);
@@ -102,7 +155,7 @@ internal static class ScreenLayoutTest {
         Assert(!HomeDock.TaskBand(820,217,1767,217,93));
         Assert(!HomeDock.TaskBand(820,298,1767,217,93));
         Assert(!HomeDock.TaskBand(5,198,1767,217,93));
-        Console.WriteLine("Tray controls, icon sizes, overlay, dock occlusion and races, maximized browser, fullscreen, portrait, edge bounds and clip seeks passed.");
+        Console.WriteLine("Paired travel, private photo, tray controls, icon sizes, overlay, dock occlusion and races, maximized browser, fullscreen, portrait, edge bounds and clip seeks passed.");
         return 0;
     }
 }

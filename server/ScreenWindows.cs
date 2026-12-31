@@ -357,6 +357,7 @@ internal sealed class DesktopControl : NativeWindow, IDisposable {
     readonly Rectangle screen;
     readonly Action<string,int,int,int> relay;
     Rectangle region,painted;
+    Rectangle[] points=new Rectangle[0];
     bool press,enabled,visible;
     int wheel;
     long expire;
@@ -371,13 +372,26 @@ internal sealed class DesktopControl : NativeWindow, IDisposable {
             DestroyHandle();throw new InvalidOperationException("Control surface unavailable");
         }
     }
+    internal static Rectangle[] Regions(Rectangle screen,string value){
+        if(String.IsNullOrEmpty(value)||value.Length>184)return new Rectangle[0];
+        var areas=value.Split(';');
+        if(areas.Length>5)return new Rectangle[0];
+        var result=new Rectangle[areas.Length];
+        for(int i=0;i<areas.Length;i++){
+            var p=areas[i].Split(',');
+            int x,y,w,h;
+            if(p.Length!=4||!int.TryParse(p[0],out x)||!int.TryParse(p[1],out y)||
+                !int.TryParse(p[2],out w)||!int.TryParse(p[3],out h)||x<0||y<0||w<1||h<1||
+                w>screen.Width||h>screen.Height||x>screen.Width-w||y>screen.Height-h)return new Rectangle[0];
+            result[i]=new Rectangle(screen.Left+x,screen.Top+y,w,h);
+        }
+        return result;
+    }
     internal void Area(string value){
-        var p=value.Split(',');
-        int x,y,w,h;
-        if(p.Length!=4||!int.TryParse(p[0],out x)||!int.TryParse(p[1],out y)||
-           !int.TryParse(p[2],out w)||!int.TryParse(p[3],out h)||x<0||y<0||w<1||h<1||
-           w>screen.Width||h>screen.Height||x>screen.Width-w||y>screen.Height-h){region=Rectangle.Empty;return;}
-        region=new Rectangle(screen.Left+x,screen.Top+y,w,h);
+        points=Regions(screen,value);
+        region=points.Length==0?Rectangle.Empty:points[0];
+        for(int i=1;i<points.Length;i++)region=Rectangle.Union(region,points[i]);
+        expire=0;
     }
     // MSAA locations use physical display coordinates. Do not query names,
     // paths, selection or any other information about desktop items.
@@ -418,6 +432,10 @@ internal sealed class DesktopControl : NativeWindow, IDisposable {
         Point p=region.Location;
         if(!ScreenToClient(ShellLayer.ControlParent,ref p))return false;
         using(var area=new Region(new Rectangle(Point.Empty,region.Size))){
+            if(points.Length>1){
+                area.MakeEmpty();
+                foreach(var part in points)area.Union(new Rectangle(part.X-region.X,part.Y-region.Y,part.Width,part.Height));
+            }
             if(!ExcludeIcons(area,region))return false;
             using(var g=Graphics.FromHwnd(Handle)){
                 IntPtr mask=area.GetHrgn(g);
@@ -436,7 +454,7 @@ internal sealed class DesktopControl : NativeWindow, IDisposable {
             return;
         }
         // Leave the desktop entirely alone when there is no interaction.
-        if(!region.Contains(cursor)){Hide();return;}
+        if(!region.Contains(cursor)||!points.Any(r=>r.Contains(cursor))){Hide();return;}
         if(!visible&&(!ShellLayer.EmptyPoint(cursor)||ShellLayer.Down()))return;
         if(!visible||painted!=region||t>=expire){
             expire=t+2200;

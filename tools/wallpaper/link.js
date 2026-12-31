@@ -5,6 +5,7 @@
   const host=location.origin==='https://desktop.goster.invalid'&&window.chrome?.webview;
   if(!host)return;
   const waiting=new Map(),bus=new EventTarget();
+  let lastRail=null,printer;
   let seq=0,hot=null,held=null,screen,backdropState,phase='',startX,startY;
   const emit=(type,detail)=>bus.dispatchEvent(new CustomEvent(type,{detail}));
   function request(data){
@@ -76,23 +77,36 @@
   window.wallDesk={
     connected:true,
     get panel(){return screen?.panel===true;},
+    get primary(){return !screen?.number;},
     preferences:page=>host.postMessage('preferences:'+page),
     area:bounds=>{grip=bounds;shape();},
     request,
     decoded:(token,ok)=>host.postMessage('media:'+token+':'+(ok?'1':'0')),
+    rail:command=>host.postMessage('rail:'+command),
+    print:jpeg=>new Promise((resolve,reject)=>{
+      if(printer||typeof jpeg!=='string'||jpeg.length>5600000)return reject(Error('Busy'));
+      const id=setTimeout(()=>{printer=null;reject(Error('Save timed out'));},15000);
+      printer=ok=>{clearTimeout(id);printer=null;if(ok)resolve();else reject(Error('Cannot save photo'));};
+      host.postMessage('print:'+jpeg);
+    }),
     ready:()=>host.postMessage('ready'),
     failed:()=>host.postMessage('failed'),
     on(type,fn){
-      bus.addEventListener(type,e=>fn(e.detail));
+      const listen=e=>fn(e.detail);
+      bus.addEventListener(type,listen);
       if(type==='screen'&&screen)fn(screen);
       if(type==='backdropState'&&backdropState)fn(backdropState);
       if(type==='quiet'&&phase)fn(phase);
+      if(type==='rail'&&lastRail)fn(lastRail);
+      return ()=>bus.removeEventListener(type,listen);
     },
   };
   host.addEventListener('message',({data})=>{
     if(!data||typeof data!=='object')return;
     if(data.seq)return waiting.get(data.seq)?.(data);
-    if(data.type==='mouse')mouse(data);
+    if(data.type==='rail'){lastRail=data;emit('rail',data);}
+    else if(data.type==='printed')printer?.(data.ok===true);
+    else if(data.type==='mouse')mouse(data);
     else if(data.type==='background')emit('background',data);
     else if(data.type==='backdropState'){backdropState=data.state;emit(data.type,backdropState);}
     else if(data.type==='quiet'){phase=data.value;emit('quiet',phase);}

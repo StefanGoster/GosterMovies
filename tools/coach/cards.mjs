@@ -31,7 +31,7 @@ try{
         const modules={'three.module.js':'node_modules/three/build/three.module.js','three.core.js':'node_modules/three/build/three.core.js',
           'rounded.js':'node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js'};
         const file=u.pathname.split('/').at(-1);
-        if(Object.hasOwn(modules,file)||/^(linen|coast|tree-data|woodland|journey|timepiece|landmarks|scenery|passage)\.js$/.test(file)){
+        if(Object.hasOwn(modules,file)||/^(linen|coast|tree-data|woodland|journey|timepiece|landmarks|scenery|window-controls|passage)\.js$/.test(file)){
           const text=await readFile(modules[file]||join('tools/wallpaper',file),'utf8');
           return route.fulfill({body:text.replace("from 'three';","from './vendor/three.module.js';"),contentType:'text/javascript'});
         }
