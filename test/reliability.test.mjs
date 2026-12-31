@@ -93,7 +93,20 @@ async function source(t, paths) {
     server.closeAllConnections();
     server.close();
   });
-  const base = 'http://127.0.0.1:' + server.address().port;
+  const { port } = server.address();
+  const base = 'http://127.0.0.1:' + port;
+  // A range sent by the first host may still be queued on a loopback
+  // socket after that host closes. Keep the exact same source identity,
+  // but give the restarted host a listener with no previous connections.
+  async function reopenSource() {
+    const closed = once(server, 'close');
+    server.close();
+    server.closeAllConnections();
+    await closed;
+    server.listen(port, '127.0.0.1');
+    await once(server, 'listening');
+    assert.equal(server.address().port, port);
+  }
   const config = {
     localOrigins: [base],
     playback: { attemptMs: 2200, budgetMs: 12000 },
@@ -103,7 +116,7 @@ async function source(t, paths) {
       url: base + path + '?opaque=synthetic',
     })),
   };
-  return { config, video, state };
+  return { config, video, state, reopenSource };
 }
 async function until(fn, timeout = 8000) {
   const deadline = Date.now() + timeout;
@@ -783,7 +796,7 @@ test('Unavailable prepared bytes are never mixed with a changed version, then Au
 async function interruptPrepare(t, { optIn = true, cancel = false } = {}) {
   const directory = temp(t);
   const record = join(directory, 'prepare-v1.json');
-  const { config, video, state } = await source(t, ['/original']);
+  const { config, video, state, reopenSource } = await source(t, ['/original']);
   const testing = {
     resumeDelayMs: 30,
     cacheOptions: { blockBytes: 512 * 1024, quotaBytes: video.length + 1 },
@@ -813,6 +826,7 @@ async function interruptPrepare(t, { optIn = true, cancel = false } = {}) {
     assert.ok(saved.includes(key) && saved.includes(identity));
     assert.doesNotMatch(saved, /https?:|127\.0\.0\.1|opaque|synthetic|example\.invalid|arbitrary|\/original/);
   }
+  await reopenSource();
   state.delay = 0;
   state.requests.length = state.ranges.length = 0;
   const restart = (resumeDelayMs = testing.resumeDelayMs) =>
