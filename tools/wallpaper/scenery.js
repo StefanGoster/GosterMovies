@@ -5,15 +5,16 @@ export const lights=[
   [.307,.146,1],[-.363,.163,1],[.432,.209,1],[-.087,.253,1],[-.31,.372,1],[.403,.273,1]
 ];
 export const surfaces=`
-uniform sampler2D skies;
+uniform sampler2D skies,salon,basalt;
+uniform bool hasSalon,hasRock;
 uniform vec3 sunDir;
 uniform float place,gate;
 uniform bool weather;
 vec3 skylight(vec3 ray){
   float a=atan(ray.x,ray.z),el=max(0.,asin(ray.y));
   float x=.5+(a-atan(sunDir.x,1.))/2.35619;
-  x+=.012*cos(turn)+.004*sin(turn*2.+el*8.);
-  float y=clamp(el*1.63+.034+.007*sin(turn*2.+a*4.),.012,.989);
+  x+=.047*sin(turn)+.011*sin(turn*2.+el*6.);
+  float y=clamp(el*1.63+.034+.012*sin(turn*2.+a*3.),.012,.989);
   vec3 lit=texture2D(skies,vec2(clamp(x,.002,.998),1.-.2*place+y*.2)).rgb;
   float d=length(ray-normalize(sunDir));
   float focus=exp(-d*4.2),low=exp(-el*6.);
@@ -39,10 +40,26 @@ vec3 skylight(vec3 ray){
   c+=vec3(1.,.678,.437)*(.227*focus+.275*exp(-d*17.)+.186*exp(-d*41.));
   return mix(c,vec3(1.37,1.21,1.),disc*(1.-smoothstep(.019,.021,d)));
 }
+// Two wind fields cross the HDR cloud layer. Their high wisps advect
+// independently of the slow front, including in the reflected sky.
+vec3 skyWind(vec3 light,vec3 ray){
+  if(!weather||ray.y<.007)return light;
+  vec2 angular=ray.xy/(ray.z+.25);
+  vec2 polar=vec2(sin(turn),cos(turn));
+  vec2 p=angular*vec2(4.7,18.);
+  vec2 drift=p+vec2(1.22,.526)*polar;
+  float n=noise(drift);
+  float thread=noise(p*vec2(2.28,3.46)+vec2(sin(turn*2.),cos(turn))*1.614+vec2(n,n*.64));
+  float thin=noise(p*vec2(5.33,8.44)+vec2(sin(turn*3.),cos(turn*2.))*1.92+vec2(0.,thread));
+  float edge=smoothstep(.488,.894,n*.5+thread*.358+thin*.142);
+  float rim=exp(-length(ray-normalize(sunDir))*5.);
+  vec3 bank=mix(light*vec3(.678,.627,.62),vec3(1.321,1.023,.699),.16+.79*rim);
+  return mix(light,bank,smoothstep(.018,.129,ray.y)*edge*.417);
+}
 vec4 distant(vec2 uv){
   // Nearer valleys move slightly more than very distant peaks on a bend.
   // The same camera ray is used on both sides of the water line.
-  float bend=place==3.?.012:place==4.?.023:place==5.?.018:.0054;
+  float bend=place==3.?.012:place==4.?.023:place==5.?.026:.0198;
   uv.x+=bend*(sin(turn+.7)+.26*sin(turn*2.));
   vec4 p=texture2D(ranges,clamp(uv,.001,.999));
   if(place<.5)return p;
@@ -98,48 +115,106 @@ vec3 dunes(vec3 ray,vec4 rock){
   float rim=smoothstep(-.112,-.024,ray.y);
   return mix(desert,rock.rgb,rock.a*(.18+.82*rim));
 }
-// The camera travels past a masonry gallery. The wall is close enough
-// to fill the entire window before a different relief is substituted.
-vec3 gallery(vec3 color,vec3 ray){
-  vec2 p=ray.xy/ray.z*9.4+vec2(gate*12.5,1.84);
-  float dist=abs(p.x)-18.6+max(0.,p.y-2.67)*.285;
-  if(dist>.6)return color;
-  float lamp=mod(p.x+5.75,11.5)-5.75;
-  vec2 brick=vec2(p.x*1.177,p.y*2.31);
-  brick.x+=.5*mod(floor(brick.y),2.);
-  vec2 joints=abs(fract(brick)-.5);
-  float grout=smoothstep(.449,.487,max(joints.x,joints.y));
-  float grainA=noise(p*vec2(3.,8.));
-  float grainB=noise(p*vec2(17.,32.));
-  float rib=abs(mod(p.x+2.875,5.75)-2.875);
-  vec2 uv=vec2(abs(lamp),abs(p.y-2.12));
-  float units=noise((floor(brick)+.5)*7.);
-  float mortar=.721+.294*grainA+.204*grainB-.31*grout+.125*units;
-  mortar*=.61+.39*smoothstep(.115,.288,rib);
-  float edge=exp(min(0.,dist)*.586);
-  float halo=exp(-length(vec2(lamp*.491,(p.y-2.12)*.747)));
-  vec3 stone=vec3(.123,.099,.082)*mortar;
-  stone+=vec3(.596,.34,.155)*mortar*(edge*.815+.785*halo);
-  stone+=vec3(1.,.497,.14)*.32*exp(-length(vec2(lamp,p.y-2.12))*2.77);
-  // Riveted piers, two conduits, guards around the warm carriage lights.
-  // Fixed-width soft edges account for the exposure at 45 km/h.
-  float cap=1.-smoothstep(.031,.077,abs(rib-.238));
-  stone*=1.-cap*.45;
-  stone+=vec3(.19,.097,.045)*cap*exp(-uv.y*1.3);
-  float bands=abs(abs(p.y-.019)-.136);
-  stone=mix(stone,vec3(.079,.057,.044)+.103*halo,1.-smoothstep(.041,.066,bands));
-  stone+=vec3(.26,.154,.064)*halo*(1.-smoothstep(.0,.025,abs(bands-.023)));
-  float clip=(1.-smoothstep(.062,.114,rib))*(1.-smoothstep(.249,.272,abs(p.y)));
-  stone=mix(stone,vec3(.126,.083,.061),clip*.91);
-  float bolts=length(vec2((rib-.197)*.286,mod(p.y+.337,.674)-.337));
-  stone+=vec3(.227,.133,.062)*(1.-smoothstep(.01,.042,bolts))*(.31+halo);
-  float box=max(uv.x-.746,uv.y-.194);
-  stone=mix(stone,vec3(.116,.066,.037),1.-smoothstep(-.014,.049,box));
-  float glass=(1.-smoothstep(.068,.149,uv.y))*(1.-smoothstep(.513,.691,uv.x));
-  float ribs=smoothstep(.007,.079,abs(mod(lamp+.155,.31)-.155));
-  stone+=vec3(1.,.679,.319)*glass*(.802+.37*ribs);
-  stone+=vec3(.694,.267,.082)*exp(-length(uv*vec2(1.8,4.)));
-  stone*=1.-smoothstep(3.,6.1,p.y)*.54;
-  return mix(stone,color,smoothstep(-.27,.27,dist));
+// A side window sees the bore in cross-section. The eye, cable trough,
+// voussoirs, recessed lining and distant rock cut pass at different speeds.
+// Distances are in metres along a 53 m tunnel, speed is 45 km/h.
+float repeatAt(float x,float w){return mod(x+w*.5,w)-w*.5;}
+float bar(float x,float halfWidth,float soft){
+  return 1.-smoothstep(halfWidth-soft,halfWidth+soft,abs(x));
+}
+float eroded(vec2 uv,float fallback){
+  if(!hasRock)return fallback;
+  vec3 rock=texture2D(basalt,uv).rgb;
+  vec2 normal=rock.gb*2.-1.;
+  return rock.r*mix(1.25,2.87,clamp(.48+dot(vec2(-.54,.79),normal),0.,1.));
+}
+vec3 tunnel(vec3 exterior,vec3 ray){
+  vec2 slope=ray.xy/ray.z;
+  float eye=gate*12.5;
+  float z=4.55*inversesqrt(1.+slope.y*slope.y);
+  vec2 wall=vec2(eye+slope.x*z,atan(slope.y)*4.55);
+  float h=wall.y;
+  float edge=26.5-abs(wall.x);
+  float atMouth=26.5-abs(eye);
+  float under=bar(eye+1.2*slope.x,26.5,6.4);
+  float spill=exp(-abs(atMouth)*.325);
+  float bloom=exp(-abs(edge)*.92);
+  // The embankment occupies the approach before the polished stone lip.
+  // Recessed grade, irregular summit and a projecting belt at the portal.
+  if(abs(eye)>20.7){
+    vec2 cut=vec2(eye+15.75*slope.x,15.75*slope.y);
+    float n=noise(cut*vec2(.49,.27));
+    float m=noise(cut*vec2(1.45,1.13)+n);
+    float fine=noise(cut*vec2(6.,4.)+m);
+    float crest=30.4-abs(cut.x)+n*2.6+m+fine*.43;
+    float ridge=smoothstep(-.13,.16,crest-.84*cut.y);
+    float rough=eroded(cut*.094+vec2(.053,.07)*n,.53+.67*n+.49*m+.19*fine);
+    rough*=.59+.61*n+.31*m;
+    vec3 crag=mix(vec3(.319,.207,.136),vec3(.149,.146,.064),
+      smoothstep(.26,.75,n*.85+.31*m+.047*cut.y))*rough;
+    crag+=vec3(.27,.161,.066)*exp(-.916*abs(crest-.84*cut.y))*rough;
+    exterior=mix(exterior,crag,ridge);
+    vec2 face=vec2(eye+7.66*slope.x,7.66*slope.y);
+    float stepIn=28.32-abs(face.x)-.19*face.y;
+    float casing=smoothstep(-.097,.16,stepIn);
+    float rock=eroded(face*.232,noise(face*vec2(3.3,2.2)+m*.1));
+    vec3 lead=vec3(.247,.199,.146)*(.35+.512*rock+.126*fine+.18*n);
+    lead*=1.-.29*bar(repeatAt(face.y+.04,.505),.012,.018);
+    lead*=1.-.19*bar(repeatAt(face.x+.576*floor((face.y+.293)/.505),1.152),.022,.032);
+    lead+=vec3(.21,.126,.063)*exp(-abs(stepIn)*4.6);
+    exterior=mix(exterior,lead,casing);
+    exterior=exterior*(1.+.416*spill)+vec3(.211,.132,.066)*spill;
+  }
+  float x=wall.x;
+  float u=repeatAt(x+6.625,13.25);
+  float v=repeatAt(x,3.3125);
+  float relief=noise(wall*vec2(1.15,3.8))*.43+noise(wall*vec2(9.,18.))*.26+
+    noise(wall*vec2(.46,1.66))*.31;
+  float moist=noise(wall*vec2(3.1,.78)+relief*.31);
+  float pool=exp(-max(0.,edge)*.43);
+  vec2 lens=vec2(u+.38*slope.x,h-.416);
+  float wash=exp(-length(vec2(.74*lens.x,1.14*lens.y)));
+  float arch=1.-smoothstep(.345,2.79,abs(h+.48));
+  vec3 shade=vec3(.022,.018,.022)+vec3(.034,.032,.031)*arch;
+  shade+=vec3(.275,.211,.145)*pool+vec3(.267,.143,.062)*wash;
+  shade*=.58+.69*relief+.108*moist;
+  // Thick rings are closer to the carriage than the lining they shadow.
+  float flange=repeatAt(x-.32*slope.x,3.3125);
+  shade*=1.-.62*bar(v,.162,.093);
+  shade=mix(shade,shade*.27+.008,bar(flange,.096,.058));
+  shade+=vec3(.085,.056,.026)*(.24+pool+wash)*bar(abs(flange)-.123,.031,.058);
+  float rim=26.5-abs(x-.341*slope.x);
+  shade+=vec3(.308,.221,.141)*bar(rim-.43,.266,.088)*(.39+relief);
+  shade+=vec3(.189,.159,.097)*bar(rim-.273,.044,.055);
+  shade*=1.-.68*bar(rim-.901,.045,.055);
+  // Two bundled conduits have separate highlights, clips and shadows.
+  float trough=abs(h+1.15);
+  float pipe=abs(trough-.088);
+  shade*=1.-.73*bar(h+1.199,.192,.019);
+  shade+=vec3(.31,.21,.125)*(.039+.96*wash+.455*pool)*bar(pipe-.047,.011,.016);
+  shade+=vec3(.133,.095,.066)*(.23+wash+pool)*bar(flange,.077,.043)*bar(trough,.178,.013);
+  shade+=vec3(.286,.171,.063)*(.126+pool+wash)*bar(h+1.786,.036,.018);
+  // A finite exposure at track speed, including the elongated glare
+  // from safety glass. The light itself is recessed inside a dark housing.
+  float casework=bar(lens.x,.737,.097)*bar(lens.y,.175,.021);
+  float lamp=bar(lens.x,.564,.131)*bar(lens.y,.066,.021);
+  shade=mix(shade,vec3(.041,.037,.034),casework);
+  shade+=vec3(1.,.835,.573)*lamp*1.12;
+  shade+=vec3(.882,.433,.099)*exp(-length(vec2(max(0.,abs(lens.x)-.398),lens.y))*4.76)*.86;
+  shade+=vec3(.294,.116,.036)*exp(-length(lens*vec2(.421,8.553)));
+  shade+=vec3(.21,.096,.025)*wash*moist*moist*exp(-abs(lens.y+.377)*2.);
+  float mask=smoothstep(-.118,.166,edge);
+  // Let the sun overexpose the reveal briefly, without a full-screen flash.
+  vec3 result=mix(exterior,shade,mask)+vec3(.13,.076,.038)*bloom;
+  if(hasSalon){
+    vec2 uv=vec2(1.-vUv.x,vUv.y);
+    vec3 reflection=texture2D(salon,uv,1.66).rgb;
+    vec3 ghost=texture2D(salon,uv+vec2(-.0025,.0013),2.48).rgb;
+    reflection=reflection*.808+ghost*.192;
+    vec3 glass=reflection*(.24+.76*reflection);
+    float power=under*(.201+.129*dot(slope,slope)+.057*wash);
+    result+=glass*power*(1.-.83*lamp);
+  }
+  return mix(result,exterior,smoothstep(48.,51.,abs(eye)));
 }
 `;

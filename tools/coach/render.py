@@ -17,7 +17,7 @@ from mathutils import Vector
 
 parser = argparse.ArgumentParser()
 parser.add_argument('vault', type=Path)
-parser.add_argument('shot', choices=['window', 'seat', 'grove', 'linen'])
+parser.add_argument('shot', choices=['window', 'seat', 'grove', 'linen', 'salon'])
 parser.add_argument('--samples', type=int, default=20)
 parser.add_argument('--size', type=int, default=1280)
 parser.add_argument('--light', choices=['sun', 'shade', 'both', 'reverse'], default='sun')
@@ -59,7 +59,7 @@ sc.render.resolution_percentage = 100
 sc.view_settings.view_transform = 'AgX'
 sc.view_settings.look = 'AgX - Medium High Contrast'
 sc.view_settings.exposure = -.2
-wide = args.shot in ('window', 'linen')
+wide = args.shot in ('window', 'linen', 'salon')
 sc.render.resolution_x, sc.render.resolution_y = (args.size, args.size*9//16) if wide else (args.size*9//16, args.size)
 random.seed(173)
 bpy.ops.object.camera_add()
@@ -474,6 +474,84 @@ def carriage():
     return light('Last light', 'SUN', (-.301 if args.light=='reverse' else .326, 1, .218), (0, 0, 0), 17.7, 'ffcb90', 5.15)
 
 
+def salon():
+    # Virtual eye 1.126 m beyond the window, reflected about the outer
+    # laminate. The projection flips X in the shader. The same seats,
+    # tabletop and rangefinder are now seen from the back.
+    sun = carriage()
+    for o in list(sc.objects):
+        if o.type == 'LIGHT' or o.name.startswith(('Cabin wall','Edge inlay','Window recess','Retainer',
+            'Weather seal','Escutcheon','Slot','Back wall','Floor','Roof')):
+            o.hide_render = True
+    cam.location = (.031, 1.141, 1.284)
+    orient(cam, (.071, .03, 1.146))
+    sc.world.color = (.009, .006, .003)
+    box('Canopy', (0, -1.12, 2.26), (6.8, 2.66, .08), cream)
+    box('Carpet', (0, -1.15, .0), (6.8, 2.73, .06), black)
+    box('Bulkhead', (0, -2.325, 1.1), (6.8, .08, 2.26), timber)
+    felt = surface('Malachite mohair', 'brown_leather', (.17,.28,.236), .172, .62, .00073, sheen=.28)
+    glass = material('Unlit compartment glass', '15100d', .077, .32, coat=.9)
+    shade = material('Opaline glass', 'ffcc80', .36, .02, .00007, glow=4.2)
+    for i in range(-2, 3):
+        x = i*1.82+.086
+        box('Lower panel', (x, -2.265, .38), (1.73, .042, .707), sill,.02)
+        box('Empire dado', (x,-2.232,.773), (1.815,.07,.056),timber,.011)
+        box('Half-round', (x,-2.196,.776), (1.815,.012,.009),brass,.004)
+        # A second unlit window across the aisle. Track lights remain
+        # dynamic on the exterior, never printed into the compartment.
+        box('Oak architrave', (x,-2.23,1.33), (1.45,.105,.982),sill,.048)
+        box('Sight-line', (x,-2.171,1.33), (1.317,.02,.85),glass,.01)
+        ring('Interior moulding', (x,-2.16,1.33), 1.201,.761,.084,
+             [(.115,-.04),(.11,-.008),(.086,.002),(.047,.007),(.035,.006),(.023,.004),(0,-.017)],timber)
+        ring('Pinstripe', (x,-2.152,1.33),1.201,.761,.084,[(.039,.0),(.037,.001),(.032,.001)],brass)
+        box('Sash', (x,-2.134,1.528), (1.201,.017,.027), bronze,.004)
+        box('Sash bead', (x,-2.124,1.533), (1.201,.006,.007),bright,.003)
+        for s in (-1,1):
+            box('Sash lift', (x+.367*s,-2.109,1.532), (.108,.028,.025),brass,.009)
+            box('Foot rest', (x+s*.687,-1.662,.448),(.324,.677,.196),felt,.071)
+            box('Club seat', (x+s*.806,-1.648,1.),(.191,.673,.951),felt,.092)
+            box('Headrest',(x+s*.776,-1.644,1.427),(.236,.577,.174),leather,.079)
+        if i < 2:
+            a=x+.91
+            box('Column',(a,-2.236,1.132),(.167,.096,2.17),sill,.017)
+            for edge in (-1,1):
+                box('Pilaster bead',(a+edge*.061,-2.185,1.131),(.008,.008,2.152),brass,.003)
+            # Turned reading lights with opaline shades.
+            cyl('Back plate',(a,-2.177,1.52),.069,.027,brass,.005,(pi/2,0,0))
+            stroke('Lamp arm',[(a,-2.171,1.52),(a,-2.0,1.52),(a,-1.96,1.57),(a,-1.96,1.615)],.012,brass)
+            lathe('Bracket',(a,-1.96,1.566),[(.011,0),(.024,.045),(.047,.05),(.053,.061),(.052,.074)],brass)
+            lathe('Frosted shade',(a,-1.96,1.634),[(.046,0),(.063,.012),(.074,.05),(.073,.128),(.061,.151),(.045,.159)],shade)
+            for h,r in [(.001,.059),(.017,.069),(.128,.074),(.155,.059)]:
+                cyl('Opal bezel',(a,-1.96,1.634+h),r,.005,brass,.002)
+            light('Wall wash','AREA',(a,-1.872,1.704),(a,-1.48,.924),6.3,'ffb25d',.235)
+    for y in [-1.831,-1.903,-1.975,-2.047,-2.119,-2.191]:
+        cyl('Luggage rail',(0,y,1.899),.013,6.7,brass,.001,(0,pi/2,0))
+    for i in range(-3,4):
+        x=i*.91+.086
+        stroke('Rack support',[(x,-2.256,1.861),(x,-1.834,1.861),(x,-1.8,1.896),(x,-1.8,1.959)],.016,bronze)
+    for x,w in [(-1.49,.511),(-.864,.654),(.742,.685),(2.,.513)]:
+        box('Valise',(x,-2.006,2.031),(w,.297,.237),leather,.034)
+        for s in (-1,1):
+            box('Leather strap',(x+w*s*.322,-2.006,2.033),(.035,.306,.246),sill,.015)
+            box('Buckle',(x+w*s*.322,-1.85,2.053),(.048,.013,.056),brass,.006)
+        stroke('Handle',[(x-.092,-1.855,2.022),(x-.079,-1.817,2.022),
+            (x+.079,-1.817,2.022),(x+.092,-1.855,2.022)],.011,black)
+    for x in [-1.254,.076,1.405]:
+        box('Reading soffit',(x,-1.246,2.183),(.973,.244,.056),bronze,.022)
+        box('Diffuser',(x,-1.246,2.149),(.922,.184,.014),shade,.006)
+        light('Overhead','AREA',(x,-1.249,2.117),(x,-1.351,.81),27,'ffda9d',.906,.169)
+    light('Aisle','AREA',(-.197,-.835,1.921),(.0,-2.43,1.146),9,'ffbe89',1.714,.143)
+    light('Edge','AREA',(.692,.212,1.82),(.098,-.77,.96),12,'ffe8c0',1.28,.286)
+    for x in (-.08,.58):
+        stroke('Brass table stay',[(x,-.081,.437),(x,-.168,.464),(x,-.505,.799)],.015,bronze)
+    for x in (-.774,.946):
+        box('Seat pedestal',(x*.93,-.63,.236),(.383,.824,.421),sill,.022)
+        for stripe in (-1,1):
+            stroke('Piping',[(x+stripe*.072,-1.058,1.451),(x+stripe*.072,-1.032,1.482),
+                (x+stripe*.072,-.227,1.482),(x+stripe*.072,-.203,1.451)],.0032,bronze)
+    return sun
+
+
 def bezier(path, steps=36):
     for k in range(0, len(path)-3, 3):
         for j in range(steps):
@@ -681,7 +759,7 @@ def grove():
     return light('Sun', 'SUN', (1.6, 1, 1.6), (0, 0, 0), 10, 'ffe2b4', 4.5)
 
 
-sun = carriage() if wide else (grove() if args.shot == 'grove' else seat())
+sun = salon() if args.shot == 'salon' else carriage() if wide else (grove() if args.shot == 'grove' else seat())
 sc.view_layers[0].use_pass_combined = True
 bpy.context.view_layer.update()
 print('FOV', cam.data.lens, cam.data.angle*180/pi)

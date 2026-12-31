@@ -130,6 +130,7 @@ export function passage(wake,portrait){
     const t=new T.Texture(bitmap);
     t.flipY=false;t.needsUpdate=true;
     if(n==='grove-sun')t.anisotropy=4;
+    if(n==='basalt')t.wrapS=t.wrapT=T.RepeatWrapping;
     return t;
   }
   const settings=document.body.dataset;
@@ -138,23 +139,34 @@ export function passage(wake,portrait){
   const names=[base+'-sun',base+'-shade'];
   if(!portrait){
     names.push('horizon','grove-sun','teton');
+    if(window.gosterForest)names.push('woodland');
+    if(window.gosterRock)names.push('basalt');
+    if(window.gosterSalon)names.push('salon-sun');
     if(window.gosterLinen)names.push('linen-sun','linen-shade');
     if(full)names.push('skies','window-reverse','linen-reverse');
   }
   const ready=Promise.all([trip?.ready,...names.map(async n=>{
+    if(n==='woodland'){
+      try{
+        const res=await fetch('coach/woodland.bin');
+        if(res.ok)textures.woodland=await res.arrayBuffer();
+      }catch{/* An older scenery pack can still draw the original grove. */}
+      return;
+    }
     if(n==='teton'){
       const res=await fetch('coach/teton.bin');
       if(!res.ok)throw Error('Terrain unavailable');
       textures.teton=await res.arrayBuffer();return;
     }
     try{textures[n]=await picture(n);}
-    catch(e){if(n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
+    catch(e){if(n!=='basalt'&&n!=='salon-sun'&&n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
   })]).then(()=>{
     if(closed)return;
     if(portrait)view=seat(scene,grain,time,turn,textures);
     else{
-      view=coastline({scene,sky:textures.horizon,skies:textures.skies,trees:textures['grove-sun'],
-        grain,time,turn,terrain:textures.teton});
+      view=coastline({scene,sky:textures.horizon,skies:textures.skies,salon:textures['salon-sun'],basalt:textures.basalt,trees:textures['grove-sun'],
+        grain,time,turn,terrain:textures.teton,woodland:textures.woodland});
+      delete textures.woodland;
       if(textures['linen-sun']&&textures['linen-shade'])cloth=linen(scene,textures,turn,view.lightMap);
       delete textures.teton;
       directLight.value=textures['window-sun'];

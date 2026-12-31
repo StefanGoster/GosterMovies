@@ -20,7 +20,7 @@ const native=['HomeScreen.cs','HomePanel.cs','HomeBackground.cs','HomeDock.cs','
 const products=['GosterScreen.exe','WebView2Loader.dll',core,'LICENSE.txt','NOTICE.txt',
   'scene/index.html','scene/wallpaper.js','scene/preferences.html','scene/preferences.js','scene/preferences.css','scene/scenes.js','scene/project.json','scene/Three-LICENSE.txt'];
 const scripts=['tools/build-screen.mjs','tools/build-wallpaper.mjs','tools/coach/pack.mjs',
-  ...['index.html','preferences.html','preferences.css','preferences.js','home-config.js','project.json','library.js','journey.js','scenery.js','landmarks.js','coast.js','timepiece.js','linen.js','passage.js','placement.js','equipment.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
+  ...['index.html','preferences.html','preferences.css','preferences.js','home-config.js','project.json','library.js','journey.js','scenery.js','tree-data.js','woodland.js','landmarks.js','coast.js','timepiece.js','linen.js','passage.js','placement.js','equipment.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
   'tools/home-objects.json','tools/cache-props.mjs',
   ...native.map(f=>'server/'+f),
   ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets',

@@ -1,5 +1,6 @@
 // Only these fixed image files can enter the optional, private scene bundle.
 import {join} from 'node:path';
+import {unpack} from '../wallpaper/tree-data.js';
 import {copyFileSync,existsSync,lstatSync,mkdirSync,readFileSync} from 'node:fs';
 
 const art=['window-sun','window-shade','seat-sun','seat-shade','horizon','grove-sun'].map(n=>n+'.png').concat('teton.bin');
@@ -12,7 +13,10 @@ export function coachFiles(cache,target){
   const layers=['linen-sun.png','linen-shade.png'];
   const trip=['skies','fuji','matterhorn','giza','picchu','amalfi','window-reverse','linen-reverse'].map(k=>k+'.png');
   const cards=['train','seat','stop-teton','stop-fuji','stop-matterhorn','stop-amalfi','stop-picchu','stop-giza','view-shelf','view-table','view-room'].map(n=>n+'.jpg');
-  const names=[...art,...(trip.every(n=>existsSync(join(folder,n)))?trip:[]),...(layers.every(n=>existsSync(join(folder,n)))?layers:[]),...cards.filter(n=>existsSync(join(folder,n)))];
+  const optional=['basalt.png','salon-sun.png','woodland.bin'];
+  const present=n=>existsSync(join(folder,n));
+  const names=[...art,...optional.filter(present),...(trip.every(present)?trip:[]),
+    ...(layers.every(present)?layers:[]),...cards.filter(present)];
   const out=target&&join(target,'coach');
   if(out){
     if(!existsSync(out))mkdirSync(out);
@@ -22,7 +26,9 @@ export function coachFiles(cache,target){
     const src=join(folder,n),stat=lstatSync(src);
     if(!stat.isFile()||stat.size>35000000||stat.size<66)throw Error('Bad light bake');
     const b=readFileSync(src);
-    if(n==='teton.bin'){
+    if(n==='woodland.bin'){
+      unpack(b.buffer.slice(b.byteOffset,b.byteOffset+b.length));
+    }else if(n==='teton.bin'){
       if(b.length!==1024*1280*3)throw Error('Bad elevation data');
     }else if(n.endsWith('.jpg')){
       if(b.length>1400000||b[0]!==255||b[1]!==216||b[2]!==255)throw Error('Bad thumbnail');

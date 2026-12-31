@@ -3,7 +3,7 @@
 import {chromium} from '../../test/browser.mjs';
 import {withoutPads} from '../../test/no-pad.mjs';
 import {bundle} from '../build-wallpaper.mjs';
-import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {access,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {join,resolve,sep,dirname} from 'node:path';
 
 const dir=resolve(process.argv[2]||'.runtime/HomeStudio');
@@ -16,6 +16,7 @@ try{
   const cards=[['train',960,540],['seat',540,960],['view-table',720,1280],['view-room',720,1280]];
   if(await readFile(join(root,'preferences.js'),'utf8').then(s=>s.includes('"models":true')))cards.push(['view-shelf',720,1280]);
   if((await readFile(join(root,'coach','skies.png')).catch(()=>null)))for(const stop of Object.keys(stops))cards.push(['stop-'+stop,1280,720,stop]);
+  const forest=await access(join(root,'coach','woodland.bin')).then(()=>true,()=>false);
   for(const [name,width,height,stop] of cards){
     const page=await browser.newPage({viewport:{width,height},reducedMotion:'no-preference'});
     page.on('pageerror',e=>console.error(e.message,e.stack?.slice(0,480)));
@@ -30,7 +31,7 @@ try{
         const modules={'three.module.js':'node_modules/three/build/three.module.js','three.core.js':'node_modules/three/build/three.core.js',
           'rounded.js':'node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js'};
         const file=u.pathname.split('/').at(-1);
-        if(Object.hasOwn(modules,file)||/^(linen|coast|journey|timepiece|landmarks|scenery|passage)\.js$/.test(file)){
+        if(Object.hasOwn(modules,file)||/^(linen|coast|tree-data|woodland|journey|timepiece|landmarks|scenery|passage)\.js$/.test(file)){
           const text=await readFile(modules[file]||join('tools/wallpaper',file),'utf8');
           return route.fulfill({body:text.replace("from 'three';","from './vendor/three.module.js';"),contentType:'text/javascript'});
         }
@@ -57,8 +58,8 @@ try{
       }});
     },view);
     await page.goto('https://desktop.goster.invalid/index.html');
-    if(stop)await page.evaluate(async({place,time})=>{
-      window.gosterTrip=window.gosterLinen=true;
+    if(stop)await page.evaluate(async({place,time,forest})=>{
+      window.gosterTrip=true;window.gosterForest=forest;window.gosterLinen=true;
       const {passage}=await import('/passage.js'),T=await import('/vendor/three.module.js');
       document.body.dataset.route=place;document.body.dataset.wires='off';
       const canvas=document.querySelector('canvas');
@@ -67,7 +68,7 @@ try{
       const scene=passage(()=>{},false);await scene.ready;
       scene.draw(r,{time,width:innerWidth,height:innerHeight});
       if(document.body.dataset.stop!==place)throw Error('Preview did not load');
-    },{place:stop,time:stops[stop]});
+    },{place:stop,time:stops[stop],forest});
     else{
       const space=view?view==='shelf'?'alcove':'table':'passage';
       await page.waitForSelector('body[data-space="'+space+'"] #deck[data-rendered]',{timeout:26000});

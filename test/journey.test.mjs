@@ -6,7 +6,7 @@ import {setImmediate} from 'node:timers/promises';
 import {panelAction} from '../server/wallpaper.mjs';
 import {itinerary,complete,timetable,travel} from '../tools/wallpaper/journey.js';
 
-test('single and combined rides count only selected stops and loop inside the closed gallery',()=>{
+test('single and combined rides count only selected stops and loop inside the tunnel',()=>{
   assert.deepEqual(itinerary('../untrusted,fuji,fuji,picchu'),['fuji','picchu']);
   assert.deepEqual(itinerary(complete,false),['teton']);
   assert.deepEqual(itinerary(''),['teton']);

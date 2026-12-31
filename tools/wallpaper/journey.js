@@ -12,7 +12,7 @@ export function timetable(time,stops,interval=144){
   const clock=Math.max(time,0)+4;
   const i=Math.floor(clock/duration)%stops.length;
   const phase=clock%duration;
-  // Change vistas at the exact midpoint of a rock gallery. Even if a
+  // Change vistas at the exact midpoint of the tunnel. Even if a
   // frame is dropped the entire opening is covered for over a second.
   return {duration,sector:Math.floor(clock/duration),key:stops[i],next:stops[(i+1)%stops.length],
     gate:stops.length===1?1000:phase<duration/2?phase:phase-duration,
@@ -73,7 +73,7 @@ export function travel({get,release,wake,stage,available,initial}){
     }
     const {duration,key,next,gate,left,sector}=timetable(time-start,stops,settings.dwell);
     // Start the next large landscape early enough to decode even under
-    // contention. There is never a library of six textures in GPU memory.
+    // contention. There is never a library of route textures in GPU memory.
     const upcoming=left<=Math.min(28,duration-8)&&next!==key;
     const entering=leg!==sector;
     if(entering){leg=sector;missed=false;}

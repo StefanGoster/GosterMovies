@@ -248,5 +248,20 @@
     "source": "HDRIs/hdr/4k/overcast_soil_puresky_4k.hdr",
     "size": 16949123,
     "sha256": "717958e9dfd092fcead82ff4691f3d615088803dd1888bb638ba948669021140"
+  },
+  "rock_face_03/1k/textures/rock_face_03_diff_1k.jpg": {
+    "source": "Textures/jpg/1k/rock_face_03/rock_face_03_diff_1k.jpg",
+    "size": 927082,
+    "sha256": "ea48e0e47ad42c8bd312476178b1248ec66f0eb19156a26a1c222f2a40caaf2d"
+  },
+  "rock_face_03/1k/textures/rock_face_03_nor_gl_1k.jpg": {
+    "source": "Textures/jpg/1k/rock_face_03/rock_face_03_nor_gl_1k.jpg",
+    "size": 1146788,
+    "sha256": "c6423169583f31715cf0636954bad524e806848a5f2861fcea6794275f726ff0"
+  },
+  "rock_face_03/1k/textures/rock_face_03_ao_1k.jpg": {
+    "source": "Textures/jpg/1k/rock_face_03/rock_face_03_ao_1k.jpg",
+    "size": 689257,
+    "sha256": "be3536db0cf69c950fff97a196310f486cef8b23d16e6eb48743a58fadef0917"
   }
 }
