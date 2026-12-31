@@ -1,4 +1,4 @@
-// Procedural equipment and optional Poly Haven props. All geometry and PBR textures are verified
+// Local controller, equipment and optional Poly Haven props. All geometry and PBR textures are verified
 // and served by the local WebView virtual host. This module cannot choose
 // arbitrary URLs or see programs, credentials or the movie host.
 import * as T from './vendor/three.module.js';
@@ -6,6 +6,7 @@ import {GLTFLoader} from './loader.js';
 import {studioLight} from './studio-light.js';
 import {releases} from './release-scene.js';
 import {sheet} from './set-art.js';
+import {dualSense} from './dualsense.js';
 import {controller,radio,refineProjector} from './equipment.js';
 import {activity} from './recess.js';
 import {alcove} from './alcove.js';
@@ -17,7 +18,16 @@ const specs=[
 ];
 const centre=new T.Vector3(),span=new T.Vector3();
 async function geometry(name){
-  if(name==='controller')return controller();
+  if(name==='controller'){
+    if(window.gosterController){
+      try{
+        const asset=await dualSense();
+        document.body.dataset.pad='dual';
+        return asset;
+      }catch(e){document.body.dataset.padError=String(e?.name||'load');}
+    }
+    document.body.dataset.pad='classic';return controller();
+  }
   if(name==='radio')return radio();
   if(!window.gosterModels.includes(name))throw Error('No prop');
   const loader=new GLTFLoader(),url=new URL('objects/'+name+'/'+name+'_1k.gltf',location.href);

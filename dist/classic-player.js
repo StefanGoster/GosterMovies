@@ -193,9 +193,10 @@ export function classicPlayer(scene,{wallpaper,action,announce,wake}){
       group.rotation.set(.072+.071*y+dx,-.21+.12*x+turns,-.115+.02*x,'YXZ');
       placePortable(group,'classic',scale,at,height,camera.aspect,narrow,wallpaper);
       interior?.(group,turns);
-      plug.visible=!wallpaper||document.body.dataset.video!=='seat';
-      if(!plug.visible&&!shade)shade=contactShadow();
-      if(shade)shade.visible=!plug.visible;
+      const docked=wallpaper&&document.body.dataset.ledge==='yes';
+      plug.visible=!wallpaper||document.body.dataset.video!=='seat'&&!docked;
+      if(!docked&&!plug.visible&&!shade)shade=contactShadow();
+      if(shade)shade.visible=!docked&&!plug.visible;
       face.update(track,art,room);
       if(face.finish!==finish){
         finish=face.finish;

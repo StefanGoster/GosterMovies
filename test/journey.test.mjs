@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {setImmediate} from 'node:timers/promises';
 import {panelAction} from '../server/wallpaper.mjs';
 import {trainTime} from '../tools/wallpaper/window-controls.js';
-import {itinerary,complete,timetable,travel} from '../tools/wallpaper/journey.js';
+import {leftAperture,itinerary,complete,timetable,travel} from '../tools/wallpaper/journey.js';
 
 test('single and combined rides count only selected stops and loop inside the tunnel',()=>{
   assert.deepEqual(itinerary('../untrusted,fuji,fuji,picchu'),['fuji','picchu']);
@@ -175,4 +175,19 @@ test('a ticket jump never leaks into a new itinerary even without clock acknowle
   assert.equal(sample(15).position,0);assert.equal(sample(17).position,2);
   ride.dispose();
   assert.deepEqual(commands,['on','pace','next,116000','off']);
+});
+
+test('an off-axis portrait frustum adjoins the main glass across DPI and height changes',()=>{
+  for(const [relativeHeight,offsetTop] of [[1.333,.042],[.911,-.13],[3.2,1],[0,-1]]){
+    const [span,x,height,top]=leftAperture({relativeHeight,offsetTop},9/16);
+    assert.equal(x+span,0);
+    assert.ok(span>=.245&&span<=.51);
+    const horizon=(.369-top)/height;
+    assert.ok(horizon>.224&&horizon<.322);
+    // Estimating a ray to the right edge must give the same angle as
+    // the main view at its left edge for the same physical height.
+    const ray=(u,v)=>[(2*(u*span+x)-1)*.843091,((1-v)*height+top)*.948478];
+    assert.equal(ray(1,1-horizon)[0],-.843091);
+    assert.ok(Math.abs(ray(1,1-horizon)[1]-.369*.948478)<1e-6);
+  }
 });

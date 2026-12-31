@@ -375,11 +375,12 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
     const hasCoach=window.gosterRide&&!unavailable;
     // A clean installation may have no local lighting pack yet. The
     // player must still composite over an independent user background.
-    const ride=station&&(hasCoach||document.body.dataset.video)&&document.body.dataset.space==='passage';
+    const ledge=!!(hasCoach&&narrow&&document.body.dataset.ledge==='yes');
+    const ride=ledge||station&&(hasCoach||document.body.dataset.video)&&document.body.dataset.space==='passage';
     const needsRide=ride&&hasCoach&&(narrow||!projection);
-    if(needsRide&&(!carriage||carriage.portrait!==narrow)){
+    if(needsRide&&(!carriage||carriage.portrait!==narrow||carriage.ledge!==ledge)){
       carriage?.dispose();
-      const next=carriage=window.gosterRide.passage(wake,narrow);
+      const next=carriage=window.gosterRide.passage(wake,narrow,ledge);
       next.ready.catch(error=>{
         canvas.dataset.loadError=error?.name||'load';
         console.error('Passage load failed',error?.message);
@@ -389,7 +390,7 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       });
     }else if(!needsRide&&carriage){carriage.dispose();carriage=null;}
     if(needsRide&&!carriage.loaded)return;
-    const interior=ride?listeningPose:showDesk&&station?.interior(renderer,view,{aspect,instrument,room,x,y,dt,still,time:t});
+    const interior=ride&&!ledge?listeningPose:showDesk&&station?.interior(renderer,view,{aspect,instrument,room,x,y,dt,still,time:t});
     if(showDesk&&(!ride||narrow)){
     if(!interior)renderRoom.tick(wallpaper?{time:0,x:0,y:0,aspect,instrument}: {time:t,x,y,aspect,instrument});
     const idle=!still&&wallpaper&&document.body.dataset.idle!=='off';
@@ -476,7 +477,7 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
     // refresh keeps the hardware clock accurate. Movement wakes immediately.
     const episode=(t+7)%60;
     const gesture=episode%10<(episode>=50?5.4:3.04)||episode%10>8.94;
-    if(station&&document.body.dataset.space==='alcove'&&(!gesture||document.body.dataset.idle==='off')&&!playing&&!touching&&!drag&&!station.kinetic&&now-touch>3900){
+    if(station&&!ledge&&document.body.dataset.space==='alcove'&&(!gesture||document.body.dataset.idle==='off')&&!playing&&!touching&&!drag&&!station.kinetic&&now-touch>3900){
       resetClock();resting=true;
       timer=setTimeout(()=>{if(!paused&&!document.hidden)elapsed+=.983;schedule();},1000);return;
     }

@@ -2,6 +2,17 @@
 // sleep, and a missing terrain texture never replaces a working window.
 export const locations=Object.freeze(['teton','fuji','matterhorn','giza','picchu','amalfi']);
 export const complete='teton,fuji,giza,picchu,amalfi,matterhorn';
+// Measure the portrait screen in the other window's image plane. The
+// common projection makes an object leave one glass edge and enter the
+// other instead of appearing twice. Keep the horizon inside the opening
+// even on tilted or stacked displays with an unusual vertical alignment.
+export function leftAperture(display,aspect){
+  const height=Math.min(1.41,Math.max(.91,Number(display?.relativeHeight)||1.33333));
+  const width=Math.min(.51,Math.max(.245,aspect*height*9/16));
+  const top=Number(display?.offsetTop)||0;
+  const horizon=Math.min(.321,Math.max(.225,(.369-top)/height));
+  return [width,-width,height,.369-height*horizon];
+}
 export function itinerary(value,available=true){
   if(!available||typeof value!=='string'||value.length>110)return ['teton'];
   const stops=[...new Set(value.split(',').filter(key=>locations.includes(key)))];

@@ -42,7 +42,8 @@ small,.detail{display:block;color:var(--muted);font-size:15px;line-height:1.42;f
 .stop{position:relative;border-radius:16px;isolation:isolate;overflow:hidden;display:flex;justify-content:flex-start;align-items:end;
   height:clamp(126px,18.45vh,196px);padding:15px 18px;text-align:left;background:#5f432e;
   border:0;box-shadow:inset 0 0 0 1px #ffffff15}
-.stop img{position:absolute;z-index:-2;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 43%;transition:transform .55s cubic-bezier(.22,.61,.36,1),filter .36s}
+.stop .artFrame{position:absolute;z-index:-2;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none}
+.stop img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 43%;transition:transform .55s cubic-bezier(.22,.61,.36,1),filter .36s}
 .stop:after,.stop:before{position:absolute;content:"";inset:0;z-index:-1;pointer-events:none;border-radius:inherit}
 .stop:before{background:linear-gradient(0deg,#130e09ed,#170f0861 36%,transparent 80%)}
 .stop:after{box-shadow:inset 0 0 0 1px #ffffff2b}
@@ -59,6 +60,7 @@ small,.detail{display:block;color:var(--muted);font-size:15px;line-height:1.42;f
 .views .stop:before{background:linear-gradient(0deg,#120b07f7 0%,#1a100991 20%,transparent 42%)}
 #set-view-seat img{object-position:50% 44%}
 #set-view-table img{object-position:50% 11%}
+#set-view-window img{object-position:50% 50%}
 #set-view-shelf img{object-position:50% 99%}
 #set-view-room img{object-position:50% 21%}
 .title small{color:#fff3e4db;font-weight:470;font-size:14px;line-height:1.24;letter-spacing:.004em;margin-top:1px}

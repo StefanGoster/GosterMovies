@@ -17,7 +17,7 @@ from mathutils import Vector
 
 parser = argparse.ArgumentParser()
 parser.add_argument('vault', type=Path)
-parser.add_argument('shot', choices=['window', 'seat', 'grove', 'linen', 'salon'])
+parser.add_argument('shot', choices=['window', 'seat', 'grove', 'linen', 'salon', 'ledge'])
 parser.add_argument('--samples', type=int, default=20)
 parser.add_argument('--size', type=int, default=1280)
 parser.add_argument('--light', choices=['sun', 'shade', 'both', 'reverse'], default='sun')
@@ -65,7 +65,7 @@ random.seed(173)
 bpy.ops.object.camera_add()
 cam = sc.camera = bpy.context.object
 cam.data.clip_start = .005
-cam.data.sensor_fit = 'VERTICAL' if args.shot == 'seat' else 'HORIZONTAL'
+cam.data.sensor_fit = 'VERTICAL' if args.shot in ('seat','ledge') else 'HORIZONTAL'
 cam.data.sensor_width = cam.data.sensor_height = 36
 cam.data.lens = 21.35 if wide else 51
 cam.data.dof.use_dof = False
@@ -474,6 +474,84 @@ def carriage():
     return light('Last light', 'SUN', (-.301 if args.light=='reverse' else .326, 1, .218), (0, 0, 0), 17.7, 'ffcb90', 5.15)
 
 
+def ledge():
+    # The live devices and the Cycles set share the same camera at z=3.
+    # One unit is half the screen height at the iPod, 18 cm. +Z in the
+    # renderer points into the cabin. Blender uses Z for up instead.
+    u = .18
+    cam.data.lens = 54
+    cam.location = (0, -3*u, 0)
+    orient(cam, (0, 0, 0))
+    def at(x,y,z):
+        return x*u,-z*u,y*u
+    def plank(label,x,y,z,w,h,d,finish,r=.0025):
+        return box(label, at(x,y,z), (w*u,d*u,h*u), finish, r*u)
+    def screw(x,y,z,size,twist):
+        cyl('Domed screw',at(x,y,z),size*u,.003*u,bronze,.00018,(pi/2,0,0),48)
+        box('Slot',at(x,y,z+.0015),(1.41*size*u,.0001,.00024),black,rot=(0,twist,0))
+    sc.world=bpy.data.worlds.new('Observation bay')
+    sc.world.color=(.48,.39,.325)
+    # A narrower version of the moulded opening in the other car.
+    center = at(0,.449,-.695)
+    w,h,r = 1.237*u,1.376*u,.151*u
+    def trim(label,profile,mat):
+        ring(label,center,w,h,r,[(d*u,y*u) for d,y in profile],mat)
+    trim('Flame-cut panels',[(2,-.052),(.062,-.052),(.058,-.048)],timber)
+    trim('Outer brass bead',[(.062,-.049),(.061,-.055),(.059,-.058),(.056,-.058),(.054,-.052)],brass)
+    trim('Window reveal',[(.055,-.053),(.049,-.054),(.043,-.053),(.037,-.048),(.029,-.033),
+         (.026,-.022),(.019,-.016),(.015,-.015),(.012,-.015),(.012,.012)],sill)
+    trim('Slip',[(.014,-.014),(.013,-.017),(.01,-.018),(.007,-.017),(.005,-.011),(.005,.009)],bright)
+    trim('Seal',[(.006,-.005),(.001,.002),(0,.007),(0,.024)],black)
+    # Cabinet carcase. Two stepped edges make a shadow line under each
+    # lip. The bottom surface plane is shared with the GPU shadow catcher.
+    bottom,top=-.786,-.341
+    centre=-.157
+    rebated=surface('Satin face', 'cabinet', (.84,.654,.431), .59, .371, .00078, coat=.119)
+    plain=surface('Side rail', 'cabinet', (.468,.308,.181), .52, .435, .00068,
+                  rotate=(0,0,pi*.5),coat=.085)
+    pad=surface('Bottle leather','brown_leather',(.354,.29,.233),.19,.53,.00166,coat=.063)
+    ivory=material('Dock polycarbonate','ded9cf',.275,.011,.000002,coat=.25)
+    base=material('Dock pad','655e56',.674,0,.00004)
+    lining=material('Lamp','fbd099',.21,glow=2.1)
+    plank('Back of locker',0,-.624,-.612,1.306,.623,.040,pad,.016)
+    for side in (-1,1):
+        plank('Carline',side*.591,-.608,-.171,.092,.356,.839,plain,.007)
+        plank('Cloth return',side*.544,-.608,-.17,.008,.356,.824,pad)
+        plank('Inlay',side*.539,-.765,-.173,.011,.024,.811,bronze)
+        for y in (-.359,-.397):
+            screw(side*.481,y,.273,.0085,.38 if side==1 else -.36)
+    # The dock sits on a lined top. A smoked IR receiver faces forward.
+    plank('Top shelf',0,top-.045,centre,1.392,.09,.851,rebated,.011)
+    plank('Top side',0,top-.037,centre,1.4,.066,.86,rebated,.0035)
+    plank('Overhang',0,top-.096,centre,1.341,.013,.779,bronze,.003)
+    plank('Inset desk leather',0,top+.0015,-.165,.965,.003,.693,pad,.0014)
+    plank('Reflector',0,top-.102,-.072,.948,.009,.058,lining,.0032)
+    for sign in (-1,1):
+        plank('Shoe',.138*sign,top+.007,-.029,.071,.009,.271,base,.004)
+    plank('Universal Dock',0,top+.043,-.029,.458,.067,.371,ivory,.024)
+    plank('Adapter seam',0,top+.076,-.042,.389,.002,.127,base,.001)
+    plank('Dock adapter',0,top+.077,-.042,.385,.002,.121,ivory,.001)
+    # Shadow proxy for the live Classic. Its size and angle match
+    # dockedPose(). Only light bounces and reflections see it.
+    silhouette=box('Docked Classic',at(0,.043,-.009),(.358*u,.076*u,.597*u),ivory,
+                   .0066,rot=(.105,0,0))
+    silhouette.visible_camera=False
+    plank('Receiver',0,top+.043,.156,.065,.026,.006,black,.0027)
+    plank('Receiver glint',-.011,top+.052,.159,.034,.0017,.0008,bright,.0003)
+    plank('Lower ledge',0,bottom-.093,-.093,1.245,.162,.989,rebated,.013)
+    plank('Liner',0,bottom-.006,-.093,1.245,.012,.989,tabletop,.004)
+    plank('Endgrain',0,bottom-.055,.4,1.24,.088,.019,plain,.0093)
+    plank('Foot brass',0,bottom-.043,.41,1.24,.009,.011,brass,.003)
+    plank('Lower moulding',0,-.913,.335,1.238,.101,.193,sill,.013)
+    # Bounce cards outside of the view frustum.
+    plank('Roof',0,1.442,.417,2.732,.24,2.371,cream)
+    plank('Opposite',0,.21,3.395,4.75,3.222,.32,cream)
+    light('Compartment fill','AREA',at(-1.31,.59,1.71),at(0,-.31,0),1.125,'ffe7cc',.197,.351)
+    light('Carriage reflection','AREA',at(1.153,.547,.796),at(0,-.23,0),.713,'ffebcc',.143,.205)
+    light('Soffit','AREA',at(0,-.453,-.103),at(0,-.833,-.135),.104,'ffdab0',.168,.012)
+    return light('Through glass','SUN',(-.42 if args.light=='reverse' else .42,1,.462),(0,0,0),11.6,'ffd5a5',4.52)
+
+
 def salon():
     # Virtual eye 1.126 m beyond the window, reflected about the outer
     # laminate. The projection flips X in the shader. The same seats,
@@ -759,7 +837,7 @@ def grove():
     return light('Sun', 'SUN', (1.6, 1, 1.6), (0, 0, 0), 10, 'ffe2b4', 4.5)
 
 
-sun = salon() if args.shot == 'salon' else carriage() if wide else (grove() if args.shot == 'grove' else seat())
+sun = ledge() if args.shot == 'ledge' else salon() if args.shot == 'salon' else carriage() if wide else (grove() if args.shot == 'grove' else seat())
 sc.view_layers[0].use_pass_combined = True
 bpy.context.view_layer.update()
 print('FOV', cam.data.lens, cam.data.angle*180/pi)

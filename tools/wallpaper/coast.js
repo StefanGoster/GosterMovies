@@ -1,6 +1,7 @@
 // +X follows the track, +Y is up, -Z looks out to sea. The eye stays
 // still. A full revolution is 1.8 km, shared by every moving object.
 import * as T from './vendor/three.module.js';
+import {leftAperture} from './journey.js';
 import {verge} from './woodland.js';
 import {sights} from './landmarks.js';
 import {lights,surfaces} from './scenery.js';
@@ -37,6 +38,7 @@ export function layer(scene,uniforms,fragmentShader,transparent=false){
 const bay=`
 varying vec2 vUv;
 uniform sampler2D sky,grain,ranges,nearby,shore;
+uniform vec4 aperture;
 uniform float clock,turn;
 
 
@@ -51,6 +53,7 @@ vec3 clouds(vec3 dir){
   float phi=atan(dir.x,dir.z),el=asin(dir.y);
   vec2 p=vec2(.5156+(phi-.298)/2.35619,.012+el*.86);
   p+=vec2(.049*sin(turn)+.009*cos(turn*2.+el*8.),.005*sin(turn*2.+phi*4.));
+  p.x=abs(p.x);
   vec3 skyColor=texture2D(sky,clamp(p,.001,.999)).rgb;
   skyColor=pow(skyColor,vec3(1.54,1.55,1.52))*vec3(1.08,.998,.905);
   vec3 ray=normalize(sunDir);
@@ -65,13 +68,16 @@ vec3 clouds(vec3 dir){
   return skyWind(c,dir);
 }
 void main(){
-  vec2 q=(vUv*2.-1.)*vec2(.843091,.474239);
+  vec2 nearUV=vec2(vUv.x,(vUv.y-1.)*aperture.z+1.-aperture.w);
+  if(aperture.x!=1.&&(vUv.y<.388||nearUV.y<.0||nearUV.y>1.))discard;
+  vec2 worldUV=vec2(aperture.y+nearUV.x*aperture.x,nearUV.y);
+  vec2 q=(worldUV*2.-1.)*vec2(.843091,.474239);
   vec3 ray=normalize(vec3(q.x,q.y*.99237-.12327,.99237+q.y*.12327));
   vec3 color=vec3(0.);
   if(abs(gate)<1.61){
     gl_FragColor=vec4(tunnel(vec3(.05),ray),1.);return;
   }
-  vec4 rock=distant(vUv);
+  vec4 rock=distant(worldUV);
   if(ray.y>=-.0001||place==4.){
     color=rock.a>.999?rock.rgb:clouds(ray)*(1.-rock.a)+rock.rgb;
   }else if(place==3.){
@@ -117,7 +123,7 @@ void main(){
     vec3 glint=muted+(1.-ridge.a)*reflectedSky;
     float reflectivity=(1.-smoothstep(.063,.416,-ray.y))*(place==1.?.868:.923);
     color=mix(color,glint,reflectivity);
-    vec4 islands=texture2D(shore,vec2(vUv.x+.011*n,1.-vUv.y+ripple*.57));
+    vec4 islands=texture2D(shore,vec2(nearUV.x+.011*n/aperture.x,1.-nearUV.y+ripple*.57));
     color=mix(color,islands.rgb*.728+color*.194,islands.a*.813);
     float visible=(1.-.893*ridge.a)*(1.-islands.a);
     color+=vec3(1.,.808,.462)*(shine*2.23+ring*.493)*visible;
@@ -129,14 +135,14 @@ void main(){
   if(weather)color=drifting(color,ray);
   // A short exposure along the path of fast foreground details reduces
   // retinal judder. Keep the distant island and skyline detail intact.
-  vec2 smear=vec2(.00033+.00081*(1.-smoothstep(.15,.54,vUv.y)),0.);
-  vec4 train=texture2D(nearby,vUv)*.32;
-  train+=.235*(texture2D(nearby,vUv+smear)+texture2D(nearby,vUv-smear));
-  train+=.105*(texture2D(nearby,vUv+2.*smear)+texture2D(nearby,vUv-2.*smear));
+  vec2 smear=vec2(.00033+.00081*(1.-smoothstep(.15,.54,nearUV.y)),0.)/aperture.x;
+  vec4 train=texture2D(nearby,nearUV)*.32;
+  train+=.235*(texture2D(nearby,nearUV+smear)+texture2D(nearby,nearUV-smear));
+  train+=.105*(texture2D(nearby,nearUV+2.*smear)+texture2D(nearby,nearUV-2.*smear));
   color=color*(1.-train.a)+train.rgb;
   if(abs(gate)<4.)color=mix(tunnel(color,ray),color,smoothstep(3.62,4.,abs(gate)));
   float grainValue=noise(gl_FragCoord.xy)-.5;
-  gl_FragColor=vec4(color*(1.-.16*dot(q,q))+grainValue*.012,1.);
+  gl_FragColor=vec4(color*(1.-.16*min(1.,dot(q,q)))+grainValue*.012,1.);
 }`;
 // Project the USGS grid into metres relative to the fixed railcar eye.
 // This layer is rendered once. Nearer islands continue to move through it.
@@ -183,7 +189,7 @@ void main(){
   c+=(.84+noise*.45)*vec3(.205,.128,.062)*glare+vec3(.46,.322,.141)*exp(-toSun*16.);
   gl_FragColor=vec4(c,1.);
 }`;
-function ranges(scene,grain,terrain){
+function ranges(scene,grain,terrain,left){
   const cols=1024,rows=1280,n=cols*rows;
   if(terrain.byteLength!==3*n)throw Error('Bad terrain data');
   const heights=new Uint16Array(terrain,0,n);
@@ -199,7 +205,7 @@ function ranges(scene,grain,terrain){
       points[3*i]=x;
       points[3*i+1]=(heights[i]*.1-2083)*.937-18;
       points[3*i+2]=z;
-      if(col===cols-1||row===rows-1||z>-1260||Math.abs(x)>-z*.927+143)continue;
+      if(col===cols-1||row===rows-1||z>-1260||x>(left?.12:.927)*-z+143||x<(left?1.95:.927)*z-143)continue;
       triangles[used++]=i;triangles[used++]=i+cols;triangles[used++]=i+1;
       triangles[used++]=i+cols;triangles[used++]=i+1+cols;triangles[used++]=i+1;
     }
@@ -423,7 +429,7 @@ function embankment(b,origin,rng){
   // an unobstructed vista above the top rail.
   for(let i=-30;i<30;i+=3){
     const x=i+1.5,z=-7.75;
-    b.beam(x,-2.473,z,.115,1.7,.141,metal);
+    b.beam(x,-3.922,z,.115,4.598,.141,metal);
     b.beam(x,-1.63,z,.20,.072,.235,dark);
     b.beam(x,-1.571,z,.085,.045,.089,silver);
     for(let j=0;j<16;j++){
@@ -432,6 +438,10 @@ function embankment(b,origin,rng){
         [t-.29*rng(),-2.85+h,-8.52],rng()<.6?metal:[.33,.19,.079]);
     }
   }
+  // The adjacent window sees farther down the embankment. Join each
+  // grass tuft and post to a continuous ballast bed, including corners.
+  b.beam(0,-5.186,-8.216,60,3.971,1.563,dark);
+  b.beam(0,-3.222,-8.019,60,.094,1.483,metal);
   for(const y of [-1.71,-1.98,-2.19]){
     b.beam(0,y,-7.75,60,y===-1.71?.043:.013,.045,dark);
   }
@@ -441,7 +451,7 @@ function telegraph(b){
   const x=17,z=-17.9;
   // A weathered line of trackside telegraph poles. Wire ends agree with
   // the following section and sag parabolically between the insulators.
-  b.beam(x,-.5,z,.232,12,.232,mast);
+  b.beam(x,-4.5,z,.232,20,.232,mast);
   b.beam(x,5.5,z,.266,.13,.25,dark);
   b.beam(x,4.67,z,1.97,.113,.121,dark);
   for(const off of [-.808,-.43,.448,.803]){
@@ -594,26 +604,30 @@ void main(){
   float glow=exp(-abs(mod(gate*12.5+13.25+(vUv.x-.5)*3.8,13.25)-6.625)*1.07);
   gl_FragColor=vec4((1.-dim)*local*(1.-.79*cover/weight),dim,glow*dim,1.);
 }`;
-export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,terrain,woodland}){
+export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,terrain,woodland,left=false}){
   const place={value:0},gate={value:1000},sunDir={value:new T.Vector3(...lights[0])},weather={value:true};
   const camera=new T.PerspectiveCamera(2*Math.atan(tangent)*180/Math.PI,16/9,1.3,44000);
   camera.rotation.x=-.12358;
   const crags=new T.Scene();
-  ranges(crags,grain,terrain);
+  const crop=left?leftAperture(window.wallDesk?.projection,innerWidth/innerHeight):[1,0,1,0];
+  if(left)camera.setViewOffset(1920,1080,crop[1]*1920,0,crop[0]*1920,1080);
+  const rangeCam=camera.clone();
+  if(left)rangeCam.setViewOffset(1920,1080,(crop[1]-.037)*1920,0,(crop[0]+.074)*1920,1080);
+  ranges(crags,grain,terrain,left);
   // Cache the far ridges once per graphics context. Reflection rays and
   // direct rays then sample the same profile on every frame.
-  const ridge=new T.FramebufferTexture(3072,1728);
+  const ridge=new T.FramebufferTexture(left?1536:3072,left?1536:1728);
   ridge.minFilter=ridge.magFilter=T.LinearFilter;
   const below=new T.Scene();
   const mirror=camera.clone();
   mirror.position.y=-36;mirror.rotation.x=-camera.rotation.x;mirror.layers.set(1);
-  const reflected=new T.WebGLRenderTarget(1344,756);
+  const reflected=new T.WebGLRenderTarget(left?612:1344,756);
   const route=trackside(below,trees,grain,woodland,sunDir);
-  const tracks=new T.WebGLRenderTarget(1920,1080,{samples:4});
+  const tracks=new T.WebGLRenderTarget(left?960:1920,1080,{samples:left?2:4});
   const aperture=new T.Scene(),illumination=new T.WebGLRenderTarget(128,64,{depthBuffer:false});
   layer(aperture,{outside:{value:tracks.texture},gate,place,sunDir},sunlight);
   const horizon={value:ridge};
-  const plate=layer(scene,{sky:{value:sky},skies:{value:skies||sky},salon:{value:salon||sky},hasSalon:{value:!!salon},
+  const plate=layer(scene,{aperture:{value:new T.Vector4(...crop)},sky:{value:sky},skies:{value:skies||sky},salon:{value:salon||sky},hasSalon:{value:!!salon},
     basalt:{value:basalt||sky},hasRock:{value:!!basalt},grain:{value:grain},clock:time,turn,
     place,gate,sunDir,weather,ranges:horizon,shore:{value:reflected.texture},nearby:{value:tracks.texture}},bay);
   let needBake=true;
@@ -660,7 +674,7 @@ export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,te
       // buffers immediately instead of carrying them for the full ride.
       const bake=new T.WebGLRenderTarget(ridge.image.width,ridge.image.height,{samples:4});
       try{
-        renderer.setRenderTarget(bake);renderer.clear();renderer.render(crags,camera);
+        renderer.setRenderTarget(bake);renderer.clear();renderer.render(crags,rangeCam);
         renderer.setRenderTarget(previous);
         renderer.initTexture(ridge);
         renderer.copyTextureToTexture(bake.texture,ridge);
@@ -668,8 +682,8 @@ export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,te
       crags.traverse(n=>{n.geometry?.dispose();n.material?.dispose();});crags.clear();
       needBake=false;
     }
-    const w=Math.min(renderer.domElement.width,2880);
-    if(tracks.width!==w)tracks.setSize(w,Math.round(w*9/16));
+    const w=Math.min(renderer.domElement.width,left?1080:2880);
+    if(tracks.width!==w)tracks.setSize(w,Math.round(w*9/16/crop[0]));
     route.update(time.value,stop.place,stop.local);
     renderer.setRenderTarget(reflected);renderer.clear();renderer.render(below,mirror);
     renderer.setRenderTarget(tracks);renderer.clear();renderer.render(below,camera);

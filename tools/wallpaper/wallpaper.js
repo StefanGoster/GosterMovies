@@ -277,13 +277,16 @@
     present();
   }
   const passage=()=>!!(link&&(window.gosterRide&&config.passage||currentClip));
+  const windowShelf=()=>!!(orientation.matches&&config.passage&&config.windowShelf&&link&&window.gosterRide&&window.gosterLedge&&window.gosterObjects&&!currentClip);
   const mainOnly=()=>link?.panel&&!orientation.matches;
   function style(){
     const [face,weight,kern]=fonts[config.font];
     const root=document.documentElement.style;
     const spec=document.body.dataset;
-    for(const k of ['route','dwell'])if(spec[k]!==config[k])spec[k]=config[k];
-    for(const k of ['curtain','wires','weather','idle'])spec[k]=config[k]?'on':'off';
+    const adjoining=windowShelf(),travel=adjoining?prefs.read(false):config;
+    spec.ledge=adjoining?'yes':'no';
+    for(const k of ['route','dwell'])if(spec[k]!==travel[k])spec[k]=travel[k];
+    for(const k of ['curtain','wires','weather','idle'])spec[k]=(k==='idle'?config:travel)[k]?'on':'off';
     spec.main=mainOnly()?'yes':'no';
     root.setProperty('--font',face);root.setProperty('--weight',weight);
     root.setProperty('--kern',kern);root.setProperty('--ice',colors[config.room]);
@@ -291,8 +294,8 @@
     byId('room').querySelector('span').textContent=rooms[config.room];
     updateText('mode',names[config.layout]+(config.layout==='auto'?' · '+names[shown]:''));
     byId('spaceRow').hidden=!link||!!currentClip||!window.gosterObjects&&!window.gosterRide;
-    updateText('space',passage()?(orientation.matches?'Listening seat':'Coast train'):config.alcove?'Alcove':'Table');
-    document.body.dataset.space=passage()?'passage':link&&window.gosterObjects&&config.alcove&&shown!=='room'?'alcove':'table';
+    updateText('space',adjoining?'Window shelf':passage()?(orientation.matches?'Listening seat':'Coast train'):config.alcove?'Alcove':'Table');
+    document.body.dataset.space=adjoining?'alcove':passage()?'passage':link&&window.gosterObjects&&config.alcove&&shown!=='room'?'alcove':'table';
     document.body.dataset.clock=!config.clock?'off':config.clock24?'24':'12';
     document.body.dataset.finish=config.black?'black':'silver';
     byId('finishRow').hidden=!(link&&shown==='classic');
@@ -320,7 +323,7 @@
       config.layout==='auto'?(orientation.matches&&!link?'vinyl':'classic'):config.layout;
     document.body.dataset.side=shown;
     document.body.classList.toggle('linked',!!link&&config.shortcuts&&shown!=='room');
-    byId('portals').hidden=shown==='room'||passage()||!link||!config.shortcuts;
+    byId('portals').hidden=shown==='room'||passage()&&!windowShelf()||!link||!config.shortcuts;
     byId('touch').hidden=['classic','room'].includes(shown)||document.body.classList.contains('fallback');
     byId('touch').setAttribute('aria-label',shown==='vinyl'?'Spin the record':'Turn the cassette over');
     style();
@@ -438,10 +441,11 @@
   byId('next').onclick=()=>{offset=Math.min(120,offset+1);time();};
   byId('month').onclick=()=>{offset=0;time();};
   window.addEventListener('storage',event=>{
+    if(windowShelf()&&event.key===prefs.key(false)){refresh();return;}
     if(link&&(event.key===key()||event.key===null)){
       const previous=config;
       load();
-      if(['passage','layout','alcove'].some(k=>previous[k]!==config[k]))station?.back();
+      if(['passage','layout','alcove','windowShelf'].some(k=>previous[k]!==config[k]))station?.back();
       forceStatic=false;refresh();
     }
   });

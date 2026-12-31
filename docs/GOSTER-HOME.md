@@ -104,9 +104,12 @@ Open the **sliders** at the top right of the portrait wallpaper, choose **Settin
 | View | Use |
 | --- | --- |
 | Listening seat | The Classic player and flip clock in the carriage. |
+| Window shelf | A second train window, the time on Classic and the date engraved in the shelf. Click the projector, DualSense or stereo to browse. |
 | Shelf | A player above the projector, controller and stereo. Each opens a collection. |
 | Table | Close-up player on wood. Select the cassette body to flip it. |
 | Room only | The room with its player, shortcuts and clock hidden. |
+
+**Window shelf** uses the main display’s route, speed of travel and weather. The main display’s **Time per stop** controls both windows. The two panels draw different portions of the view, each at its own refresh rate. If one is covered, the other keeps moving. If both are covered they rest. **Clock → Off** hides the title-bar time and engraving. Open Settings from the small round control on the bottom right of this shelf, the top dock or the Windows icon.
 
 On Shelf and Table, choose Classic, Cassette or Turntable. Set the room, player finish, calendar, clock style, shortcut appearance and idle motion where applicable. **Current music** is off by default. Turn it on to see the current Windows media session. In Cassette view, the four front buttons request previous, play, next and pause. Classic has controls in **Now Playing**. The host rechecks the visible session and the buttons the player supports. It ignores stale requests and never starts a music app in the background.
 
@@ -235,4 +238,4 @@ The shelf batches static woodwork, stages texture uploads during shader compilat
 
 ## Design notes
 
-The click wheel uses the [iPod classic user guide](https://cdsassets.apple.com/live/6GJYWVAV/user/ma1195_ipod_classic_160gb_user_guide.pdf) as an interaction reference. The original portable stereo and its physical controls take cues from [Sony Walkman](https://www.landing.love/sites/sonywalkman/), the larger typography from [Ultra Text](https://www.landing.love/sites/ultra-text/) and the pull-out spine interaction from [Jjangik](https://www.landing.love/sites/jjangik/) and the [Interaction Library](https://library.jjangik.kr/). See also the [Three.js showcase](https://threejsresources.com/showcase). These links are references only. The scenes, icons and motion are built here.
+The click wheel uses the [iPod classic user guide](https://cdsassets.apple.com/live/6GJYWVAV/user/ma1195_ipod_classic_160gb_user_guide.pdf) as an interaction reference. The original portable stereo and its physical controls take cues from [Sony Walkman](https://www.landing.love/sites/sonywalkman/), the larger typography from [Ultra Text](https://www.landing.love/sites/ultra-text/) and the pull-out spine interaction from [Jjangik](https://www.landing.love/sites/jjangik/) and the [Interaction Library](https://library.jjangik.kr/). See also the [Three.js showcase](https://threejsresources.com/showcase). These links are references only. See [artwork, model credits and licenses](../tools/coach/README.md), including the optional DualSense by Taohid Animation.

@@ -1,6 +1,6 @@
 # The observation car
 
-The optional native wallpaper uses two independent Three.js surfaces. The wide view looks through a fixed train window. The portrait view holds the player and library. Blender renders the static lighting and the distant terrain during the art build. At runtime the renderer moves the foreground, pleated linen, cables, boats, mist, reflections, trackside shadows and steam. Playback is offline.
+The optional native wallpaper uses two independently rendered Three.js surfaces. The Window shelf uses the same rail clock as the main scene with a second off-axis camera. A [Universal Dock](https://www.crutchfield.com/p_472UNVDOC2/Apple-Universal-Dock.html) supports the Classic, with [Time in Title](https://cdsassets.apple.com/live/6GJYWVAV/user/ma1195_ipod_classic_160gb_user_guide.pdf#page=41). The cabinet takes its inlay and timber cues from [heritage Pullman carriages](https://www.belmond.com/en/stories/belmond-british-pullman). The wide view looks through a fixed train window. The portrait view holds the player and library. Blender renders the static lighting and the distant terrain during the art build. At runtime the renderer moves the foreground, pleated linen, cables, boats, mist, reflections, trackside shadows and steam. Playback is offline.
 
 ## Build on a fresh checkout
 
@@ -12,6 +12,7 @@ $art = '.runtime/HomeStudio'
 npm run home:materials
 npm run home:objects
 node tools/coach/sources.mjs scratch/coach-assets
+node tools/coach/controller.mjs $art
 node tools/coach/sky.mjs scratch/coach-assets/the_sky_is_on_fire_8k.hdr $art
 node tools/coach/skies.mjs scratch/coach-assets $art
 node tools/coach/woodland.mjs scratch/coach-assets "$art/woodland.bin"
@@ -28,6 +29,8 @@ Build-CoachLayer window 3840 96 reverse
 Build-CoachLayer linen 2560 96 both
 Build-CoachLayer linen 2560 96 reverse
 Build-CoachLayer seat 2592 80 both
+Build-CoachLayer ledge 2624 72 both
+Build-CoachLayer ledge 2624 72 reverse
 Build-CoachLayer salon 2048 64 sun
 Build-CoachLayer grove 3072 28 sun
 
@@ -70,6 +73,8 @@ The foreground trees are three-dimensional. The build keeps branch geometry and 
 ## Art and data credits
 
 [Poly Haven](https://polyhaven.com/license) provides the CC0 camera, trees, veneers, fabric textures and sky probes. See the manifest for every input. Key pieces include [Camera 01](https://polyhaven.com/a/Camera_01), [Rock Face 03](https://polyhaven.com/a/rock_face_03), [Black Walnut Veneer 02](https://polyhaven.com/a/black_walnut_veneer_02), [Fir Sapling Medium](https://polyhaven.com/a/fir_sapling_medium), [Tree Small 02](https://polyhaven.com/a/tree_small_02), [The Sky Is On Fire](https://polyhaven.com/a/the_sky_is_on_fire) and [Brown Leather](https://polyhaven.com/a/brown_leather).
+
+**Controller credit.** [PS5 Controller](https://sketchfab.com/3d-models/ps5-controller-b7bb9c5102a04cb0b1966c6d02bad7d6) by [Taohid Animation](https://sketchfab.com/taohidanimation), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [SafaElmali's preparation](https://github.com/SafaElmali/dualsense-studio/blob/77ad9437c85b0c8990b6a66b167a5f56332757a2/controller/ATTRIBUTION.md) separates the connected pieces, applies transforms and labels controls. Goster Home batches the static parts, adjusts the lighting, warms the light bar and animates the sticks and cross button. The file is optional, downloaded only by the art builder and verified at packaging. Keep this credit with any export. The older procedural controller is the fallback.
 
 The shelf uses the CC0 [8 mm projector](https://polyhaven.com/a/filmstrip_projector_8mm). Original equipment geometry takes cues from the [Sony WM-2](https://www.sony.com/en/SonyInfo/design/gallery/WM-2/), [DualSense controller](https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/) and [Panasonic RX-5600](https://www.hifiengine.com/manual_library/panasonic/rx-5600.shtml).
 

@@ -17,7 +17,11 @@ try{
   if(await readFile(join(root,'preferences.js'),'utf8').then(s=>s.includes('"models":true')))cards.push(['view-shelf',720,1280]);
   if((await readFile(join(root,'coach','skies.png')).catch(()=>null)))for(const stop of Object.keys(stops))cards.push(['stop-'+stop,1280,720,stop]);
   const forest=await access(join(root,'coach','woodland.bin')).then(()=>true,()=>false);
+  if((await access(join(root,'coach','ledge-sun.png')).then(()=>true,()=>false))&&cards.some(([n])=>n==='view-shelf'))
+    cards.push(['view-window',720,1280]);
+  const only=new Set(process.argv.slice(3));
   for(const [name,width,height,stop] of cards){
+    if(only.size&&!only.has(name))continue;
     const page=await browser.newPage({viewport:{width,height},reducedMotion:'no-preference'});
     page.on('pageerror',e=>console.error(e.message,e.stack?.slice(0,480)));
     page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,164));});
@@ -45,12 +49,15 @@ try{
     const view=name.startsWith('view-')?name.slice(5):'';
     await page.addInitScript(view=>{
       if(view)localStorage.setItem('desk-options-portrait-v2',JSON.stringify({
-        passage:false,layout:view==='room'?'room':'deck',alcove:view==='shelf',showmedia:false,clock:false
+        passage:view==='window',windowShelf:view==='window',layout:view==='room'?'room':'deck',alcove:view==='shelf',showmedia:false,clock:view==='window'
       }));
       let receive;
       Object.defineProperty(window.chrome,'webview',{value:{
         addEventListener:(_,fn)=>{receive=fn;},
         postMessage:raw=>{
+          if(view==='window'&&raw==='rail:on'){
+            queueMicrotask(()=>receive({data:{type:'rail',time:76.9,shift:0,slow:false,active:false,sent:Date.now()}}));
+          }
           if(!raw.startsWith('{'))return;
           const {seq}=JSON.parse(raw);
           queueMicrotask(()=>receive({data:{seq,result:{movies:[],games:[]}}}));
@@ -70,8 +77,9 @@ try{
       if(document.body.dataset.stop!==place)throw Error('Preview did not load');
     },{place:stop,time:stops[stop],forest});
     else{
-      const space=view?view==='shelf'?'alcove':'table':'passage';
+      const space=view?view==='shelf'||view==='window'?'alcove':'table':'passage';
       await page.waitForSelector('body[data-space="'+space+'"] #deck[data-rendered]',{timeout:26000});
+      if(view==='window')await page.waitForSelector('body[data-ledge="yes"][data-stop="teton"]');
       if(view)await page.waitForTimeout(1250);
     }
     await page.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok()))));

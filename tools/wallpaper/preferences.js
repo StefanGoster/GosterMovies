@@ -172,7 +172,7 @@
       const thumb='stop-'+id+'.jpg';
       if(caps.cards.includes(thumb)||caps.cards.includes('train.jpg')&&id==='teton'){
         const image=el('img');image.src='coach/'+(caps.cards.includes(thumb)?thumb:'train.jpg');
-        image.alt='';image.draggable=false;b.append(image);
+        image.alt='';image.draggable=false;const frame=el('span','artFrame');frame.append(image);b.append(frame);
       }
       const badge=el('span','number',i<0?'':combine?String(i+1):'✓');
       const titleBlock=el('span','title',title);titleBlock.append(el('small','',country));
@@ -197,14 +197,15 @@
     legend('Left display');
     const saved=options.seat===false;
     const room=!cfg.passage&&cfg.layout==='room';
-    const view=saved||caps.coach&&cfg.passage?'seat':room?'room':caps.models&&cfg.alcove?'shelf':'table';
+    const view=saved?'seat':caps.coach&&cfg.passage?(caps.ledge&&cfg.windowShelf?'window':'seat'):room?'room':caps.models&&cfg.alcove?'shelf':'table';
     if(!saved){
       const modes=[];
       if(caps.coach)modes.push(['seat','Listening seat','The Classic player and flip clock on the train. The click wheel opens your library.']);
+      if(caps.ledge)modes.push(['window','Window shelf','A view to the left of the main train window. The docked Classic tells time. Choose an object below the date to open your library.']);
       if(caps.models)modes.push(['shelf','Shelf','Place a player above a shelf of equipment. Choose an object to open its collection.']);
       modes.push(['table','Table','A close view of your player with a clock and optional library shortcuts.'],
         ['room','Room only','Keep only the room. The player, clock and shortcuts are hidden. Use the top dock to come back.']);
-      const choose=v=>edit({passage:v==='seat',alcove:v==='shelf',layout:v==='room'?'room':cfg.layout==='room'?'classic':cfg.layout});
+      const choose=v=>edit({passage:v==='seat'||v==='window',windowShelf:v==='window',alcove:v==='shelf',layout:v==='room'?'room':cfg.layout==='room'?'classic':cfg.layout});
       const thumb=id=>id==='seat'?'seat.jpg':'view-'+id+'.jpg';
       if(modes.every(([id])=>caps.cards.includes(thumb(id)))){
         const views=el('div','gallery views');
@@ -213,7 +214,8 @@
           const b=button('',tip,()=>choose(id),'view-'+id,view===id);
           b.className='stop';
           const image=el('img');image.src='coach/'+thumb(id);image.alt='';image.draggable=false;
-          b.append(image,el('span','title',label));
+          const frame=el('span','artFrame');frame.append(image);
+          b.append(frame,el('span','title',label));
           if(view===id){const badge=el('span','number','✓');badge.setAttribute('aria-hidden','true');b.append(badge);}
           views.append(b);
         }
@@ -221,8 +223,9 @@
       }else row('View',group('View','view',modes,view,choose),
         'Choose a layout first. The settings below follow the selected view.');
     }
-    const device=view==='seat'?'classic':cfg.layout==='auto'?'classic':cfg.layout;
-    if(view!=='seat'){
+    const onTrain=view==='seat'||view==='window';
+    const device=onTrain?'classic':cfg.layout==='auto'?'classic':cfg.layout;
+    if(!onTrain){
       if(!room){
         row('Player',group('Player','layout',[
           ['classic','Classic','Use the click wheel to browse your music, movies, games and wallpapers.'],
@@ -240,8 +243,8 @@
       if(device!=='vinyl'||!cfg.calendar){
         const clocks=[['12','12 hour','Use the 12 hour clock.'],['24','24 hour','Use the 24 hour clock.'],['off','Off','Hide the clock.']];
         row('Clock',group('Clock','clock',clocks,cfg.clock?cfg.clock24?'24':'12':'off',k=>edit({clock:k!=='off',clock24:k==='24'})),
-          'This affects the left display. The main view stays clear.');
-        if(view!=='seat'&&cfg.clock){
+          view==='window'?'Display the time in the Classic title bar and the date on the shelf. Off hides both.':'This affects the left display. The main view stays clear.');
+        if(!onTrain&&cfg.clock){
           list('Clock typeface','font',Object.keys(prefs.fonts).map(k=>[k,k]),'Choose a Windows font for the date and time.');
           row('Seconds',toggle('Seconds','seconds','Show the seconds beside the time.'),'Include seconds with the time.');
         }

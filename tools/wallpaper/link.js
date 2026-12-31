@@ -78,6 +78,7 @@
     connected:true,
     get panel(){return screen?.panel===true;},
     get primary(){return !screen?.number;},
+    get projection(){return screen&&{relativeHeight:screen.relativeHeight,offsetTop:screen.offsetTop};},
     preferences:page=>host.postMessage('preferences:'+page),
     area:bounds=>{grip=bounds;shape();},
     request,

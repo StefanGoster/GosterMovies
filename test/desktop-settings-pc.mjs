@@ -167,7 +167,7 @@ try{
   }
   await hit('seat');await checkFit();await capture(panel,'left');
   if(caps.cards.includes('view-shelf.jpg')){
-    assert.equal(await panel.locator('.views .stop').count(),4);
+    assert.equal(await panel.locator('.views .stop').count(),caps.ledge?5:4);
     await panel.waitForFunction(()=>[...document.querySelectorAll('.views img')].every(pic=>pic.complete&&pic.naturalWidth>0));
   }
   await panel.locator('#set-speed-120').hover();
@@ -195,6 +195,7 @@ try{
   await checkFit();await capture(seat,'table');
   if(caps.models){
     await hit('set-view-shelf');await expectDisplay('deck','alcove');
+    if(caps.dualsense)await seat.waitForFunction(()=>document.body.dataset.pad==='dual');
     await seat.waitForTimeout(780);await capture(seat,'shelf');
     await hit('set-showmedia');
     await seat.waitForFunction(()=>document.querySelector('#track').textContent==='Studio test');
@@ -209,6 +210,23 @@ try{
     await hit('set-layout-vinyl');await hit('set-view-room');await expectDisplay('room','table');
     await hit('set-view-shelf');await expectDisplay('classic','alcove');
     await hit('set-models-false');await hit('set-shortcuts');await hit('set-shortcuts');await hit('set-models-true');
+  }
+  if(caps.ledge){
+    await hit('set-view-window');await expectDisplay('classic','alcove');
+    await seat.waitForFunction(()=>document.body.dataset.ledge==='yes'&&!!document.body.dataset.inscription&&events.includes('rail:on'));
+    await seat.waitForSelector('#portals');await seat.waitForSelector('#clock',{state:'hidden'});
+    await seat.waitForSelector('#trainTools',{state:'hidden'});
+    await checkFit();await capture(seat,'window');
+    await hit('set-clock-off');
+    await seat.waitForFunction(()=>document.body.dataset.inscription==='');
+    await hit('set-clock-24');
+    await seat.waitForFunction(()=>document.body.dataset.clock==='24'&&!!document.body.dataset.inscription);
+    await hit('wide');await hit('set-play-one');await hit('set-stop-fuji');
+    await Promise.all([seat,wide].map(page=>page.waitForFunction(()=>document.body.dataset.stop==='fuji')));
+    await hit('set-play-tour');await hit('set-all-stops');
+    await Promise.all([seat,wide].map(page=>page.waitForFunction(()=>document.body.dataset.stop==='teton')));
+    await hit('seat');await checkFit();
+    await hit('set-view-seat');await seat.waitForFunction(()=>events.includes('rail:off'));
   }
   if(caps.coach){await hit('set-view-seat');await expectDisplay('classic','passage');}
   await seat.locator('#gear').click();

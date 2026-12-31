@@ -353,7 +353,7 @@ export function sights(scene,material,district,sequence){
     for(const {piece,pan,range,span,speed,height} of places[place]){
       const x=pan-speed*distance;
       piece.position.set(x-1800*Math.floor(x/1800+.5),height*Math.sin(23*tau*time/144+pan),-range);
-      piece.visible=Math.abs(piece.position.x)<range*.975+span;
+      piece.visible=piece.position.x<range*.975+span&&piece.position.x>-(range*1.91+span);
     }
   };
 }

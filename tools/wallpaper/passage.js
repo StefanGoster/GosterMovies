@@ -71,6 +71,60 @@ void main(){
   gl_FragColor=vec4(satin,1.);
 }`;
 
+// The lower edge of the writing desk is at -.341, its front at +.273.
+// Shade the cut into the grain in projection, with a light lower bevel
+// and a dark upper bevel. Only the day's letter mask changes at midnight.
+const writingDesk=`
+uniform sampler2D directLight,indirectLight,occlusion,inscription;
+uniform float turn;
+varying vec2 vUv;
+void main(){
+  vec4 light=texture2D(directLight,vUv);
+  if(light.a<.001)discard;
+  vec3 shade=texture2D(occlusion,vUv).rgb;
+  float d=shade.r*(.894+.067*sin(turn*9.+vUv.x*1.)+.035*sin(turn*16.));
+  vec4 color=mix(texture2D(indirectLight,vUv),light,d);
+  vec2 p=(vUv-vec2(.5,.2921))/vec2(.793,.042)+.5;
+  if(abs(p.y-.5)<.5&&abs(p.x-.5)<.5){
+    float ink=texture2D(inscription,p).a;
+    float cut=texture2D(inscription,p-vec2(.00057,.027)).a;
+    float edge=texture2D(inscription,p+vec2(.00064,.029)).a;
+    color.rgb*=mix(vec3(1.),vec3(.258,.138,.085),ink);
+    color.rgb+=max(0.,edge-ink)*vec3(.681,.551,.394)*(1.-cut);
+    color.rgb*=1.-.43*max(0.,cut-ink);
+  }
+  color.rgb*=mix(vec3(1.),vec3(.54,.45,.412),shade.g);
+  color.rgb+=shade.b*vec3(.116,.062,.027);
+  gl_FragColor=color;
+}`;
+function cutDate(){
+  const mask=document.createElement('canvas');
+  mask.width=2048;mask.height=192;
+  const c=mask.getContext('2d');
+  const stamp=new T.CanvasTexture(mask);stamp.anisotropy=4;
+  const day=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric'});
+  let cursor=0,active;
+  return {stamp,update(show){
+    const time=Date.now();
+    if(time<cursor&&show===active)return;
+    active=show;
+    const now=new Date(time);
+    cursor=Math.min(time+30000,new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).valueOf());
+    const date=show?day.format(now):'';
+    if(date===mask.dataset.date)return;
+    mask.dataset.date=date;
+    document.body.dataset.inscription=date;
+    c.clearRect(0,0,2048,192);
+    if(show){
+      c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';
+      c.font='700 107px "Palatino Linotype",Georgia,serif';
+      c.letterSpacing='10px';
+      c.fillText(date.toUpperCase(),1024,104,1856);
+    }
+    stamp.needsUpdate=true;
+  }};
+}
+
 function seat(scene,grain,time,turn,images){
   const camera=new T.PerspectiveCamera(36.86989765,9/16,.05,90);
   camera.position.z=9;
@@ -108,13 +162,14 @@ function stagePanorama(renderer,source){
   }};
 }
 
-export function passage(wake,portrait){
+export function passage(wake,portrait,ledge=false){
   const scene=new T.Scene();
   const textures={},grain=field(),time={value:0},turn={value:0};
   const loader=new T.ImageBitmapLoader().setOptions({imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'});
-  const base=portrait?'seat':'window';
+  const base=ledge?'ledge':portrait?'seat':'window',inside=portrait&&!ledge;
+  const date=ledge?cutDate():null;
   let view,cloth,table,readyToDraw=false,closed=false;
-  const clock=portrait?null:trainTime(window.wallDesk,wake,true),heat={value:0};
+  const clock=inside?null:trainTime(window.wallDesk,wake,!portrait),heat={value:0};
   const directLight={value:null};
   const release=t=>{t?.dispose?.();t?.image?.close?.();};
   async function picture(n){
@@ -137,16 +192,18 @@ export function passage(wake,portrait){
     return t;
   }
   const settings=document.body.dataset;
-  const full=!portrait&&!!window.gosterTrip;
-  const trip=portrait?null:travel({get:picture,release,wake,stage:stagePanorama,available:full,initial:settings});
+  const full=!inside&&!!window.gosterTrip;
+  const trip=inside?null:travel({get:picture,release,wake,stage:stagePanorama,available:full,initial:settings});
   const names=[base+'-sun',base+'-shade'];
-  if(!portrait){
+  if(!inside){
     names.push('horizon','grove-sun','teton');
     if(window.gosterForest)names.push('woodland');
     if(window.gosterRock)names.push('basalt');
     if(window.gosterSalon)names.push('salon-sun');
-    if(window.gosterLinen)names.push('linen-sun','linen-shade');
-    if(full)names.push('skies','window-reverse','linen-reverse');
+    if(!portrait&&window.gosterLinen)names.push('linen-sun','linen-shade');
+    if(full)names.push('skies');
+    if(ledge)names.push('ledge-reverse');
+    else if(full)names.push('window-reverse','linen-reverse');
   }
   const ready=Promise.all([trip?.ready,...names.map(async n=>{
     if(n==='woodland'){
@@ -165,21 +222,22 @@ export function passage(wake,portrait){
     catch(e){if(n!=='basalt'&&n!=='salon-sun'&&n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
   })]).then(()=>{
     if(closed)return;
-    if(portrait)view=seat(scene,grain,time,turn,textures);
+    if(inside)view=seat(scene,grain,time,turn,textures);
     else{
       view=coastline({scene,sky:textures.horizon,skies:textures.skies,salon:textures['salon-sun'],basalt:textures.basalt,trees:textures['grove-sun'],
-        grain,time,turn,terrain:textures.teton,woodland:textures.woodland});
-      if(window.wallDesk?.primary)table=tableControls(wake,clock);
+        grain,time,turn,terrain:textures.teton,woodland:textures.woodland,left:ledge});
+      if(!portrait&&window.wallDesk?.primary)table=tableControls(wake,clock);
       delete textures.woodland;
       if(textures['linen-sun']&&textures['linen-shade'])cloth=linen(scene,textures,turn,view.lightMap);
       delete textures.teton;
-      directLight.value=textures['window-sun'];
+      directLight.value=textures[base+'-sun'];
       layer(scene,{directLight,indirectLight:{value:textures[base+'-shade']},
-        grain:{value:grain},occlusion:{value:view.lightMap},clock:time,turn,heat},cabin,true);
+        grain:{value:grain},occlusion:{value:view.lightMap},clock:time,turn,heat,
+        inscription:{value:date?.stamp||null}},ledge?writingDesk:cabin,true);
     }
     readyToDraw=true;wake();
   });
-  return {ready,portrait,get loaded(){return readyToDraw;},get light(){return view?.light??1;},draw(renderer,inputs){
+  return {ready,portrait,ledge,get loaded(){return readyToDraw;},get light(){return view?.light??1;},draw(renderer,inputs){
     if(!readyToDraw)return false;
     const stamp=clock?.sample(inputs,settings);
     time.value=(stamp?.time??inputs.time)%period;
@@ -188,12 +246,13 @@ export function passage(wake,portrait){
     if(trip){
       const stop=trip.sample(stamp.time,settings,renderer,stamp.position);
       clock.remember(stop.key);
+      date?.update(settings.clock!=='off');
       heat.value=table?.update(view,renderer,stop)||0;
       if(settings.stop!==stop.key)settings.stop=stop.key;
       if(stop.unavailable)settings.routeError='offline';
       else if(settings.routeError)delete settings.routeError;
       const reverse=stop.place===1||stop.place===3||stop.place===4;
-      directLight.value=reverse&&textures['window-reverse']||textures['window-sun'];
+      directLight.value=reverse&&textures[base+'-reverse']||textures[base+'-sun'];
       if(cloth)cloth.material.uniforms.sunlight.value=reverse&&textures['linen-reverse']||textures['linen-sun'];
       view.tick(renderer,inputs,stop);
     }else view.tick(renderer,inputs);
@@ -201,7 +260,7 @@ export function passage(wake,portrait){
     return true;
   },dispose(){
     closed=true;
-    table?.dispose();clock?.dispose();trip?.dispose();grain.dispose();view?.dispose();
+    date?.stamp.dispose();table?.dispose();clock?.dispose();trip?.dispose();grain.dispose();view?.dispose();
     for(const t of Object.values(textures))release(t);
     scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
   }};

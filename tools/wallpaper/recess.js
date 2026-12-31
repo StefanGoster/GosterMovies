@@ -28,6 +28,14 @@ export function playerPose(type,aspect,turn=0,hover=0){
   return {rx,ry,size,z,x:tall?0:aspect*.567,y:base+sy*size+hover*(tall?.013:.064),
     base,width:w*size*2,depth,half:h*size};
 }
+// The dock in render.py has a .385-wide adapter with its top at -.263.
+// This fixes the face at the physical tilt of the dock. No mouse parallax
+// or floating power lead. The wheel remains a real input surface.
+export function dockedPose(aspect){
+  const rx=-.105,depth=-.042,size=Math.min(.151,aspect*.283);
+  return {rx,ry:0,x:0,y:0,z:depth+.033,size,base:-.263};
+}
+
 // Stable slots on the front shelf. Perspective and translation account
 // for the scale change at the glass. No billboard is scaled on hover.
 export function objectPose(i,aspect,hover=0,select=0){

@@ -5,7 +5,7 @@ import {RoundedBoxGeometry} from './rounded.js';
 import {studioImage} from './studio-light.js';
 import {sheet,tones} from './set-art.js';
 import {releases} from './release-scene.js';
-import {activity,joinery,objectPose,playerPose,floor,ceiling,back,lip} from './recess.js';
+import {activity,joinery,objectPose,playerPose,dockedPose,floor,ceiling,back,lip} from './recess.js';
 const {PI,cos,sin}=Math;
 const mark=(p,geo,mat,x,y,z)=>{
   const obj=new T.Mesh(geo,mat);
@@ -320,6 +320,21 @@ function foot(part,rotation){
   box.getCenter(centre);box.getSize(span);
   return part.bounds={x:centre.x,y:box.min.y,z:centre.z,w:span.x,h:span.y,d:span.z};
 }
+function cabinetShadow(root){
+  const g=new T.Group();root.add(g);
+  const shadows=Array.from({length:4},()=>softness(g));
+  const catcher=(width,length,x,y,z,opacity)=>{
+    const mat=new T.ShadowMaterial({color:0x210e04,transparent:true,opacity,depthWrite:false});
+    const surface=plane(g,width,length,mat,x,y,z);
+    surface.rotation.x=-PI*.5;surface.receiveShadow=true;surface.renderOrder=-3;
+  };
+  catcher(1.097,.964,0,floor+.0004,-.091,.45);
+  catcher(1.141,.812,0,-.337,-.145,.42);
+  catcher(.449,.362,0,-.263,-.03,.56);
+  const contact=softness(g,.97);contact.position.set(0,-.261,-.03);contact.scale.set(.495,.193,1);
+  return {shadows,lamps(){},dispose(){g.removeFromParent();releases(g);}};
+}
+
 export function alcove(wake){
   const root=new T.Group();root.scale.setScalar(3);
   let wall,light,last='',lit=false,previous,angle=0,dirty=true,near=0;
@@ -342,9 +357,10 @@ export function alcove(wake){
         renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
       }
       root.visible=true;light.visible=true;
-      const name=[aspect,room,instrument].join('/');
+      const ledge=tall&&document.body.dataset.ledge==='yes';
+      const name=[aspect,room,instrument,ledge].join('/');
       if(last!==name){
-        wall?.dispose();wall=shell(root,aspect,room,instrument,wake);last=name;dirty=true;
+        wall?.dispose();wall=ledge?cabinetShadow(root):shell(root,aspect,room,instrument,wake);last=name;dirty=true;
       }
       const target=show&&models;
       const hot=!tall&&document.getElementById('lamp').matches(':hover,[data-hot]');
@@ -406,17 +422,21 @@ export function alcove(wake){
       }
       const prev=near;
       const inPlayer=Math.abs(x-(tall?0:.56))<(tall?.64:.22)&&Math.abs(y+(tall?.425:.074))<(tall?.323:.576);
-      near=still?0:T.MathUtils.damp(near,inPlayer&&hover<0&&q===0?1:0,10,dt);
+      near=still||ledge?0:T.MathUtils.damp(near,inPlayer&&hover<0&&q===0?1:0,10,dt);
       if(Math.abs(near-prev)>.001)moving=true;
       if(moving||lit||dirty||previous!==target)light.shadow.needsUpdate=true;
       lit=moving;dirty=false;previous=target;
-      return (device,rotation)=>{
-        const plan=playerPose(instrument,aspect,rotation,near);
+      const place=(device,rotation)=>{
+        const plan=ledge?dockedPose(aspect):playerPose(instrument,aspect,rotation,near);
         device.scale.setScalar(3*plan.size);device.position.set(3*plan.x,3*plan.y,3*plan.z);
         device.rotation.set(plan.rx,plan.ry,0,'YXZ');
-        if(!device.userData.interior){
-          device.userData.interior=true;
-          device.traverse(o=>{if(o.isMesh&&!o.material?.transparent)o.castShadow=true;});
+        const shadowMode=ledge?'dock':'room';
+        if(device.userData.interior!==shadowMode){
+          device.userData.interior=shadowMode;
+          // The docked player's shadow is baked with the desk. A shadow
+          // from the same light in the lower locker crossed the shelf.
+          device.traverse(o=>{if(o.isMesh&&!o.material?.transparent)o.castShadow=!ledge;});
+          light.shadow.needsUpdate=true;
         }
         // Height for layout includes the plug and volume wheel. Place
         // the actual lower surface on the shelf. Yaw leaves Y invariant,
@@ -432,6 +452,8 @@ export function alcove(wake){
         if(Math.abs(sin(rotation))>.001)light.shadow.needsUpdate=true;
         device.updateMatrixWorld(true);
       };
+      if(ledge)place.fixedCable=true;
+      return place;
     },
     hide(){
       root.visible=false;dirty=true;

@@ -15,7 +15,7 @@ vec3 skylight(vec3 ray){
   float x=.5+(a-atan(sunDir.x,1.))/2.35619;
   x+=.047*sin(turn)+.011*sin(turn*2.+el*6.);
   float y=clamp(el*1.63+.034+.012*sin(turn*2.+a*3.),.012,.989);
-  vec3 lit=texture2D(skies,vec2(clamp(x,.002,.998),1.-.2*place+y*.2)).rgb;
+  vec3 lit=texture2D(skies,vec2(clamp(abs(x),.002,.998),1.-.2*place+y*.2)).rgb;
   float d=length(ray-normalize(sunDir));
   float focus=exp(-d*4.2),low=exp(-el*6.);
   vec3 c=lit;
@@ -61,6 +61,8 @@ vec4 distant(vec2 uv){
   // The same camera ray is used on both sides of the water line.
   float bend=place==3.?.012:place==4.?.023:place==5.?.026:.0198;
   uv.x+=bend*(sin(turn+.7)+.26*sin(turn*2.));
+  if(place<.5&&aperture.x<1.)uv.x=(uv.x-aperture.y+.037)/(aperture.x+.074);
+  else if(uv.x<0.)uv.x=abs(uv.x);
   vec4 p=texture2D(ranges,clamp(uv,.001,.999));
   if(place<.5)return p;
   // PNG samples are straight, the in-memory range framebuffer is premultiplied.

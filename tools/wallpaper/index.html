@@ -69,7 +69,7 @@ body[data-captions="hover"] #portals button:not(:is(:hover,[data-hot]))>span{opa
 #portals[data-empty] i{display:none}
 .circle{display:grid;place-items:center;border-radius:50%;width:2.5em;height:2.5em;box-shadow:inset 0 0 0 1px #ffeecc40;background:#1a100a57;transition:background .2s,color .2s}
 .circle:is(:hover,[data-hot]),.circle[aria-expanded=true]{background:var(--paper);color:var(--ink)}
-#gear{position:absolute;right:3.1vw;top:5%;opacity:.68;font-size:.96em;z-index:8}
+#gear{position:absolute;right:3.1vw;top:5%;opacity:.29;font-size:.9em;z-index:8;transition:opacity .2s,background .2s}
 #gear:is(:hover,[data-hot]){opacity:1}
 #settings{position:absolute;z-index:9;right:2.75vw;top:4.3vh;width:min(32vw,60vh);font-size:min(1.1vw,2.1vh);max-height:88vh;overflow:auto;
   padding:1.45em 1.52em;border-radius:1.55em;box-shadow:0 .86em 4.3em #0b030796,inset 0 0 0 1px #ffedd02b;background:linear-gradient(140deg,#3c2c22fa,#1f160ffc);color:var(--paper)}
@@ -187,7 +187,13 @@ body[data-space=alcove] #ampm{font-size:.812em}
 body[data-video=wide] :is(#deck,main,#touch,#shade,#portals,#lamp,#gear){visibility:hidden;pointer-events:none}
 body[data-video=layer] :is(main,#touch,#shade,#portals,#lamp,#gear){display:none}
 body[data-space=passage] :is(main,#touch,#shade,#portals,#lamp,#swatches,#calendarToggle){display:none}
-body[data-space=passage] #gear{opacity:0;transition:opacity .19s}
+body[data-ledge=yes] :is(main,#shade,#touch,#lamp){display:none}
+body[data-ledge=yes] #gear{right:4.5%;top:auto;bottom:5.42%;opacity:.31;color:#ffdda9;width:2.2em;height:2.2em;
+ background:#26140275;box-shadow:inset 0 .04em .12em #321100cc,0 1px 1px #ffe3ad8a}
+body[data-ledge=yes] #gear:is(:hover,[data-hot]){background:#ffedcf;color:#392416}
+body[data-ledge=yes] #portals{top:76.2%}
+body[data-ledge=yes] #gear:is(:hover,:focus-visible,[data-hot]){opacity:1}
+body[data-space=passage] #gear{opacity:.235;transition:opacity .19s}
 body[data-space=passage] #gear:is(:hover,:focus-visible,[data-hot]){opacity:.96}
 body[data-space=passage] #appearance .row:has(#room,#font,#mode,#calendarToggle){display:none}
 body[data-space=passage] #addons .row:has(#models,#captions,#shortcuts){display:none}

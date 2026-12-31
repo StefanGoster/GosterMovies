@@ -302,7 +302,11 @@ internal sealed class HomeScreen : ApplicationContext {
             e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited)Fail("web-view");};
         web.NavigationCompleted+=(sender,e)=>{
             if(!e.IsSuccess){Fail("load-"+e.WebErrorStatus);return;}
-            Post(i,new {type="screen",panel=true,hz=hz[i],number=i,left=screens[i].Bounds.Left<screens[0].Bounds.Left});
+            var primary=screens[0].Bounds;
+            var here=screens[i].Bounds;
+            var scale=ShellLayer.Scale(windows[0].Handle)/ShellLayer.Scale(windows[i].Handle);
+            Post(i,new {type="screen",panel=true,hz=hz[i],number=i,left=here.Left<primary.Left,
+                relativeHeight=scale*here.Height/primary.Height,offsetTop=(here.Top-primary.Top)/(double)primary.Height});
         };
         web.WebMessageReceived+=(sender,e)=>{
             if(e.Source!=uri||closing)return;

@@ -5,7 +5,7 @@ import {studioImage,resident} from './studio-light.js';
 const rooms={reading:'After Hours',kowloon:'Kowloon',north:'Northern Lights',cirrus:'Cloud Nine',punchline:'Laugh Track',dossier:'Case Files'};
 const keys=Object.keys(rooms);
 const timer=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
-const clock=now=>(now.getHours()%12||12)+':'+String(now.getMinutes()).padStart(2,'0');
+const clock=now=>(document.body.dataset.ledge==='yes'&&document.body.dataset.clock==='24'?String(now.getHours()).padStart(2,'0'):now.getHours()%12||12)+':'+String(now.getMinutes()).padStart(2,'0');
 // Material swatches belong exclusively to the appearance picker.
 const swatches=new Map();
 function roomPhoto(key,refresh){
@@ -127,12 +127,16 @@ export function classicFace({wallpaper,action,announce,wake}){
   function header(){
     c.fillStyle=gradient(0,26,'#fff','#f1eadf','#bfb7ae');c.fillRect(0,0,320,27);
     c.fillStyle='#796856';c.fillRect(0,26,320,1);
-    text(heading(),160,19,17,700,'#17171a','center',215);
+    const docked=wallpaper&&document.body.dataset.ledge==='yes'&&document.body.dataset.clock!=='off';
+    text(docked&&page==='home'?clock(new Date()):heading(),160,19,docked&&page==='home'?19:17,700,'#17171a','center',215);
     c.fillStyle='#b56126';
     if(!picker&&track.title&&track.playing){c.beginPath();c.moveTo(11,6);c.lineTo(22,13);c.lineTo(11,20);c.fill();}
     else if(!picker&&track.title){c.fillRect(10,7,4,12);c.fillRect(17,7,4,12);}
     if(picker){
-      if(page!=='home')text('‹',11,20,22,700,'#54361e');
+      if(page!=='home'){
+        text('‹',11,20,22,700,'#54361e');
+        if(docked)text(clock(new Date()),310,19,14,700,'#312a21','right');
+      }
       else if(track.title)text(track.playing?'▶':'Ⅱ',297,18,13,700,'#805231','right');
       return;
     }
@@ -250,7 +254,7 @@ export function classicFace({wallpaper,action,announce,wake}){
     const d=new Date(),seconds=Math.floor((track.progress||0)*(track.duration||0));
     if(t>=until&&badge)badge='';
     const stamp=[page,row,room,finish,track.title,track.artist,track.playing,Math.round(296*track.progress),seconds,
-      wallpaper&&window.wallDesk?.connected,clock(d),cover?.naturalWidth,slide.toFixed(2),badge].join('|');
+      wallpaper&&window.wallDesk?.connected,document.body.dataset.ledge,document.body.dataset.clock,clock(d),cover?.naturalWidth,slide.toFixed(2),badge].join('|');
     if(stamp===printed&&!slide)return false;
     printed=stamp;c.fillStyle='#faf7f2';c.fillRect(0,0,320,240);
     if(page==='rooms'){

@@ -58,6 +58,9 @@ test('art builds reject unrelated inputs and preserve legacy packs without extra
   const allowed=coachFiles(path);
   assert.equal(allowed.length,10);
   assert.ok(allowed.includes('woodland.bin')&&!allowed.includes('unrelated.png'));
+  await writeFile(join(dir,'dualsense.glb'),Buffer.alloc(6244172));
+  assert.throws(()=>coachFiles(path),/controller/);
+  await rm(join(dir,'dualsense.glb'));
   await writeFile(join(dir,'woodland.bin'),new Uint8Array(forest().slice(0,-4)));
   assert.throws(()=>coachFiles(path),/tree/);
 });

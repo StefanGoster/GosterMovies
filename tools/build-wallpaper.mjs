@@ -29,6 +29,7 @@ function scenes(pack,models,coach,native){
       ['./recess.js','tools/wallpaper/recess.js'],
       ['./alcove.js','tools/wallpaper/alcove.js'],
       ['./loader.js','node_modules/three/examples/jsm/loaders/GLTFLoader.js'],
+      ['./dualsense.js','tools/wallpaper/dualsense.js'],
       ['./equipment.js','tools/wallpaper/equipment.js'],
       ['./objects.js','tools/wallpaper/objects.js'],
     ]:[]),
@@ -74,7 +75,7 @@ export async function bundle(folder=output,{materials=false,native=false}={}){
   const coach=plates.length>0;
   if(native){
     for(const n of panel.slice(0,2))copyFileSync(join(template,n),join(folder,n));
-    const caps={coach,models:models.length>0,trip:plates.includes('skies.png'),linen:plates.includes('linen-sun.png'),
+    const caps={coach,ledge:plates.includes('ledge-sun.png')&&models.length>0,dualsense:plates.includes('dualsense.glb'),models:models.length>0,trip:plates.includes('skies.png'),linen:plates.includes('linen-sun.png'),
       cards:plates.filter(s=>s.endsWith('.jpg'))};
     writeFileSync(join(folder,'preferences.js'),'window.gosterFeatures='+JSON.stringify(caps)+';\n'+
       ['home-config.js','preferences.js'].map(f=>readFileSync(join(template,f),'utf8')).join('\n;\n'));
@@ -83,7 +84,7 @@ export async function bundle(folder=output,{materials=false,native=false}={}){
       .replace("img-src 'self' data: blob:","img-src 'self' data: blob: https://loop.goster.invalid")
       .replace("connect-src 'none'","connect-src 'self' blob: https://loop.goster.invalid; media-src https://loop.goster.invalid; frame-src https://loop.goster.invalid"));
   }
-  writeFileSync(join(folder,'scenes.js'),'window.gosterRock='+plates.includes('basalt.png')+';window.gosterSalon='+plates.includes('salon-sun.png')+';window.gosterForest='+plates.includes('woodland.bin')+';window.gosterTrip='+plates.includes('skies.png')+';window.gosterLinen='+plates.includes('linen-sun.png')+';\n'+scenes(pack,models,coach,native));
+  writeFileSync(join(folder,'scenes.js'),'window.gosterLedge='+plates.includes('ledge-sun.png')+';window.gosterController='+plates.includes('dualsense.glb')+';window.gosterRock='+plates.includes('basalt.png')+';window.gosterSalon='+plates.includes('salon-sun.png')+';window.gosterForest='+plates.includes('woodland.bin')+';window.gosterTrip='+plates.includes('skies.png')+';window.gosterLinen='+plates.includes('linen-sun.png')+';\n'+scenes(pack,models,coach,native));
   return pack;
 }
 export async function build(folder=output,{materials=false}={}){

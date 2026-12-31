@@ -104,7 +104,7 @@ export function verge(scene,bytes,sequence){
     for(const {x,d,holder} of positions){
       const delta=x-distance;
       const lateral=delta-1800*Math.floor(delta/1800+.5);
-      holder.visible=climate!==3&&Math.abs(lateral)<d*1.62;
+      holder.visible=climate!==3&&lateral<d*1.62&&lateral>-d*2.45;
       if(holder.visible)holder.position.x=lateral;
     }
   };

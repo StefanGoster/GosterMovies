@@ -12,6 +12,10 @@ using Accessibility;
 
 internal static class ShellLayer {
     [DllImport("user32.dll")] internal static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+    internal static double Scale(IntPtr window){
+        try{uint dpi=GetDpiForWindow(window);return dpi>=96&&dpi<=768?dpi/96.0:1.0;}catch{return 1.0;}
+    }
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string type,string name);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string type,string name);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h,uint code,IntPtr w,IntPtr l,uint flags,uint limit,out IntPtr result);
