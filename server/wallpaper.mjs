@@ -51,7 +51,7 @@ function stats(s){
   for(const k of ['rate','p95','max','width','height','limit','frames','calls','late','cpu','art','samples','objects','clip']){
     if(Number.isFinite(s[k]))result[k]=Math.min(20000,Math.max(0,Math.round(s[k]*10)/10));
   }
-  if(['awake','paused','movie','game','static','hidden','fullscreen','resting','scene','poster','web','video'].includes(s.mode))result.mode=s.mode;
+  if(['awake','paused','movie','game','static','hidden','away','fullscreen','resting','scene','poster','web','video'].includes(s.mode))result.mode=s.mode;
   if(['desk','movies','games','peer','music'].includes(s.view))result.view=s.view;
   if(['classic','vinyl','deck','room'].includes(s.device))result.device=s.device;
   return result;
@@ -82,7 +82,8 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
     })().finally(()=>{scan=null;});
     return scan;
   }
-  let media,lastPoll=-Infinity,poll;
+  let media,lastPoll=-Infinity,poll,controlling=false,transportUntil=-Infinity;
+  const displayed=new Map();
   async function mediaInfo(){
     if(media&&now()-lastPoll<(media.available?1800:45000))return media;
     if(!poll)poll=(async()=>{
@@ -106,8 +107,29 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
     }
     if(op==='media'&&keys(data,['op','id'])){
       const nowPlaying=await mediaInfo();
+      if(nowPlaying.track)displayed.set(i,{id:nowPlaying.track.id,at:now()});
+      else displayed.delete(i);
       if(data.id&&data.id===nowPlaying.track?.id)return {available:true,track:nowPlaying.track};
       return nowPlaying;
+    }
+    if(op==='transport'&&keys(data,['op','id','key'])){
+      const seen=displayed.get(i);
+      if(!seen||seen.id!==id||now()-seen.at>8000||controlling||now()<transportUntil||
+        !allowed(gamePattern,id)||!['previous','toggle','next','pause','play'].includes(data.key))return unavailable();
+      controlling=true;
+      try{
+        const {sessions}=await home.command({action:'sessions'});
+        const active=sessions?.find(t=>t.playing)||sessions?.[0];
+        const button=['play','pause'].includes(data.key)?'toggle':data.key;
+        if(closed||active?.id!==id||!active[button])return unavailable();
+        if(data.key==='play'&&active.playing||data.key==='pause'&&!active.playing)return {ok:true};
+        transportUntil=now()+310;
+        // Only the session the user saw, once. The Windows helper checks
+        // its opaque track identity again just before sending the command.
+        const result=await home.command({action:button,id});
+        if(!result?.ok)return unavailable();
+        return {ok:true};
+      }finally{lastPoll=-Infinity;controlling=false;}
     }
     if(op==='status'&&keys(data,['op','section','id','stats'])){
       const sample=stats(data.stats);
@@ -142,7 +164,7 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
     }
     return unavailable();
   }
-  return {action,close(){closed=true;metrics.clear();},snapshot(i){
+  return {action,close(){closed=true;metrics.clear();displayed.clear();},snapshot(i){
     if(!metrics.has(i))return {};
     const {at,...sample}=metrics.get(i);return {...sample,age:Math.round((now()-at)/1000)};
   }};
@@ -150,6 +172,27 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
 
 // Start only from a locally installed, opted-in PC host. Requests between
 // C# and Node use inherited pipes. No persistent per-title data is written.
+// Settings has no access to library data, URLs, media transport or
+// arbitrary commands. Only the known add-ons and the built-in view can
+// be changed here. Wallpaper IDs and favorite lists stay out of the panel.
+export async function panelAction(data,preferences,gallery){
+  const {op,name,value,side}=data||{};
+  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Bad option');
+  if(op==='background'&&['wide','seat'].includes(side)&&Object.keys(data).length===2){
+    const {i}=gallery.snapshot();
+    const state=await gallery.action(i,{op,side,id:'local'});
+    return {side,local:state[side]==='local'};
+  }
+  if(op==='options'&&Object.keys(data).length===1||
+      op==='change'&&['bar','dock','all'].includes(name)&&typeof value==='boolean'&&Object.keys(data).length===3){
+    const state=gallery.snapshot().state;
+    const opts=await preferences(data).catch(()=>({}));
+    if(op==='change'&&opts[name]!==value)throw Error('Unable to change preference');
+    return {wide:state.wide==='local',seat:state.seat==='local',dock:opts.dock,bar:opts.bar,all:opts.all};
+  }
+  throw Error('Bad option');
+}
+
 export function wallpaperDesk(options){
   const {directory,player,build=screenBuild,launch=spawn}=options;
   const preferences=options.preferences||addonSettings(directory);
@@ -206,6 +249,24 @@ export function wallpaperDesk(options){
           if(state.wide==='local'&&state.seat==='local')return;
           send(child,{cmd:'send',i,json:JSON.stringify({type:'backdropState',state})});
         }).catch(()=>{if(worker===child)detail='background-fallback';});
+        return;
+      }
+      if(msg.kind==='panel'&&Number.isSafeInteger(msg.i)&&typeof msg.json==='string'&&pending<24){
+        const {i}=msg;
+        let seq,data;
+        try{({seq,data}=JSON.parse(msg.json));}catch{return;}
+        if(!Number.isSafeInteger(seq))return;
+        pending++;
+        try{
+          const result=await panelAction(data,preferences,gallery);
+          if(data.op==='change')reconcile();
+          if(data.op==='background'){
+            const snap=gallery.snapshot();
+            send(child,{cmd:'send',i:snap.i,json:JSON.stringify({type:'backdropState',state:snap.state})});
+          }
+          send(child,{cmd:'panel',i,json:JSON.stringify({seq,result})});
+        }catch{send(child,{cmd:'panel',i,json:JSON.stringify({seq,error:true})});}
+        finally{pending--;}
         return;
       }
       if(msg.kind==='settings'){

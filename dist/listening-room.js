@@ -58,27 +58,9 @@ function headset(root){
   }
 }
 
-export function table(scene,room,refresh,wallpaper){
-  const [base,,rim,trim]=tones[room],warm=room==='reading'||room==='dossier',rand=rng(233);
-  const environment=studioLight(scene,room);
-  let live=true;
-  scene.background=new T.Color(base);
-  const table=put(scene),albums=put(table),headphones=put(table);
-  const stains={reading:'#946546',kowloon:'#8b4a35',north:'#68653d',dossier:'#8a7748',cirrus:'#c69a78',punchline:'#a5572d'};
-  const wood=mat(stains[room],.58,.042,{map:texture(walnut())});
-  const surface=plane(table,40,24,wood,0,0,jacketTop-.222);surface.rotation.z=-.277;
-  const updateMap=(key,img)=>{
-    if(!live||!img)return;
-    const map=new T.Texture(img);
-    if(key==='map')map.colorSpace=T.SRGBColorSpace;
-    map.wrapT=map.wrapS=T.RepeatWrapping;map.repeat.set(2.12,2.1);map.anisotropy=8;map.needsUpdate=true;
-    wood[key]?.dispose();wood[key]=map;wood.needsUpdate=true;refresh();
-  };
-  const finish=Promise.all(['walnut.jpg','walnut-grain.jpg','walnut-finish.jpg'].map(studioImage)).then(maps=>{
-    ['map','normalMap','roughnessMap'].forEach((key,i)=>updateMap(key,maps[i]));
-    return maps.every(Boolean);
-  });
-  wood.normalScale.setScalar(.714);
+// Only the landscape app desk has space for a laid-out jacket. The
+// wallpaper never builds a record, paper insert or sleeve beneath its clock.
+function deskJacket(albums,rand){
   const paper=mat('#e0dacb',.72,.01),satin=mat('#38271c',.311,.17);
   const sleeve=put(albums);
   plane(sleeve,7.53,7.6,contactShadow(1,1,.115,.01),.09,-.16,-.093);
@@ -89,8 +71,10 @@ export function table(scene,room,refresh,wallpaper){
   const print=new T.Texture();print.colorSpace=T.SRGBColorSpace;
   const jacket=plane(sleeve,5.633,5.633,mat('#fff7eb',.49,.014,{map:print,emissiveMap:print,emissive:'#ffffff',emissiveIntensity:.38}));
   albums.visible=false;
+  let last;
   function sleeveArt(image){
-    if(print.image===image)return;
+    if(last===image)return;
+    last=image;
     albums.visible=!!image;
     if(!image){print.dispose();print.image=null;return;}
     const w=image.naturalWidth||image.width,h=image.naturalHeight||image.height;
@@ -111,28 +95,59 @@ export function table(scene,room,refresh,wallpaper){
   t.fillStyle=g;t.fillRect(-512,-512,1024,1024);
   for(let i=0;i<178;i++){t.strokeStyle=i%32?'#f8e7c12f':'#000a';t.beginPath();t.arc(0,0,184+i*1.779+rand()*.67,0,tau);t.stroke();}
   put(side,new T.CircleGeometry(2.726,144),new T.MeshBasicMaterial({map:texture(t.canvas)}),0,0,.029);
+  return {sleeve:sleeveArt,position(aspect,time,instrument){
+    albums.visible=!!last&&aspect>=1;
+    if(!albums.visible)return;
+    const size=Math.min(1.24,aspect*.611);
+    albums.scale.set(size,size,1);
+    albums.position.set(aspect*1.664,.05,jacketTop);
+    albums.rotation.z=.196+.013*Math.sin(.28*time);
+    jacket.material.emissiveIntensity=instrument==='vinyl'?.475:.347;
+  }};
+}
+
+export function table(scene,room,refresh,wallpaper){
+  const [base,,rim,trim]=tones[room],warm=room==='reading'||room==='dossier',rand=rng(233);
+  const environment=studioLight(scene,room);
+  let live=true;
+  scene.background=new T.Color(base);
+  const table=put(scene),headphones=put(table);
+  const stains={reading:'#946546',kowloon:'#8b4a35',north:'#68653d',dossier:'#8a7748',cirrus:'#c69a78',punchline:'#a5572d'};
+  const wood=mat(stains[room],.58,.042,{map:texture(walnut())});
+  const surface=plane(table,40,24,wood,0,0,jacketTop-.222);surface.rotation.z=-.277;
+  const updateMap=(key,img)=>{
+    if(!live||!img)return;
+    const map=new T.Texture(img);
+    if(key==='map')map.colorSpace=T.SRGBColorSpace;
+    map.wrapT=map.wrapS=T.RepeatWrapping;
+    if(wallpaper)map.repeat.set(5.98,3.588);
+    else map.repeat.set(2.12,2.1);
+    map.anisotropy=8;map.needsUpdate=true;
+    wood[key]?.dispose();wood[key]=map;wood.needsUpdate=true;refresh();
+  };
+  const finish=Promise.all(['walnut.jpg','walnut-grain.jpg','walnut-finish.jpg'].map(studioImage)).then(maps=>{
+    ['map','normalMap','roughnessMap'].forEach((key,i)=>updateMap(key,maps[i]));
+    return maps.every(Boolean);
+  });
+  wood.normalScale.setScalar(wallpaper?.387:.714);
+  const artwork=wallpaper?null:deskJacket(put(table),rand);
   const shaft=plane(table,15.22,10.5,new T.MeshBasicMaterial({color:rim,map:lightGobo(),transparent:true,opacity:.184,
     blending:T.AdditiveBlending,depthWrite:false}),.41,.49,-.405);
-  headset(headphones);
-  if(wallpaper&&window.gosterObjects)headphones.visible=false;
+  if(!wallpaper||!window.gosterObjects)headset(headphones);
   const sky=new T.HemisphereLight('#fff6db','#6b533c',.67);
   const warmLight=new T.DirectionalLight(warm?'#ffc485':trim,1.74);warmLight.position.set(-5,1,4.21);
   const source=new T.PointLight(rim,26,12,1.9);source.position.set(1.48,2.84,2.15);
   scene.add(sky,warmLight,source);
-  return {ready:finish,sleeve:sleeveArt,
+  return {ready:finish,sleeve:artwork?.sleeve,
     dispose(){live=false;environment();},tick({aspect,x,y,time,instrument}){
     const slim=aspect<1;
     table.position.set(0,0,0);table.rotation.z=0;
-    const factor=slim?Math.min(.82,aspect*1.246):Math.min(1.24,aspect*.611);
-    albums.scale.set(factor,factor,1);
-    albums.position.set(slim?.358:aspect*1.664,slim?1.423:.05,jacketTop);
-    albums.rotation.z=slim?.174:.196+.013*Math.sin(.28*time);
+    artwork?.position(aspect,time,instrument);
     headphones.position.set(slim?-3.21:-Math.max(3.51,aspect*(wallpaper?3.14:3.33)),
       slim?-3.318:wallpaper?3.41:4.53,slim?-1.103:-1.01);
     headphones.rotation.z=slim?1.11:-.93;
     headphones.scale.setScalar(slim?.74:1.08);
     source.position.x=aspect*1.26+x*.551;
     shaft.position.x=.061;
-    jacket.material.emissiveIntensity=instrument==='vinyl'?.475:.347;
   }};
 }

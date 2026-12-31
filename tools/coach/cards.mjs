@@ -6,13 +6,17 @@ import {bundle} from '../build-wallpaper.mjs';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {join,resolve,sep,dirname} from 'node:path';
 
-const dir=resolve('.runtime/HomeStudio');
+const dir=resolve(process.argv[2]||'.runtime/HomeStudio');
+const stops={teton:76.9,fuji:4.1,giza:6.4,picchu:6,amalfi:5,matterhorn:5.5};
 const root=await mkdtemp(resolve('.runtime/cards-'));
 let browser;
 try{
   await bundle(root,{native:true,materials:true});
   browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio']}));
-  for(const [name,width,height] of [['train',960,540],['seat',540,960]]){
+  const cards=[['train',960,540],['seat',540,960],['view-table',720,1280],['view-room',720,1280]];
+  if(await readFile(join(root,'preferences.js'),'utf8').then(s=>s.includes('"models":true')))cards.push(['view-shelf',720,1280]);
+  if((await readFile(join(root,'coach','skies.png')).catch(()=>null)))for(const stop of Object.keys(stops))cards.push(['stop-'+stop,1280,720,stop]);
+  for(const [name,width,height,stop] of cards){
     const page=await browser.newPage({viewport:{width,height},reducedMotion:'no-preference'});
     page.on('pageerror',e=>console.error(e.message,e.stack?.slice(0,480)));
     page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,164));});
@@ -21,13 +25,27 @@ try{
       const u=new URL(route.request().url());
       const asset=resolve(root,u.pathname.slice(1));
       if(u.origin!=='https://desktop.goster.invalid'||!asset.startsWith(root+sep))return route.abort();
+      if(stop){
+        if(u.pathname==='/index.html')return route.fulfill({body:'<!doctype html><style>body{margin:0}</style><canvas></canvas>',contentType:'text/html'});
+        const modules={'three.module.js':'node_modules/three/build/three.module.js','three.core.js':'node_modules/three/build/three.core.js',
+          'rounded.js':'node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js'};
+        const file=u.pathname.split('/').at(-1);
+        if(Object.hasOwn(modules,file)||/^(linen|coast|journey|timepiece|landmarks|scenery|passage)\.js$/.test(file)){
+          const text=await readFile(modules[file]||join('tools/wallpaper',file),'utf8');
+          return route.fulfill({body:text.replace("from 'three';","from './vendor/three.module.js';"),contentType:'text/javascript'});
+        }
+      }
       const data=await readFile(asset).catch(()=>null);
       if(!data)return route.abort();
       await route.fulfill({body:data,contentType:asset.endsWith('.html')?'text/html':
         asset.endsWith('.js')?'text/javascript':asset.endsWith('.jpg')?'image/jpeg':
         asset.endsWith('.png')?'image/png':'application/octet-stream'});
     });
-    await page.addInitScript(()=>{
+    const view=name.startsWith('view-')?name.slice(5):'';
+    await page.addInitScript(view=>{
+      if(view)localStorage.setItem('desk-options-portrait-v2',JSON.stringify({
+        passage:false,layout:view==='room'?'room':'deck',alcove:view==='shelf',showmedia:false,clock:false
+      }));
       let receive;
       Object.defineProperty(window.chrome,'webview',{value:{
         addEventListener:(_,fn)=>{receive=fn;},
@@ -37,12 +55,26 @@ try{
           queueMicrotask(()=>receive({data:{seq,result:{movies:[],games:[]}}}));
         }
       }});
-    });
+    },view);
     await page.goto('https://desktop.goster.invalid/index.html');
-    await page.waitForSelector('body[data-space=passage] #deck[data-rendered]',{timeout:14000});
+    if(stop)await page.evaluate(async({place,time})=>{
+      window.gosterTrip=window.gosterLinen=true;
+      const {passage}=await import('/passage.js'),T=await import('/vendor/three.module.js');
+      document.body.dataset.route=place;document.body.dataset.wires='off';
+      const canvas=document.querySelector('canvas');
+      const r=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
+      r.setSize(innerWidth,innerHeight);r.autoClear=false;
+      const scene=passage(()=>{},false);await scene.ready;
+      scene.draw(r,{time,width:innerWidth,height:innerHeight});
+      if(document.body.dataset.stop!==place)throw Error('Preview did not load');
+    },{place:stop,time:stops[stop]});
+    else{
+      const space=view?view==='shelf'?'alcove':'table':'passage';
+      await page.waitForSelector('body[data-space="'+space+'"] #deck[data-rendered]',{timeout:26000});
+      if(view)await page.waitForTimeout(1250);
+    }
     await page.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok()))));
-    const image=await page.screenshot({type:'jpeg',quality:89});
-    await writeFile(join(root,'coach',name+'.jpg'),image);
+    const image=await page.screenshot({type:'jpeg',quality:93,...(stop?{clip:{x:165,y:0,width:955,height:418}}:{})});
     await writeFile(join(dir,name+'.jpg'),image,{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});
     console.log(name,width,height,image.length);
     await page.close();

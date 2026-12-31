@@ -75,6 +75,8 @@
   window.addEventListener('resize',shape);
   window.wallDesk={
     connected:true,
+    get panel(){return screen?.panel===true;},
+    preferences:page=>host.postMessage('preferences:'+page),
     area:bounds=>{grip=bounds;shape();},
     request,
     decoded:(token,ok)=>host.postMessage('media:'+token+':'+(ok?'1':'0')),

@@ -11,6 +11,7 @@ import { withoutPads } from '../test/no-pad.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const template=join(root,'tools/wallpaper');
 export const output=join(root,'.runtime/GosterHomeWallpaper');
+const panel=['preferences.html','preferences.css','preferences.js'];
 const files=['index.html','wallpaper.js','project.json','scenes.js','still.jpg','preview.jpg','Three-LICENSE.txt'];
 
 // file: module imports in ordinary browsers require an HTTP origin. Supply
@@ -22,12 +23,13 @@ function scenes(pack,models,coach,native){
     ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets','player-motion','listening-room','record','classic-face','classic-player','desktop-deck'].map(n=>['./'+n+'.js','dist/'+n+'.js']),
     ...(models.length||coach?[['./rounded.js','node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js']]:[]),
     ...(native?[['./projection.js','tools/wallpaper/projection.js']]:[]),
-    ...(coach?['coast','timepiece','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
+    ...(coach?['journey','scenery','landmarks','coast','timepiece','linen','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
     ...(models.length?[
       ['./geometry.js','node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'],
       ['./recess.js','tools/wallpaper/recess.js'],
       ['./alcove.js','tools/wallpaper/alcove.js'],
       ['./loader.js','node_modules/three/examples/jsm/loaders/GLTFLoader.js'],
+      ['./equipment.js','tools/wallpaper/equipment.js'],
       ['./objects.js','tools/wallpaper/objects.js'],
     ]:[]),
     ['./placement.js','tools/wallpaper/placement.js'],
@@ -54,10 +56,10 @@ function scenes(pack,models,coach,native){
 export async function bundle(folder=output,{materials=false,native=false}={}){
   mkdirSync(folder,{recursive:true});
   if(!lstatSync(folder).isDirectory()||readdirSync(folder).some(n=>native&&['objects','coach'].includes(n)?
-    !lstatSync(join(folder,n)).isDirectory():!files.includes(n)||!lstatSync(join(folder,n)).isFile()))
+    !lstatSync(join(folder,n)).isDirectory():(!files.includes(n)&&!(native&&panel.includes(n)))||!lstatSync(join(folder,n)).isFile()))
     throw Error('The wallpaper build folder contains unrelated files. Keep them separate.');
   for(const name of ['index.html','project.json'])copyFileSync(join(template,name),join(folder,name));
-  writeFileSync(join(folder,'wallpaper.js'),['link.js','picker.js','wallpaper.js'].map(f=>readFileSync(join(template,f),'utf8')).join('\n;\n'));
+  writeFileSync(join(folder,'wallpaper.js'),['home-config.js','link.js','picker.js','wallpaper.js'].map(f=>readFileSync(join(template,f),'utf8')).join('\n;\n'));
   copyFileSync(join(root,'node_modules/three/LICENSE'),join(folder,'Three-LICENSE.txt'));
   // Chromium assigns distinct origins to sibling file: URLs. Decode the
   // verified assets in the document origin so WebGL can upload them.
@@ -68,14 +70,20 @@ export async function bundle(folder=output,{materials=false,native=false}={}){
     if(bytes)pack[key]='data:image/'+(key.endsWith('.png')?'png':'jpeg')+';base64,'+bytes.toString('base64');
   }
   const models=native?await (await import('./cache-props.mjs')).homeModels({folder}):[];
-  const coach=native&&coachFiles(join(root,'.runtime'),folder).length>0;
+  const plates=native?coachFiles(join(root,'.runtime'),folder):[];
+  const coach=plates.length>0;
   if(native){
+    for(const n of panel.slice(0,2))copyFileSync(join(template,n),join(folder,n));
+    const caps={coach,models:models.length>0,trip:plates.includes('skies.png'),linen:plates.includes('linen-sun.png'),
+      cards:plates.filter(s=>s.endsWith('.jpg'))};
+    writeFileSync(join(folder,'preferences.js'),'window.gosterFeatures='+JSON.stringify(caps)+';\n'+
+      ['home-config.js','preferences.js'].map(f=>readFileSync(join(template,f),'utf8')).join('\n;\n'));
     const html=join(folder,'index.html');
     writeFileSync(html,readFileSync(html,'utf8')
       .replace("img-src 'self' data: blob:","img-src 'self' data: blob: https://loop.goster.invalid")
       .replace("connect-src 'none'","connect-src 'self' blob: https://loop.goster.invalid; media-src https://loop.goster.invalid; frame-src https://loop.goster.invalid"));
   }
-  writeFileSync(join(folder,'scenes.js'),scenes(pack,models,coach,native));
+  writeFileSync(join(folder,'scenes.js'),'window.gosterTrip='+plates.includes('skies.png')+';window.gosterLinen='+plates.includes('linen-sun.png')+';\n'+scenes(pack,models,coach,native));
   return pack;
 }
 export async function build(folder=output,{materials=false}={}){

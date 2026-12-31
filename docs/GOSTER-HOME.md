@@ -76,11 +76,31 @@ Choose the artwork label while looking at a case to import a JPEG, PNG or WebP w
 
 ### The two displays
 
-With the optional [lighting and terrain pack](../tools/coach/README.md), the wide screen is a moving train window with a fixed camera. The left portrait screen has the Classic player, a clock and the library. The two screens keep separate backgrounds. The movie and game shelves stay on the portrait screen.
+With the [local art pack](../tools/coach/README.md) the main landscape display is a moving train window with a fixed camera. The clock, music player, controls and shelves live on the portrait display. Each monitor saves its own choices.
+
+Open the **sliders** at the top right of the portrait wallpaper, choose **Settings** on Classic or use the gear in the top dock. The large settings window opens on the main display. Point at a control or focus it with Tab for a plain-language explanation at the bottom. Changes apply immediately. Use **Done** or Esc to close it. **Reset display** asks for a second click and affects only that display's layout preferences.
+
+#### Main display
+
+- **Single view** keeps one place in sight without tunnels. Choose a landscape to switch.
+- **Route** numbers the stops in travel order. Click to remove a stop or add it to the end. The last stop stays selected. For a custom order, start in Single view, choose the first place, switch to Route and add the rest.
+- **All six** restores Grand Teton, Mount Fuji, Giza Plateau, Machu Picchu, the Amalfi Coast and the Matterhorn. The route repeats. This is a scenic fantasy built from [real terrain, references and CC0 artwork](../tools/coach/README.md).
+- **Time per stop** sets 24, 72, 144 or 288 seconds between changes. At 24 seconds, all six places pass in 2 minutes 24 seconds. The next view loads before the tunnel and takes over behind the tunnel wall. A late load keeps the previous view until the next safe transition.
+- Toggle the curtain, wires and haze independently. **Use train** returns from a saved wallpaper without removing it from the player.
+
+#### Left display
+
+| View | Use |
+| --- | --- |
+| Listening seat | The Classic player and flip clock in the carriage. |
+| Shelf | A player above the projector, controller and stereo. Each opens a collection. |
+| Table | Close-up player on wood. Select the cassette body to flip it. |
+| Room only | The room with its player, shortcuts and clock hidden. |
+
+On Shelf and Table, choose Classic, Cassette or Turntable. Set the room, player finish, calendar, clock style, shortcut appearance and idle motion where applicable. **Current music** is off by default. Turn it on to see the current Windows media session. In Cassette view, the four front buttons request previous, play, next and pause. Classic has controls in **Now Playing**. The host rechecks the visible session and the buttons the player supports. It ignores stale requests and never starts a music app in the background.
 
 | Gesture | Result |
 | --- | --- |
-| Rest the pointer on the top edge of the left portrait screen | Show the dock without activating that monitor. Move away to hide it. |
 | Scroll over the Classic or drag around its wheel | Move through the list. One mouse wheel notch moves one row. |
 | Click the centre button or a row on the LCD | Choose Wallpapers, Movies, Games, Music, Now Playing or Settings. |
 | Press Menu | Return one level. At the top level, return to Wallpapers. |
@@ -90,13 +110,19 @@ With the optional [lighting and terrain pack](../tools/coach/README.md), the wid
 | Press the centre button or click the large preview | Apply that choice. Browsing previews never applies them. |
 | Select Coast train or Listening seat in All | Return that display to its built-in background. |
 
-**Settings** includes silver or black, 12-hour, 24-hour or hidden clock, motion and optional current music. The older Table and Alcove arrangements remain under View for a built-in display. **Add-ons** contains the left dock, app switcher and the All apps section of Start on supported Windows builds. Pinned items stay intact. The optional switcher is at the bottom centre of the primary display.
+Select a case by clicking, dragging the row, scrolling or using the index. Choose **Movie details**, **Game options** or **Open Music** to continue in the PC app. Selecting a game never launches it automatically. A reverse is offered only with actual art.
 
-The top four pixels of the portrait screen arm the dock, even when another monitor has focus or is showing a movie. A fullscreen app on the dock's own display still takes priority. The dock reads the local RocketDock settings and artwork. A dot means the target is missing, requires a docklet or has arguments. Keep the original program folder and settings. The separate player input window uses the projected bounds of the player, shelf or settings panel and excludes desktop icons. It consumes wheel and drag messages without an Explorer selection rectangle. The rest of the desktop retains normal selection. There are no global input hooks or Windows mouse setting changes.
+#### Add-ons and motion
 
-Select a case by clicking, dragging the row, scrolling or using the index. Choose **Movie details**, **Game options** or **Open Music** to continue in the PC app. Selecting a game never launches it automatically. A reverse is offered only with actual art. Windows media may be unavailable if the user's session manager is unresponsive. Local audio files can still play through the desk.
+- **Top dock** appears when you rest the pointer on the top four pixels of exposed portrait wallpaper. There is no need to click first. An app covering any part of the dock strip blocks it, even if that app is unfocused. Moving a window over a visible dock dismisses it and cancels the click. Apps lower on the left display and windows on the main display can stay open. The dock reads RocketDock's local shortcuts and icons. A dot means a missing target, an argument or a docklet. Keep the original program folder and settings.
+- **App switcher** appears near the bottom centre of the main display, in a narrow band just above the expanded height of the Windows taskbar. Pause there briefly and move up to a window or the settings sliders. The very bottom edge stays available to Windows. The switcher remains usable over ordinary apps and stays out of a fullscreen game or movie on that screen.
+- **All apps in Start** is offered only on supported versions of Windows. It controls the app list below the pins. The pins are preserved.
 
-Smooth follows each monitor up to 120 fps. Covered displays rest independently. A detected game, fullscreen window or active PC movie pauses the surfaces. Video playback uses a muted media element. Wide video releases the train's graphics resources. The frame rates in the status report count WebGL submissions, so a video can be playing with zero WebGL frames. An offline web wallpaper is detached during sleep and starts again on wake. Its own preview is used when available.
+The dock checks [visible window bounds](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute) and [the pointer target](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfrompoint). The separate player input window uses the projected bounds of the controls and excludes Explorer icons. Wheel and drag gestures there leave desktop selection alone. There are no global input hooks.
+
+**Frame rate** shows the active resolution, refresh rate and measured render rate or pause reason. Auto follows Windows up to 120 fps. A saved 120 target cannot make a 60 Hz display show more frames. Still leaves the controls and clock working. Covered screens rest independently. Both pause during a game, fullscreen activity, PC movie or [locked or disconnected Windows session](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/ns-wtsapi32-wtsinfoex_level1_w).
+
+Video wallpapers use a muted media element. Wide video releases the train's graphics resources. The rate counts WebGL submissions, so video can play with zero WebGL frames. An offline web wallpaper is detached during sleep and starts again on wake.
 
 ### Saved wallpapers
 
@@ -163,7 +189,9 @@ npm run home:status
 ### Regression checks
 
 - `npm run test:picker` checks the native message path, wheel, cancellation, favorites and apply logic in an isolated Chrome profile. With the lighting pack it also tests taps on the LCD, both targets, filters, failure recovery, the shelf and the wide view.
-- `node test/screen-layout-pc.mjs` checks the monitor edge and the seekable stream with synthetic bytes.
+- `node test/screen-layout-pc.mjs` checks edge placement, one-pixel occlusion, click races, automatic rearming, the Windows taskbar gap and the seekable stream with synthetic bytes.
+- `node --test test/journey.test.mjs` checks the four timings, missing or late images, cleanup, display isolation and the narrow settings interface.
+- `node test/desktop-settings-pc.mjs` runs the paired WebGL screens with a separate settings window, blank storage, synthetic music controls and no network. Install the optional pack to test the six choices and view previews.
 - `node --test test/backgrounds.test.mjs test/wallpaper*.test.mjs` checks frame geometry, options, selection handoff, launch restrictions, pause, installation and recovery using temporary fixtures.
 
 - `npm run test:desktop` exercises a fake library, controller, media player, local game list, explicit launch action, click wheel, jacket import, local audio using silent WAVs and floating dock with isolated Chrome profiles.
@@ -190,7 +218,7 @@ Isolated Chrome runs at 2560 × 1440 with verified materials and film editions m
 
 The first pass above included deliberate idle frames after the 950 ms camera move. The current benchmark separates those phases. It also times repeated selection, changing an open case and paging away and back twice. The page test includes the time from key input to the first new frame. On the full 14-case page, the two longest return gaps fell from 77 and 63 ms to 32 and 29 ms in paired trials.
 
-A separate run of the extended benchmark measured a 1.26 s first submission, 119 frames per second during the camera move, 117 across seven selections and 120 switching between open cases. The longest gaps on two returns to the full row were 31.6 and 35.8 ms. Reopening took 65 to 72 ms. Results vary with driver state and system load. At rest the shelf settled at about 13 frames per second and the desk at 15. The offline wallpaper observes its own frame cap, up to 60.
+A separate run of the extended benchmark measured a 1.26 s first submission, 119 frames per second during the camera move, 117 across seven selections and 120 switching between open cases. The longest gaps on two returns to the full row were 31.6 and 35.8 ms. Reopening took 65 to 72 ms. Results vary with driver state and system load. At rest the shelf settled at about 13 frames per second and the desk at 15. The portable Wallpaper Engine build has its own frame cap. The native pair uses the per-display settings above.
 
 The shelf batches static woodwork, stages texture uploads during shader compilation and prepares the selected disc before the hinge opens. Cases in a row share identical geometry. During browsing, the selected and hovered cases get first access to two jacket updates per frame. Changing rows clears the queue. The final covers and the jacket reader keep their full detail. A desktop can reuse a single empty room for 20 seconds. Closing releases the cases and full-sized render buffers. Video playback, hiding the tab or leaving the page retires the spare graphics context.
 

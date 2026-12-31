@@ -1,6 +1,8 @@
 // +X follows the track, +Y is up, -Z looks out to sea. The eye stays
 // still. A full revolution is 1.8 km, shared by every moving object.
 import * as T from './vendor/three.module.js';
+import {sights} from './landmarks.js';
+import {lights,surfaces} from './scenery.js';
 
 export const period=144,travel=1800,pace=travel/period;
 export const tangent=36/21.35*9/32;
@@ -37,10 +39,14 @@ uniform sampler2D sky,grain,ranges,nearby,shore;
 uniform float clock,turn;
 
 
-const vec3 sunDir=vec3(.307,.146,1.);
+
 
 float noise(vec2 p){return texture2D(grain,p/256.).r;}
+${surfaces}
 vec3 clouds(vec3 dir){
+  vec3 c=vec3(0.);
+  if(place>.5)c=skylight(dir);
+  else{
   float phi=atan(dir.x,dir.z),el=asin(dir.y);
   vec2 p=vec2(.5156+(phi-.298)/2.35619,.012+el*.86);
   p+=vec2(.004*cos(turn),.001*sin(turn));
@@ -50,27 +56,32 @@ vec3 clouds(vec3 dir){
   float d=length(dir-ray);
   float nearLight=exp(-d*4.);
   float air=exp(-abs(el)*6.);
-  vec3 c=mix(skyColor,vec3(1.,.585,.27),air*.26);
+  c=mix(skyColor,vec3(1.,.585,.27),air*.26);
   c*=vec3(.98,.925,.91)+.105*air;
   c+=vec3(1.,.63,.36)*(.316*nearLight+.24*exp(-d*13.)+.25*exp(-d*34.));
   c=mix(c,vec3(1.45,1.27,.97),1.-smoothstep(.0217,.024,d));
+  }
   return c;
 }
 void main(){
   vec2 q=(vUv*2.-1.)*vec2(.843091,.474239);
   vec3 ray=normalize(vec3(q.x,q.y*.99237-.12327,.99237+q.y*.12327));
-  vec3 color;
-  vec4 rock=texture2D(ranges,vUv);
-  if(ray.y>=-.0001){
-    color=clouds(ray)*(1.-rock.a)+rock.rgb;
+  vec3 color=vec3(0.);
+  if(abs(gate)<.716){
+    gl_FragColor=vec4(gallery(vec3(.05),ray),1.);return;
+  }
+  vec4 rock=distant(vUv);
+  if(ray.y>=-.0001||place==4.){
+    color=rock.a>.999?rock.rgb:clouds(ray)*(1.-rock.a)+rock.rgb;
+  }else if(place==3.){
+    color=dunes(ray,rock);
   }else{
     // Ray intersection with the level of the bay. Successive capillary
     // waves filter to the right scale as they reach the horizon.
     vec2 xz=ray.xz*(-18./ray.y);
-    float distance=xz.y;
     vec2 flow=vec2(cos(turn*3.),sin(turn*3.));
-    vec2 p=xz*vec2(.55,2.3);
-    p.x+=clock*256./144.;
+    vec2 p=xz*vec2(.568888889,2.3);
+    p.x+=clock*1024./144.;
     float wave=noise(p+flow*1.6);
     float cut=noise(p*3.+flow*4.+vec2(1.5,wave)*2.);
     float chop=noise(p*11.-flow*3.);
@@ -81,20 +92,40 @@ void main(){
     float shine=exp(-max(0.,1.-spec)*2600.);
     float ring=exp(-max(0.,1.-spec)*270.);
     float horiz=exp(ray.y*4.);
-    float column=exp(-abs(ray.x-.307*ray.z)*4.8);
-    vec3 base=mix(vec3(.046,.052,.057),vec3(.711,.446,.281),horiz*.94);
-    color=base+vec3(.46,.33,.23)*n+vec3(.49,.372,.16)*column*(.48+wave*.47);
-    color+=vec3(1.,.79,.39)*(shine*2.3+ring*.52);
-    float ripple=n*.064*(1.-horiz*.62);
-    vec2 uv=vec2(vUv.x+.018*n,.63095-(vUv.y-.63095)*1.02+ripple);
-    vec4 ridge=texture2D(ranges,clamp(uv,.001,.999));
-    float reflectivity=(1.-smoothstep(.082,.281,-ray.y))*.84;
-    vec3 muted=ridge.rgb*.826+color*.118+.11*n;
-    color=mix(color,muted,ridge.a*reflectivity);
-    vec4 islands=texture2D(shore,vec2(vUv.x+.024*n,1.-vUv.y+ripple*.82));
-    color=mix(color,islands.rgb*.78+color*.18,islands.a*.67);
+    float column=exp(-abs(ray.x-sunDir.x*ray.z)*5.7);
+    vec3 deep=place==5.?vec3(.071,.163,.142):vec3(.046,.052,.057);
+    vec3 warm=place==1.?vec3(.66,.369,.278):place==2.?vec3(.437,.362,.463):
+      place==5.?vec3(.667,.542,.403):vec3(.696,.438,.289);
+    vec3 base=mix(deep,warm,horiz*.95);
+    color=base+vec3(.277,.223,.194)*n+vec3(.401,.278,.145)*column*(.39+wave*.51);
+    float ripple=n*.054*(1.-horiz*.66);
+    // Reflect the sight line, then reproject with the same camera tilt.
+    // A linear flip in screen coordinates bent the distant shoreline.
+    vec3 r=vec3(ray.x,-ray.y,ray.z);
+    float f=max(.01,r.z*.99237-r.y*.12327);
+    vec2 uv=.5+.5*vec2(r.x/.843091,(r.y*.99237+r.z*.12327)/.474239)/f;
+    // The far bank and the sky share a rough reflection lobe. Filtering
+    // only the rock mask cut a sharp triangular hole in the reflected sky.
+    float footprint=.0038+(1.-horiz)*.021;
+    vec2 reflected=uv+vec2(.024*n,ripple*1.41);
+    vec2 taps=vec2(footprint*.305,footprint);
+    vec4 ridge=distant(reflected)*.44+(distant(reflected+taps)+distant(reflected-taps))*.28;
+    vec3 bounce=clouds(normalize(r+vec3(.013*n,ripple*.77,.0)));
+    vec3 reflectedSky=mix(color,bounce*.857+.082*n,.528);
+    vec3 muted=ridge.rgb*.686+ridge.a*(color*.195+.119*n);
+    vec3 glint=muted+(1.-ridge.a)*reflectedSky;
+    float reflectivity=(1.-smoothstep(.063,.416,-ray.y))*(place==1.?.868:.923);
+    color=mix(color,glint,reflectivity);
+    vec4 islands=texture2D(shore,vec2(vUv.x+.011*n,1.-vUv.y+ripple*.57));
+    color=mix(color,islands.rgb*.728+color*.194,islands.a*.813);
+    float visible=(1.-.893*ridge.a)*(1.-islands.a);
+    color+=vec3(1.,.808,.462)*(shine*2.23+ring*.493)*visible;
+    if(place>0.){
+      rock*=smoothstep(-.035,-.005,ray.y);
+    }
     color=color*(1.-rock.a)+rock.rgb;
   }
+  if(weather)color=drifting(color,ray);
   // A short exposure along the path of fast foreground details reduces
   // retinal judder. Keep the distant island and skyline detail intact.
   vec2 smear=vec2(.00033+.00081*(1.-smoothstep(.15,.54,vUv.y)),0.);
@@ -102,6 +133,7 @@ void main(){
   train+=.235*(texture2D(nearby,vUv+smear)+texture2D(nearby,vUv-smear));
   train+=.105*(texture2D(nearby,vUv+2.*smear)+texture2D(nearby,vUv-2.*smear));
   color=color*(1.-train.a)+train.rgb;
+  if(abs(gate)<3.)color=gallery(color,ray);
   float grainValue=noise(gl_FragCoord.xy)-.5;
   gl_FragColor=vec4(color*(1.-.16*dot(q,q))+grainValue*.012,1.);
 }`;
@@ -183,30 +215,61 @@ function ranges(scene,grain,terrain){
 
 // Needles and branches come from the eight measured plant views.
 const trunkVert=`
-varying vec3 point;
+varying vec3 point,local;
 varying vec3 paint;
 varying vec2 leaf;
 void main(){
   paint=color;
   vec4 p=modelMatrix*vec4(position,1.);
-  point=p.xyz;leaf=uv;
+  point=p.xyz;local=position;leaf=uv;
   gl_Position=projectionMatrix*viewMatrix*p;
 }`;
 const trunkFrag=`
-uniform sampler2D trees;
-varying vec3 point,paint;
+uniform sampler2D trees,grain;
+uniform float zone;
+varying vec3 point,paint,local;
 varying vec2 leaf;
 void main(){
   vec3 col=paint;
+  vec3 facing=cross(dFdx(point),dFdy(point));
+  vec3 N=facing/max(length(facing),.00001);
   if(leaf.x>=0.){
     vec4 pine=texture2D(trees,leaf);
     if(pine.a<.36)discard;
     col*=pine.rgb*vec3(1.21,1.,.872);
+    if(zone==1.&&leaf.y<.5){
+      float red=.57+.39*sin(leaf.x*16.+point.z*.037+leaf.y*5.);
+      col*=mix(vec3(2.02,1.49,.87),vec3(3.378,1.013,.525),red);
+    }else if(zone==2.){
+      float snow=smoothstep(.055,.419,pine.g)*.878;
+      col=mix(col*vec3(.941,1.006,1.114),vec3(.814,.715,.704),snow);
+    }else if(zone==4.)col*=vec3(1.06,2.67,1.18);
+    else if(zone==5.)col*=vec3(1.37,2.13,1.377);
+  }else if(point.z< -26.){
+    vec2 p=vec2(local.x-local.z*.638,local.y+local.z*.461)/256.;
+    float grit=texture2D(grain,p*4.128).r-.5;
+    float stain=texture2D(grain,p*.78).r-.5;
+    float fall=clamp((local.y+14.1)*.043,.0,1.);
+    float eaves=.63+.32*max(0.,dot(N,normalize(vec3(.67,1.,-.34))));
+    if(zone==2.&&local.y> -17.&&point.z< -181.&&paint.r<.291&&paint.r>.14)
+      col=mix(col,vec3(.646,.547,.486),smoothstep(.86,.982,abs(N.y)+.083*stain)*.682);
+    if(zone==5.||zone==2.||zone==1.||zone==0.)
+      col*=(.792+.21*fall)*(eaves+.168*grit+.192*stain+.137);
+    if(zone==3.)col*=.845+.109*grit+.157*stain;
+    if(paint.r>.83&&paint.g>.459&&paint.b<.32)col=mix(col,paint,.67);
+    col*=.72+.28*smoothstep(-18.,-15.97,local.y);
   }
-  float haze=(1.-exp(point.z*.00054));
-  float glare=exp(-2.45*length(normalize(point)-vec3(.286,.135,-.948)));
+  float haze=(1.-exp(point.z*.000614));
+  float glare=exp(-2.94*length(normalize(point)-vec3(.286,.135,-.948)));
   vec3 air=mix(vec3(.569,.333,.194),vec3(.89,.542,.248),glare);
+  if(zone==1.)air=vec3(.847,.471,.391);
+  if(zone==2.)air=vec3(.636,.482,.523);
+  if(zone==3.)air=vec3(1.,.643,.252);
+  if(zone==4.)air=vec3(.598,.602,.444);
+  if(zone==5.)air=vec3(.91,.617,.391);
   col=mix(col,air,haze)+vec3(.189,.113,.061)*glare;
+  if(zone==3.)col*=vec3(1.128,1.077,1.);
+  if(zone==5.)col*=vec3(1.016,1.112,1.036);
   gl_FragColor=vec4(col,1.);
 }`;
 
@@ -258,6 +321,12 @@ function district(){
     beam(x,top-.067,b,w*1.128,.136,.17,oak);
     beam(x,top+e,z,w*1.124,.137,.152,trim);
     if(w>6.61)beam(x+w*.295,top+e,z-.43,.625,1.93,.605,slate);
+    if(w>6.27){
+      const ax=x-w*.288;
+      beam(ax,top+e*.422,z+w*.218,1.85,1.29,1.614,trim);
+      beam(ax,top+e*.422+.743,z+w*.218,2.121,.196,1.89,slate);
+      beam(ax,top+e*.422,z+w*.218+.825,.919,.806,.064,lit?[.919,.585,.243]:oak);
+    }
     const floors=h>6.92?2:1;
     for(let i=0;i<floors;i++)for(let f=0;f<3;f++){
       const q=x+w*(f-1)*.285;
@@ -277,6 +346,12 @@ function district(){
       for(let j=1;j<=2;j++)beam(x+off*w,-17.22,facade+2.8*j,.223,2.26,.208,slate);
     }
     beam(x,top-.31,facade+.084,w,.316,.172,shade(k,.41));
+    for(const side of [-1,1]){
+      beam(x+side*w*.41,y+2.88,facade+1.33,.129,3.87,.18,oak);
+      beam(x+side*w*.319,y+1.27,facade+1.59,w*.334,.091,.12,trim);
+    }
+    beam(x,y+3.03,facade+.19,1.27,.22,.44,slate);
+    for(let i=0;i<4;i++)beam(x,y+1.39-i*.291,facade+2.+i*.35,1.84,.296,.384,oak);
   }
   function build(mat){
     const g=new T.BufferGeometry();
@@ -291,16 +366,15 @@ function villages(b,origin,rng){
   const fern=[.117,.105,.067],strand=[.221,.163,.111],stone=[.221,.142,.101];
   // The next section evaluates the same surface at the common edge.
   // Mapped in metres, with a low quay between water and houses.
-  for(const [layer,depth] of [592,359,179].entries()){
+  for(const [layer,depth] of [592,359].entries()){
     const bank=x=>{
       const t=tau*(x+origin)/travel;
       const base=layer===0?Math.cos(t*3+1.77)+.35*Math.sin(t*8+2.73)-.13:
-        layer===1?Math.cos(t*4+2.85)+.43*Math.sin(t*7+1.91)-.47:
-         Math.sin(t*5-3.27)+.359*Math.cos(t*3-1.9)-.866;
+        Math.cos(t*4+2.85)+.43*Math.sin(t*7+1.91)-.47;
       const broad=Math.max(0,base);
       const relief=Math.max(0,broad+.19*Math.cos(27*t+3*layer)+.062*Math.sin(58*t+layer)+.048*Math.cos(99*t)+.03*Math.sin(167*t));
-      const crest=(.23+.77*relief)*broad**.43*[28,10,4][layer];
-      const z=-depth+Math.min(1,broad)*[73,44,22][layer]+Math.sin(t*12)*6;
+      const crest=(.23+.77*relief)*broad**.43*[28,10][layer];
+      const z=-depth+Math.min(1,broad)*[73,44][layer]+Math.sin(t*12)*6;
       const rim=Math.min(1,broad*5);
       return {base,broad,crest,rim,z};
     };
@@ -321,7 +395,7 @@ function villages(b,origin,rng){
       }
       // Sink trunks below the terrain, including at rapid changes in slope.
       for(let j=0;j<3;j++){
-        const h=(.52+rng()*.715)*rim*(layer===2?5:10.07);
+        const h=(.52+rng()*.715)*rim*10.07;
         const yy=j===0?0:j===1?.49:.89;
         b.tree(x,-18+crest*yy,z-rim*(j===0?17:j===1?24.5:48),
           Math.min(h,crest*2.37+rim*3.4),Math.floor(rng()*8),.92+rng()*.91,.414+rng()*.36);
@@ -360,7 +434,9 @@ function embankment(b,origin,rng){
   for(const y of [-1.71,-1.98,-2.19]){
     b.beam(0,y,-7.75,60,y===-1.71?.043:.013,.045,dark);
   }
-  const mast=[.124,.085,.066];
+}
+function telegraph(b){
+  const metal=[.094,.065,.056],dark=[.046,.034,.028],silver=[.375,.252,.156],mast=[.124,.085,.066];
   const x=17,z=-17.9;
   // A weathered line of trackside telegraph poles. Wire ends agree with
   // the following section and sag parabolically between the insulators.
@@ -380,6 +456,8 @@ function embankment(b,origin,rng){
       b.face([a,s,z],[bx,e,z],[bx,e+.021,z],[a,s+.021,z],metal);
     }
   }
+}
+function growth(b,origin,rng){
   // Uneven groups staggered on both sides of the telephone line.
   const count=rng()<.33?0:1+Math.floor(rng()*6);
   let center=rng()*42-22;
@@ -448,31 +526,67 @@ function flight(scene,material){
     if(at)positions.needsUpdate=true;
   };
 }
-function trackside(scene,trees){
+function trackside(scene,trees,grain){
   const rng=sequence(321),groups=[];
-  const mat=new T.ShaderMaterial({uniforms:{trees:{value:trees}},side:T.DoubleSide,
+  const zone={value:0};
+  const mat=new T.ShaderMaterial({uniforms:{trees:{value:trees},grain:{value:grain},zone},side:T.DoubleSide,
     vertexShader:trunkVert,fragmentShader:trunkFrag,vertexColors:true});
   for(let x=0;x<travel;x+=60){
-    for(const make of [villages,embankment]){
+    for(const make of [villages,embankment,telegraph,growth]){
       const b=district();
       make(b,x,rng);
       const piece=b.build(mat);
       if(make===villages)piece.layers.enable(1);
-      scene.add(piece);groups.push({x,piece,span:make===villages?672:100});
+      scene.add(piece);groups.push({x,piece,make,span:make===villages?692:101});
     }
   }
-  const wings=flight(scene,mat);
-  return {update(clock){
+  const wings=flight(scene,mat),regional=sights(scene,mat,district,sequence);
+  return {update(clock,place,local){
+    zone.value=place;
     wings(clock);
     const distance=clock*pace;
-    for(const {x,piece,span} of groups){
-      piece.position.x=fract((x-distance+travel*.5)/travel)*travel-travel*.5;
+    regional(place,local*pace,local);
+    const wires=document.body.dataset.wires!=='off';
+    for(const {x,piece,span,make} of groups){
+      const village=make===villages;
+      const pan=village?place*367+distance-local*pace:0;
+      piece.position.x=fract((pan+x-distance+travel*.5)/travel)*travel-travel*.5;
       piece.visible=Math.abs(piece.position.x)<span;
+      if(village)piece.visible=piece.visible&&place<3;
+      if(make===growth)piece.visible=piece.visible&&place!==3;
+      if(make===telegraph)piece.visible=piece.visible&&wires&&(place===0||place===1);
     }
   }};
 }
 
-export function coastline({scene,sky,trees,grain,time,turn,terrain}){
+// Sample the visible area of the sun over the glass. This small light
+// map is shared by the entire cabin. A single leaf should not toggle the
+// illumination on a whole tabletop as it moves across the line of sight.
+const sunlight=`
+uniform sampler2D outside;
+uniform float gate,place;
+uniform vec3 sunDir;
+varying vec2 vUv;
+void main(){
+  vec2 start=vec2(.5+.604*sunDir.x,.634+1.076*sunDir.y);
+  vec2 q=start+(vUv-vec2(.63,.18))*vec2(.074,.036);
+  float cover=0.,weight=0.;
+  for(int j=-4;j<=4;j++){
+    for(int i=-4;i<=4;i++){
+      vec2 o=vec2(float(i),float(j))*.225;
+      float w=max(0.,1.-dot(o,o));
+      // Include the angular sweep of the train during the exposure.
+      cover+=w*texture2D(outside,q+o*vec2(.0214,.0298)).a;
+      weight+=w;
+    }
+  }
+  float dim=1.-smoothstep(.81,2.47,abs(gate+.431*(vUv.x-.5)));
+  float local=place==4.?.371:place==2.?.544:place==1.?.746:place==5.?.85:1.;
+  float glow=exp(-abs(mod(gate*12.5+5.75+vUv.x*3.8,11.5)-5.75)*1.07);
+  gl_FragColor=vec4((1.-dim)*local*(1.-.79*cover/weight),dim,glow*dim,1.);
+}`;
+export function coastline({scene,sky,skies,trees,grain,time,turn,terrain}){
+  const place={value:0},gate={value:1000},sunDir={value:new T.Vector3(...lights[0])},weather={value:true};
   const camera=new T.PerspectiveCamera(2*Math.atan(tangent)*180/Math.PI,16/9,1.3,44000);
   camera.rotation.x=-.12358;
   const crags=new T.Scene();
@@ -485,13 +599,20 @@ export function coastline({scene,sky,trees,grain,time,turn,terrain}){
   const mirror=camera.clone();
   mirror.position.y=-36;mirror.rotation.x=-camera.rotation.x;mirror.layers.set(1);
   const reflected=new T.WebGLRenderTarget(1344,756);
-  const route=trackside(below,trees);
+  const route=trackside(below,trees,grain);
   const tracks=new T.WebGLRenderTarget(1920,1080,{samples:4});
-  layer(scene,{sky:{value:sky},grain:{value:grain},clock:time,turn,
-    ranges:{value:ridge},shore:{value:reflected.texture},nearby:{value:tracks.texture}},bay);
+  const aperture=new T.Scene(),illumination=new T.WebGLRenderTarget(128,64,{depthBuffer:false});
+  layer(aperture,{outside:{value:tracks.texture},gate,place,sunDir},sunlight);
+  const horizon={value:ridge};
+  layer(scene,{sky:{value:sky},skies:{value:skies||sky},grain:{value:grain},clock:time,turn,
+    place,gate,sunDir,weather,ranges:horizon,shore:{value:reflected.texture},nearby:{value:tracks.texture}},bay);
   let needBake=true;
   const clear=new T.Color();
-  return {camera,tracks:tracks.texture,tick(renderer,inputs){
+  return {camera,lightMap:illumination.texture,tick(renderer,inputs,stop){
+    place.value=stop.place;gate.value=stop.gate;
+    weather.value=document.body.dataset.weather!=='off';
+    sunDir.value.fromArray(lights[stop.place]);
+    horizon.value=stop.range||ridge;
     const previous=renderer.getRenderTarget(),alpha=renderer.getClearAlpha();
     renderer.getClearColor(clear);
     renderer.setClearColor(0,0);
@@ -510,12 +631,13 @@ export function coastline({scene,sky,trees,grain,time,turn,terrain}){
     }
     const w=Math.min(renderer.domElement.width,2880);
     if(tracks.width!==w)tracks.setSize(w,Math.round(w*9/16));
-    route.update(time.value);
+    route.update(time.value,stop.place,stop.local);
     renderer.setRenderTarget(reflected);renderer.clear();renderer.render(below,mirror);
     renderer.setRenderTarget(tracks);renderer.clear();renderer.render(below,camera);
+    renderer.setRenderTarget(illumination);renderer.render(aperture,camera);
     renderer.setRenderTarget(previous);renderer.setClearColor(clear,alpha);
   },dispose(){
-    for(const stage of [crags,below])stage.traverse(m=>{m.geometry?.dispose();m.material?.dispose();});
-    reflected.dispose();ridge.dispose();tracks.dispose();
+    for(const stage of [crags,below,aperture])stage.traverse(m=>{m.geometry?.dispose();m.material?.dispose();});
+    reflected.dispose();ridge.dispose();tracks.dispose();illumination.dispose();
   }};
 }

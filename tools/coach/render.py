@@ -12,19 +12,20 @@ from math import cos, sin, pi, radians, tau
 from pathlib import Path
 
 import bpy
+import bpy_extras.object_utils
 from mathutils import Vector
 
 parser = argparse.ArgumentParser()
 parser.add_argument('vault', type=Path)
-parser.add_argument('shot', choices=['window', 'seat', 'grove'])
+parser.add_argument('shot', choices=['window', 'seat', 'grove', 'linen'])
 parser.add_argument('--samples', type=int, default=20)
 parser.add_argument('--size', type=int, default=1280)
-parser.add_argument('--light', choices=['sun', 'shade', 'both'], default='sun')
+parser.add_argument('--light', choices=['sun', 'shade', 'both', 'reverse'], default='sun')
 parser.add_argument('--out', type=Path, default=Path('scratch/coach'))
 parser.add_argument('--trees', type=Path)
 args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
 root = Path(__file__).resolve().parents[2]
-vault = args.vault
+vault = args.vault.resolve()
 dst = args.out.resolve()
 dst.mkdir(exist_ok=True, parents=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -58,7 +59,7 @@ sc.render.resolution_percentage = 100
 sc.view_settings.view_transform = 'AgX'
 sc.view_settings.look = 'AgX - Medium High Contrast'
 sc.view_settings.exposure = -.2
-wide = args.shot == 'window'
+wide = args.shot in ('window', 'linen')
 sc.render.resolution_x, sc.render.resolution_y = (args.size, args.size*9//16) if wide else (args.size*9//16, args.size)
 random.seed(173)
 bpy.ops.object.camera_add()
@@ -103,7 +104,7 @@ def material(name, color, rough=.42, metal=0, bump=0, scale=2100, sheen=0, coat=
     return m
 
 
-def surface(name, slug, color, span, rough=.45, depth=.00045, rotate=(0, 0, 0), coat=0, sheen=0):
+def surface(name, slug, color, span, rough=.45, depth=.00045, rotate=(0, 0, 0), coat=0, sheen=0, swept=False):
     # Local coordinates carry real-world texel scale. The end grain and broad
     # faces have separate projections, with no stretching around the corners.
     m = material(name, color, rough, coat=coat, sheen=sheen)
@@ -111,12 +112,14 @@ def surface(name, slug, color, span, rough=.45, depth=.00045, rotate=(0, 0, 0), 
     b = t.nodes.get('Principled BSDF')
     coord = t.nodes.new('ShaderNodeTexCoord')
     mapping = t.nodes.new('ShaderNodeMapping')
-    t.links.new(coord.outputs['Object'], mapping.inputs['Vector'])
+    t.links.new(coord.outputs['UV' if swept else 'Object'], mapping.inputs['Vector'])
     mapping.inputs['Rotation'].default_value = rotate
     mapping.inputs['Scale'].default_value = (1/span,)*3
     mapping.inputs['Location'].default_value = (.278, .563, .17)
     def texture(channel):
-        if slug == 'walnut':
+        if slug == 'cabinet':
+            path = vault/'black_walnut_veneer_02'/'4k'/'textures'/f'black_walnut_veneer_02_{channel}_4k.jpg'
+        elif slug == 'walnut':
             suffix = {'diff':'', 'rough':'-finish', 'nor_gl':'-grain'}[channel]
             path = root/'.runtime'/'HomeMaterials'/('walnut'+suffix+'.jpg')
         else:
@@ -125,11 +128,16 @@ def surface(name, slug, color, span, rough=.45, depth=.00045, rotate=(0, 0, 0), 
         tex.image = bpy.data.images.load(str(path), check_existing=True)
         if channel in ('rough', 'nor_gl'):
             tex.image.colorspace_settings.name = 'Non-Color'
-        tex.projection = 'BOX'
+        tex.projection = 'FLAT' if swept else 'BOX'
         tex.projection_blend = .15
         t.links.new(mapping.outputs['Vector'], tex.inputs['Vector'])
         return tex.outputs['Color']
     col = texture('albedo' if slug == 'brown_leather' else 'diff')
+    if slug=='waffle_pique_cotton':
+        # Use the weave, then dye the stock unbleached flax.
+        fabric=t.nodes.new('ShaderNodeRGBToBW')
+        t.links.new(col,fabric.inputs[0])
+        col=fabric.outputs[0]
     tint = t.nodes.new('ShaderNodeMixRGB')
     tint.blend_type = 'MULTIPLY'
     tint.inputs[0].default_value = 1
@@ -231,7 +239,22 @@ def ring(name, center, w, h, r, profile, m):
     n = len(verts)//len(profile)
     faces = [(i*n+j, i*n+(j+1)%n, (i+1)*n+(j+1)%n, (i+1)*n+j)
              for i in range(len(profile)-1) for j in range(n)]
-    return mesh(name, verts, faces, m)
+    obj = mesh(name, verts, faces, m)
+    # The veneer follows the perimeter like a bent lamination. Split the
+    # UV seam on the unseen upper edge, never at a visible corner.
+    uv = obj.data.uv_layers.new(name='Grain along rail')
+    path = verts[:n]+[verts[0]]
+    offset, arc = [0.0], [0.0]
+    for a,b in zip(path,path[1:]):
+        arc.append(arc[-1]+math.dist(a,b))
+    for a,b in zip(profile,profile[1:]):
+        offset.append(offset[-1]+math.dist(a,b))
+    for f in obj.data.polygons:
+        j = f.index % n
+        for index,vi in zip(f.loop_indices,f.vertices):
+            row, col = divmod(vi,n)
+            uv.data[index].uv = (arc[n if col==0 and j==n-1 else col], offset[row])
+    return obj
 
 
 def model(slug, at, yaw=0, drop=(), include=None):
@@ -286,8 +309,10 @@ black = material('Graphite rubber', '191615', .55, .04, .00008)
 bronze = material('Burnished bronze', '815c37', .34, .86, .000036)
 cream = material('Ivory porcelain', 'efdfbe', .19, .02, .000023, coat=.42)
 leather = surface('Oxblood leather', 'brown_leather', (.9, .52, .345), .36, .38, .003, coat=.12)
-timber = surface('Satin veneer', 'walnut', (.57, .39, .294), .88, .435, .005, coat=.2)
-tabletop = surface('Oiled walnut', 'walnut', (.56, .385, .27), .513, .49, .007, rotate=(0, 0, pi*.5), coat=.042)
+timber = surface('Satin veneer', 'cabinet', (.503, .396, .288), 1.18, .539, .0021, coat=.089)
+sill = surface('Burr walnut return', 'cabinet', (.375, .248, .156), 1.02, .49, .00156, coat=.082, swept=True)
+tabletop = surface('Oiled walnut', 'cabinet', (.566, .409, .289), .953, .594, .0021,
+                   rotate=(0, 0, pi*.5+.057), coat=.013)
 
 def cup(x, y, z):
     coffee = material('Espresso', '241105', .115, .02, .00003, coat=.15)
@@ -315,33 +340,76 @@ def cup(x, y, z):
 
 
 def ticket(x, y, z):
-    # Printed ticket, perforated stub and a small landscape engraving.
-    paper = material('Rag paper', 'd7bc8d', .72, bump=.00006)
-    red = material('Vermilion', '932a16', .67)
-    indigo = material('Soot ink', '3a2c23', .64)
-    a = radians(17)
-    def pos(u, v, w):
+    # Two-colour letterpress souvenir. The cut edge, clip punch and torn
+    # perforations are physical holes, so their shadows read at desk scale.
+    paper = material('Pressed pulp', 'ebd5a6', .83, bump=.000095, scale=2770)
+    red = material('Oxide ink', '9b301d', .76)
+    ink = material('Blue-black ink', '302924', .79)
+    a = radians(13)
+    def pos(u,v,w):
         return x+u*cos(a)-v*sin(a), y+u*sin(a)+v*cos(a), z+w
-    def line(u, v, w, h, m=indigo):
-        box('Print', pos(u, v, .00102), (w, h, .000022), m, rot=(0, 0, a))
-    box('Sleeper ticket', pos(0, 0, .0005), (.154, .066, .001), paper, .00036, (0, 0, a))
-    for v in (-.028, .028):
-        line(0, v, .147, .0007)
-    line(-.056, .022, .031, .005, red)
-    line(.058, .022, .025, .005, red)
-    for i in range(34):
-        line(.046+i*.0007, -.018, random.uniform(.00014, .00057), .014)
-    for i in range(16):
-        line(.039, -.029+i*.0038, .00041, .0017)
-    cyl('Ink sun', pos(.012, .011, .00102), .0105, .000012, red)
-    for j in range(8):
-        path = [pos(-.072+i*.001, -.008-.0015*j+.015*math.exp(-((i-65)/13)**2)
-                    +.003*sin(i*.11)+.0005*sin(i*.87+j/3), .001061) for i in range(105)]
-        stroke('Engraving', path, .00034, indigo)
-    for i in range(13):
-        line(-.069+.008*i, -.023, .006, .0017)
-    for i in range(3):
-        line(.056, .01-.003*i, .024, .001)
+    edge = [(-.092,-.037),(.043,-.037),(.045,-.035),(.047,-.037),(.092,-.037)]
+    edge += [(.092-.004*cos(pi*k/20),.004*sin(pi*k/20)) for k in range(-10,11)]
+    edge += [(.092,.037),(.047,.037),(.045,.035),(.043,.037),(-.092,.037)]
+    edge += [(-.092+.004*cos(pi*k/20),-.004*sin(pi*k/20)) for k in range(-10,11)]
+    data = bpy.data.curves.new('Coupon stock','CURVE')
+    data.dimensions='2D'
+    data.fill_mode='BOTH'
+    data.extrude=.00034
+    def cut(coords):
+        path = data.splines.new('POLY')
+        path.points.add(len(coords)-1)
+        for p,(px,py) in zip(path.points,coords):
+            p.co=(px,py,0,1)
+        path.use_cyclic_u=True
+    cut(edge)
+    cut([(.073+.0036*cos(i*tau/40),.019+.0036*sin(i*tau/40)) for i in range(40)])
+    for i in range(22):
+        t=-.0315+i*.003
+        cut([(.04463,t),(.04537,t),(.04537,t+.00138),(.04463,t+.00138)])
+    obj=bpy.data.objects.new('Paper coupon',data)
+    sc.collection.objects.link(obj)
+    obj.location=pos(0,0,.00034)
+    obj.rotation_euler.z=a
+    finish(obj,'Perforated stock',paper)
+    def line(u,v,w,h,m=ink):
+        box('Rule',pos(u,v,.000689),(w,h,.000012),m,rot=(0,0,a))
+    def stamp(text,u,v,width,height,m=ink,tilt=0):
+        font=bpy.data.curves.new('Ink','FONT')
+        font.body=text
+        font.align_x=font.align_y='CENTER'
+        font.space_character=1.08
+        label=bpy.data.objects.new('Letterpress',font)
+        sc.collection.objects.link(label)
+        bpy.context.view_layer.update()
+        label.scale=(width/label.dimensions.x,height/label.dimensions.y,.001)
+        label.location=pos(u,v,.000713)
+        label.rotation_euler.z=a+tilt
+        finish(label,'Type',m)
+    for u,w in [(-.023,.126),(.066,.038)]:
+        for d in (-1,1):
+            line(u,.032*d,w,.0012)
+            line(u,.0299*d,w,.00031)
+            line(u+(w/2)*d,0,.00063,.064)
+    line(-.023,.022,.126,.0004)
+    line(-.023,-.012,.126,.00054)
+    stamp('S C E N I C    R A I L W A Y',-.023,.026,.079,.0048,red)
+    stamp('OBSERVATION',-.023,.0057,.116,.019)
+    stamp('ONE WAY',-.063,-.0208,.038,.008,red)
+    stamp('CAR  02',-.018,-.0208,.034,.008)
+    stamp('SEAT  8',.02,-.0208,.032,.008)
+    line(-.041,-.021,.00052,.017)
+    line(.001,-.021,.00052,.017)
+    stamp('02',.059,.017,.018,.013,red)
+    line(.066,.006,.037,.00059)
+    stamp('8',.066,-.006,.017,.019)
+    line(.066,-.018,.037,.00059)
+    stamp('SOUVENIR',.066,-.024,.033,.0057,red)
+    # Slightly imperfect conductor's cancellation.
+    for r in (.0124,.0104):
+        stroke('Circular ink', [pos(.031+r*cos(tau*i/80),.017+r*sin(tau*i/80),.000781)
+               for i in range(80)],.000212,red,True)
+    stamp('DEC',.031,.017,.015,.0056,red,.33)
 
 
 def carriage():
@@ -353,9 +421,12 @@ def carriage():
     ring('Cabin wall', pos, w, h, r, [(.9, -.057), (.068, -.057), (.065, -.056), (.063, -.05)], timber)
     ring('Edge inlay', pos, w, h, r, [(.063, -.053), (.062, -.059), (.059, -.061),
          (.057, -.06), (.054, -.057)], brass)
-    ring('Window recess', pos, w, h, r, [(.055, -.057), (.052, -.057), (.046, -.055),
-         (.036, -.048), (.024, -.028), (.015, -.018), (.012, -.005), (.012, .012)], bronze)
-    ring('Retainer', pos, w, h, r, [(.012, -.006), (.009, -.004), (.007, -.003), (.006, .012)], bright)
+    # All raised trim follows the same opening, including the four corners.
+    ring('Window recess', pos, w, h, r, [(.055, -.057), (.052, -.057), (.049, -.0568),
+         (.046, -.0558), (.041, -.053), (.037, -.049), (.033, -.043), (.025, -.026),
+         (.022, -.021), (.018, -.018), (.014, -.017), (.012, -.016), (.012, .012)], sill)
+    ring('Retainer', pos, w, h, r, [(.012, -.016), (.0115, -.0165), (.009, -.0165),
+         (.007, -.0155), (.0065, -.0145), (.006, .012)], bright)
     ring('Weather seal', pos, w, h, r, [(.007, .002), (.002, .003), (0, .007), (0, .023)], black)
     for sign in (-1, 1):
         x = cx+sign*(w/2+.083)
@@ -363,7 +434,6 @@ def carriage():
             zz = z-.32+i*.16
             cyl('Escutcheon', (x, -.058, zz), .005, .002, bronze, .0006, (pi/2, 0, 0))
             box('Slot', (x, -.059, zz), (.0058, .0004, .0008), black, rot=(0, i*.312, 0))
-    box('Inlaid rail', (cx, -.058, .868), (1.76, .006, .004), brass, .0018)
     # Body panels outside the crop are necessary for bounced light and reflections.
     box('Roof', (0, -.91, 1.976), (3.24, 1.935, .034), cream)
     box('Floor', (0, -1, .005), (3.1, 2.05, .02), timber)
@@ -378,38 +448,31 @@ def carriage():
     zt = .858
     box('Table', (.258, -.331, zt-.024), (.958, .534, .048), tabletop, .023)
     box('Table apron', (.258, -.331, zt-.054), (.905, .51, .012), bronze, .005)
-    size = model('binder_notebook', (.42, -.302, zt), -.296, include='closed')
-    model('Camera_01', (.42, -.302, zt+size), -.46, drop=['strap'])
+    # The metal base sits on timber. Using the notebook's maximum height
+    # here left a visible air gap below the rangefinder's actual feet.
+    model('Camera_01', (.447, -.323, zt), -1.03, drop=['strap'])
+    bpy.context.view_layer.update()
+    camera = sc.objects['Camera_01 origin']
+    # The source glass has full transmission but the model lacks a dark
+    # image chamber. Retain a coated reflection without seeing the table.
+    lens = bpy.data.materials['Camera_01_lens'].node_tree.nodes.get('Principled BSDF')
+    lens.inputs['Base Color'].default_value=(.004, .009, .008, 1)
+    lens.inputs['Transmission Weight'].default_value=.136
+    lens.inputs['Roughness'].default_value=.088
+    lens.inputs['Coat Weight'].default_value=.196
+    base = [o.matrix_world @ v.co for o in camera.children for v in o.data.vertices]
+    assert abs(min(p.z for p in base)-zt) < .00005
+    assert all(.30 < p.x < .596 and -.47 < p.y < -.172 for p in base)
     cup(.187, -.246, zt)
-    ticket(-.009, -.334, zt)
-    # Curtain is gathered with a tie. Warp and weft come from a real cotton scan.
-    fabric = surface('Twill', 'waffle_pique_cotton', (.297, .145, .063), .247, .805, .004, sheen=.063)
-    verts, faces = [], []
-    rows, cols = 192, 184
-    for i in range(rows+1):
-        u = i/rows
-        gather = 1-math.exp(-((u-.32)*6)**2)
-        for j in range(cols+1):
-            v = j/cols
-            wave = tau*(v*5.93+sin(u*6+v*10)*.082+sin(v*10)*.059+.03*sin(u*26+v*5)*(1-gather))
-            verts.append((-.713+(.136+.102*gather)*v+.009*sin(u*9), -.135+(.018+.016*gather+.006*cos(v*8))*sin(wave),
-                          .748+u*1.133+.008*cos(wave)*(1-u)))
-            p = i*(cols+1)+j
-            if i and j:
-                faces.append((p-cols-2, p-cols-1, p, p-1))
-    mesh('Pleated curtain', verts, faces, fabric)
-    box('Curtain strap', (-.652, -.174, 1.113), (.161, .026, .061), leather, .009, (0, -.08, 0))
-    for z in (1.094, 1.134):
-        stroke('Strap seam', [(-.724, -.188, z-.006), (-.578, -.188, z+.006)], .00075, brass)
-    cyl('Brass fastener', (-.593, -.189, 1.116), .0115, .005, brass, .002, (pi/2, 0, 0))
+    ticket(-.012, -.346, zt)
+    # The free-hanging textile is drawn separately over the open reveal.
     sc.world = bpy.data.worlds.new('Exterior')
     sc.world.color = (.75, .64, .54)
-    light('Camera bounce', 'AREA', (.6, -.99, 1.12), (.38, -.2, .99), 4, 'ffdbbc', .325, .65)
+    light('Camera bounce', 'AREA', (.635, -.85, 1.23), (.45, -.31, .938), 9.7, 'fff0d7', .525, .65)
+    light('Window opposite', 'AREA', (-.64, -.81, 1.24), (.45, -.323, .908), 21.2, 'ffefdc', .29, .71)
     light('Bounce', 'AREA', (-.68, -1.3, 1.71), (.1, -.1, 1), 39, 'ffedca', 1.9, .4)
-    return light('Last light', 'SUN', (.365, 1, .198), (0, 0, 0), 19, 'ffca83', 2.48)
+    return light('Last light', 'SUN', (-.301 if args.light=='reverse' else .326, 1, .218), (0, 0, 0), 17.7, 'ffcb90', 5.15)
 
-
-import bpy_extras.object_utils
 
 def bezier(path, steps=36):
     for k in range(0, len(path)-3, 3):
@@ -425,8 +488,10 @@ def bud(x, y, angle, end, cord, plastic, grille):
         return x+u*cos(angle)-v*sin(angle), y+u*sin(angle)+v*cos(angle), w
     body = bpy.data.objects.new('Earpiece', None)
     sc.collection.objects.link(body)
-    body.location = q(0, 0, .00556)
-    body.rotation_euler = (.13, -.16, angle)
+    # The lower rim and the grip rest on the leather. Keep the moulded
+    # strain relief above it as the shell tips toward the plug.
+    body.location = q(0, 0, .00536)
+    body.rotation_euler = (.057, -.16, angle)
     def attach(o):
         o.parent = body
     # Slightly convex perforated diaphragm and injection moulded housing.
@@ -448,14 +513,27 @@ def bud(x, y, angle, end, cord, plastic, grille):
     attach(cyl('Stem', (0,-.0131,-.002), .002, .022, plastic, .0005, (pi/2,0,0)))
     attach(cyl('Vent', (0,-.019,-.002), .002014, .00057, grille, 0, (pi/2,0,0)))
     attach(cyl('Flex relief', (0,-.026,-.002), .00134, .005, cord, .00045, (pi/2,0,0)))
-    tail = list(bezier([q(0,-.028,.00075), q(0,-.032,.00071), end[0], end[1]]))
-    def follow(u,v):
+    # Use the actual tilted stem's exit and tangent. The curve runs in
+    # the free slot between the two shells and the radiused player case.
+    tip = body.matrix_basis @ Vector((0,-.0282,-.002))
+    tangent = body.matrix_basis @ Vector((0,-.0315,-.002))
+    tail = list(bezier([tip, tangent, *end]))
+    def follow(u,v,w):
         # A soft bend over the lip of the leather. The wire clears the
         # stitching, then lands on the tabletop beyond the rounded edge.
         local = v*cos(.092) - u*sin(.092)
         t = max(0., min(1., (-local-.08935)/.011))
-        return (u,v,.000805-.007*t*t*(3.-2.*t))
-    stroke('Bifurcated cable', [follow(u,v) for u,v,_ in tail], .00061, cord)
+        return (u,v,max(.00066,w)-.007*t*t*(3.-2.*t))
+    curve = [follow(*p) for p in tail]
+    # Measured in the same player frame as the interactive body. Leave
+    # room for the rim, the cable radius and perspective at the corner.
+    for u,v,_ in curve:
+        a,b = u+.005,v+.0195
+        du = abs(a*cos(.066)+b*sin(.066))-.03089
+        dv = abs(b*cos(.066)-a*sin(.066))-.0518
+        if max(du,dv) < .00105:
+            raise ValueError('Earpiece cable intersects player')
+    stroke('Bifurcated cable', curve, .00061, cord)
 
 
 def seat():
@@ -469,7 +547,8 @@ def seat():
     plastic = material('Pearl resin', 'ede9df', .234, .064, coat=.38)
     cord = material('Warm silicone', 'e5e0d4', .487, .04, bump=.000011)
     grille = material('Speaker grille', '25201e', .64, .21)
-    box('Fold out table', (0, 0, -.022), (.36,.42,.03), timber, .01)
+    edge = surface('Table edge', 'walnut', (.45, .29, .19), .208, .39, .0024, coat=.13)
+    box('Fold out table', (0, 0, -.022), (.36,.42,.03), edge, .01)
     alpha = .092
     def leatherPoint(a,b,z):
         return a*cos(alpha)-b*sin(alpha), a*sin(alpha)+b*cos(alpha), z
@@ -492,12 +571,13 @@ def seat():
     k=.02543
     start=(-.005+k*(.804*cos(.066)-2.547*sin(.066)),
            -.0195+k*(.804*sin(.066)+2.547*cos(.066)),.00666-.04*k)
-    path=[start,(start[0]-.00013,.0546,.00562),(.029,.053,.00126),(.034,.039,.000843),
+    path=[start,(start[0]-.00013,.0517,.00562),(.029,.0504,.00126),(.034,.039,.000843),
           (.039,.025,.00084),(.026,.006,.00088),(.0355,-.0046,.0012),
           (.042,-.013,.00122),(.057,-.008,.001),(.071,-.012,-.002)]
     stroke('Earphone cord',list(bezier(path)),.000739,cord)
-    bud(.041,-.029,-.28,[(.017,-.089,.00141),(.018,-.117,-.011)],cord,plastic,grille)
-    bud(.0444,-.057,.114,[(.051,-.094,.0007),(.042,-.123,-.004)],cord,plastic,grille)
+    bud(.041,-.029,-.27,[(.03198,-.064,.00066),(.03166,-.0699,.00066),
+        (.03118,-.07875,.00066),(.01827,-.0898,.00066),(.019,-.113,.00066)],cord,plastic,grille)
+    bud(.0444,-.057,.114,[(.051,-.094,.00066),(.042,-.123,.00066)],cord,plastic,grille)
     # The flip clock and its escapement are rendered in real time.
     sc.world=bpy.data.worlds.new('Window light')
     sc.world.color=(.47,.393,.355)
@@ -505,6 +585,58 @@ def seat():
     light('Carriage window','AREA',(.163,.083,.25),(0,0,0),.8,'ffe2bc',.237,.34)
     light('Metallic glint','AREA',(-.16,.093,.044),(0,0,0),.25,'fff4d9',.02,.24)
     return light('Passing sun','SUN',(.82,.41,.673),(0,0,0),4.2,'ffcb91',7.2)
+
+
+# Rest pose shared with linen.js. A panel without a hard tieback hangs
+# clear of both the seal and the top of the upholstered bench.
+def linen():
+    panel = surface('Slub cotton', 'waffle_pique_cotton', (.673, .593, .477),
+                    .225, .83, .00072, sheen=.28, swept=True)
+    tree = panel.node_tree
+    t = tree.nodes
+    next(n for n in t if n.type=='MAPPING').inputs['Scale'].default_value=(2.84,5.15,1)
+    base = t.get('Principled BSDF')
+    output = t.get('Material Output')
+    scatter = t.new('ShaderNodeBsdfTranslucent')
+    tree.links.new(base.inputs['Base Color'].links[0].from_socket, scatter.inputs[0])
+    mix = t.new('ShaderNodeMixShader')
+    mix.inputs[0].default_value=.152
+    tree.links.new(base.outputs[0],mix.inputs[1])
+    tree.links.new(scatter.outputs[0],mix.inputs[2])
+    tree.links.new(mix.outputs[0],output.inputs['Surface'])
+    rows,cols=100,196
+    verts,faces,uvs=[],[],[]
+    for i in range(rows+1):
+        u=i/rows
+        for j in range(cols+1):
+            v=j/cols
+            phase=tau*(4.81*v+.074*sin(11*v+3*u)+.101*cos(7*u+5*v)+.048*sin(v*18+u*3))
+            verts.append((-.809+v*(.242+.029*(1-u))+.003*sin(phase+.48)+.005*v*cos(7*u),
+                         -.108+(.020+.002*cos(v*15+u*4))*sin(phase),
+                         .607+1.26*u+.0038*(1-u)*cos(phase-1)))
+            uvs.append((v,u))
+            p=i*(cols+1)+j
+            if i and j:
+                faces.append((p-cols-2,p-cols-1,p,p-1))
+    obj=mesh('Linen drop',verts,faces,panel)
+    uv=obj.data.uv_layers.new(name='Thread')
+    for loop in obj.data.loops:
+        uv.data[loop.index].uv=uvs[loop.vertex_index]
+    assert all(-.131 < y < -.085 for x,y,z in verts)
+    img=bpy.data.images.new('Thread light',width=args.size*3//8,height=args.size,
+                            alpha=False,float_buffer=True)
+    bake=t.new('ShaderNodeTexImage')
+    bake.image=img
+    t.active=bake
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active=obj
+    sc.render.bake.margin=2
+    sc.render.bake.use_clear=True
+    for mode in (['sun','shade'] if args.light=='both' else [args.light]):
+        sun.hide_render=mode=='shade'
+        bpy.ops.object.bake(type='COMBINED')
+        img.save_render(str(dst/f'linen-{mode}.png'),scene=sc)
 
 
 def grove():
@@ -553,7 +685,10 @@ sun = carriage() if wide else (grove() if args.shot == 'grove' else seat())
 sc.view_layers[0].use_pass_combined = True
 bpy.context.view_layer.update()
 print('FOV', cam.data.lens, cam.data.angle*180/pi)
-for light_pass in (['sun', 'shade'] if args.light == 'both' else [args.light]):
-    sun.hide_render = light_pass == 'shade'
-    sc.render.filepath = str(dst/f'{args.shot}-{light_pass}.png')
-    bpy.ops.render.render(write_still=True)
+if args.shot=='linen':
+    linen()
+else:
+    for light_pass in (['sun', 'shade'] if args.light == 'both' else [args.light]):
+        sun.hide_render = light_pass == 'shade'
+        sc.render.filepath = str(dst/f'{args.shot}-{light_pass}.png')
+        bpy.ops.render.render(write_still=True)

@@ -9,7 +9,10 @@ export function coachFiles(cache,target){
   if(!existsSync(folder))return [];
   if(!lstatSync(folder).isDirectory())throw Error('Unexpected light bake folder');
   if(!art.every(n=>existsSync(join(folder,n))))return [];
-  const names=[...art,...['train.jpg','seat.jpg'].filter(n=>existsSync(join(folder,n)))];
+  const layers=['linen-sun.png','linen-shade.png'];
+  const trip=['skies','fuji','matterhorn','giza','picchu','amalfi','window-reverse','linen-reverse'].map(k=>k+'.png');
+  const cards=['train','seat','stop-teton','stop-fuji','stop-matterhorn','stop-amalfi','stop-picchu','stop-giza','view-shelf','view-table','view-room'].map(n=>n+'.jpg');
+  const names=[...art,...(trip.every(n=>existsSync(join(folder,n)))?trip:[]),...(layers.every(n=>existsSync(join(folder,n)))?layers:[]),...cards.filter(n=>existsSync(join(folder,n)))];
   const out=target&&join(target,'coach');
   if(out){
     if(!existsSync(out))mkdirSync(out);

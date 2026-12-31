@@ -56,7 +56,31 @@ internal static class ScreenLayoutTest {
         Assert(HomeDock.Edge(10,10,1080,1920)==0);
         Assert(HomeDock.Edge(-1,0,1080,1920)==0);
         Assert(HomeDock.Edge(1080,0,1080,1920)==0);
-        Console.WriteLine("Overlay, maximized browser, fullscreen, portrait, edge bounds and bounded clip seeks passed.");
+        var strip=new Rectangle(left.Left,left.Top,left.Width,180);
+        int probes=0;
+        var window=main;
+        var gate=new DockClearance(delegate{probes++;return !strip.IntersectsWith(window);});
+        Assert(!gate.Check(0,false,false)&&probes==0); // pointer on another window
+        Assert(gate.Check(1,true,false)&&gate.Check(20,true,false)&&probes==1);
+        window=new Rectangle(-2,strip.Bottom-1,450,500);
+        Assert(!gate.Check(30,true,true)); // reveal or click races a one-pixel overlap
+        window=left;
+        Assert(!gate.Check(100,true,false)&&!gate.Check(160,true,false));
+        window=new Rectangle(-992,strip.Bottom,745,690);
+        Assert(gate.Check(260,true,false)); // lower half of the portrait is occupied
+        window=left;
+        Assert(!gate.Check(309,true,false)); // hide after a window arrives
+        Assert(!gate.Check(310,false,true));
+        window=main;
+        Assert(gate.Check(312,true,false)); // re-arm on an exposed edge without a click
+        var screen=new Rectangle(0,0,3840,2160);
+        Assert(ShellLayer.TrayHeight(screen,screen,new Rectangle(0,2158,3840,72))==72);
+        Assert(ShellLayer.TrayHeight(screen,new Rectangle(0,0,3840,2088),Rectangle.Empty)==72);
+        Assert(HomeDock.TaskBand(820,187,1767,217,93));
+        Assert(!HomeDock.TaskBand(820,217,1767,217,93));
+        Assert(!HomeDock.TaskBand(820,298,1767,217,93));
+        Assert(!HomeDock.TaskBand(5,198,1767,217,93));
+        Console.WriteLine("Overlay, dock occlusion and races, maximized browser, fullscreen, portrait, edge bounds and clip seeks passed.");
         return 0;
     }
 }

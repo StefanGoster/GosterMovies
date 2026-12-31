@@ -83,6 +83,9 @@ export function classicFace({wallpaper,action,announce,wake}){
       return;
     }
     if(page==='papers'){picker.tap(key);return;}
+    if(wallpaper&&picker&&page==='now'&&track.title&&['play','previous','next','center'].includes(key)){
+      action(key==='center'||key==='play'?'toggle':key);return;
+    }
     if(key==='play'){
       if(wallpaper){if(page==='now')back();else enter('now');}
       else action('toggle');

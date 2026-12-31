@@ -14,6 +14,23 @@ using System.Windows.Forms;
 using System.Collections.Generic;
 using Microsoft.Win32;
 
+// Cache only between hover frames. Both the reveal and the two ends of
+// a click force a fresh window test, including during drag and resize.
+internal sealed class DockClearance {
+    readonly Func<bool> clear;
+    bool allowed;
+    long next=-1;
+    internal DockClearance(Func<bool> probe){clear=probe;}
+    internal bool Check(long time,bool desktopPoint,bool force){
+        if(!desktopPoint){next=-1;return false;}
+        if(force||time>=next){
+            allowed=clear();
+            next=time+(allowed?48:96);
+        }
+        return allowed;
+    }
+}
+
 internal sealed class HomeDock : NativeWindow,IDisposable {
     [StructLayout(LayoutKind.Sequential,Pack=1)] struct Blend {public byte op,flags,opacity,format;}
     [StructLayout(LayoutKind.Sequential,Pack=1)] struct Bin {public int size;public long bytes,count;}
@@ -31,7 +48,10 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
     readonly List<Item> items=new List<Item>();
     readonly Action settings;
     readonly Screen monitor;
-    readonly int width,height,left,top;
+    readonly int width,height,left;
+    int top;
+    long checkTray=-1;
+    readonly DockClearance clearance;
     readonly bool tasks;
     float unit;
     readonly int delay,linger;
@@ -44,7 +64,8 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
     float origin;
     class Item {
         internal bool divider,missing;
-        internal string target,working;
+        internal string target,working,label;
+        internal bool current;
         internal IntPtr window;
         internal int pid;
         internal Bitmap normal,alternate;
@@ -100,13 +121,14 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
     }
     internal HomeDock(Screen leftDisplay,Action configure,bool switcher=false){
         monitor=leftDisplay;settings=configure;
+        clearance=new DockClearance(()=>ShellLayer.DockClear(Band,Handle));
         tasks=switcher;
         if(tasks){
-            unit=Math.Max(50,Math.Min(100,monitor.Bounds.Height/23));
+            unit=Math.Min(monitor.Bounds.Width/19f,Math.Max(48,Math.Min(100,monitor.Bounds.Height/23)));
             width=Math.Min(monitor.Bounds.Width,(int)(unit*19));height=(int)(unit*2.34);
             left=monitor.Bounds.Left+(monitor.Bounds.Width-width)/2;
-            top=monitor.Bounds.Bottom-height;
-            delay=235;linger=215;
+            top=TaskTop();
+            delay=165;linger=170;
             Create();return;
         }
         path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"RocketDock");
@@ -147,15 +169,52 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
         CreateHandle(new CreateParams{Caption="Goster shortcuts",Style=unchecked((int)0x80000000),
             ExStyle=0x08080088,X=left,Y=top,Width=width,Height=height});
     }
+    int TaskTop(){
+        return monitor.Bounds.Bottom-height-ShellLayer.TrayHeight(monitor)-Math.Max(8,(int)unit/9);
+    }
+    // The bottom edge still belongs to Windows. The active band ends
+    // above the top of the expanded Windows taskbar, even on auto-hide.
+    internal static bool TaskBand(int x,int y,int width,int height,float size){
+        return x>=width*.135&&x<width*.865&&y>=height-Math.Max(24,size*.47)&&y<height;
+    }
+    internal Rectangle Trigger {get{
+        int depth=(int)Math.Floor(Math.Max(24,unit*.47));
+        return new Rectangle(left+width/6,top+height-depth,width*2/3,depth);
+    }}
+    static Bitmap SettingsIcon(){
+        var b=new Bitmap(128,128,PixelFormat.Format32bppPArgb);
+        using(var g=Graphics.FromImage(b))
+        using(var line=new Pen(Color.FromArgb(255,255,222,190),8.5f))
+        using(var fill=new SolidBrush(Color.FromArgb(255,244,191,143))){
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            line.StartCap=line.EndCap=LineCap.Round;
+            for(int i=0;i<3;i++){
+                int y=30+34*i,x=i==0?48:i==1?86:61;
+                g.DrawLine(line,18,y,x-15,y);g.DrawLine(line,x+15,y,110,y);
+                g.FillEllipse(fill,x-11,y-11,22,22);
+            }
+        }
+        return b;
+    }
     void TaskList(){
-        foreach(var item in items)item.normal.Dispose();
+        foreach(var item in items)if(item.normal!=null)item.normal.Dispose();
         items.Clear();
         foreach(var h in ShellLayer.TaskWindows()){
-            var icon=ShellLayer.WindowIcon(h);
-            if(icon!=null)items.Add(new Item{normal=icon,window=h,pid=ShellLayer.Owner(h)});
+            int pid=ShellLayer.Owner(h);
+            if(pid<=0)continue;
+            var icon=ShellLayer.WindowIcon(h)??SystemIcons.Application.ToBitmap();
+            items.Add(new Item{normal=icon,window=h,pid=pid,current=ShellLayer.Foreground(h),label=ShellLayer.AppName(pid)});
+            if(items.Count==15)break;
         }
-        origin=(width-items.Count*unit)*.5f;
-        for(int i=0;i<items.Count;i++)items[i].baseX=origin+unit*(i+.5f);
+        if(items.Count>0)items.Add(new Item{divider=true});
+        items.Add(new Item{normal=SettingsIcon(),target="[Settings]",label="Display settings"});
+        float span=items.Sum(i=>i.divider?.37f:1f);
+        origin=(width-span*unit)*.5f;
+        float start=origin;
+        foreach(var item in items){
+            float step=(item.divider?.37f:1)*unit;
+            item.baseX=start+step*.5f;start+=step;
+        }
     }
     internal static int Edge(int x,int y,int width,int height){
         return x>=0&&x<width&&y>=0&&y<Math.Min(4,height)?1:0;
@@ -166,13 +225,22 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
         return busy&&(visible||monitor.Bounds.Contains(cursor))&&ShellLayer.Occupied(monitor.Bounds);
     }
     internal bool NearEdge(Point cursor){
-        return visible||armed>=0||Edge(cursor.X-left,cursor.Y-top,width,height)!=0;
+        return visible||armed>=0||(tasks?TaskBand(cursor.X-left,cursor.Y-top,width,height,unit):Edge(cursor.X-left,cursor.Y-top,width,height)!=0);
+    }
+    internal Rectangle Band {get{return new Rectangle(left,top,width,height);}}
+    bool CanReveal(Point cursor,long t,bool recheck){
+        // A narrow pointer test alone misses windows beneath a magnified icon.
+        // Check only while approaching the edge or while the dock is open.
+        if(tasks)return true;
+        bool exposed=!Band.Contains(cursor)||ShellLayer.OnDesktop(cursor,visible?Handle:IntPtr.Zero);
+        return clearance.Check(t,exposed,recheck);
     }
     static bool BinFull(){
         Bin b=new Bin();b.size=Marshal.SizeOf(b);
         return SHQueryRecycleBin(null,ref b)==0&&b.count>0;
     }
     internal void Hide(){
+        if(pressed>=0){pressed=-1;ReleaseCapture();}
         if(visible)ShellLayer.ShowWindow(Handle,0);
         visible=open=false;outside=armed=-1;hover=pressed=-1;amount=0;
         foreach(var item in items)item.zoom=0;
@@ -181,14 +249,22 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
         if(buffer==null)return false;
         if(quiet){if(armed>=0||visible)Hide();return false;}
         int x=cursor.X-left,y=cursor.Y-top;
-        bool edge=Edge(x,tasks?height-1-y:y,width,height)==1;
+        if(tasks&&!visible&&t>=checkTray){
+            top=TaskTop();checkTray=t+2000;y=cursor.Y-top;
+        }
+        bool edge=tasks?TaskBand(x,y,width,height,unit):Edge(x,y,width,height)==1;
+        if(tasks&&visible&&y>=height&&pressed<0){Hide();return false;}
         if(!visible&&!edge){armed=-1;return false;}
+        if(!CanReveal(cursor,t,!visible&&armed>=0&&t-armed>=delay)){
+            if(visible||armed>=0)Hide();
+            return false;
+        }
         if(!visible){
             if(armed<0)armed=t;
             if(t-armed<delay)return false;
             if(tasks){
                 TaskList();
-                if(items.Count==0){armed=t+600;return false;}
+
             }else full=BinFull();
             visible=open=true;last=t-12;
         }
@@ -271,8 +347,23 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
                 g.DrawImage(img,new RectangleF(cx-scale*.5f,cy-scale*.5f,scale,scale));
                 item.bounds=tasks?new RectangleF(cx-span/2,Math.Min(y,cy-side*.5f),span,Math.Max(bg.Height,bg.Bottom-cy+side*.5f)):
                     new RectangleF(cx-span/2,y,span,Math.Max(bg.Height,cy+side/2-y));
+                if(tasks&&item.current){
+                    using(var b=new SolidBrush(Color.FromArgb(255,250,184,115)))
+                        g.FillEllipse(b,cx-unit*.042f,bg.Bottom-unit*.156f,unit*.084f,unit*.084f);
+                }
                 if(item.missing){
                     using(var b=new SolidBrush(Color.FromArgb(255,250,163,86)))g.FillEllipse(b,cx-3,cy+scale*.382f,6,6);
+                }
+            }
+            if(tasks&&hover>=0&&hover<items.Count&&amount>.93){
+                var item=items[hover];string label=item.label;
+                using(var font=new Font("Segoe UI",Math.Max(13,unit*.225f),FontStyle.Regular,GraphicsUnit.Pixel)){
+                    var size=g.MeasureString(label,font);
+                    var a=item.bounds;
+                    var r=new RectangleF(Math.Max(6,Math.Min(width-size.Width-36,a.X+(a.Width-size.Width)/2-15)),
+                        Math.Max(3,a.Y-size.Height-22),size.Width+30,size.Height+11);
+                    using(var p=Round(r,11))using(var b=new SolidBrush(Color.FromArgb(246,40,30,24)))g.FillPath(b,p);
+                    g.DrawString(label,font,Brushes.AntiqueWhite,r.X+15,r.Y+5);
                 }
             }
             if(blocked){
@@ -304,6 +395,7 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
     void Open(int index){
         var item=items[index];
         try{
+            if(tasks&&item.target=="[Settings]"){Hide();settings();return;}
             if(tasks){Hide();ShellLayer.Switch(item.window,item.pid);return;}
             if(item.missing)throw new IOException();
             string target=item.target;
@@ -323,7 +415,10 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
     protected override void WndProc(ref Message m){
         if(m.Msg==0x21){m.Result=new IntPtr(3);return;} // MA_NOACTIVATE
         if(m.Msg==0x201||m.Msg==0x202){
+            // A foreground change can land between timer ticks or between
+            // down and up. Never launch through a newly arrived window.
             int x=(short)(m.LParam.ToInt64()&65535),y=(short)((m.LParam.ToInt64()>>16)&65535);
+            if(!visible||!CanReveal(new Point(left+x,top+y),last,true)){Hide();return;}
             int id=Hit(x,y);
             if(m.Msg==0x201){if(id>=0){pressed=id;SetCapture(Handle);}}
             else {int down=pressed;pressed=-1;ReleaseCapture();if(down>=0&&down==id)Open(id);}

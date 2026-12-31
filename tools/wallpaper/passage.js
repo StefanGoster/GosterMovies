@@ -3,6 +3,8 @@
 import * as T from './vendor/three.module.js';
 import {period,coastline,field,layer} from './coast.js';
 
+import {travel} from './journey.js';
+import {linen} from './linen.js';
 import {timepiece} from './timepiece.js';
 
 const cabin=`
@@ -10,16 +12,6 @@ uniform sampler2D directLight,indirectLight,grain,occlusion;
 uniform float clock,turn;
 varying vec2 vUv;
 float curl(vec2 p){return texture2D(grain,p/256.).r-.5;}
-float shaft(vec2 p){
-  // The same objects that pass the glass cast the moving shadow. A broad
-  // receiving plane (the table) and a finite source soften the occlusion.
-  vec2 q=vec2(.685,.79)+(p-vec2(.63,.18))*vec2(.074,.036);
-  vec2 r=vec2(.0048,.0058);
-  float cover=texture2D(occlusion,q).a*2.;
-  cover+=texture2D(occlusion,q+r).a+texture2D(occlusion,q-r).a;
-  cover+=texture2D(occlusion,q+vec2(-r.x,r.y)).a+texture2D(occlusion,q+vec2(r.x,-r.y)).a;
-  return 1.-.133*cover;
-}
 float steam(vec2 p){
   float y=p.y;
   float lift=smoothstep(.0,.045,y)*(1.-smoothstep(.32,1.,y));
@@ -44,7 +36,8 @@ void main(){
   vec4 sun=texture2D(directLight,vUv);
   bool overCup=abs(vUv.x-.58145)<.087&&vUv.y>.20288&&vUv.y<.439;
   if(sun.a<.001&&!overCup)discard;
-  float d=shaft(vUv);
+  vec3 lightState=texture2D(occlusion,vUv).rgb;
+  float d=lightState.r;
   float light=d*(.885+.087*sin(turn*8.+vUv.x*2.)+.032*sin(turn*17.));
   vec4 cabin=mix(texture2D(indirectLight,vUv),sun,light);
   cabin.rgb=pow(cabin.rgb,vec3(1.076,1.047,1.03));
@@ -54,6 +47,8 @@ void main(){
     cabin.rgb=(cabin.rgb*cabin.a*(1.-w)+vec3(1.,.933,.826)*w)/max(.0001,a);
     cabin.a=a;
   }
+  cabin.rgb*=mix(vec3(1.),vec3(.456,.421,.426),lightState.g);
+  cabin.rgb+=lightState.b*vec3(.17,.093,.052)*cabin.a;
   gl_FragColor=cabin;
 }`;
 const folio=`
@@ -89,18 +84,37 @@ function seat(scene,grain,time,turn,images){
   },get light(){return bright;},dispose(){}};
 }
 
+// Feed the next panorama to WebGL in small strips. The display continues
+// to sample the current landscape until all strips and mip levels exist.
+// ImageBitmap has already been decoded and flipped by the loader.
+function stagePanorama(renderer,source){
+  const {width,height}=source.image;
+  const buffer=new T.FramebufferTexture(width,height);
+  buffer.magFilter=T.LinearFilter;
+  buffer.minFilter=T.LinearMipmapLinearFilter;
+  buffer.flipY=false;
+  const region=new T.Box2();
+  const rows=Math.max(1,Math.floor(460800/width));
+  let y=0;
+  return {buffer,advance(){
+    const end=Math.min(height,y+rows);
+    region.min.set(0,y);region.max.set(width,end);
+    buffer.generateMipmaps=end===height;
+    renderer.copyTextureToTexture(source,buffer,region,region.min);
+    y=end;
+    return end===height;
+  }};
+}
+
 export function passage(wake,portrait){
   const scene=new T.Scene();
   const textures={},grain=field(),time={value:0},turn={value:0};
   const loader=new T.ImageBitmapLoader().setOptions({imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'});
   const base=portrait?'seat':'window';
-  let view,readyToDraw=false,closed=false;
-  const ready=Promise.all([base+'-sun',base+'-shade',...portrait?[]:['horizon','grove-sun','teton']].map(async n=>{
-    if(n==='teton'){
-      const res=await fetch('coach/teton.bin');
-      if(!res.ok)throw Error('Terrain unavailable');
-      textures.teton=await res.arrayBuffer();return;
-    }
+  let view,cloth,readyToDraw=false,closed=false;
+  const directLight={value:null};
+  const release=t=>{t?.dispose?.();t?.image?.close?.();};
+  async function picture(n){
     // A transient decoder rejection must not silently retire the entire
     // scene. Keep GPU uploads independent of DOM image backing stores.
     let bitmap;
@@ -115,15 +129,37 @@ export function passage(wake,portrait){
     if(closed){bitmap.close();return;}
     const t=new T.Texture(bitmap);
     t.flipY=false;t.needsUpdate=true;
-    textures[n]=t;
-  })).then(()=>{
+    if(n==='grove-sun')t.anisotropy=4;
+    return t;
+  }
+  const settings=document.body.dataset;
+  const full=!portrait&&!!window.gosterTrip;
+  const trip=portrait?null:travel({get:picture,release,wake,stage:stagePanorama,available:full,initial:settings});
+  const names=[base+'-sun',base+'-shade'];
+  if(!portrait){
+    names.push('horizon','grove-sun','teton');
+    if(window.gosterLinen)names.push('linen-sun','linen-shade');
+    if(full)names.push('skies','window-reverse','linen-reverse');
+  }
+  const ready=Promise.all([trip?.ready,...names.map(async n=>{
+    if(n==='teton'){
+      const res=await fetch('coach/teton.bin');
+      if(!res.ok)throw Error('Terrain unavailable');
+      textures.teton=await res.arrayBuffer();return;
+    }
+    try{textures[n]=await picture(n);}
+    catch(e){if(n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
+  })]).then(()=>{
     if(closed)return;
     if(portrait)view=seat(scene,grain,time,turn,textures);
     else{
-    view=coastline({scene,sky:textures.horizon,trees:textures['grove-sun'],grain,time,turn,terrain:textures.teton});
-    delete textures.teton;
-    layer(scene,{directLight:{value:textures[base+'-sun']},indirectLight:{value:textures[base+'-shade']},
-      grain:{value:grain},occlusion:{value:view.tracks},clock:time,turn},cabin,true);
+      view=coastline({scene,sky:textures.horizon,skies:textures.skies,trees:textures['grove-sun'],
+        grain,time,turn,terrain:textures.teton});
+      if(textures['linen-sun']&&textures['linen-shade'])cloth=linen(scene,textures,turn,view.lightMap);
+      delete textures.teton;
+      directLight.value=textures['window-sun'];
+      layer(scene,{directLight,indirectLight:{value:textures[base+'-shade']},
+        grain:{value:grain},occlusion:{value:view.lightMap},clock:time,turn},cabin,true);
     }
     readyToDraw=true;wake();
   });
@@ -131,13 +167,23 @@ export function passage(wake,portrait){
     if(!readyToDraw)return false;
     time.value=inputs.time%period;
     turn.value=time.value*(Math.PI*2/period);
-    view.tick(renderer,inputs);
+    if(cloth)cloth.visible=settings.curtain!=='off';
+    if(trip){
+      const stop=trip.sample(inputs.time,settings,renderer);
+      if(settings.stop!==stop.key)settings.stop=stop.key;
+      if(stop.unavailable)settings.routeError='offline';
+      else if(settings.routeError)delete settings.routeError;
+      const reverse=stop.place===1||stop.place===3||stop.place===4;
+      directLight.value=reverse&&textures['window-reverse']||textures['window-sun'];
+      if(cloth)cloth.material.uniforms.sunlight.value=reverse&&textures['linen-reverse']||textures['linen-sun'];
+      view.tick(renderer,inputs,stop);
+    }else view.tick(renderer,inputs);
     renderer.render(scene,view.camera);
     return true;
   },dispose(){
     closed=true;
-    grain.dispose();view?.dispose();
-    for(const t of Object.values(textures)){t.dispose?.();t.image?.close?.();}
+    trip?.dispose();grain.dispose();view?.dispose();
+    for(const t of Object.values(textures))release(t);
     scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
   }};
 }

@@ -16,11 +16,11 @@ const sdk=join(cache,'Microsoft.Web.WebView2.'+version+'.nupkg');
 const url='https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/'+version+'/microsoft.web.webview2.'+version+'.nupkg';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const core='Microsoft.Web.WebView2.Core.dll';
-const native=['HomeScreen.cs','HomeBackground.cs','HomeDock.cs','ScreenWindows.cs'];
+const native=['HomeScreen.cs','HomePanel.cs','HomeBackground.cs','HomeDock.cs','ScreenWindows.cs'];
 const products=['GosterScreen.exe','WebView2Loader.dll',core,'LICENSE.txt','NOTICE.txt',
-  'scene/index.html','scene/wallpaper.js','scene/scenes.js','scene/project.json','scene/Three-LICENSE.txt'];
+  'scene/index.html','scene/wallpaper.js','scene/preferences.html','scene/preferences.js','scene/preferences.css','scene/scenes.js','scene/project.json','scene/Three-LICENSE.txt'];
 const scripts=['tools/build-screen.mjs','tools/build-wallpaper.mjs','tools/coach/pack.mjs',
-  ...['index.html','project.json','library.js','coast.js','timepiece.js','passage.js','placement.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
+  ...['index.html','preferences.html','preferences.css','preferences.js','home-config.js','project.json','library.js','journey.js','scenery.js','landmarks.js','coast.js','timepiece.js','linen.js','passage.js','placement.js','equipment.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
   'tools/home-objects.json','tools/cache-props.mjs',
   ...native.map(f=>'server/'+f),
   ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets',

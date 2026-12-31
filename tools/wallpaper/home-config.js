@@ -1,0 +1,45 @@
+// Shared by the local displays and the Settings window. Old profiles keep
+// their existing choices. Defaults cover only missing or unsupported keys.
+(()=>{
+  'use strict';
+  const rooms={reading:'After Hours',kowloon:'Kowloon',dossier:'Case Files',north:'Northern Lights',cirrus:'Cloud Nine',punchline:'Laugh Track'};
+  const names={classic:'Classic',deck:'Cassette',vinyl:'Turntable',room:'Room only',auto:'Automatic'};
+  const fonts={
+    Cambria:['Cambria,Georgia,serif',400,'-.062em'],
+    'Segoe Display':['"Segoe UI Variable Display","Segoe UI",sans-serif',520,'-.074em'],
+    'Palatino':['"Palatino Linotype",serif',400,'-.07em'],
+    'Bahnschrift':['Bahnschrift,sans-serif',450,'-.05em'],
+    'Consolas':['Consolas,monospace',400,'-.087em'],
+    'Georgia':['Georgia,serif',400,'-.065em'],
+    'Segoe Light':['"Segoe UI Light","Segoe UI",sans-serif',300,'-.054em'],
+    'Constantia':['Constantia,serif',400,'-.051em'],
+  };
+  const itinerary=['teton','fuji','giza','picchu','amalfi','matterhorn'];
+  const choices=['smooth','120','90','60','30','still'];
+  const defaults={layout:'auto',calendar:true,clock:true,clock24:false,seconds:false,lamp:true,
+    showmedia:false,speed:'smooth',room:'reading',font:'Segoe Display',shortcuts:true,models:true,
+    captions:false,alcove:true,passage:true,black:false,idle:true,curtain:true,wires:true,weather:true,
+    route:itinerary.join(','),dwell:'144'};
+  const key=portrait=>'desk-options-'+(portrait?'portrait':'wide')+'-v2';
+  function normalize(saved){
+    const p={...defaults};
+    for(const k of Object.keys(p))if(typeof saved?.[k]===typeof p[k])p[k]=saved[k];
+    for(const [k,list] of Object.entries({room:rooms,font:fonts,layout:names}))
+      if(!Object.hasOwn(list,p[k]))p[k]=defaults[k];
+    if(!choices.includes(p.speed))p.speed=defaults.speed;
+    if(!['24','72','144','288'].includes(p.dwell))p.dwell=defaults.dwell;
+    const route=p.route.length<=110?p.route.split(',').filter(x=>itinerary.includes(x)):[];
+    p.route=route.length?[...new Set(route)].join(','):defaults.route;
+    return p;
+  }
+  function read(portrait){
+    try{return normalize(JSON.parse(localStorage.getItem(key(portrait))));}
+    catch{return normalize();}
+  }
+  function save(portrait,patch){
+    const p=normalize({...read(portrait),...patch});
+    localStorage.setItem(key(portrait),JSON.stringify(p));
+    return p;
+  }
+  window.gosterOptions={rooms,fonts,names,choices,itinerary,defaults,key,normalize,read,save};
+})();

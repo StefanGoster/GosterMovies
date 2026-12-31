@@ -70,6 +70,46 @@ test('the paired monitor receives one selection, clears on exit and expires stal
   tick(3601);assert.equal((await ask({op:'status'},1)).peer,null);
   await ask(sample);await ask({op:'status'});assert.equal((await ask({op:'status'},1)).peer,null);
 });
+test('player buttons require a recent track on this display and recheck the selected session',async()=>{
+  const commands=[];
+  let active={id:key,playing:true,previous:true,next:false,toggle:true};
+  const {ask,tick,content}=host({home:{command:async input=>{
+    if(input.action==='sessions')return {available:true,sessions:[active]};
+    if(input.action==='sleeve')return {};
+    commands.push(input);return {ok:true};
+  }}});
+  const press=(button,screen=1,id=key)=>ask({op:'transport',key:button,id},screen);
+  await assert.rejects(press('pause'));
+  await ask({op:'media'},1);
+  await assert.rejects(press('pause',0));
+  await assert.rejects(press('pause',1,'c'.repeat(64)));
+  await assert.rejects(press('next'));
+  await assert.rejects(press('volume'));
+  await assert.rejects(ask({op:'transport',id:key,key:'pause',url:'extra'},1));
+  await press('play'); // already playing
+  const shown=active;
+  active={...shown,id:'d'.repeat(64)};
+  await assert.rejects(press('pause'));
+  assert.deepEqual(commands,[]);
+  active=shown;
+  const first=press('pause');
+  await assert.rejects(press('previous'));
+  assert.deepEqual(await first,{ok:true});
+  await assert.rejects(press('pause'));
+  tick(350);
+  await press('previous');
+  tick(8001);
+  await assert.rejects(press('pause'));
+  assert.deepEqual(commands,[{action:'toggle',id:key},{action:'previous',id:key}]);
+  content.close();
+  await assert.rejects(press('play'));
+});
+test('away state contains no screen or account details',async()=>{
+  const {content,ask}=host();
+  await ask({op:'status',stats:{mode:'away',rate:0,details:'unused',user:'unrelated'}});
+  assert.deepEqual(content.snapshot(0),{mode:'away',rate:0,age:0});
+  content.close();
+});
 test('a temporary media outage backs off without inventing a track or asking for playback',async()=>{
   let calls=0;
   const {ask,tick}=host({home:{command:async input=>{

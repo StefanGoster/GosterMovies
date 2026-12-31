@@ -25,6 +25,8 @@ button svg{width:1.3em;height:1.3em;fill:none;stroke:currentColor;stroke-width:1
 button>*{pointer-events:none}
 #date{font-size:1.21em;letter-spacing:.008em;margin:0 0 .36em .12em;color:var(--ice);font-weight:500}
 #clock{white-space:nowrap}
+#transportNote{position:absolute;z-index:6;bottom:4.5vh;max-width:90%;left:50%;transform:translateX(-50%);
+  color:#fff5e6;background:#251c14f2;border-radius:2em;font-size:.9em;padding:.63em 1.3em;white-space:nowrap;pointer-events:none}
 #format{display:inline-flex;align-items:baseline;color:var(--paper)}
 time{font-family:var(--font);font-weight:var(--weight);font-size:min(11.2vw,19.6vh);line-height:.95;letter-spacing:var(--kern);font-variant-numeric:lining-nums tabular-nums;
   margin-left:-.047em;text-shadow:0 .03em .12em #150a0436;transition:color .24s}
@@ -189,13 +191,14 @@ body[data-space=passage] #gear{opacity:0;transition:opacity .19s}
 body[data-space=passage] #gear:is(:hover,:focus-visible,[data-hot]){opacity:.96}
 body[data-space=passage] #appearance .row:has(#room,#font,#mode,#calendarToggle){display:none}
 body[data-space=passage] #addons .row:has(#models,#captions,#shortcuts){display:none}
-body[data-space=passage][data-side=room] :is(#gear,.row:has(#clockStyle)){display:none}
+body[data-main=yes] :is(#gear,#lamp,#portals),body[data-space=passage][data-side=room] :is(#gear,.row:has(#clockStyle)){display:none}
 </style>
 </head>
 <body>
 <video id="backdrop" muted loop playsinline hidden disablepictureinpicture></video>
 <canvas id="deck" aria-hidden="true"></canvas>
 <div id="shade"></div>
+<div id="transportNote" role="status" hidden></div>
 <button id="lamp" aria-label="Toggle the pendant light" aria-pressed="true"></button>
 <button id="touch" aria-label="Turn the cassette over"></button>
 <main>

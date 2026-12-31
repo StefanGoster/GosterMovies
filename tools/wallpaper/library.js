@@ -284,7 +284,11 @@ export function libraryStation(link,notify){
   };
   function layout(){
     located=false;
-    if(document.body.dataset.space!=='passage'&&wake){
+    if(document.body.dataset.space!=='alcove')objects?.hide();
+    if(document.body.dataset.side==='room'){
+      if(active())back();
+      amount=0;hover=-1;moves.fill(0);document.body.classList.remove('returning');
+    }else if(document.body.dataset.space!=='passage'&&wake){
       if(!objects)objects=window.gosterObjects?.tabletop(wake);
       if(!haveList)refresh();
     }
@@ -392,7 +396,7 @@ export function libraryStation(link,notify){
     finally{opening=false;}
   }
   function peer(data){
-    if(document.body.dataset.space==='passage')return;
+    if(document.body.dataset.space==='passage'||document.body.dataset.side==='room')return;
     if(!data){
       peerBlock='';
       if(selectedPeer){back();peerBlock='';}
@@ -531,7 +535,7 @@ export function libraryStation(link,notify){
     visible.length=0;
     const quietDesk=document.body.dataset.space==='passage';
     const models=!quietDesk&&objects?.ready&&document.body.dataset.objects!=='cases';
-    if(models&&q<.61&&document.body.dataset.space!=='alcove')objects.draw(renderer,camera,{aspect,spots,moves,hover,chosen,q,dt,still,device:document.body.dataset.side!=='room'});
+    if(models&&q<.61&&document.body.dataset.space!=='alcove')objects.draw(renderer,camera,{time,aspect,spots,moves,hover,chosen,q,dt,still,device:document.body.dataset.side!=='room'});
     for(let i=0;i<3;i++){
       const d=doors[i],spot=spots[i],category=keys[i];
       const flying=chosen===i;
@@ -623,7 +627,7 @@ export function libraryStation(link,notify){
         q:smooth(amount),show:!$('portals').hidden,models:objects.ready&&document.body.dataset.objects!=='cases'});
     },
     get full(){return amount===1&&active();},
-    get kinetic(){return hover===0&&!active()&&objects?.ready||active()&&section==='music';},
+    get kinetic(){return hover>=0&&!active()&&objects?.ready||active()&&section==='music';},
     get active(){return active();},
     get view(){return selectedPeer?'peer':section||'desk';},
     get textures(){return art?.size||0;},

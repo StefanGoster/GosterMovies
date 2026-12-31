@@ -11,7 +11,7 @@ import { recordPlayer } from './record.js';
 import { releases } from './release-scene.js';
 
 function face(back=false,cover,title) {
-  const c=sheet(1000,1240), rand=rng(1998);
+  const c=sheet(1500,1860), rand=rng(1998);c.scale(1.5,1.5);
   const alloy=c.createLinearGradient(0,0,855,1210);
   for(const [a,col] of [[0,'#bdb5a9'],[.16,'#eef0ee'],[.38,'#a8a8ab'],[.55,'#f4ede2'],[.79,'#cbc7c0'],[1,'#999699']])
     alloy.addColorStop(a,col);
@@ -28,7 +28,7 @@ function face(back=false,cover,title) {
     c.fillStyle=col;c.font=weight+' '+size+'px '+family;c.fillText(s,x,y);
   }
   if(back){
-    if(cover){
+    if(cover&&Math.min(cover.naturalWidth,cover.naturalHeight)>=475){
       block(72,144,856,856,ink,22);
       c.save();
       c.beginPath();c.roundRect(87,159,826,826,14);c.clip();
@@ -36,9 +36,9 @@ function face(back=false,cover,title) {
       c.drawImage(cover,(cover.naturalWidth-size)*.5,(cover.naturalHeight-size)*.5,size,size,87,159,826,826);
       c.restore();
       c.fillStyle=ink;c.font='750 58px "Segoe UI",sans-serif';
-      const line=Array.from(title);
+      const line=Array.from(title||'');
       while(line.length&&c.measureText(line.join('')).width>810)line.pop();
-      c.fillText(line.join('')+(line.length<Array.from(title).length?'…':''),72,1140,856);
+      c.fillText(line.join('')+(line.length<Array.from(title||'').length?'…':''),72,1140,856);
       return c.canvas;
     }
     for(let i=0;i<9;i++){
@@ -47,25 +47,30 @@ function face(back=false,cover,title) {
     }
     return c.canvas;
   }
-  for(let i=0;i<4;i++)block(55+i*26,116,15,55,[ink,ink,ink,accent][i],4);
-  block(60,217,880,3,ink);
-  block(57,248,887,535,'#fff8e4',59);
-  block(57,246,887,531,ink,59);
-  block(62,252,877,520,'#635951',54);
-  block(69,258,863,506,'#14141d',48);
-  block(86,275,828,469,'#090c11',36);
-  block(187,337,455,6,'#f5ede4');
-  block(650,337,95,6,'#ff9b21');block(752,337,95,6,'#ff4e2e');
-  label('HI–FI',743,701,34,700,'#fff7ed');
-  for(let i=0;i<31;i++)block(225+i*15,662,2,i%5?12:24,'#9798a0');
-  for(let i=0;i<4;i++)block(0,834+i*11,1000,6,['#faac14','#fb791c','#f53d19','#bb2525'][i]);
-  label('AUTO REVERSE',58,952,34,800);
-  block(58,988,596,155,'#f7f3e7',18);
-  block(58,982,596,155,'#12131b',18);
-  for(let i=0;i<15;i++)for(let j=0;j<10;j++){
-    const x=703+i*16,y=993+j*15;
-    block(x,y+1.7,10,11,'#ede7de',6);block(x,y,10,10,'#363232',6);
-  }
+  // Horizontal front transport inspired by the 1981 WM-2. The printed
+  // guides align with the physical buttons and bearings, in case space.
+  label('STEREO',69,131,52,770,ink,'Bahnschrift, sans-serif');
+  label('CASSETTE PLAYER',74,165,20,540,ink,'Bahnschrift, sans-serif');
+  block(69,194,862,2,'#ffffff');block(69,196,862,3,'#28211f');
+  label('BATT',763,162,18,680);
+  block(827,136,53,33,'#646261',12);block(830,139,47,27,ink,10);
+  block(61,237,878,541,'#fffbe7',45);
+  block(60,232,880,540,ink,45);block(65,238,870,526,'#736c61',41);
+  block(71,243,858,514,'#262629',35);
+  const transparent=c.createLinearGradient(0,289,840,765);
+  transparent.addColorStop(0,'#14151a');transparent.addColorStop(.52,'#302c26');transparent.addColorStop(1,'#0c0b09');
+  block(80,253,840,494,transparent,29);
+  block(134,317,726,339,'#080706',25);block(147,329,703,319,'#1b1614',20);
+  for(const [i,color] of ['#f3cc68','#ee9047','#dc582c'].entries())
+    block(134,279+7*i,728,5,color);
+  for(let i=0;i<27;i++)block(303+i*15,685,2,i%5?12:25,'#cdcab2');
+  label('A',154,713,32,670,'#ebdfc8','Bahnschrift, sans-serif');
+  label('90',806,714,36,710,'#ebdfc8','Bahnschrift, sans-serif');
+  block(68,834,864,124,'#f9f8f5',13);block(68,828,864,126,'#191918',13);
+  block(73,835,854,113,'#302d2a',9);
+  block(68,1014,864,154,'#fff8e9',15);block(68,1009,864,150,'#171718',15);
+  block(75,1017,850,134,'#090807',12);
+  block(47,1189,891,2,'#1715156a');
   return c.canvas;
 }
 function reflection() {
@@ -155,14 +160,16 @@ function machine(view) {
   front.material.map.anisotropy=6;
   const rear=panel(shell,3.06,3.81,metal('#fff',45,{map:texture(face(true))}),0,0,-.435);
   rear.rotation.y=Math.PI;
-  const spools=[];
+  const spools=[],rolls=[];
+  const tape=metal('#4b3022',58,{specular:'#755243'});
   for(const sign of [-1,1]){
     const reel=object(shell,null,null,.675*sign,.34,.397);
-    disc(reel,.43,.007,dark,0,0,0);
-    disc(reel,.402,.014,chrome,0,0,.008);
-    disc(reel,.378,.014,charcoal,0,0,.016);
-    for(let ring=0;ring<4;ring++)
-      object(reel,new T.TorusGeometry(.353-ring*.019,.004,4,52),ring%2?dark:chrome,0,0,.025);
+    disc(reel,.446,.007,dark,0,0,.002);
+    disc(reel,.427,.008,charcoal,0,0,.009);
+    const roll=object(reel);rolls.push(roll);
+    disc(roll,.414,.012,tape,0,0,.022);
+    for(let ring=0;ring<5;ring++)
+      object(roll,new T.TorusGeometry(.409-ring*.029,.006,6,76),ring%2?dark:tape,0,0,.03);
     disc(reel,.264,.015,silver,0,0,.032);
     disc(reel,.201,.017,dark,0,0,.039);
     const spin=object(reel,null,null,0,0,.055);
@@ -184,28 +191,57 @@ function machine(view) {
   }
   const glass=new T.MeshBasicMaterial({transparent:true,map:texture(reflection()),depthWrite:false});
   panel(shell,2.71,1.535,glass,0,.355,.48);
-  const lcd=sheet(644,128),screen=texture(lcd.canvas);
-  panel(shell,1.785,.365,new T.MeshBasicMaterial({map:screen}),-.461,-1.408,.405);
+  const lcd=sheet(844,128),screen=texture(lcd.canvas);
+  screen.anisotropy=4;
+  panel(shell,2.63,.364,new T.MeshBasicMaterial({map:screen}),0,-1.492,.414);
+  const control=metal('#36343a',36),white=new T.MeshBasicMaterial({color:'#eadfd3'});
+  const keys=[];
+  for(let i=0;i<4;i++){
+    const x=(i-1.5)*.677;
+    const key=object(shell,null,null,x,-.862,.41);
+    keys.push(key);
+    slab(key,.629,.303,.086,.035,i===1?orange:control,0,0,0,.012);
+    slab(key,.569,.009,.006,.003,i===1?copper:chrome,0,-.121,.056,.002);
+    if(i===3)for(const x of [-.038,.038])slab(key,.038,.113,.006,.005,white,x,0,.057,.001);
+    else{
+      const color=i===1?dark:white;
+      for(const dx of i===1?[0]:[-.061,.061]){
+        const mark=new T.Shape();
+        mark.moveTo(-.049,-.065);mark.lineTo(.062,0);mark.lineTo(-.049,.065);mark.closePath();
+        object(key,new T.ShapeGeometry(mark),color,dx,0,.057).rotation.z=i===0?Math.PI:0;
+      }
+    }
+  }
+  const pilot=new T.MeshBasicMaterial({color:'#792618'});
+  slab(shell,.093,.048,.012,.018,pilot,1.131,1.498,.407,.004);
   let printed='';
-  function update(text,playing,progress){
+  function update(text,playing,progress,glint=0){
+    // The tape changes sides as the playing position moves. A paused
+    // player keeps both spools fixed even when light crosses the glass.
+    rolls[0].scale.setScalar(Math.sqrt(1-progress*.57));
+    rolls[1].scale.setScalar(Math.sqrt(.43+progress*.57));
+    keys[1].position.z=playing?.39:.41;
+    pilot.color.set(playing?'#ff4928':'#74261a');
+    glass.opacity=.59+glint*.39;
+    glass.map.offset.x=glint*.034;
     const key=text+':'+playing+':'+Math.floor(progress*26);
     if(printed===key)return;
     printed=key;
-    lcd.fillStyle='#0c1114';lcd.fillRect(0,0,644,128);
-    lcd.font='bold 55px Consolas, monospace';lcd.fillStyle='#ffdb9b';
+    lcd.fillStyle='#0c1114';lcd.fillRect(0,0,844,128);
+    lcd.font='550 57px Bahnschrift, sans-serif';lcd.fillStyle='#ffdb9b';
     lcd.shadowColor='#ffaf49';lcd.shadowBlur=5;
     const chars=Array.from(text||'');
-    lcd.fillText(chars.length>18?chars.slice(0,17).join('')+'…':text,5,69,630);
+    while(chars.length&&lcd.measureText(chars.join('')).width>771)chars.pop();
+    lcd.fillText(chars.join('')+(chars.length<Array.from(text).length?'…':''),15,68,812);
     lcd.shadowBlur=0;
     for(let i=0;i<26;i++){
       lcd.fillStyle=i<Math.floor(progress*26)?(i>21?'#ff7946':'#ffca63'):'#302519';
-      lcd.fillRect(i*24+7,94,19,11);
+      lcd.fillRect(i*31+15,94,26,10);
     }
     screen.needsUpdate=true;
   }
-  slab(shell,.074,.074,.017,.024,warm,1.034,1.474,.404,.005);
-  // Play key and lock sliders on the long edge.
-  for(const [i,y] of [1.27,.53,-.067,-.693].entries()){
+  // Hold and tape selector on the long edge.
+  for(const [i,y] of [1.27,.53].entries()){
     slab(shell,.124,i===0?.68:.46,.33,.045,dark,1.677,y,-.077);
     slab(shell,.122,i===0?.606:.384,.293,.048,i===0?orange:chrome,1.735,y,-.077);
     for(let j=0;j<5;j++)object(shell,new T.BoxGeometry(.024,.011,.24),i===0?copper:silver,1.811,y+j*.053-.1,-.077);
@@ -227,7 +263,18 @@ function machine(view) {
     rear.material.map.image=image?face(true,image,title):blank;
     rear.material.map.needsUpdate=true;
   }
-  return { shell,spools,knob,update,sleeve };
+  const ray=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,0,1),-.459);
+  function buttonAt(e,canvas,camera){
+    const b=canvas.getBoundingClientRect();
+    ray.setFromCamera(new T.Vector2((e.clientX-b.left)*2/b.width-1,1-(e.clientY-b.top)*2/b.height),camera);
+    const local=ray.ray.clone().applyMatrix4(shell.matrixWorld.clone().invert());
+    if(local.direction.z>=-.01)return '';
+    const point=local.intersectPlane(plane,new T.Vector3());
+    if(!point||Math.abs(point.y+.862)>.21)return '';
+    const index=Math.round(point.x/.677+1.5);
+    return ['previous','play','next','pause'][index]||'';
+  }
+  return { shell,spools,knob,update,sleeve,buttonAt };
 }
 
 export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>{},onSide=()=>{},playerAction=()=>{},announce=()=>{}}={}) {
@@ -252,7 +299,7 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
   view.add(main,rim,edge,new T.HemisphereLight('#fffaf6','#b8a797',1.36));
   const shadow=panel(view,4.36,5.45,contactShadow(1,1,.153,.077),0,0,jacketTop+.01);
   const dark=panel(view,4.6,5.62,contactShadow(1,1,.064,.062),0,0,jacketTop+.016);
-  let frame=0,timer=0,elapsed=0,touch=0,last=0,x=0,y=0,u=0,v=0,r=0,spin=0,drag;
+  let gripTime=-1000,frame=0,timer=0,elapsed=0,touch=0,last=0,x=0,y=0,u=0,v=0,r=0,spin=0,drag;
   let width=0,height=0,screen='desk',back,renderRoom,paused=false,turns=0;
   let track='',playing=false,progress=0,visible=true,staticFrame=false,frameRate=60,due=0;
   // Count completed WebGL submissions, not just callbacks. Only numbers
@@ -342,9 +389,12 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       });
     }else if(!needsRide&&carriage){carriage.dispose();carriage=null;}
     if(needsRide&&!carriage.loaded)return;
-    const interior=ride?listeningPose:showDesk&&station?.interior(renderer,view,{aspect,instrument,room,x,y,dt,still});
+    const interior=ride?listeningPose:showDesk&&station?.interior(renderer,view,{aspect,instrument,room,x,y,dt,still,time:t});
     if(showDesk&&(!ride||narrow)){
     if(!interior)renderRoom.tick(wallpaper?{time:0,x:0,y:0,aspect,instrument}: {time:t,x,y,aspect,instrument});
+    const idle=!still&&wallpaper&&document.body.dataset.idle!=='off';
+    const glint=idle?Math.pow(Math.max(0,Math.cos(t*Math.PI/5-.48)),7):0;
+    const ray=idle?Math.pow(Math.max(0,Math.cos(t*Math.PI/30+1.26)),34):0;
     const scale=narrow?Math.min(wallpaper?.577:.508,aspect*.979):Math.min(base,.536*aspect);
     const at=narrow?0:1.21*aspect;
     const atY=narrow?(wallpaper?1.126:1.135):wallpaper?.109:.352;
@@ -360,7 +410,8 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       record.group.visible=instrument==='vinyl';
       if(record.group.visible)record.tick({aspect,dt,still,x,y,playing,progress,time:t,wallpaper,height:atY,at,narrow});
     }
-    rig.shell.rotation.set(.16+.085*y-.069*Math.cos(t*.55),-.31+x*.31+r+Math.sin(t*.54)*.104,-.13-.055*x+Math.cos(t*.71)*.048,'YXZ');
+    const sway=wallpaper?0:1;
+    rig.shell.rotation.set(.109+.059*y-sway*.069*Math.cos(t*.55),-.211+x*.215+r+sway*Math.sin(t*.54)*.104,-.102-.035*x+sway*Math.cos(t*.71)*.048,'YXZ');
     if(rig.shell.visible)placePortable(rig.shell,'deck',scale,at,atY,aspect,narrow,wallpaper);
     const device=classic?.group.visible?classic.group:record?.group.visible?record.group:rig.shell;
     if(interior&&instrument!=='classic')interior(device,r);
@@ -383,12 +434,26 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       rim.intensity=1.24+.58*light;
     }else if(interior)main.position.set(-3.8,4.32,5.3);
     else main.position.set(-2.9+x*3,3.85-y*4,4);
-    rig.knob.rotation.y=progress*5;
+    main.position.x+=glint*.83+ray*1.76;
+    rim.intensity+=glint*.28+ray*.68;
+    rig.knob.rotation.y=-.4;
     if(playing&&!still)spin+=dt*2.45;
     rig.spools[0].rotation.z=-spin;rig.spools[1].rotation.z=-spin*.85+.2;
     const time=new Date(),pad=n=>String(n).padStart(2,'0');
     if(rig.shell.visible)rig.update(track||(pad(time.getHours())+':'+pad(time.getMinutes())),playing,
-      track?progress:(time.getMinutes()+time.getSeconds()/60)/60);
+      track?progress:(time.getMinutes()+time.getSeconds()/60)/60,glint);
+    if(wallpaper&&rig.shell.visible&&window.wallDesk?.area&&(!canvas.dataset.grip||now-gripTime>110)){
+      gripTime=now;
+      const w=canvas.clientWidth,h=canvas.clientHeight,corners=[];
+      for(const a of [-1,1])for(const b of [-1,1]){
+        const p=new T.Vector3(a*1.63,b*2.01,.47).applyMatrix4(rig.shell.matrixWorld).project(camera);
+        corners.push([(p.x+1)*w*.5,(1-p.y)*h*.5]);
+      }
+      const box=corners.reduce((v,[x,y])=>[Math.min(v[0],x),Math.min(v[1],y),Math.max(v[2],x),Math.max(v[3],y)],[w,h,0,0]);
+      const rect=[Math.max(0,box[0]),Math.max(0,box[1]),Math.min(w,box[2]),Math.min(h,box[3])].map(Math.round);
+      const grip=[rect[0],rect[1],rect[2]-rect[0],rect[3]-rect[1]].join(',');
+      if(canvas.dataset.grip!==grip){canvas.dataset.grip=grip;window.wallDesk.area(grip);}
+    }
     }
     try{
       if(station)renderer.setClearAlpha(ride&&narrow&&document.body.dataset.video==='seat'?0:1);
@@ -402,15 +467,20 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       if(visible&&(!ride||narrow))station?.draw(renderer,{dt,time:t,still,aspect,width,height,x,y});
       const rendered=visible?instrument:'wall';
       if(canvas.dataset.rendered!==rendered)canvas.dataset.rendered=rendered;
+      if(wallpaper&&canvas.dataset.hold==='video')canvas.dispatchEvent(new Event('desk-drawn'));
     }catch{dispose();failed();return;}
     // Stay aligned with the monitor clock. A fresh timeout every frame
     // loses a refresh on fast panels. Sleep through long stationary gaps.
     if(still||!visible||projection&&!narrow&&!projection.animated){resetClock();return;}
     // A settled cabinet needs no background render loop. One low-frequency
     // refresh keeps the hardware clock accurate. Movement wakes immediately.
-    if(station&&document.body.dataset.space==='alcove'&&!playing&&!touching&&!drag&&!station.kinetic&&now-touch>3900){
-      resetClock();resting=true;timer=setTimeout(schedule,1000);return;
+    const episode=(t+7)%60;
+    const gesture=episode%10<(episode>=50?5.4:3.04)||episode%10>8.94;
+    if(station&&document.body.dataset.space==='alcove'&&(!gesture||document.body.dataset.idle==='off')&&!playing&&!touching&&!drag&&!station.kinetic&&now-touch>3900){
+      resetClock();resting=true;
+      timer=setTimeout(()=>{if(!paused&&!document.hidden)elapsed+=.983;schedule();},1000);return;
     }
+    resting=false;
     const moving=touching||drag||now-touch<1250;
     const cadence=wallpaper?frameRate:moving?Infinity:playing&&instrument!=='classic'?60:now-touch<4500?30:15;
     if(wallpaper)sample(now,wallTime,cadence);
@@ -499,6 +569,8 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
   background(room);
   return {
     dispose,background,
+    buttonAt(e){return instrument==='deck'&&visible&&!paused?rig.buttonAt(e,canvas,camera):'';},
+    note(message){classic?.face.message(message);wake();},
     async loadProjection(url,plan,cancel){
       const result=await window.gosterProjection.projectLayers(renderer,url,plan,cancel);
       if(cancel.aborted||signal.aborted){result.dispose();return;}

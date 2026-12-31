@@ -208,5 +208,45 @@
     "source": "HDRIs/hdr/8k/the_sky_is_on_fire_8k.hdr",
     "size": 92913392,
     "sha256": "1aa2fb96a87be9578e4b328675bb9baca8b3e5de9ee38544c2189909c09fb303"
+  },
+  "black_walnut_veneer_02/4k/textures/black_walnut_veneer_02_diff_4k.jpg": {
+    "source": "Textures/jpg/4k/black_walnut_veneer_02/black_walnut_veneer_02_diff_4k.jpg",
+    "size": 9173634,
+    "sha256": "8d142a9dc4db11563dd4da8ac9e4a82c294d577e84d78588b0aae9501a6dfc24"
+  },
+  "black_walnut_veneer_02/4k/textures/black_walnut_veneer_02_rough_4k.jpg": {
+    "source": "Textures/jpg/4k/black_walnut_veneer_02/black_walnut_veneer_02_rough_4k.jpg",
+    "size": 9944731,
+    "sha256": "6822234ec2b74d54aed19aa61e540ca8597c398cc5d23b10ab3e081f25e07a7f"
+  },
+  "black_walnut_veneer_02/4k/textures/black_walnut_veneer_02_nor_gl_4k.jpg": {
+    "source": "Textures/jpg/4k/black_walnut_veneer_02/black_walnut_veneer_02_nor_gl_4k.jpg",
+    "size": 8384665,
+    "sha256": "6272bc95901f40e45777073107189813a6a8250109f0cc2cf33c4c10ae25f3a4"
+  },
+  "kloppenheim_06_puresky_4k.hdr": {
+    "source": "HDRIs/hdr/4k/kloppenheim_06_puresky_4k.hdr",
+    "size": 17385661,
+    "sha256": "1bebd7cbbfb5c48a642f03d93bffbabb2c42d0b109061f37a72259d1cbdb3053"
+  },
+  "evening_road_01_puresky_4k.hdr": {
+    "source": "HDRIs/hdr/4k/evening_road_01_puresky_4k.hdr",
+    "size": 18692813,
+    "sha256": "13619d89635fc0bcce3ad41cc5b62350e328551a5370da34f570a36dd9e6e4a0"
+  },
+  "kloppenheim_01_puresky_4k.hdr": {
+    "source": "HDRIs/hdr/4k/kloppenheim_01_puresky_4k.hdr",
+    "size": 12968721,
+    "sha256": "e667700214b1141dd0890c6e45decf9c84964b3c6596b717a48c56e3d893bde3"
+  },
+  "kloppenheim_07_puresky_4k.hdr": {
+    "source": "HDRIs/hdr/4k/kloppenheim_07_puresky_4k.hdr",
+    "size": 19356904,
+    "sha256": "98a94dc8c290a89de0147642750beb9dae4c791ee33c1689bebbf58126e97f22"
+  },
+  "overcast_soil_puresky_4k.hdr": {
+    "source": "HDRIs/hdr/4k/overcast_soil_puresky_4k.hdr",
+    "size": 16949123,
+    "sha256": "717958e9dfd092fcead82ff4691f3d615088803dd1888bb638ba948669021140"
   }
 }

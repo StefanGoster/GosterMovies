@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {chromium} from './browser.mjs'
 import {withoutPads} from './no-pad.mjs'
 import {windowsHome} from '../server/desktop.mjs'
+import {desktopContent} from '../server/wallpaper.mjs'
 import {randomUUID} from 'node:crypto'
 const browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--autoplay-policy=no-user-gesture-required','--enable-features=HardwareMediaKeyHandling,MediaSessionService']}))
 const title='Goster Silent Fixture '+randomUUID();
@@ -32,7 +33,23 @@ assert.equal(s?.title,title,'Chrome did not offer the fixture to Windows')
 assert.ok(s.playing&&s.toggle&&s.next&&s.previous)
 const sleeve=await hub.command({action:'sleeve',id:s.id});assert.ok(sleeve.image.startsWith('data:image/jpeg;base64,/9j/'),'Windows did not pass the synthetic artwork')
 console.log('Synthetic Windows album sleeve received')
-for(const action of ['toggle','toggle','next','previous']){const current=await find();assert.ok(current?.[action]);assert.equal((await hub.command({action,id:current.id})).ok,true)}
+// Exercise the same limited transport as the cassette and Classic. A
+// unique title and identity prevent a real media session receiving a test.
+const desk=desktopContent({home:{command:async request=>{
+ if(request.action==='sessions'){
+   const {sessions}=await hub.command(request)
+   return {available:true,sessions:sessions.filter(v=>v.title===title&&v.id===s.id)}
+ }
+ assert.equal(request.id,s.id)
+ return hub.command(request)
+}}})
+try{
+ for(const key of ['pause','play','next','previous']){
+   const current=await find();assert.equal(current?.id,s.id)
+   const loaded=await desk.action(1,{op:'media',id:s.id});assert.equal(loaded.track.id,s.id)
+   assert.equal((await desk.action(1,{op:'transport',id:s.id,key})).ok,true)
+ }
+}finally{desk.close()}
 await page.waitForFunction(()=>window.events.length===4,null,{timeout:3000})
 assert.deepEqual(await page.evaluate(()=>window.events),['pause','play','nexttrack','previoustrack'])
 console.log('Windows media transport • silent Chrome session • pause, play, next and previous passed')

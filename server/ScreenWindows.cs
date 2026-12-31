@@ -41,6 +41,8 @@ internal static class ShellLayer {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder buf, int n);
     [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="EnumDisplaySettingsW")]
     static extern bool DisplayMode(string device,int mode,IntPtr info);
+    [DllImport("wtsapi32.dll")] static extern bool WTSQuerySessionInformationW(IntPtr server,int session,int info,out IntPtr value,out int bytes);
+    [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr value);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point pt);
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access,bool inherit,int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
@@ -117,9 +119,10 @@ internal static class ShellLayer {
     // Read the primary button only over Explorer's own desktop. No input
     // hooks, keyboard capture or mouse events from other programs.
     internal static bool Down(){return GetAsyncKeyState(SystemInformation.MouseButtonsSwapped?2:1)<0;}
-    internal static bool OnDesktop(Point p){
+    internal static bool OnDesktop(Point p){return OnDesktop(p,IntPtr.Zero);}
+    internal static bool OnDesktop(Point p,IntPtr accessory){
         IntPtr w=WindowFromPoint(p);
-        return w!=IntPtr.Zero&&(w==icons||w==view||w==desktop||w==root);
+        return w!=IntPtr.Zero&&(w==icons||w==view||w==desktop||w==root||w==accessory);
     }
     internal static bool EmptyPoint(Point p){
         IntPtr h=WindowFromPoint(p);
@@ -194,6 +197,32 @@ internal static class ShellLayer {
         },IntPtr.Zero);
         return output;
     }
+    // Explorer reports the full tray height even with auto-hide enabled.
+    // Keep the switcher above its expanded rectangle on the primary display.
+    internal static int TrayHeight(Rectangle display,Rectangle work,Rectangle tray){
+        int reserved=Math.Max(0,display.Bottom-work.Bottom);
+        if(tray.Width>=display.Width/2&&tray.Left<display.Right&&tray.Right>display.Left&&
+            tray.Height>=22&&tray.Height<display.Height/4&&tray.Bottom>=display.Bottom-2)
+            reserved=Math.Max(reserved,tray.Height);
+        if(reserved==0)reserved=Math.Max(48,display.Height/30);
+        return Math.Min(reserved,display.Height/4);
+    }
+    internal static int TrayHeight(Screen screen){
+        return TrayHeight(screen.Bounds,screen.WorkingArea,Window(FindWindow("Shell_TrayWnd",null)));
+    }
+    internal static bool Foreground(IntPtr window){return GetForegroundWindow()==window;}
+    internal static string AppName(int pid){
+        IntPtr process=OpenProcess(0x1000,false,pid);
+        if(process==IntPtr.Zero)return "App";
+        try{
+            int n=2048;var buffer=new StringBuilder(n);
+            if(!QueryFullProcessImageName(process,0,buffer,ref n))return "App";
+            var title=Path.GetFileNameWithoutExtension(buffer.ToString());
+            if(string.IsNullOrWhiteSpace(title))return "App";
+            if(title.Length>31)title=title.Substring(0,30)+"…";
+            return char.ToUpperInvariant(title[0])+title.Substring(1);
+        }catch{return "App";}finally{CloseHandle(process);}
+    }
     internal static int Owner(IntPtr h){int pid;GetWindowThreadProcessId(h,out pid);return pid;}
     internal static Bitmap WindowIcon(IntPtr h){
         try{
@@ -216,6 +245,21 @@ internal static class ShellLayer {
     internal static bool Fullscreen(Rectangle area,Rectangle bounds,bool zoomed){
         return !zoomed&&area.Contains(bounds);
     }
+    // Use visible DWM bounds without the invisible resize border. Stop at
+    // Explorer's icon host, so a window behind Show Desktop cannot block us.
+    // This check includes unfocused windows and thin, partial overlaps.
+    internal static bool DockClear(Rectangle band,IntPtr dock){
+        var plane=GetAncestor(view,2); // GA_ROOT
+        if(plane==IntPtr.Zero||band.Width<=0||band.Height<=0)return false;
+        bool clear=false;
+        EnumWindows(delegate(IntPtr w,IntPtr arg){
+            if(w==plane){clear=true;return false;}
+            if(w==dock)return true;
+            Rectangle area;
+            return !Surface(w,out area)||!band.IntersectsWith(area);
+        },IntPtr.Zero);
+        return clear;
+    }
     internal static bool Occupied(Rectangle display){
         var front=GetForegroundWindow();Rectangle rect;
         if(!Surface(front,out rect))return false;
@@ -226,8 +270,20 @@ internal static class ShellLayer {
         const int noActivate=0x08000000,layered=0x00080000,tool=0x80,transparent=0x20;
         return (ex&(noActivate|layered))==(noActivate|layered)&&(ex&(tool|transparent))!=0;
     }
+    internal static bool Away(){
+        // WTSSessionInfoEx for the calling session only. The 64-bit
+        // level-1 union starts at offset 8. Read the two flags, never
+        // marshal, store or send the account fields following them.
+        IntPtr info;int bytes;
+        if(!WTSQuerySessionInformationW(IntPtr.Zero,-1,25,out info,out bytes))return false;
+        try{
+            if(bytes<20||info==IntPtr.Zero||Marshal.ReadInt32(info)!=1)return false;
+            return Marshal.ReadInt32(info,12)==4||Marshal.ReadInt32(info,16)==0;
+        }finally{WTSFreeMemory(info);}
+    }
     internal static string Activity(Screen[] screens,bool[] covered){
         Array.Clear(covered,0,covered.Length);
+        if(Away())return "away";
         var front=GetForegroundWindow();Rectangle rect;
         if(Surface(front,out rect)){
             if(Game(front))return "game";

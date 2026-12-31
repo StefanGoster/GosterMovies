@@ -1,4 +1,4 @@
-// Optional Poly Haven props. All geometry and PBR textures are verified
+// Procedural equipment and optional Poly Haven props. All geometry and PBR textures are verified
 // and served by the local WebView virtual host. This module cannot choose
 // arbitrary URLs or see programs, credentials or the movie host.
 import * as T from './vendor/three.module.js';
@@ -6,40 +6,19 @@ import {GLTFLoader} from './loader.js';
 import {studioLight} from './studio-light.js';
 import {releases} from './release-scene.js';
 import {sheet} from './set-art.js';
+import {controller,radio,refineProjector} from './equipment.js';
+import {activity} from './recess.js';
 import {alcove} from './alcove.js';
 
 const specs=[
   {name:'filmstrip_projector_8mm',rot:[.46,1.12,-.044],size:1.09},
-  {name:'gamepad',rot:[1.14,-.04,.12],size:1.36},
-  {name:'boombox',rot:[.48,-.36,-.048],size:1.30},
+  {name:'controller',rot:[-.241,-.064,.065],size:1.51},
+  {name:'radio',rot:[.232,-.22,-.031],size:1.39},
 ];
 const centre=new T.Vector3(),span=new T.Vector3();
-// The source controller includes a separate, very long loose cable and
-// plug. Keep the body and every button in their authored positions.
-// Reject entire disconnected parts, never cut through the controller.
-function gamepad(mesh){
-  const g=mesh.geometry;
-  const pos=g.getAttribute('position'),index=g.index.array;
-  const ids=Array.from({length:pos.count},(_,i)=>i),seen=new Map();
-  const root=i=>{
-    while(ids[i]!==i){ids[i]=ids[ids[i]];i=ids[i];}
-    return i;
-  };
-  for(let i=0;i<ids.length;i++){
-    const p=[pos.getX(i),pos.getY(i),pos.getZ(i)].map(v=>Math.round(v*100000)).join('/');
-    if(seen.has(p))ids[i]=root(seen.get(p));else seen.set(p,i);
-  }
-  for(let i=0;i<index.length;i+=3){
-    ids[root(index[i])]=root(index[i+1]);ids[root(index[i+2])]=root(index[i+1]);
-  }
-  const min=new Map();
-  for(let i=0;i<ids.length;i++)min.set(root(i),Math.min(min.get(root(i))??1,pos.getZ(i)));
-  g.setIndex(Array.from(index).filter(i=>min.get(root(i))>.15));
-  // Repack to discard the now-unused cable vertices from the bounds.
-  const packed=g.toNonIndexed();packed.computeBoundingBox();packed.computeBoundingSphere();
-  mesh.geometry=packed;g.dispose();
-}
 async function geometry(name){
+  if(name==='controller')return controller();
+  if(name==='radio')return radio();
   if(!window.gosterModels.includes(name))throw Error('No prop');
   const loader=new GLTFLoader(),url=new URL('objects/'+name+'/'+name+'_1k.gltf',location.href);
   const {scene}=await loader.loadAsync(url.href);
@@ -47,18 +26,16 @@ async function geometry(name){
   scene.traverse(object=>{
     if(!object.isMesh)return;
     if(name==='filmstrip_projector_8mm'&&/_(schuko|cable|connector)/.test(object.name)){skip.push(object);return;}
-    if(name==='gamepad')gamepad(object);
     object.castShadow=object.receiveShadow=true;
     for(const m of [object.material].flat()){
       if(m.map)m.map.anisotropy=8;
-      if(name==='boombox'){m.color.multiplyScalar(1.75);m.roughness=Math.max(.43,m.roughness);}
       if(m.alphaTest>0){m.alphaToCoverage=true;m.side=T.DoubleSide;}
       else if(!m.transparent)m.side=T.FrontSide;
       m.envMapIntensity=.65;
     }
   });
   for(const mesh of skip){mesh.removeFromParent();mesh.geometry.dispose();}
-  return scene;
+  return name==='filmstrip_projector_8mm'?refineProjector(scene):scene;
 }
 function fixture(asset,spec){
   const anchor=new T.Group(),pose=new T.Group(),reels=[];
@@ -71,7 +48,7 @@ function fixture(asset,spec){
   const size=1/Math.max(span.x,span.y);
   pose.scale.setScalar(size);
   const depth=span.z*size;
-  return {anchor,pose,reels,depth,inverse:asset.quaternion.clone().invert()};
+  return {anchor,pose,reels,depth,animate:asset.userData.animate,inverse:asset.quaternion.clone().invert()};
 }
 function contact(scene){
   const c=sheet(256,128),brush=c.createRadialGradient(128,64,1,128,64,126);
@@ -108,6 +85,7 @@ export function tabletop(wake){
     group.add(plant.anchor);stale=true;wake();
   }).catch(()=>{});
   return {
+    hide(){inside.hide();},
     get ready(){return count===specs.length;},
     room(renderer,view,state){
       if(document.body.dataset.space==='alcove')return inside.frame(renderer,view,state,parts,plant);
@@ -117,7 +95,7 @@ export function tabletop(wake){
         group.add(part.anchor);part.pose.rotation.set(0,0,0);stale=true;
       }
     },
-    draw(renderer,camera,{aspect,spots,moves,hover,chosen,q,dt,still,device}){
+    draw(renderer,camera,{aspect,spots,moves,hover,chosen,q,dt,still,device,time}){
       if(!live||count!==specs.length)return;
       if(!enabled){
         renderer.shadowMap.enabled=true;
@@ -135,11 +113,14 @@ export function tabletop(wake){
           plant.anchor.position.set(-aspect*.845,.95,scale*plant.depth*.515);
         }
       }
-      if(!still)angle+=dt*(moves[0]*2.34+(chosen===0?q*3:0));
+      const beat=activity(time,still||document.body.dataset.idle==='off'||hover>=0||q>0);
+      if(!still)angle+=dt*((moves[0]+beat[0])*2.34+(chosen===0?q*3:0));
+      if(beat.some(Boolean))animated=true;
       const fade=T.MathUtils.smoothstep(q,.025,.61);
       for(let i=0;i<3;i++){
         const {pose,anchor,depth,reels}=parts[i];
         const a=spots[i],lift=moves[i],selected=i===chosen;
+        parts[i].animate?.(time,Math.max(beat[i],lift));
         const focus=selected?Math.sin(Math.PI*T.MathUtils.clamp(q/.65,0,1)):0;
         anchor.visible=shadows[i].visible=q<.61;
         if(!anchor.visible)continue;
@@ -153,9 +134,9 @@ export function tabletop(wake){
         anchor.position.set(px,py,z);anchor.scale.setScalar(size);
         // Each object has a physical pivot. The desktop never follows
         // the pointer or breathes as a background image.
-        pose.rotation.set(lift*.12+focus*.45,(i===1?-.21:.36)*lift+focus*.54,
+        pose.rotation.set(lift*.12+focus*.45+beat[i]*.042,(i===1?-.21:.36)*lift+focus*.54,
           (i===0?.047:i===1?-.057:-.034)*lift,'YXZ');
-        for(const reel of reels)reel.rotation.x=-angle;
+        for(const reel of reels)reel.rotation.x=-angle*(reel.name.endsWith('feed')?.703:1);
         const spot=shadows[i];
         spot.position.set(px+.019,py-(i===1?.086:.24)*size,.001);
         spot.scale.set(size*1.51,size*(i===1?.62:.73),1);

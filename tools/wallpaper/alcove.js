@@ -5,7 +5,7 @@ import {RoundedBoxGeometry} from './rounded.js';
 import {studioImage} from './studio-light.js';
 import {sheet,tones} from './set-art.js';
 import {releases} from './release-scene.js';
-import {joinery,objectPose,playerPose,floor,ceiling,back,lip} from './recess.js';
+import {activity,joinery,objectPose,playerPose,floor,ceiling,back,lip} from './recess.js';
 const {PI,cos,sin}=Math;
 const mark=(p,geo,mat,x,y,z)=>{
   const obj=new T.Mesh(geo,mat);
@@ -282,7 +282,11 @@ function shell(parent,aspect,room,instrument,wake){
   // lowest corner even when the cassette is turned over.
   const pose=playerPose(instrument,aspect);
   if(tall){
-    block(g,w*2-.004,.069,-back+.127,desk,0,pose.base-.035,(back+.127)*.5,.01);
+    const platform=block(g,w*2-.004,.069,-back+.127,desk,0,pose.base-.0345,(back+.127)*.5,.01);
+    platform.receiveShadow=true;
+    const weight=softness(g,.97);
+    weight.position.set(0,pose.base+.0018,pose.depth);
+    weight.scale.set(pose.width*1.48,.197,1);
     block(g,w*2-.057,.005,.023,trim,0,pose.base-.04,.119);
     block(g,w*2-.14,.005,.073,warm,0,pose.base-.073,-.849);
   }else{
@@ -319,10 +323,11 @@ function foot(part,rotation){
 export function alcove(wake){
   const root=new T.Group();root.scale.setScalar(3);
   let wall,light,last='',lit=false,previous,angle=0,dirty=true,near=0;
+  const anchors=new WeakMap();
   let bulb,swing=0,speed=0,inside=false;
   return {
     frame(renderer,view,state,parts,plant){
-      const {aspect,instrument,room,x,y,dt,still,moves,chosen,hover,q,models,show}=state;
+      const {aspect,instrument,room,x,y,dt,still,moves,chosen,hover,q,models,show,time}=state;
       const tall=aspect<1;
       if(!root.parent){
         view.add(root);
@@ -354,9 +359,10 @@ export function alcove(wake){
       bulb=bulb==null||still?power:T.MathUtils.damp(bulb,power,11,dt);
       wall.lamps(swing,bulb);
       light.intensity=1.206+.354*bulb;
-      let moving=q>0||hover>=0;
+      const beat=activity(time,still||!target||document.body.dataset.idle==='off'||hover>=0||q>0);
+      let moving=q>0||hover>=0||beat.some(Boolean);
       const ramp=T.MathUtils.smoothstep(q,.19,.69);
-      if(!still)angle+=dt*(moves[0]*3.72+(chosen===0?q*5:0));
+      if(!still)angle+=dt*((moves[0]+beat[0])*3.72+(chosen===0?q*5:0));
       for(let i=0;i<3;i++){
         const part=parts[i],s=wall.shadows[i];
         s.visible=false;
@@ -370,15 +376,16 @@ export function alcove(wake){
         if(node.parent!==root){root.add(node);dirty=true;}
         const lift=moves[i],fly=chosen===i?sin(PI*T.MathUtils.clamp(q/.644,0,1)):0;
         const at=objectPose(i,aspect,lift,fly);
+        part.animate?.(time,Math.max(beat[i],lift));
         const side=T.MathUtils.clamp((x+1-2*at.centre)*(tall?4.2:6.7),-1,1);
         const up=T.MathUtils.clamp((y-(tall?.665:.52))*5.23,-1,1);
         const scale=at.width/bounds.w;
-        orient(part,[at.pitch+lift*((i===1?.364:-.058)+up*.174)+fly*.134,offset+at.yaw+lift*side*.287,
+        orient(part,[at.pitch+lift*((i===1?.124:-.058)+up*.135)+fly*.134,offset+at.yaw+lift*side*.287,
           at.roll+lift*((i===1?-.085:.031)-side*.059)]);
         node.position.set(at.x-bounds.x*scale,at.base-bounds.y*scale,at.z-bounds.z*scale);
         node.scale.setScalar(scale);
         if(lift>.001)moving=true;
-        for(const reel of part.reels)reel.rotation.x=-angle;
+        for(const reel of part.reels)reel.rotation.x=-angle*(reel.name.endsWith('feed')?.703:1);
         s.position.set(at.x-.008,floor+.0017,at.z-.011);
         s.material.opacity=.94-.53*lift-.31*fly;
         s.scale.set(at.width*1.68,Math.min(.61,bounds.d*scale*1.68),1);
@@ -411,6 +418,17 @@ export function alcove(wake){
           device.userData.interior=true;
           device.traverse(o=>{if(o.isMesh&&!o.material?.transparent)o.castShadow=true;});
         }
+        // Height for layout includes the plug and volume wheel. Place
+        // the actual lower surface on the shelf. Yaw leaves Y invariant,
+        // so one precise vertex scan per device and pitch is sufficient.
+        device.updateMatrixWorld(true);
+        let anchor=anchors.get(device);
+        if(!anchor||anchor.pitch!==plan.rx){
+          const bounds=new T.Box3().setFromObject(device,true);
+          anchor={pitch:plan.rx,below:(device.position.y-bounds.min.y)/device.scale.y};
+          anchors.set(device,anchor);
+        }
+        device.position.y=3*(plan.base+anchor.below*plan.size+near*(tall?.013:.064));
         if(Math.abs(sin(rotation))>.001)light.shadow.needsUpdate=true;
         device.updateMatrixWorld(true);
       };

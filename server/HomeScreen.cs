@@ -22,6 +22,9 @@ internal sealed class HomeScreen : ApplicationContext {
     DesktopControl[] controls;
     CoreWebView2Controller[] controllers;
     HomeDock dock,taskbar;
+    CoreWebView2Environment environment;
+    HomePanel panel;
+    int panelNumber;
     bool showBar;
     bool[] ready,covered;
     string[] modes;
@@ -88,6 +91,11 @@ internal sealed class HomeScreen : ApplicationContext {
                 profile=c.profile;output=c.output;enabled=c.dock;showBar=c.bar;
                 await Start();return;
             }
+            if(c.cmd=="panel"&&c.i==panelNumber&&panel!=null){
+                panel.Post(c.json);return;
+            }
+            if(c.cmd=="previewPanel"&&preview&&revealed){OpenPanel(c.page);return;}
+            if(c.cmd=="closePanel"&&preview&&panel!=null){panel.Close();return;}
             if(c.cmd=="games"){ShellLayer.Games(c.folders,c.linked);return;}
             if(c.cmd=="activity"){owner=c.activity=="movie"?"movie":"";nextCheck=-1;return;}
             if(c.cmd=="pause"){forcePause=c.flag;nextCheck=-1;return;}
@@ -104,6 +112,7 @@ internal sealed class HomeScreen : ApplicationContext {
                         await controllers[j].CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
                     }
                 }
+                if(panel!=null)await panel.Capture(output);
                 if(dock!=null)dock.Preview(Path.Combine(output,"dock.png"));
                 Send(new {kind="captured"});previewDone=false;
             }
@@ -125,6 +134,25 @@ internal sealed class HomeScreen : ApplicationContext {
         menu.Closed+=delegate{menu.Dispose();};
         menu.Show(Cursor.Position);
     }
+    async void OpenPanel(string page){
+        if(closing||probe||environment==null)return;
+        if(panel!=null&&!panel.IsDisposed){panel.SelectPanel();return;}
+        int id=++panelNumber;
+        HomePanel created=null;
+        try{
+            var left=Array.FindIndex(screens,s=>s.Bounds.Height>s.Bounds.Width&&s.Bounds.Left<screens[0].Bounds.Left);
+            Func<int,object> mode=i=>new {hz=hz[i],width=screens[i].Bounds.Width,height=screens[i].Bounds.Height};
+            Func<string> init=()=>serializer.Serialize(new{type="init",page=page,wide=mode(0),seat=left<0?null:mode(left)});
+            panel=created=new HomePanel(screens[0],preview,
+                data=>Send(new{kind="panel",i=id,json=data}),init);
+            created.FormClosed+=delegate{if(panel==created)panel=null;};
+            await created.Start(environment);
+        }catch{
+            if(created!=null)created.Dispose();
+            if(panel==created)panel=null;
+            if(!closing)Send(new{kind="settings"});
+        }
+    }
     async Task Start(){
         if(!ShellLayer.Find()){Fail("waiting-desktop");return;}
         screens=Screen.AllScreens.OrderByDescending(s=>s.Primary).Take(4).ToArray();
@@ -137,15 +165,11 @@ internal sealed class HomeScreen : ApplicationContext {
         hz=screens.Select(ShellLayer.Hertz).ToArray();
         int left=Array.FindIndex(screens,s=>s.Bounds.Height>s.Bounds.Width&&s.Bounds.Left<screens[0].Bounds.Left);
         if(left>=0){
-            try{dock=new HomeDock(screens[left],delegate{
-                int free=Array.FindIndex(covered,v=>!v);
-                if(free<0)Send(new{kind="settings"});
-                else Post(covered[left]?free:left,new{type="settings"});
-            });}
+            try{dock=new HomeDock(screens[left],delegate{OpenPanel("apps");});}
             catch{dock=null;}
         }
-        try{taskbar=new HomeDock(screens[0],delegate{},true);}catch{taskbar=null;}
-        var env=await CoreWebView2Environment.CreateAsync(null,profile,null);
+        try{taskbar=new HomeDock(screens[0],delegate{OpenPanel("wide");},true);}catch{taskbar=null;}
+        var env=environment=await CoreWebView2Environment.CreateAsync(null,profile,null);
         if(closing)return;
         for(int i=0;i<n;i++){
             if(closing)return;
@@ -207,13 +231,16 @@ internal sealed class HomeScreen : ApplicationContext {
             e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited)Fail("web-view");};
         web.NavigationCompleted+=(sender,e)=>{
             if(!e.IsSuccess){Fail("load-"+e.WebErrorStatus);return;}
-            Post(i,new {type="screen",hz=hz[i],number=i,left=screens[i].Bounds.Left<screens[0].Bounds.Left});
+            Post(i,new {type="screen",panel=true,hz=hz[i],number=i,left=screens[i].Bounds.Left<screens[0].Bounds.Left});
         };
         web.WebMessageReceived+=(sender,e)=>{
             if(e.Source!=uri||closing)return;
             string data;
             try{data=e.TryGetWebMessageAsString();}catch{return;}
             if(data==null||data.Length>2200)return;
+            if(data=="preferences:seat"||data=="preferences:wide"||data=="preferences:apps"){
+                OpenPanel(data.Substring(12));return;
+            }
             if(data.StartsWith("media:",StringComparison.Ordinal)){
                 var bg=backgrounds[i];
                 if(bg.Id!=null&&(data=="media:"+bg.Token+":1"||data=="media:"+bg.Token+":0"))
@@ -249,8 +276,10 @@ internal sealed class HomeScreen : ApplicationContext {
         if(t>=nextCheck){
             nextCheck=t+455;
             quiet=ShellLayer.Activity(screens,covered);
-            if(owner!="")quiet=owner;
-            if(forcePause)quiet="paused";
+            if(quiet!="away"){
+                if(owner!="")quiet=owner;
+                if(forcePause)quiet="paused";
+            }
             if(preview||probe){quiet=forcePause?"paused":owner;Array.Clear(covered,0,covered.Length);}
             if(t>=checkLayout){
                 checkLayout=t+4020;
@@ -267,11 +296,12 @@ internal sealed class HomeScreen : ApplicationContext {
                 modes[i]=mode;Post(i,new {type="quiet",value=mode});
             }
         }
-        Point p;bool valid=ShellLayer.Cursor(out p);
+        Point p=Point.Empty;bool valid=quiet!="away"&&ShellLayer.Cursor(out p);
         bool busy=quiet!=""&&quiet!="paused";
         bool launch=dock!=null&&enabled&&!preview&&!probe;
         bool overDock=launch&&dock.Tick(p,t,!valid||dock.Blocked(p,busy));
-        if(taskbar!=null&&showBar&&!preview&&!probe&&taskbar.Tick(p,t,busy||!valid))overDock=true;
+        bool switcher=taskbar!=null&&showBar&&!preview&&!probe;
+        if(switcher&&taskbar.Tick(p,t,!valid||taskbar.Blocked(p,busy)))overDock=true;
         bool drag=false;
         for(int i=0;i<controls.Length;i++)if(controls[i]!=null){
             controls[i].Tick(t,valid&&!busy&&!overDock&&modes[i]!="hidden",p);
@@ -279,7 +309,7 @@ internal sealed class HomeScreen : ApplicationContext {
         }
         if(!preview&&!probe&&valid&&!overDock&&!busy&&!drag)Input(p);
         else if(lastScreen>=0)Leave();
-        int target=(overDock||drag)?8:launch&&valid&&dock.NearEdge(p)?12:busy?(launch?42:160):lastScreen>=0?12:32;
+        int target=quiet=="away"?250:(overDock||drag)?8:valid&&(launch&&dock.NearEdge(p)||switcher&&taskbar.NearEdge(p))?12:busy?(launch||switcher?42:160):lastScreen>=0?12:32;
         if(timer.Interval!=target)timer.Interval=target;
     }
     void Leave(){
@@ -310,6 +340,7 @@ internal sealed class HomeScreen : ApplicationContext {
         if(closing)return;
         closing=true;code=result;timer.Stop();
         if(controls!=null)foreach(var entry in controls)if(entry!=null)entry.Dispose();
+        if(panel!=null)panel.Dispose();
         if(dock!=null)dock.Dispose();
         if(taskbar!=null)taskbar.Dispose();
         if(controllers!=null)foreach(var c in controllers)if(c!=null)try{c.Close();}catch{}

@@ -25,8 +25,8 @@ async function download(source,size){
 export async function sources(dest,get=download){
   await check(dest);
   for(const [name,{source,size,sha256}] of Object.entries(catalog)){
-    if(!/^(?:[\w-]+\/1k\/(?:textures\/)?[\w-]+\.(?:gltf|bin|jpg|png)|the_sky_is_on_fire_8k\.hdr)$/.test(name)||
-      !/^(?:Models|Textures|HDRIs)\/(?:jpg|png|gltf|hdr)\/[18]k\/(?:[\w-]+\/)*[\w-]+\.(?:jpg|png|bin|hdr|gltf)$/.test(source)||
+    if(!/^(?:[\w-]+\/1k\/(?:textures\/)?[\w-]+\.(?:gltf|bin|jpg|png)|black_walnut_veneer_02\/4k\/textures\/black_walnut_veneer_02_(?:diff|rough|nor_gl)_4k\.jpg|[\w-]+_puresky_4k\.hdr|the_sky_is_on_fire_8k\.hdr)$/.test(name)||
+      !/^(?:Models|Textures|HDRIs)\/(?:jpg|png|gltf|hdr)\/[148]k\/(?:[\w-]+\/)*[\w-]+\.(?:jpg|png|bin|hdr|gltf)$/.test(source)||
       basename(name)!==basename(source)||!Number.isSafeInteger(size)||size<1||size>128*1024**2)
       throw Error('Unrecognized art input');
     let dir=dest;

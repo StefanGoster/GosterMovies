@@ -42,6 +42,18 @@ export function objectPose(i,aspect,hover=0,select=0){
   const tilt=i===0?.162:i===1?-.065:-.167;
   return {x,z,width,base:floor+hover*(tall?.048:.109)+select*(tall?.169:.325),
     yaw:tilt+hover*(i===1?-.126:.201)+select*.36,
-    pitch:i===0?-.049:i===1?.805:-.022,roll:i===2?-.023:0,
+    pitch:i===0?-.049:i===1?-.287:-.022,roll:0,
     centre:u[i]};
+}
+
+// Short, staggered motions leave enough quiet time to park the display.
+// Once a minute all three controls catch the same longer sweep of light.
+export function activity(time,quiet){
+  if(quiet)return [0,0,0];
+  const t=(time+7)%60,slot=Math.floor(t/10),part=t%10;
+  return [0,1,2].map(i=>{
+    if(slot!==5&&i!==slot%3)return 0;
+    const v=slot===5?(part-i*.56)/4.08:part/2.87;
+    return v>0&&v<1?Math.sin(Math.PI*v)**2:0;
+  });
 }

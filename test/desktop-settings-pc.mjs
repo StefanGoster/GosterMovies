@@ -1,0 +1,181 @@
+// A real WebGL pair and a separate settings page sharing the same blank
+// profile. No installed preferences, apps, media or user input are used.
+import {chromium} from './browser.mjs';
+import {withoutPads} from './no-pad.mjs';
+import {sample} from './seed.mjs';
+import {bundle} from '../tools/build-wallpaper.mjs';
+import {join,relative,sep} from 'node:path';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import assert from 'node:assert/strict';
+
+const folder=await mkdtemp(join(tmpdir(),'gm-displays-'));
+const origin='https://desktop.goster.invalid';
+let browser;
+try{
+  await bundle(folder,{materials:true,native:true});
+  browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-unsafe-swiftshader']}));
+  const profile=await browser.newContext({reducedMotion:'no-preference'});
+  const errors=[],other=[];
+  const token='3'.repeat(32),clipUrl='https://loop.goster.invalid/'+token+'/';
+  const clip=await sample({container:'mp4',width:384,height:216,duration:3,tracks:[]});
+  await profile.route('**/*',route=>{
+    const u=new URL(route.request().url()),path=join(folder,...u.pathname.split('/'));
+    if(u.href===clipUrl+'0')return route.fulfill({contentType:'video/mp4',body:clip});
+    if(u.origin!==origin||relative(folder,path).split(sep).includes('..')){
+      other.push(u.origin);return route.abort();
+    }
+    return route.fulfill({path});
+  });
+  await profile.addInitScript(()=>{
+    let receive;
+    const events=window.events=[],options={seat:true,wide:true,dock:true,bar:false,all:false};
+    const send=window.host=data=>receive({data});
+    function handle(raw){
+      if(!raw.startsWith('{')){events.push(raw);return;}
+      const {seq,data}=JSON.parse(raw);
+      if(data.op!=='status')events.push(data.op);
+      let result={};
+      if(data.op==='list')result={movies:[],games:[]};
+      if(data.op==='options')result=options;
+      if(data.op==='change'){options[data.name]=data.value;result=options;}
+      if(data.op==='media'){
+        const sleeve=document.createElement('canvas');
+        sleeve.width=sleeve.height=512;
+        const ctx=sleeve.getContext('2d');
+        ctx.fillStyle='#ff00eb';ctx.fillRect(0,0,512,512);
+        result={available:true,image:sleeve.toDataURL(),track:{title:'Studio test',artist:'Fixture',id:'e'.repeat(64),playing:false,seconds:12,duration:181}};
+      }
+      if(data.op==='transport'){events.push('button-'+data.key);result={ok:true};}
+      send({seq,result:structuredClone(result)});
+    }
+    Object.defineProperty(window.chrome,'webview',{value:{
+      addEventListener:(name,fn)=>{receive=fn;},postMessage:raw=>queueMicrotask(()=>handle(raw))
+    }});
+  });
+  async function view(width,height,panel=false){
+    const page=await profile.newPage();
+    page.setDefaultTimeout(19900);
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.setViewportSize({width,height});
+    await page.goto(origin+(panel?'/preferences.html':'/index.html'));
+    if(panel)await page.evaluate(()=>host({type:'init',page:'wide',seat:{width:1080,height:1920,hz:60},wide:{width:3840,height:2160,hz:120}}));
+    else{
+      await page.evaluate(()=>host({type:'screen',panel:true,hz:innerHeight>innerWidth?60:120}));
+      await page.waitForFunction(()=>events.includes('ready'));
+    }
+    return page;
+  }
+  const wide=await view(1136,639),seat=await view(540,960),panel=await view(1192,838,true);
+  const caps=await panel.evaluate(()=>window.gosterFeatures);
+  const hit=id=>panel.locator('#'+id).click();
+  const capture=async(page,name)=>{
+    if(process.env.GOSTER_PANEL_PREVIEW!=='1')return;
+    await page.waitForTimeout(550);
+    await page.screenshot({path:'scratch/panel-'+name+'.png'});
+  };
+  const expectDisplay=async(id,space)=>{
+    await seat.waitForFunction(([id,space])=>document.querySelector('#deck').dataset.rendered===id&&document.body.dataset.space===space,[id,space]);
+  };
+  const checkFit=async()=>{
+    const bad=await panel.evaluate(()=>Array.from(document.querySelectorAll('button:not([hidden]),select,h2')).filter(n=>{
+      const r=n.getBoundingClientRect();return r.width>0&&(r.left<0||r.right>innerWidth+1||n.scrollWidth>n.clientWidth+2);
+    }).map(n=>n.id||n.tagName));
+    assert.deepEqual(bad,[]);
+  };
+  assert.equal(await wide.locator('#gear').isVisible(),false);
+  assert.equal(await wide.locator('#portals').isVisible(),false);
+  assert.equal(await wide.locator('#clock').isVisible(),false);
+  assert.match(await panel.locator('#live').innerText(),/120 Hz/);
+  await checkFit();await capture(panel,'ride');
+  if(caps.trip){
+    assert.equal(await panel.locator('.stop').count(),6);
+    await hit('set-play-one');
+    await hit('set-stop-picchu');
+    await wide.waitForFunction(()=>document.body.dataset.stop==='picchu');
+    await hit('set-play-tour');await hit('set-stop-fuji');await hit('set-stop-amalfi');
+    await hit('set-dwell-72');await hit('set-wires');await hit('set-curtain');await hit('set-weather');
+    await wide.waitForFunction(()=>{
+      const d=document.body.dataset;
+      return d.route==='picchu,fuji,amalfi'&&d.dwell==='72'&&d.wires==='off'&&d.curtain==='off'&&d.weather==='off';
+    });
+    await capture(panel,'route');
+    await hit('set-all-stops');await hit('set-speed-120');
+    await wide.waitForFunction(()=>document.body.dataset.route.split(',').length===6&&document.body.dataset.stop==='teton');
+    await wide.reload();await wide.evaluate(()=>host({type:'screen',hz:120,panel:true}));
+    await wide.waitForFunction(()=>events.includes('ready')&&document.body.dataset.wires==='off');
+    await wide.evaluate(({url,token})=>host({type:'background',mode:'video',url,token,id:'c'.repeat(64)}),{url:clipUrl,token});
+    await wide.waitForFunction(()=>document.body.dataset.video==='wide'&&document.querySelector('#backdrop').currentTime>.1);
+    const holding=await wide.evaluate(()=>{
+      const video=document.querySelector('#backdrop'),deck=document.querySelector('#deck');
+      deck.addEventListener('desk-drawn',()=>window.restored=true,{once:true});
+      host({type:'background',mode:'native'});
+      return video.paused&&!video.hidden&&deck.dataset.hold==='video';
+    });
+    assert.equal(holding,true);
+    await wide.waitForFunction(()=>window.restored);
+    assert.equal(await wide.evaluate(()=>document.querySelector('#backdrop').hasAttribute('src')),false);
+  }
+  await hit('seat');await checkFit();await capture(panel,'left');
+  if(caps.cards.includes('view-shelf.jpg')){
+    assert.equal(await panel.locator('.views .stop').count(),4);
+    await panel.waitForFunction(()=>[...document.querySelectorAll('.views img')].every(pic=>pic.complete&&pic.naturalWidth>0));
+  }
+  await panel.locator('#set-speed-120').hover();
+  assert.match(await panel.locator('#help').textContent(),/60 fps/);
+  await hit('set-speed-120');await hit('set-speed-still');
+  await hit('set-view-room');await expectDisplay('room','table');
+  for(const id of ['#portals','#clock','#calendar','#touch'])assert.equal(await seat.locator(id).isVisible(),false);
+  await capture(seat,'room');
+  await hit('set-view-table');await hit('set-layout-deck');
+  await expectDisplay('deck','table');
+  // The wood behind the date must be identical when a session switches
+  // artwork. Clip the real composited scene and exclude only the UI.
+  const wood=()=>seat.screenshot({clip:{x:69,y:515,width:395,height:143},style:'main,#portals,#shade{visibility:hidden!important}'});
+  for(const type of ['classic','deck']){
+    await hit('set-layout-'+type);await expectDisplay(type,'table');
+    await seat.waitForTimeout(580);
+    const plain=await wood();
+    await hit('set-showmedia');await seat.waitForSelector('#deck[data-art=true]');
+    await seat.waitForTimeout(240);
+    assert.ok(plain.equals(await wood()),'Sleeve changed the tabletop beneath '+type);
+    await capture(seat,'music-'+type);
+    await hit('set-showmedia');await seat.waitForSelector('#deck[data-art=false]');
+  }
+  await hit('set-speed-smooth');
+  await checkFit();await capture(seat,'table');
+  if(caps.models){
+    await hit('set-view-shelf');await expectDisplay('deck','alcove');
+    await seat.waitForTimeout(780);await capture(seat,'shelf');
+    await hit('set-showmedia');
+    await seat.waitForFunction(()=>document.querySelector('#track').textContent==='Studio test');
+    await seat.waitForTimeout(380);
+    const [x,y,w,h]=(await seat.locator('#deck').getAttribute('data-grip')).split(',').map(Number);
+    for(const [i,key]of ['previous','play','next','pause'].entries()){
+      await seat.mouse.click(x+w*(.188+i*.208),y+h*.714);
+      await seat.waitForTimeout(170);
+      assert.equal(await seat.evaluate(key=>events.includes('button-'+key),key),true,'Cassette '+key);
+    }
+    await hit('set-showmedia');
+    await hit('set-layout-vinyl');await hit('set-view-room');await expectDisplay('room','table');
+    await hit('set-view-shelf');await expectDisplay('classic','alcove');
+    await hit('set-models-false');await hit('set-shortcuts');await hit('set-shortcuts');await hit('set-models-true');
+  }
+  if(caps.coach){await hit('set-view-seat');await expectDisplay('classic','passage');}
+  await seat.locator('#gear').click();
+  assert.equal(await seat.evaluate(()=>events.includes('preferences:seat')),true);
+  await hit('apps');await hit('set-bar');
+  await panel.waitForSelector('#set-bar[aria-pressed=true]');await checkFit();await capture(panel,'apps');
+  for(const [width,height] of [[760,554],[940,708],[1192,838]]){
+    await panel.setViewportSize({width,height});
+    for(const id of ['wide','apps','seat']){await hit(id);await checkFit();}
+  }
+  await panel.keyboard.press('Escape');await panel.waitForFunction(()=>events.includes('close'));
+  assert.equal(await seat.evaluate(()=>events.includes('open')||events.includes('failed')),false);
+  assert.equal(await wide.evaluate(()=>events.includes('failed')),false);
+  assert.deepEqual(errors,[]);assert.deepEqual(other,[]);
+  console.log('Panel, help, view changes, monitor isolation, clock, shelf, gear, switcher and hot reload passed.',caps.trip?'Checked full route with six previews.':'No optional route pack.');
+}finally{
+  await browser?.close();
+  await rm(folder,{recursive:true,force:true,maxRetries:3});
+}
