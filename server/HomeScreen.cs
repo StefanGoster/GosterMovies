@@ -252,12 +252,17 @@ internal sealed class HomeScreen : ApplicationContext {
     async void Print(int i,string data){
         long now=clock.ElapsedMilliseconds;
         bool canPrint=i==0&&train.Riding(i)&&modes[i]==""&&
-            !printing&&now-lastPrint>=1200&&data.Length<=5600000;
+            !printing&&now-lastPrint>=1200&&data.Length<=5600017;
         bool saved=false;
         if(canPrint){
             printing=true;lastPrint=now;
             try{
-                saved=await Task.Run(()=>TrainPrint.Save(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),data,DateTime.Now));
+                saved=await Task.Run(()=>{
+                    string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"scene","credits.json");
+                    var source=File.ReadAllText(path,Encoding.UTF8);
+                    var credits=new JavaScriptSerializer{MaxJsonLength=32768}.Deserialize<System.Collections.Generic.Dictionary<string,string>>(source);
+                    return TrainPrint.SavePacket(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),data,DateTime.Now,credits);
+                });
             }catch{}
             finally{printing=false;}
         }
@@ -308,7 +313,7 @@ internal sealed class HomeScreen : ApplicationContext {
             try{data=e.TryGetWebMessageAsString();}catch{return;}
             if(data==null)return;
             if(data.StartsWith("print:",StringComparison.Ordinal)){
-                if(data.Length<=5600006)Print(i,data.Substring(6));
+                if(data.Length<=5600023)Print(i,data.Substring(6));
                 else Post(i,new{type="printed",ok=false});
                 return;
             }

@@ -4,9 +4,40 @@ import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {unpack} from '../tools/wallpaper/tree-data.js';
+import {unpack,treeShape} from '../tools/wallpaper/tree-data.js';
 import {coachFiles} from '../tools/coach/pack.mjs';
-import {png,verified} from '../tools/coach/raster.mjs';
+import {png,verified,pngChecksum,validatePng} from '../tools/coach/raster.mjs';
+
+test('a corrupt terrain PNG is rejected even if its file digest matches the local copy',()=>{
+  const good=png(14,16,Buffer.alloc(14*16*4,255));
+  assert.equal(pngChecksum(Buffer.from('IEND')),0xae426082);
+  assert.doesNotThrow(()=>validatePng(good));
+  const bad=Buffer.from(good);
+  bad[bad.length-15]^=1;
+  assert.throws(()=>validatePng(bad),/checksum/);
+  assert.throws(()=>validatePng(good.subarray(0,-5)),/Incomplete/);
+  assert.throws(()=>validatePng(Buffer.concat([good,good])),/Incomplete/);
+});
+
+test('shoreline clusters and far crowns retain volume, height and valid indices',()=>{
+  const v=[],colors=[];
+  for(let tier=0;tier<14;tier++)for(let i=0;i<144;i++){
+    const r=(1-tier/15)*.342;
+    v.push(Math.cos(i*.382)*r,tier/15+.037,Math.sin(i*.382)*r);
+    colors.push(.86,.82);
+  }
+  const near=treeShape({v,colors},false),far=treeShape({v,colors},false,true);
+  assert.ok(near.indices.length>far.indices.length&&far.indices.length<=360);
+  for(const tree of [near,far]){
+    assert.ok(tree.v.every(Number.isFinite)&&tree.colors.every(Number.isFinite));
+    assert.equal(tree.v.length*2,tree.colors.length*3);
+    assert.ok(tree.indices.every(i=>i<tree.v.length/3));
+    for(const axis of [0,1,2]){
+      const points=tree.v.filter((_,i)=>i%3===axis);
+      assert.ok(Math.max(...points)-Math.min(...points)>(axis===1?.87:.34));
+    }
+  }
+});
 
 function forest(){
   const bytes=new ArrayBuffer(4+3*(8+3*8+3*4));
@@ -53,6 +84,10 @@ test('art builds reject unrelated inputs and preserve legacy packs without extra
   assert.deepEqual(await verified(file,{size:tile.length,sha256:hash}),tile);
   await writeFile(join(dir,'teton.bin'),Buffer.alloc(1024*1280*3));
   assert.equal(coachFiles(path).length,7);
+  const invalid=Buffer.from(tile);invalid[invalid.length-16]^=2;
+  await writeFile(file,invalid);
+  assert.throws(()=>coachFiles(path),/checksum/);
+  await writeFile(file,tile);
   await writeFile(join(dir,'woodland.bin'),new Uint8Array(forest()));
   for(const name of ['basalt.png','salon-sun.png','unrelated.png'])await writeFile(join(dir,name),tile);
   const allowed=coachFiles(path);

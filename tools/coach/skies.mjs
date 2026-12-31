@@ -2,14 +2,15 @@
 // no local imagery. The renderer handles atmospheric scattering and light.
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {FloatType} from 'three';
-import {crc32,deflateSync} from 'node:zlib';
+import {deflateSync} from 'node:zlib';
+import {pngChecksum} from './raster.mjs';
 import {createHash} from 'node:crypto';
 import {mkdir,lstat,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 function png(w,h,bytes){
   const word=v=>{const b=Buffer.alloc(4);b.writeUInt32BE(v);return b;};
-  const chunk=(k,data)=>{const d=Buffer.concat([Buffer.from(k),data]);return Buffer.concat([word(data.length),d,word(crc32(d))]);};
+  const chunk=(k,data)=>{const d=Buffer.concat([Buffer.from(k),data]);return Buffer.concat([word(data.length),d,word(pngChecksum(d))]);};
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',Buffer.concat([word(w),word(h),Buffer.from([8,2,0,0,0])])),chunk('IDAT',deflateSync(bytes)),chunk('IEND',Buffer.alloc(0))]);
 }
 

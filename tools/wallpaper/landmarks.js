@@ -1,5 +1,6 @@
 // Metres, with +Y up. The 1.8 km ring is laid out once. Each local group
 // wraps beyond the camera frustum, including the reflected image.
+import {stations,sail} from './excursions.js';
 const tau=2*Math.PI,water=-18;
 const color=(c,v)=>c.map(x=>x*v);
 const stone=[.425,.327,.258],umber=[.194,.104,.062],tile=[.572,.178,.086],milk=[.826,.761,.621],
@@ -22,7 +23,7 @@ function ribbon(b,p,q,size,c){
   b.face([x+dx,y+dy,z],[u+dx,v+dy,w],[u-dx,v-dy,w],[x-dx,y-dy,z],c);
 }
 function land(b,x,z,width,thick,h,rng,c=stone){
-  const n=82,phase=rng()*tau;
+  const n=82,phase=rng()*tau,ring=[];
   let last,first;
   for(let i=0;i<=n;i++){
     const a=i*tau/n;
@@ -30,23 +31,43 @@ function land(b,x,z,width,thick,h,rng,c=stone){
     const r=width*.5*R*Math.cos(a),q=thick*.5*R*Math.sin(a);
     const p=i===n?first:[[x+r,water,z+q],[x+r*.943,water+.27+rng()*.4,z+q*.961],
       [x+.816*r,water+h*(.39+rng()*.242),z+.792*q],[x+.741*r,water+h,z+.719*q],[x,water+h,z]];
+    ring.push(p);
     if(!i)first=p;
     if(last)for(let j=0;j<4;j++)b.face(last[j],p[j],p[j+1],last[j+1],color(j>1?[.127,.159,.078]:c,
       .586+.11*Math.cos(a)+rng()*.206+.042*j));
     if(i<n){
       for(let j=0;j<4;j++){
         const d=.66+.304*rng(),s=width*.0075*(.252+1.71*rng());
-        const X=x+r*d,Z=z+q*d,Y=water+h*Math.min(.93,(1-d)*2.481);
+        // Anchor stones and roots on the same interpolated strip as the
+        // shoreline. An approximate radial slope left gaps under trees.
+        const j0=d<.804?3:d<.952?2:1;
+        const radius=[1,.952,.804,.73];
+        const blend=Math.min(1,Math.max(0,(d-radius[j0])/(radius[j0-1]-radius[j0])));
+        const [X,Y,Z]=p[j0].map((v,k)=>v+(p[j0-1][k]-v)*blend);
         const f=color(c,.48+.388*rng());
         const bot=[X-s,Y-.94,Z],l=[X-s*.767,Y+.47*s,Z-s],m=[X+.564*s,Y+.852*s,Z+.236*s],t=[X+1.52*s,Y-.77,Z-.4*s];
         b.tri(bot,l,m,f);b.tri(m,t,bot,color(f,.61));
         b.tri(l,[X+1.32*s,Y-.55,Z-.527*s],m,color(f,1.29));
-        if(d<.91&&Z>z)b.tree(X,Y-.69*s-.8,Z,.72+s*(1.69+rng()*2.54),4+(j+i)%4,1.17,.796+rng()*.71);
+        if(d<.91&&Z>z){
+          const rise=.72+s*(1.69+rng()*2.54),spread=.796+rng()*.71;
+          if((i+j)%3===0)b.tree(X,Y-.135,Z,rise,4+(j+i)%4,1.17,spread*.818);
+        }
       }
     }
     last=p;
   }
-  return water+h;
+  // Root a row on the back slope by interpolating the exact two
+  // triangles emitted by district.face. A circular estimate can put a
+  // tree over empty water where the eroded shore curves inwards.
+  function rear(xRatio,rise){
+    const side=n*(1-Math.acos(xRatio)/tau),i=Math.floor(side),u=side-i;
+    const a=ring[i],b=ring[i+1],v=rise;
+    const root=a[2].map((x,k)=>x*(1-Math.max(u,v))+b[2][k]*Math.max(0,u-v)+
+      b[3][k]*Math.min(u,v)+a[3][k]*Math.max(0,v-u));
+    root[1]-=.18;
+    return root;
+  }
+  return {y:water+h,rear};
 }
 function shrine(b){
   const red=[.739,.145,.046],slate=[.106,.125,.105];
@@ -78,7 +99,7 @@ function shrine(b){
   }
 }
 function pagoda(b,rng){
-  const y=land(b,0,0,68,52,4,rng);
+  const {y,rear}=land(b,0,0,68,52,4,rng);
   b.beam(0,y+.77,0,16,1.54,15,stone);
   for(let k=0;k<5;k++){
     const p=y+1.55+k*4.97,a=6.18-.53*k;
@@ -110,8 +131,8 @@ function pagoda(b,rng){
   lathe(b,0,0,[[p-1.,1.82],[p+.2,.42],[p+5.74,.109],[p+6.36,0]],gilt);
   for(let i=0;i<8;i++)lathe(b,0,0,[[p+i*.61,.371],[p+i*.61+.14,.813],[p+i*.61+.31,.391]],gilt,10);
   for(let i=0;i<28;i++){
-    const x=(i%2?1:-1)*(8+rng()*18);
-    b.tree(x,y-2,-3-rng()*9,7+9*rng(),4+i%4,1.79,.728);
+    const at=(i%2?1:-1)*(.32+.56*(Math.floor(i/2)+.73*rng())/14);
+    b.tree(...rear(at,.13+.8*rng()),6+8*rng(),4+i%4,1.79,.634);
   }
 }
 function palms(b,rng){
@@ -163,21 +184,6 @@ function temple(b,rng){
     }
   }
   b.beam(-10,.45,2,22.19,1.06,2.37,[.751,.533,.319]);
-}
-function sail(b,rng){
-  const stripe=rng()<.4?tile:glass;
-  b.face([-5.3,-16.8,.7],[5.61,-16.89,.7],[4.1,water,.693],[-4.71,water,.7],milk);
-  b.beam(0,-17.42,.69,9.64,.161,.22,stripe);
-  b.beam(-.47,-16.29,0,3.53,.809,1.54,stone);
-  b.beam(.19,-10,0,.116,14.39,.116,soot);
-  for(let i=0;i<10;i++){
-    const point=(j,t)=>[.327+t*j*.427,-3.77-j*1.247,
-      Math.sin(t*Math.PI)*.832*j*.1+.101];
-    const c=color(milk,.86+.147*Math.cos(i*.34));
-    b.face(point(1,i*.1),point(1,i*.1+.1),point(10,i*.1+.1),point(10,i*.1),c);
-  }
-  b.tri([0,-4,0],[-.41,-15.73,0],[-4.23,-15.61,.22],color(milk,.82));
-  b.tri([.13,-2.9,0],[.17,-3.7,0],[1.87,-3.3,0],tile);
 }
 function belfry(b,x,y,z){
   const wall=[.848,.713,.517];
@@ -242,7 +248,7 @@ function coast(b,rng,church){
   }
 }
 function chalet(b,rng){
-  const y=land(b,0,0,99,43,3.59,rng,[.504,.456,.42]);
+  const {y,rear}=land(b,0,0,99,43,3.59,rng,[.504,.456,.42]);
   const snow=[.848,.809,.847];
   for(const [i,x] of [-16,-1,13].entries()){
     const z=-4.61+rng()*7.42,w=3.56+rng()*1.61,e=y+4.816+rng()*2.407,top=e+3.648;
@@ -271,7 +277,9 @@ function chalet(b,rng){
     b.beam(x-w*.581,top+1.756,z+.96,1.022,.293,.988,snow);
     for(let j=0;j<3;j++)b.beam(x,y+.23-j*.228,z+4.28+j*.366,1.93,.291,.44,stone);
   }
-  for(let i=0;i<42;i++)b.tree(i*1.873-38,y-2.77,-10.8,7+rng()*15,i&3,1.34,.417);
+  for(let i=0;i<42;i++){
+    b.tree(...rear((i/41-.5)*1.836,.47+.36*Math.sin(i*1.829)),7+rng()*12,i&3,1.34,.452);
+  }
 }
 function piers(b,rng){
   for(let i=0;i<9;i++){
@@ -307,20 +315,25 @@ function lift(b){
   for(let j=-1;j<=1;j++)b.beam(j*1.409,4.92,.964,.083,1.45,.095,stone);
 }
 function lighthouse(b,rng){
-  const y=land(b,0,0,31,32,3.55,rng);
+  const {y}=land(b,0,0,31,32,3.55,rng);
   lathe(b,0,0,[[y,3.56],[y+4,3.17],[y+6.32,3.032],[y+14.3,2.45],
     [y+17.55,2.14],[y+18,3.15],[y+18.34,3.18],[y+18.66,1.95],[y+21.34,1.95],[y+21.49,2.61],
     [y+23.45,.081]],milk,20,(_,i)=>i===3?tile:i===8?[1,.741,.298]:i>4?soot:milk);
   for(let i=-1;i<2;i++)b.beam(0,y+10.6+i*4,2.69,.63,1.11,.941,glass);
   b.house(-6.9,y-1.57,-1,5.5,5.35,milk,true);
 }
-export function sights(scene,material,district,sequence){
+export function sights(scene,material,district,sequence,world=window.gosterWorld){
   const rng=sequence(21251);
-  const places=Array.from({length:6},()=>[]);
-  function add(place,pan,range,make,span,speed=1,height=0,mirror=true){
-    const b=district();
-    make(b,rng);
-    const piece=b.build(material);
+  const places=Array.from({length:12},()=>[]);
+  const prototypes=new Map();
+  function add(place,pan,range,make,span,speed=1,height=0,mirror=true,name){
+    let piece=prototypes.get(name)?.clone();
+    if(!piece){
+      const b=district();
+      make(b,rng);
+      piece=b.build(material);
+      if(name)prototypes.set(name,piece);
+    }
     piece.visible=false;
     scene.add(piece);
     if(mirror)piece.layers.enable(1);
@@ -339,20 +352,24 @@ export function sights(scene,material,district,sequence){
     add(2,t+144,160.5,lift,8,2/3);
     add(2,t-15,165.5,lift,8,4/3);
   }
-  add(2,0,160.5,b=>{for(const z of [0,-5])b.beam(0,9,z,391,.086,.085,soot);},300,0);
-  for(let i=0;i<12;i++)add(3,75+i*150,62+67*rng(),palms,41,1,0,false);
-  for(let i=0;i<4;i++)add(3,190+i*450,198,temple,48,1,0,false);
-  for(const pan of [136,525,1070,1660])add(4,pan,62,piers,41,1,0,false);
-  for(const pan of [108,651,1195,1640])add(5,pan,259,(b,rng)=>coast(b,rng,pan===108||pan===1195),82);
+  add(2,0,160.5,b=>{for(const z of [0,-5])b.beam(0,9,z,716,.086,.085,soot);},300,0);
+  if(!world){
+    for(let i=0;i<12;i++)add(3,75+i*150,62+67*rng(),palms,41,1,0,false);
+    for(let i=0;i<4;i++)add(3,190+i*450,198,temple,48,1,0,false);
+  }
+  if(!world)for(const pan of [136,525,1070,1660])add(4,pan,62,piers,41,1,0,false);
+  if(!world)for(const pan of [108,651,1195,1640])add(5,pan,259,(b,rng)=>coast(b,rng,pan===108||pan===1195),82);
+  if(world)stations(add);
   let old=-1;
-  return (place,distance,time)=>{
+  return (place,distance,time,ride)=>{
     if(place!==old){
       if(old>=0)for(const {piece} of places[old])piece.visible=false;
       old=place;
     }
     for(const {piece,pan,range,span,speed,height} of places[place]){
       const x=pan-speed*distance;
-      piece.position.set(x-1800*Math.floor(x/1800+.5),height*Math.sin(23*tau*time/144+pan),-range);
+      const shore=place===3&&speed===0;
+      piece.position.set(shore?pan-337*ride:x-1800*Math.floor(x/1800+.5),height*Math.sin(23*tau*time/144+pan),-range);
       piece.visible=piece.position.x<range*.975+span&&piece.position.x>-(range*1.91+span);
     }
   };

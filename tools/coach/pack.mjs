@@ -1,10 +1,39 @@
 // Only these fixed image files can enter the optional, private scene bundle.
 import {join} from 'node:path';
 import {verifyController} from './controller.mjs';
+import {validatePng} from './raster.mjs';
+import {locations} from '../wallpaper/journey.js';
 import {unpack} from '../wallpaper/tree-data.js';
 import {copyFileSync,existsSync,lstatSync,mkdirSync,readFileSync} from 'node:fs';
 
 const art=['window-sun','window-shade','seat-sun','seat-shade','horizon','grove-sun'].map(n=>n+'.png').concat('teton.bin');
+
+// The camera carries the credit for the exposure used when the shutter
+// fired, even if the route has moved on by the time Save is pressed.
+function credit(item,edits){
+  const label=decodeURIComponent(item.source.split('File:').at(-1)).replaceAll('_',' ');
+  return [label+' by '+item.creator,item.source,edits,
+    'Source and adapted terrain under '+item.license+' '+item.href].join('\n');
+}
+export function landscapeCredits(world,side=false,withFaces=false){
+  const book=world?JSON.parse(readFileSync(new URL('./views.json',import.meta.url),'utf8')):{};
+  const list={};
+  for(const key of world?locations:locations.slice(0,6)){
+    const item=book[(side?'side-':'')+key];
+    if(side&&!item)continue;
+    if(item){
+      list[key]=credit(item,'Terrain adapted for Goster Home. Cropped, depth mapped, separated, relit and animated.');
+    }else if(key==='teton')list[key]='Grand Teton. USGS 3DEP elevation via Mapzen terrain tiles. Goster Home scenic interpretation.';
+    else if(key==='giza'&&world)list[key]='Giza. Goster Home illustration of the Old Kingdom plateau and river channel.';
+    else list[key]='Goster Home landscape illustration. Elevation via Mapzen terrain tiles.';
+  }
+  if(world&&withFaces&&!side){
+    const rock=JSON.parse(readFileSync(new URL('./rock.json',import.meta.url),'utf8'));
+    for(const item of Object.values(rock))list[item.place]+='\n\n'+
+      credit(item,'Rock face cropped, unwrapped, modeled and relit for Goster Home.');
+  }
+  return list;
+}
 
 export function coachFiles(cache,target){
   const folder=join(cache,'HomeStudio');
@@ -13,11 +42,23 @@ export function coachFiles(cache,target){
   if(!art.every(n=>existsSync(join(folder,n))))return [];
   const ledge=['ledge-sun.png','ledge-shade.png','ledge-reverse.png'];
   const layers=['linen-sun.png','linen-shade.png'];
-  const trip=['skies','fuji','matterhorn','giza','picchu','amalfi','window-reverse','linen-reverse'].map(k=>k+'.png');
-  const cards=['train','seat','stop-teton','stop-fuji','stop-matterhorn','stop-amalfi','stop-picchu','stop-giza','view-window','view-shelf','view-table','view-room'].map(n=>n+'.jpg');
+  const sky=['skies','window-reverse','linen-reverse'].map(k=>k+'.png');
+  const legacy=['fuji','matterhorn','giza','picchu','amalfi'].map(k=>k+'.png');
+  const cards=['train','seat',...locations.map(k=>'stop-'+k),'view-window','view-shelf','view-table','view-room'].map(n=>n+'.jpg');
   const optional=['basalt.png','salon-sun.png','woodland.bin','dualsense.glb'];
   const present=n=>existsSync(join(folder,n));
-  const names=[...art,...optional.filter(present),...(trip.every(present)?trip:[]),
+  const world=locations.filter(k=>k!=='teton'&&k!=='giza').flatMap(k=>['vista-'+k+'.bin','vista-'+k+'.png']);
+  // Keep the six-stop fallback on disk but never copy its obsolete
+  // landscape images into a complete world installation.
+  const route=world.every(present)?world:legacy.every(present)?legacy:[];
+  if(route===world&&present('faces.png'))route.push('faces.png');
+  if(route===world&&ledge.every(present)){
+    for(const key of Object.keys(landscapeCredits(true,true))){
+      const pair=['vista-side-'+key+'.bin','vista-side-'+key+'.png'];
+      if(pair.every(present))route.push(...pair);
+    }
+  }
+  const names=[...art,...optional.filter(present),...(route.length&&sky.every(present)?[...sky,...route]:[]),
     ...(ledge.every(present)?ledge:[]),...(layers.every(present)?layers:[]),...cards.filter(present)];
   const out=target&&join(target,'coach');
   if(out){
@@ -31,11 +72,13 @@ export function coachFiles(cache,target){
     if(n==='dualsense.glb')verifyController(b);
     else if(n==='woodland.bin'){
       unpack(b.buffer.slice(b.byteOffset,b.byteOffset+b.length));
+    }else if(n.startsWith('vista-')&&n.endsWith('.bin')){
+      if(b.length!==513*193*2)throw Error('Bad terrain field');
     }else if(n==='teton.bin'){
       if(b.length!==1024*1280*3)throw Error('Bad elevation data');
     }else if(n.endsWith('.jpg')){
       if(b.length>1400000||b[0]!==255||b[1]!==216||b[2]!==255)throw Error('Bad thumbnail');
-    }else if(b.readBigUInt64BE()!==0x89504e470d0a1a0an||b.readUInt32BE(16)*b.readUInt32BE(20)>16777216)throw Error('Expected a bounded PNG');
+    }else validatePng(b);
     if(out){
       const path=join(out,n);
       if(existsSync(path)&&!lstatSync(path).isFile())throw Error('Unexpected coach file');

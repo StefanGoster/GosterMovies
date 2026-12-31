@@ -273,3 +273,73 @@ test('A maintenance restart can inherit Exit and leave the desktop untouched',as
   assert.equal(builds,1);
   assert.equal(supervisor.report().state,'retry');
 });
+test('Recovery waits for the old process to exit even if cleanup takes longer than the retry delay',async t=>{
+  const directory=await temp(t),children=[];
+  const launch=()=>{
+    const child=Object.assign(new EventEmitter(),{
+      pid:50000+children.length,stdin:new PassThrough(),stdout:new PassThrough(),exitCode:null,
+      signalCode:null,kill(){this.killed=true;},
+    });
+    child.stdin.resume();
+    children.push(child);
+    return child;
+  };
+  const supervisor=wallpaperDesk({directory,player:{},startClosed:false,launch,
+    build:async()=>({id:'test',dir:directory,exe:'fixture'})});
+  t.after(()=>supervisor.close());
+  await writeSettings(directory,settings);
+  supervisor.start();
+  for(let i=0;i<100&&!children.length;i++)await wait(20);
+  assert.equal(children.length,1);
+  const old=children[0];
+  old.stdout.write('{"kind":"error","code":"web-view"}\n');
+  assert.equal(supervisor.report().state,'retry');
+  assert.equal(old.stdin.writableEnded,true);
+  await wait(2700);
+  assert.equal(children.length,1,'A second process was started while the previous one was still closing');
+  old.exitCode=1;old.emit('exit',1);
+  for(let i=0;i<180&&children.length===1;i++)await wait(20);
+  assert.equal(children.length,2);
+  assert.ok(!old.killed);
+  children[1].stdout.write('{"kind":"attached","screens":[{"attached":true}]}\n');
+  old.stdout.write('{"kind":"exit"}\n');
+  old.emit('close',1);
+  assert.equal(supervisor.report().state,'running');
+  children[1].exitCode=0;
+});
+test('Repeated failures just after attachment back off until the desktop has been healthy for a minute',async t=>{
+  const directory=await temp(t),children=[];
+  const launch=()=>{
+    const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),exitCode:null});
+    child.stdin.resume();
+    children.push(child);
+    return child;
+  };
+  await writeSettings(directory,settings);
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const supervisor=wallpaperDesk({directory,player:{},launch,startClosed:false,
+    build:async()=>({id:'test',dir:directory,exe:'fixture'})});
+  t.after(()=>supervisor.close());
+  async function failAfter(count,ms){
+    for(let i=0;i<180&&children.length<count;i++)await wait(20);
+    assert.equal(children.length,count);
+    const child=children.at(-1);
+    child.stdout.write('{"kind":"attached","screens":[{"attached":true}]}\n');
+    assert.equal(supervisor.report().state,'running');
+    t.mock.timers.tick(ms);
+    child.exitCode=1;child.emit('exit',1);
+    assert.equal(supervisor.report().state,'retry');
+  }
+  supervisor.start();
+  await failAfter(1,100);
+  t.mock.timers.tick(1500);
+  await failAfter(2,100);
+  t.mock.timers.tick(1500);
+  await wait(2660);
+  assert.equal(children.length,2,'A single attached frame must not reset the delay');
+  t.mock.timers.tick(1500);
+  await failAfter(3,61000);
+  t.mock.timers.tick(1500);
+  for(let i=0;i<180&&children.length<4;i++)await wait(20);
+  assert.equal(children.length,4,'A healthy run restores the short first retry');
+});

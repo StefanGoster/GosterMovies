@@ -1,4 +1,4 @@
-import {unpack} from './tree-data.js';
+import {unpack,treeShape} from './tree-data.js';
 import * as T from './vendor/three.module.js';
 
 // Ground-relative dimensions in metres. Trees below the eye line are rooted
@@ -10,7 +10,11 @@ uniform float phase;
 varying vec3 world;
 varying vec2 tint;
 void main(){
-  vec3 p=(modelMatrix*vec4(position,1.)).xyz;
+  vec4 local=vec4(position,1.);
+  #ifdef USE_INSTANCING
+    local=instanceMatrix*local;
+  #endif
+  vec3 p=(modelMatrix*local).xyz;
   float wood=step(0.,detail.y);
   float gain=pow(max(.0,position.y),1.89);
   float gust=sin(phase*23.+p.z*1.73+p.y*.394);
@@ -19,6 +23,9 @@ void main(){
   p.x+=gain*(breeze*.132+gust*.053)+wood*.011*rustle;
   p.z+=gain*(.066*gust+.046*breeze)+.007*wood*rustle;
   world=p;tint=detail;
+  #ifdef USE_INSTANCING
+    tint.x*=instanceColor.r;
+  #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`;
 const forestFragment=`
@@ -27,6 +34,9 @@ uniform float frost;
 varying vec3 world;
 varying vec2 tint;
 void main(){
+  #ifdef USE_INSTANCING
+    if(world.y< -18.)discard;
+  #endif
   vec3 normal=cross(dFdx(world),dFdy(world));
   normal/=max(length(normal),1e-8);
   float diffuse=dot(normal,sun);
@@ -37,6 +47,10 @@ void main(){
   vec3 bark=vec3(.195,.121,.081)*tint.x*(.756+.61*diffuse+.22*normal.y);
   vec3 color=mix(bark,leaf,thin);
   color=mix(color,vec3(.795,.693,.695),frost*thin*smoothstep(.466,.909,growth+.311*normal.y));
+  #ifdef USE_INSTANCING
+    color*=.752+.199*smoothstep(-18.,-12.,world.y);
+    color+=.041*max(normal.y,0.)*thin;
+  #endif
   float edge=max(.0,dot(normalize(world),sun));
   color+=vec3(1.,.56,.269)*pow(edge,13.)*(.038+.198*thin*growth+.37*pow(edge,69.));
   color=mix(color,air,clamp((-world.z-9.)*.00287,.0,.19));
@@ -54,8 +68,8 @@ function geometry({v,colors,indices}){
 }
 export function verge(scene,bytes,sequence){
   if(!bytes)return null;
-  let forms;
-  try{forms=unpack(bytes).map(geometry);}catch{return null;}
+  let forms,models;
+  try{models=unpack(bytes);forms=models.map(geometry);}catch{return null;}
   const u={low:{value:new T.Vector3()},high:{value:new T.Vector3()},air:{value:new T.Vector3()},
     sun:{value:new T.Vector3()},frost:{value:0},phase:{value:0}};
   const mat=new T.ShaderMaterial({vertexShader:forestVertex,fragmentShader:forestFragment,side:T.DoubleSide,uniforms:u});
@@ -90,14 +104,15 @@ export function verge(scene,bytes,sequence){
       previous=zone;
       const [low,high,air]=tints[climate]||tints[0];
       u.low.value.fromArray(low);u.high.value.fromArray(high);u.air.value.fromArray(air);
-      u.frost.value=climate===2?.93:0;
+      u.frost.value=zone===2?.95:0;
       u.sun.value.set(sun.x,.5+sun.y,-1).normalize();
       for(const {holder,type,ht,d} of positions){
         const id=climate===2?type%2:climate===4||climate===1||climate===5?2:type;
         holder.geometry=forms[id];
         holder.position.set(0,-d*.432-1,-d);
         const wide=id===2?.83:1;
-        holder.scale.set(ht*wide,ht,ht*wide);
+        const height=zone===11?ht*.93:ht;
+        holder.scale.set(height*wide,height,height*wide);
       }
     }
     u.phase.value=distance/1800*tau;
@@ -108,6 +123,36 @@ export function verge(scene,bytes,sequence){
       if(holder.visible)holder.position.x=lateral;
     }
   };
-  move.dispose=()=>{for(const g of forms)g.dispose();mat.dispose();};
+  const family=new Map();
+  // One draw per species in each visible stand, including in the lake.
+  // The local offset passed to the wind shader is independent of wrap.
+  move.grove=(root,trees)=>{
+    const batches=new Map();
+    for(const plant of trees){
+      const key=plant.z< -280||plant.shrub?(plant.seed>=4?5:3):plant.seed>=4?2:plant.seed%2;
+      if(!batches.has(key))batches.set(key,[]);
+      batches.get(key).push(plant);
+    }
+    const pose=new T.Object3D();
+    for(const [key,plants] of batches){
+      if(!family.has(key))family.set(key,geometry(treeShape(models[key%3],key%3===2,key>=3)));
+      const stand=new T.InstancedMesh(family.get(key),mat,plants.length);
+      for(const [j,{x,y,z,h,width,light}]of plants.entries()){
+        const w=h*width*(key===3?1.18:key%3===2?.947:1.45);
+        pose.position.set(x,y,z);
+        pose.rotation.y=(x*13.7+z*1.58+j*2.4)%tau;
+        pose.scale.set(w,h,w);
+        pose.updateMatrix();
+        stand.setMatrixAt(j,pose.matrix);
+        const k=Math.min(1.35,(key>=3?.578:.652)+.321*light+.079*Math.sin(j*13+z));
+        const tint=plants[j].shrub?k*.774:k;
+        stand.setColorAt(j,new T.Color(tint,tint,tint));
+      }
+      stand.computeBoundingSphere();stand.boundingSphere.radius+=.21;
+      stand.layers.enable(1);
+      root.add(stand);
+    }
+  };
+  move.dispose=()=>{for(const g of [...forms,...family.values()])g.dispose();mat.dispose();};
   return move;
 }

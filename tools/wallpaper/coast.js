@@ -3,6 +3,10 @@
 import * as T from './vendor/three.module.js';
 import {leftAperture} from './journey.js';
 import {verge} from './woodland.js';
+import {balloons} from './balloons.js';
+import {plateau} from './plateau.js';
+import {vistas} from './vistas.js';
+import {outcrops} from './outcrops.js';
 import {sights} from './landmarks.js';
 import {lights,surfaces} from './scenery.js';
 
@@ -37,7 +41,8 @@ export function layer(scene,uniforms,fragmentShader,transparent=false){
 }
 const bay=`
 varying vec2 vUv;
-uniform sampler2D sky,grain,ranges,nearby,shore;
+uniform sampler2D sky,grain,ranges,nearby,shore,eyeDepth;
+uniform bool printing;
 uniform vec4 aperture;
 uniform float clock,turn;
 
@@ -78,9 +83,9 @@ void main(){
     gl_FragColor=vec4(tunnel(vec3(.05),ray),1.);return;
   }
   vec4 rock=distant(worldUV);
-  if(ray.y>=-.0001||place==4.){
+  if(ray.y>=-.0001||place==4.||place==8.||place==9.){
     color=rock.a>.999?rock.rgb:clouds(ray)*(1.-rock.a)+rock.rgb;
-  }else if(place==3.){
+  }else if(place==3.&&!relief){
     color=dunes(ray,rock);
   }else{
     // Ray intersection with the level of the bay. Successive capillary
@@ -100,12 +105,15 @@ void main(){
     float ring=exp(-max(0.,1.-spec)*270.);
     float horiz=exp(ray.y*4.);
     float column=exp(-abs(ray.x-sunDir.x*ray.z)*5.7);
-    vec3 deep=place==5.?vec3(.071,.163,.142):vec3(.046,.052,.057);
-    vec3 warm=place==1.?vec3(.66,.369,.278):place==2.?vec3(.437,.362,.463):
+    vec3 deep=place==11.?vec3(.04,.049,.06):place==5.?vec3(.071,.163,.142):vec3(.046,.052,.057);
+    vec3 warm=place==11.?vec3(.17,.197,.213):place==1.?vec3(.66,.369,.278):place==2.?vec3(.437,.362,.463):
       place==5.?vec3(.667,.542,.403):vec3(.696,.438,.289);
+    if(place==6.||place==7.){
+      deep=vec3(.056,.116,.104);warm=mix(vec3(.321,.372,.264),warm,.251);
+    }
     vec3 base=mix(deep,warm,horiz*.95);
-    color=base+vec3(.277,.223,.194)*n+vec3(.401,.278,.145)*column*(.39+wave*.51);
-    float ripple=n*.054*(1.-horiz*.66);
+    color=base+vec3(.277,.223,.194)*n+vec3(.401,.278,.145)*column*(.39+wave*.51)*(place==11.?0.:1.);
+    float ripple=n*.057*(1.-horiz*.632);
     // Reflect the sight line, then reproject with the same camera tilt.
     // A linear flip in screen coordinates bent the distant shoreline.
     vec3 r=vec3(ray.x,-ray.y,ray.z);
@@ -118,14 +126,21 @@ void main(){
     vec2 taps=vec2(footprint*.305,footprint);
     vec4 ridge=distant(reflected)*.44+(distant(reflected+taps)+distant(reflected-taps))*.28;
     vec3 bounce=clouds(normalize(r+vec3(.013*n,ripple*.77,.0)));
-    vec3 reflectedSky=mix(color,bounce*.857+.082*n,.528);
+    vec3 reflectedSky=mix(color,bounce*.857+.082*n,place==11.?.824:.528);
     vec3 muted=ridge.rgb*.686+ridge.a*(color*.195+.119*n);
     vec3 glint=muted+(1.-ridge.a)*reflectedSky;
     float reflectivity=(1.-smoothstep(.063,.416,-ray.y))*(place==1.?.868:.923);
     color=mix(color,glint,reflectivity);
     vec4 islands=texture2D(shore,vec2(nearUV.x+.011*n/aperture.x,1.-nearUV.y+ripple*.57));
-    color=mix(color,islands.rgb*.728+color*.194,islands.a*.813);
-    float visible=(1.-.893*ridge.a)*(1.-islands.a);
+    float rippleLight=smoothstep(.021,.316,-ray.y);
+    vec2 offset=vec2(.0068*n,.0037*chop)*rippleLight;
+    vec2 specular=vec2(nearUV.x+.011*n/aperture.x,1.-nearUV.y+ripple*.57);
+    islands=mix(islands,.52*texture2D(shore,specular+offset)+.48*texture2D(shore,specular-offset),rippleLight*.72);
+    // Angle-dependent reflection. Close to the track the water shows
+    // more of its body colour, even below a high rock face.
+    float fresnel=1.-.436*smoothstep(.037,.273,-ray.y);
+    color=mix(color,islands.rgb*(.759+.153*n-.179*rippleLight)+color*.182,islands.a*.817*fresnel);
+    float visible=(1.-.893*ridge.a)*(1.-islands.a)*(place==11.?0.:1.);
     color+=vec3(1.,.808,.462)*(shine*2.23+ring*.493)*visible;
     if(place>0.){
       rock*=smoothstep(-.035,-.005,ray.y);
@@ -135,10 +150,14 @@ void main(){
   if(weather)color=drifting(color,ray);
   // A short exposure along the path of fast foreground details reduces
   // retinal judder. Keep the distant island and skyline detail intact.
-  vec2 smear=vec2(.00033+.00081*(1.-smoothstep(.15,.54,nearUV.y)),0.)/aperture.x;
-  vec4 train=texture2D(nearby,nearUV)*.32;
-  train+=.235*(texture2D(nearby,nearUV+smear)+texture2D(nearby,nearUV-smear));
-  train+=.105*(texture2D(nearby,nearUV+2.*smear)+texture2D(nearby,nearUV-2.*smear));
+  vec4 train=texture2D(nearby,nearUV);
+  float depth=1.3/max(.00003,1.-texture2D(eyeDepth,nearUV).x);
+  if(!printing&&depth<78.){
+    vec2 smear=vec2(.00119*min(1.,15./depth)*(1.-smoothstep(40.,78.,depth)),0.)/aperture.x;
+    train*=.32;
+    train+=.235*(texture2D(nearby,nearUV+smear)+texture2D(nearby,nearUV-smear));
+    train+=.105*(texture2D(nearby,nearUV+2.*smear)+texture2D(nearby,nearUV-2.*smear));
+  }
   color=color*(1.-train.a)+train.rgb;
   if(abs(gate)<4.)color=mix(tunnel(color,ray),color,smoothstep(3.62,4.,abs(gate)));
   float grainValue=noise(gl_FragCoord.xy)-.5;
@@ -222,17 +241,23 @@ function ranges(scene,grain,terrain,left){
 
 // Needles and branches come from the eight measured plant views.
 const trunkVert=`
+uniform float gust;
 varying vec3 point,local;
 varying vec3 paint;
 varying vec2 leaf;
 void main(){
   paint=color;
   vec4 p=modelMatrix*vec4(position,1.);
+  if(uv.x< -1.5){
+    float t=smoothstep(3.,15.,position.y-uv.y);
+    p.x+=t*(.136*sin(17.*gust+.428*position.x)+.091*sin(41.*gust+position.z));
+    p.y+=t*.067*sin(32.*gust+position.x*1.311);
+  }
   point=p.xyz;local=position;leaf=uv;
   gl_Position=projectionMatrix*viewMatrix*p;
 }`;
 const trunkFrag=`
-uniform sampler2D trees,grain;
+uniform sampler2D trees,grain,aggregate;
 uniform float zone;
 varying vec3 point,paint,local;
 varying vec2 leaf;
@@ -240,6 +265,9 @@ void main(){
   vec3 col=paint;
   vec3 facing=cross(dFdx(point),dFdy(point));
   vec3 N=facing/max(length(facing),.00001);
+  // The lake is composited after both passes. Clip submerged geometry
+  // here so the observer and the mirror meet at the same waterline.
+  if(point.y< -18.&&zone!=4.&&zone!=8.&&zone!=9.)discard;
   if(leaf.x>=0.){
     vec4 pine=texture2D(trees,leaf);
     if(pine.a<.36)discard;
@@ -252,6 +280,39 @@ void main(){
       col=mix(col*vec3(.941,1.006,1.114),vec3(.814,.715,.704),snow);
     }else if(zone==4.)col*=vec3(1.06,2.67,1.18);
     else if(zone==5.)col*=vec3(1.37,2.13,1.377);
+  }else if(point.z> -9.32){
+    // Work in the stone's coordinates so the grain moves with it.
+    // Both periods divide each 60 m section at the loop seam.
+    float xx=local.x;
+    float weather=texture2D(grain,vec2(xx*.05,local.z*.164)).r;
+    float base=1.-smoothstep(-3.12,-2.49,local.y);
+    float along=abs(mod(xx,3.)-1.5);
+    if(local.z< -8.143){
+      if(leaf.y>.5){
+        vec3 map=texture2D(aggregate,local.xz*1.7).rgb;
+        col=paint*(.56+.88*map.r+.274*map.g);
+      }else{
+        if(zone==2.||zone==11.)col=mix(col,vec3(.632,.562,.46),.402);
+        else if(zone==1.||zone==3.||zone==8.||zone==9.)col*=vec3(1.23,.904,.693);
+        col*=.79+.39*smoothstep(-3.44,-2.86,local.y);
+      }
+    }else if(local.y< -3.119){
+      vec3 map=texture2D(aggregate,local.xz*.65+vec2(0.,.11*local.y)).rgb;
+      float cap=smoothstep(.135,.917,abs(N.y));
+      float rib=.8+.171*map.g+.327*map.r+.135*weather;
+      float joint=smoothstep(.0,.024,1.5-along);
+      float toe=length(vec2(max(0.,along-.175),max(0.,abs(local.z+7.75)-.14)));
+      float contact=.429+.571*smoothstep(0.,.165,toe);
+      col*=rib*contact*(.8+.2*joint)*(.653+.347*cap);
+      if(zone==2.)col=mix(col,vec3(.581,.484,.474)*contact,cap*.292);
+    }else{
+      float glimmer=pow(max(0.,N.y),5.);
+      col*=.718+.32*weather+.58*glimmer;
+      col+=vec3(.067,.049,.028)*glimmer;
+    }
+    if(zone==7.||zone==10.)col*=.718;
+    else if(zone==11.)col*=.424;
+    col*=1.-.08*base;
   }else if(point.z< -26.){
     vec2 p=vec2(local.x-local.z*.638,local.y+local.z*.461)/256.;
     float grit=texture2D(grain,p*4.128).r-.5;
@@ -260,9 +321,9 @@ void main(){
     float eaves=.63+.32*max(0.,dot(N,normalize(vec3(.67,1.,-.34))));
     if(zone==2.&&local.y> -17.&&point.z< -181.&&paint.r<.291&&paint.r>.14)
       col=mix(col,vec3(.646,.547,.486),smoothstep(.86,.982,abs(N.y)+.083*stain)*.682);
-    if(zone==5.||zone==2.||zone==1.||zone==0.)
+    if(zone==5.||zone==2.||zone==1.||zone==0.||zone>5.)
       col*=(.792+.21*fall)*(eaves+.168*grit+.192*stain+.137);
-    if(zone==3.)col*=.845+.109*grit+.157*stain;
+    if(zone==3.)col*=.888+.109*grit+.157*stain+.217*max(.0,-N.x);
     if(paint.r>.83&&paint.g>.459&&paint.b<.32)col=mix(col,paint,.67);
     col*=.72+.28*smoothstep(-18.,-15.97,local.y);
   }
@@ -274,6 +335,14 @@ void main(){
   if(zone==3.)air=vec3(1.,.643,.252);
   if(zone==4.)air=vec3(.598,.602,.444);
   if(zone==5.)air=vec3(.91,.617,.391);
+  if(zone==6.)air=vec3(.924,.763,.447);
+  if(zone==7.)air=vec3(.757,.727,.601);
+  if(zone==10.)air=vec3(.666,.351,.289);
+  if(zone==11.){
+    air=vec3(.151,.171,.223);
+    if(paint.r<.969)col*=vec3(.657,.616,.704);
+    glare*=.046;
+  }
   col=mix(col,air,haze)+vec3(.189,.113,.061)*glare;
   if(zone==3.)col*=vec3(1.128,1.077,1.);
   if(zone==5.)col*=vec3(1.016,1.112,1.036);
@@ -282,19 +351,19 @@ void main(){
 
 // Compact buffers keep the cost proportional to the visible stretches
 // of track. Each section wraps only after it is far outside the frustum.
-function district(){
-  const v=[],c=[],uv=[],idx=[];
+export function district(grove){
+  const v=[],c=[],uv=[],idx=[],trees=[];
   function pt(p,t,u=-1,w=-1){
     v.push(...p);c.push(...t);uv.push(u,w);
   }
-  function face(a,b,d,e,k){
+  function face(a,b,d,e,k,root,surface=-1){
     const i=v.length/3;
-    for(const p of [a,b,d,e])pt(p,k);
+    for(const p of [a,b,d,e])pt(p,k,root==null?-1:-2,root??surface);
     idx.push(i,i+1,i+2,i,i+2,i+3);
   }
-  function tri(a,b,d,k){
+  function tri(a,b,d,k,root){
     const i=v.length/3;
-    for(const p of [a,b,d])pt(p,k);
+    for(const p of [a,b,d])pt(p,k,root==null?-1:-2,root);
     idx.push(i,i+1,i+2);
   }
   const shade=(k,d)=>k.map(n=>n*d);
@@ -307,6 +376,8 @@ function district(){
     face([b,l,p],[r,l,p],[r,l,q],[b,l,q],shade(k,.51));
   }
   function tree(x,y,z,h,seed,light=1,width=.648){
+    if(!Number.isFinite(h)||h<.075)return;
+    if(grove){trees.push({x,y,z,h,seed,light,width});return;}
     const b=x-width*h*.5,r=x+width*h*.5,top=y+h,i=v.length/3;
     const s=(seed%4)*.25,t=1-(seed>>2)*.5;
     for(const [xx,yy,tx,ty,d] of [[b,y,s,t-.499,.35],[r,y,s+.249,t-.499,.51],[r,top,s+.249,t,1.28],[b,top,s,t,.83]]){
@@ -364,7 +435,9 @@ function district(){
     const g=new T.BufferGeometry();
     for(const [key,arr,n] of [['position',v,3],['color',c,3],['uv',uv,2]])g.setAttribute(key,new T.Float32BufferAttribute(arr,n));
     g.setIndex(idx);g.computeBoundingSphere();
-    return new T.Mesh(g,mat);
+    const root=new T.Mesh(g,mat);
+    if(trees.length)grove(root,trees);
+    return root;
   }
   return {pt,face,tri,beam,tree,house,build};
 }
@@ -425,23 +498,40 @@ function villages(b,origin,rng){
 }
 function embankment(b,origin,rng){
   const metal=[.094,.065,.056],dark=[.046,.034,.028],silver=[.375,.252,.156];
-  // Steel parapet below the sight line. Traverse it continuously, with
-  // an unobstructed vista above the top rail.
+  const iron=[.153,.111,.088],granite=[.352,.282,.214],ballast=[.236,.182,.133];
+  // The left opening sees the rail all the way to its mounting shoes.
+  // Tie the weathered coping to a continuous, sloping gravel shoulder.
+  const bed=z=>-3.253+(z+8.14)*.385;
+  b.beam(0,-4.848,-7.768,60,3.204,.762,dark);
+  b.face([-30,bed(-8.14),-8.14],[30,bed(-8.14),-8.14],[30,bed(-9.19),-9.19],[-30,bed(-9.19),-9.19],ballast,null,1);
   for(let i=-30;i<30;i+=3){
     const x=i+1.5,z=-7.75;
-    b.beam(x,-3.922,z,.115,4.598,.141,metal);
+    b.beam(x,-3.185,-7.75,2.99,.13,.78,granite);
+    b.beam(x,-3.163,-7.359,2.99,.057,.021,iron);
+    b.beam(x,-3.094,z,.418,.052,.348,dark);
+    b.beam(x,-3.008,z,.185,.121,.19,iron);
+    b.beam(x,-2.308,z,.115,1.373,.141,metal);
+    for(const s of [-1,1]){
+      for(const j of [-1,1])b.beam(x+.16*s,-3.052,z+.126*j,.047,.034,.044,silver);
+      b.tri([x,-3.062,z+.072],[x+s*.143,-3.066,z+.072],[x,-2.869,z+.072],iron);
+    }
     b.beam(x,-1.63,z,.20,.072,.235,dark);
     b.beam(x,-1.571,z,.085,.045,.089,silver);
+    // Stagger the heights and bends of each cluster. Tufts
+    // start below the same slope, even at the edge of the 60 m section.
     for(let j=0;j<16;j++){
-      const t=i+3*rng(),h=rng()**3*.82;
-      b.tri([t-.037,-3.35,-8.4],[t+.021,-3.35,-8.4],
-        [t-.29*rng(),-2.85+h,-8.52],rng()<.6?metal:[.33,.19,.079]);
+      const u=rng(),v=rng(),lean=rng(),tone=rng();
+      const t=i+u*3,k=-8.3-.772*tone,y=bed(k)-.028;
+      const height=(.128+v**3*.813)*(.746+.24*Math.sin((t+origin)*.952949));
+      const color=tone<.26?[.257,.157,.064]:tone<.69?[.165,.145,.061]:[.282,.226,.097];
+      for(let l=-1;l<=1;l++){
+        const reach=.173*l-.248*lean,tip=t+reach,mid=t+.41*reach;
+        const h=height*(1-.204*Math.abs(l));
+        b.face([t-.023,y,k],[t+.022,y,k],[mid+.015,y+.556*h,k-.037],[mid-.018,y+.556*h,k-.036],color);
+        b.tri([mid+.015,y+.556*h,k-.037],[mid-.018,y+.556*h,k-.036],[tip,y+h,k-.087],color);
+      }
     }
   }
-  // The adjacent window sees farther down the embankment. Join each
-  // grass tuft and post to a continuous ballast bed, including corners.
-  b.beam(0,-5.186,-8.216,60,3.971,1.563,dark);
-  b.beam(0,-3.222,-8.019,60,.094,1.483,metal);
   for(const y of [-1.71,-1.98,-2.19]){
     b.beam(0,y,-7.75,60,y===-1.71?.043:.013,.045,dark);
   }
@@ -537,15 +627,16 @@ function flight(scene,material){
     if(at)positions.needsUpdate=true;
   };
 }
-function trackside(scene,trees,grain,woodland,sunDir){
+function trackside(scene,trees,grain,woodland,sunDir,basalt){
   const edge=verge(scene,woodland,sequence);
+  const section=()=>district(edge?.grove);
   const rng=sequence(321),groups=[];
-  const zone={value:0};
-  const mat=new T.ShaderMaterial({uniforms:{trees:{value:trees},grain:{value:grain},zone},side:T.DoubleSide,
+  const zone={value:0},gust={value:0};
+  const mat=new T.ShaderMaterial({uniforms:{trees:{value:trees},grain:{value:grain},aggregate:{value:basalt||grain},zone,gust},side:T.DoubleSide,
     vertexShader:trunkVert,fragmentShader:trunkFrag,vertexColors:true});
   for(let x=0;x<travel;x+=60){
     for(const make of [villages,embankment,telegraph,growth]){
-      const b=district();
+      const b=section();
       make(b,x,rng);
       if(edge&&make===growth)continue;
       const piece=b.build(mat);
@@ -553,25 +644,25 @@ function trackside(scene,trees,grain,woodland,sunDir){
       scene.add(piece);groups.push({x,piece,make,span:make===villages?692:101});
     }
   }
-  const wings=flight(scene,mat),regional=sights(scene,mat,district,sequence);
-  return {dispose:()=>edge?.dispose(),tracks(hidden){
+  const wings=flight(scene,mat),regional=sights(scene,mat,section,sequence);
+  return {grove:edge?.grove,dispose:()=>edge?.dispose(),tracks(hidden){
     for(const {piece,make} of groups)if(make===embankment||make===telegraph){
       if(hidden){piece.userData.wasVisible=piece.visible;piece.visible=false;}
       else piece.visible=piece.userData.wasVisible;
     }
-  },update(clock,place,local){
-    zone.value=place;
+  },update(clock,place,local,ride){
+    zone.value=place;gust.value=clock*tau/period;
     wings(clock);
     const distance=clock*pace;
-    edge?.(distance,place,sunDir.value);
-    regional(place,local*pace,local);
+    edge?.(distance,place,sunDir.value,[0,1,2,3,4,5,5,4,3,3,4,2][place]);
+    regional(place,local*pace,local,ride);
     const wires=document.body.dataset.wires!=='off';
     for(const {x,piece,span,make} of groups){
       const village=make===villages;
       const pan=village?place*367+distance-local*pace:0;
       piece.position.x=fract((pan+x-distance+travel*.5)/travel)*travel-travel*.5;
       piece.visible=Math.abs(piece.position.x)<span;
-      if(village)piece.visible=piece.visible&&place<3;
+      if(village)piece.visible=piece.visible&&(place===0||!window.gosterWorld&&place<3);
       if(make===growth)piece.visible=piece.visible&&!edge&&place!==3;
       if(make===telegraph)piece.visible=piece.visible&&wires&&(place===0||place===1);
     }
@@ -600,11 +691,11 @@ void main(){
     }
   }
   float dim=1.-smoothstep(1.62,2.68,abs(gate+.219*(vUv.x-.5)));
-  float local=place==4.?.371:place==2.?.544:place==1.?.746:place==5.?.85:1.;
+  float local=place==11.?.088:place==7.?.437:place==10.?.519:place==4.?.371:place==2.?.544:place==1.?.746:place==5.?.85:1.;
   float glow=exp(-abs(mod(gate*12.5+13.25+(vUv.x-.5)*3.8,13.25)-6.625)*1.07);
   gl_FragColor=vec4((1.-dim)*local*(1.-.79*cover/weight),dim,glow*dim,1.);
 }`;
-export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,terrain,woodland,left=false}){
+export function coastline({scene,sky,skies,salon,basalt,faces,trees,grain,time,turn,terrain,woodland,left=false}){
   const place={value:0},gate={value:1000},sunDir={value:new T.Vector3(...lights[0])},weather={value:true};
   const camera=new T.PerspectiveCamera(2*Math.atan(tangent)*180/Math.PI,16/9,1.3,44000);
   camera.rotation.x=-.12358;
@@ -622,14 +713,19 @@ export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,te
   const mirror=camera.clone();
   mirror.position.y=-36;mirror.rotation.x=-camera.rotation.x;mirror.layers.set(1);
   const reflected=new T.WebGLRenderTarget(left?612:1344,756);
-  const route=trackside(below,trees,grain,woodland,sunDir);
-  const tracks=new T.WebGLRenderTarget(left?960:1920,1080,{samples:left?2:4});
+  const route=trackside(below,trees,grain,woodland,sunDir,basalt);
+  const tracks=new T.WebGLRenderTarget(left?960:1920,1080,{samples:left?2:4,depthTexture:new T.DepthTexture(left?960:1920,1080)});
+  const printing={value:false};
   const aperture=new T.Scene(),illumination=new T.WebGLRenderTarget(128,64,{depthBuffer:false});
   layer(aperture,{outside:{value:tracks.texture},gate,place,sunDir},sunlight);
-  const horizon={value:ridge};
+  const relief={value:false},horizon={value:ridge};
+  const skyway=window.gosterWorld?balloons(below,sunDir,sequence):null;
+  const pyramid=window.gosterWorld?plateau(below,grain,turn,sunDir,sequence,basalt):null;
+  const rocks=window.gosterWorld?outcrops(below,grain,basalt,sunDir,turn,sequence,faces,route.grove):null;
+  const mountain=window.gosterWorld?vistas(below,grain,place,sunDir,turn,weather,left):null;
   const plate=layer(scene,{aperture:{value:new T.Vector4(...crop)},sky:{value:sky},skies:{value:skies||sky},salon:{value:salon||sky},hasSalon:{value:!!salon},
     basalt:{value:basalt||sky},hasRock:{value:!!basalt},grain:{value:grain},clock:time,turn,
-    place,gate,sunDir,weather,ranges:horizon,shore:{value:reflected.texture},nearby:{value:tracks.texture}},bay);
+    place,gate,sunDir,weather,relief,printing,eyeDepth:{value:tracks.depthTexture},ranges:horizon,shore:{value:reflected.texture},nearby:{value:tracks.texture}},bay);
   let needBake=true;
   const clear=new T.Color();
   function photograph(renderer){
@@ -644,12 +740,12 @@ export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,te
       route.tracks(true);
       renderer.setRenderTarget(clean);renderer.setClearColor(0,0);renderer.clear();
       renderer.render(below,camera);
-      u.value=clean.texture;
+      u.value=clean.texture;printing.value=true;
       renderer.setRenderTarget(print);renderer.clear();
       renderer.render(plate,camera);
       renderer.readRenderTargetPixels(print,0,0,w,h,pixels);
     }finally{
-      u.value=tracks.texture;
+      u.value=tracks.texture;printing.value=false;
       route.tracks(false);
       renderer.setRenderTarget(old);renderer.setClearColor(clear,alpha);
       clean.dispose();print.dispose();
@@ -665,7 +761,10 @@ export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,te
     place.value=stop.place;gate.value=stop.gate;
     weather.value=document.body.dataset.weather!=='off';
     sunDir.value.fromArray(lights[stop.place]);
-    horizon.value=stop.range||ridge;
+    skyway?.(stop);rocks?.(stop);
+    const egypt=pyramid?.(stop,renderer);
+    relief.value=!!(mountain?.(stop)||egypt);
+    horizon.value=relief.value?ridge:stop.range||ridge;
     const previous=renderer.getRenderTarget(),alpha=renderer.getClearAlpha();
     renderer.getClearColor(clear);
     renderer.setClearColor(0,0);
@@ -674,7 +773,16 @@ export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,te
       // buffers immediately instead of carrying them for the full ride.
       const bake=new T.WebGLRenderTarget(ridge.image.width,ridge.image.height,{samples:4});
       try{
-        renderer.setRenderTarget(bake);renderer.clear();renderer.render(crags,rangeCam);
+        renderer.setRenderTarget(bake);
+        // Compile for the same offscreen colour space used by the cameras.
+        // Issue the first-use shader work while the carriage loads, even
+        // for stops currently out of sight. No polling or extra render loop.
+        if(mountain){
+          renderer.compile(below,camera);
+          pyramid.compile(renderer);
+          if(faces)renderer.initTexture(faces);
+        }
+        renderer.clear();renderer.render(crags,rangeCam);
         renderer.setRenderTarget(previous);
         renderer.initTexture(ridge);
         renderer.copyTextureToTexture(bake.texture,ridge);
@@ -684,14 +792,16 @@ export function coastline({scene,sky,skies,salon,basalt,trees,grain,time,turn,te
     }
     const w=Math.min(renderer.domElement.width,left?1080:2880);
     if(tracks.width!==w)tracks.setSize(w,Math.round(w*9/16/crop[0]));
-    route.update(time.value,stop.place,stop.local);
-    renderer.setRenderTarget(reflected);renderer.clear();renderer.render(below,mirror);
+    route.update(time.value,stop.place,stop.local,stop.ride);
+    if(stop.place!==4&&stop.place!==8&&stop.place!==9){
+      renderer.setRenderTarget(reflected);renderer.clear();renderer.render(below,mirror);
+    }
     renderer.setRenderTarget(tracks);renderer.clear();renderer.render(below,camera);
     renderer.setRenderTarget(illumination);renderer.render(aperture,camera);
     renderer.setRenderTarget(previous);renderer.setClearColor(clear,alpha);
   },dispose(){
-    route.dispose();
-    for(const stage of [crags,below,aperture])stage.traverse(m=>{m.geometry?.dispose();m.material?.dispose();});
+    route.dispose();pyramid?.dispose();
+    for(const stage of [crags,below,aperture])stage.traverse(m=>{if(m.isInstancedMesh)m.dispose();m.geometry?.dispose();m.material?.dispose();});
     reflected.dispose();ridge.dispose();tracks.dispose();illumination.dispose();
   }};
 }

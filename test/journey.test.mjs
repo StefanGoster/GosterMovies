@@ -13,7 +13,7 @@ test('single and combined rides count only selected stops and loop inside the tu
   assert.deepEqual(itinerary(''),['teton']);
   assert.equal(timetable(140,['fuji']).gate,1000);
   const ride=itinerary(complete);
-  assert.equal(ride.length,6);
+  assert.equal(ride.length,12);
   for(const leg of [24,72,144,288]){
     for(let index=0;index<ride.length;index++){
       const pivot=leg*(index+1)-4;
@@ -66,11 +66,11 @@ test('quick tour centres the local landmarks and a rate change stays at this sto
     assert.equal(here.local,i===0?77:5);
     await setImmediate();read(i*24+20);
   }
-  assert.equal(read(144).local,72);
-  read(150);await setImmediate();read(164);assert.equal(read(166).key,'fuji');
+  assert.equal(read(288).local,72);
+  read(294);await setImmediate();read(308);assert.equal(read(310).key,'fuji');
   prefs.dwell='288';
-  assert.equal(read(167).key,'fuji');
-  assert.equal(read(169).local,1);
+  assert.equal(read(311).key,'fuji');
+  assert.equal(read(313).local,1);
   view.dispose();
 });
 test('missing or late textures do not cover a working view or switch outside the tunnel',async()=>{
@@ -121,7 +121,7 @@ test('an image arriving after the user leaves the train is released immediately'
 });
 test('the preference editor keeps portrait, wide and existing profiles separate',async()=>{
   const src=await readFile(new URL('../tools/wallpaper/home-config.js',import.meta.url),'utf8');
-  const state=new Map(),window={};
+  const state=new Map(),window={gosterWorld:true};
   runInNewContext(src,{window,localStorage:{getItem:key=>state.get(key),setItem:(key,v)=>state.set(key,v)}});
   const cfg=window.gosterOptions;
   state.set(cfg.key(true),JSON.stringify({speed:'60',showmedia:true,room:'north',layout:'vinyl'}));

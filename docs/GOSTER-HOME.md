@@ -20,7 +20,7 @@ The amber window on the Windows taskbar opens Settings on the main display. Done
 
 Click the matching icon in the notification area to open Settings. Windows may place it under the up arrow. Right-click it for the left display, add-ons, **Pause wallpaper**, or **Exit Goster Home**. Exit closes the wallpaper, player controls and top dock. The movie host remains available. The desktop stays off for the rest of this host session until you select **Goster Home** in Start. A fresh host at sign-in starts the desktop again.
 
-Only one native wallpaper can own the desktop in each Windows session, including during an upgrade. The taskbar button and notification icon belong to that same process. Run visual checks in a headless browser. The native renderer rejects preview and probe commands before touching the desktop. During maintenance, if the host reported `exited`, pass `GOSTER_HOME_START_CLOSED=1` only to the replacement host to preserve Exit. Opening Goster Home from Start still resumes it.
+Only one native wallpaper can own the desktop in each Windows session, including during an upgrade. The taskbar button and notification icon belong to that same process. Run visual checks in a headless browser. The native renderer rejects preview and probe commands before touching the desktop. On a failure the supervisor waits for the previous process to end. Repeated failures slow the retries down to once a minute. After a healthy minute the next failure gets a quick retry. During maintenance, if the host reported `exited`, pass `GOSTER_HOME_START_CLOSED=1` only to the replacement host to preserve Exit. Opening Goster Home from Start still resumes it.
 
 The native Windows taskbar stays in charge. The extra switcher is optional. In **Add-ons**, **Hide unavailable shortcuts** skips broken links in the imported dock without modifying its original settings. If installed separately, TranslucentTB controls the Windows taskbar finish. Its tray menu can return the taskbar to the system style.
 
@@ -97,8 +97,9 @@ Open the **sliders** at the top right of the portrait wallpaper, choose **Settin
 
 - **Single view** keeps one place in sight without tunnels. Choose a landscape to switch.
 - **Route** numbers the stops in travel order. Click to remove a stop or add it to the end. The last stop stays selected. For a custom order, start in Single view, choose the first place, switch to Route and add the rest.
-- **All six** restores Grand Teton, Mount Fuji, Giza Plateau, Machu Picchu, the Amalfi Coast and the Matterhorn. The route repeats. This is a scenic fantasy built from [real terrain, references and CC0 artwork](../tools/coach/README.md).
-- **Time per stop** sets 24, 72, 144 or 288 seconds between changes. At 24 seconds, all six places pass in 2 minutes 24 seconds. The next view loads before the tunnel and takes over behind the tunnel wall. A late load keeps the previous view until the next safe transition.
+- **All 12** restores the full route. It starts in Wyoming, then visits Mount Fuji, Giza, Machu Picchu, the Amalfi Coast, the Matterhorn, Lake Bled, Milford Sound, Göreme, Monument Valley, Hạ Long Bay and Reine. The original six-stop preset expands once with the new artwork. An individual selection or a custom order is preserved. See [landscapes, sources and artistic choices](../tools/coach/README.md#route-and-references).
+- **Time per stop** sets 24, 72, 144 or 288 seconds between changes. At 24 seconds a complete trip takes 4 minutes 48 seconds. The next view loads during the approach and changes inside the tunnel. If it arrives late, the train carries on with the last good scenery and can retry on the next lap.
+- **Landscape credits** lists the sources for both windows. A saved photo includes the main view’s credit even when the train has moved on before you click Save.
 - Toggle the curtain, wires and haze independently. **Use train** returns from a saved wallpaper without removing it from the player.
 
 #### Left display

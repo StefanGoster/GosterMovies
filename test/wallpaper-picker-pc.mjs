@@ -3,29 +3,27 @@
 import {chromium} from './browser.mjs';
 import {withoutPads} from './no-pad.mjs';
 import {bundle} from '../tools/build-wallpaper.mjs';
-import {join,relative,sep} from 'node:path';
+import {join} from 'node:path';
+import {desktopHost} from './desktop-host.mjs';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 
 const folder=await mkdtemp(join(tmpdir(),'gm-picker-'));
-const origin='https://desktop.goster.invalid';
-let browser;
+let browser,fixture;
 try{
   await bundle(folder,{native:true});
+  fixture=await desktopHost(folder);
+  const {origin}=fixture;
   browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,
-    args:['--mute-audio','--enable-unsafe-swiftshader']}));
+    args:['--mute-audio','--enable-unsafe-swiftshader',...fixture.args]}));
   const page=await browser.newPage({viewport:{width:720,height:1280},reducedMotion:'no-preference'});
   page.setDefaultTimeout(16000);
   const errors=[],other=[];
   page.on('pageerror',e=>errors.push(e.message));
-  await page.route('**/*',route=>{
-    const url=new URL(route.request().url());
-    const path=join(folder,...url.pathname.split('/'));
-    if(url.origin!==origin||relative(folder,path).split(sep).includes('..')){
-      other.push(url.origin);return route.abort();
-    }
-    return route.fulfill({path});
+  page.on('request',request=>{
+    const url=new URL(request.url());
+    if(url.origin!==origin&&!['blob:','data:'].includes(url.protocol))other.push(url.origin);
   });
   await page.addInitScript(()=>{
     let receive;
@@ -39,7 +37,7 @@ try{
     const state={wide:'local',seat:'local',left:true,stars:[],modes:{wide:'native',seat:'native'}};
     const send=data=>receive({data});
     const handle=raw=>{
-      if(raw.startsWith('area:')||raw.startsWith('media:')||['ready','failed'].includes(raw)){
+      if(/^rail:(on|still|off)$/.test(raw)||raw.startsWith('area:')||raw.startsWith('media:')||['ready','failed'].includes(raw)){
         messages.push(raw);return;
       }
       const {seq,data}=JSON.parse(raw);
@@ -147,13 +145,17 @@ try{
     url:'https://other.invalid/'+token+'/'}),token);
   await page.waitForFunction(t=>messages.includes('media:'+t+':0'),token);
   if(ride){
+    // A rotated secondary screen must drop the player's input area.
+    // The main desk's coffee, ticket and shutter are tested separately.
+    await page.evaluate(()=>host({type:'screen',number:1,panel:false,hz:60}));
     await page.setViewportSize({width:1600,height:900});
     await page.waitForSelector('#deck[data-rendered=room]');
     for(const id of ['gear','portals','touch','format','calendar'])assert.equal(await page.locator('#'+id).isVisible(),false);
-    await page.waitForFunction(()=>messages.filter(m=>typeof m==='string'&&m.startsWith('area:')).at(-1)==='area:');
+    await page.waitForFunction(()=>messages.includes('rail:on')&&messages.filter(m=>typeof m==='string'&&m.startsWith('area:')).at(-1)==='area:');
+    assert.equal(await page.locator('#trainTools').isVisible(),false);
   }
   assert.deepEqual(other,[]);
   assert.deepEqual(errors,[]);
   console.log('Native wheel, batched scrolling, cancel, circular drag, favorites, apply, settings and URL boundaries passed.');
   if(ride)console.log('LCD taps, device targets, all filters, failure recovery, game shelf and clear wide display passed.');
-}finally{await browser?.close();await rm(folder,{recursive:true,force:true,maxRetries:3});}
+}finally{await browser?.close();await fixture?.close();await rm(folder,{recursive:true,force:true,maxRetries:3});}

@@ -1,7 +1,7 @@
 // Keep optional stops independent of the carriage. No time advances during
 // sleep, and a missing terrain texture never replaces a working window.
-export const locations=Object.freeze(['teton','fuji','matterhorn','giza','picchu','amalfi']);
-export const complete='teton,fuji,giza,picchu,amalfi,matterhorn';
+export const locations=Object.freeze(['teton','fuji','matterhorn','giza','picchu','amalfi','bled','milford','goreme','valley','halong','reine']);
+export const complete='teton,fuji,giza,picchu,amalfi,matterhorn,bled,milford,goreme,valley,halong,reine';
 // Measure the portrait screen in the other window's image plane. The
 // common projection makes an object leave one glass edge and enter the
 // other instead of appearing twice. Keep the horizon inside the opening
@@ -30,13 +30,37 @@ export function timetable(time,stops,interval=144){
     left:duration-phase};
 }
 
-export function travel({get,release,wake,stage,available,initial}){
+// A portrait exposure is optional. Treat the colour and corresponding
+// depth as one unit. A failure must never pair an image with unrelated
+// relief, abandon a live bitmap or kick the other display off this stop.
+export async function openRelief(key,side,{image,field,release,signal}){
+  if(!locations.includes(key))throw Error('Unknown landscape');
+  for(const adjacent of side?[true,false]:[false]){
+    signal?.throwIfAborted();
+    const name=(adjacent?'vista-side-':'vista-')+key;
+    const [photo,grid]=await Promise.allSettled([
+      Promise.resolve().then(()=>image(name)),
+      Promise.resolve().then(()=>field(name+'.bin'))
+    ]);
+    if(!signal?.aborted&&photo.value&&grid.value?.byteLength===513*193*2){
+      photo.value.userData.field=new Uint16Array(grid.value);
+      photo.value.userData.side=adjacent;
+      return photo.value;
+    }
+    if(photo.value)release(photo.value);
+    signal?.throwIfAborted();
+  }
+  throw Error('Incomplete landscape');
+}
+
+export function travel({get,release,wake,stage,available,initial,world=false}){
   const cache=new Map(),missing=new Set();
   let panoramaStart=0,resuming=false;
   let line=initial.route,stops=itinerary(line,available),start=0,last='teton',closed=false,leg=-1,missed=false,interval=initial.dwell;
   if(stops.length>1&&+interval<144&&stops[0]==='teton')panoramaStart=-72;
+  const resident=key=>key==='teton'||world&&key==='giza';
   function load(key){
-    if(key==='teton'||missing.has(key)||closed)return;
+    if(resident(key)||missing.has(key)||closed)return;
     if(cache.has(key))return cache.get(key).ready;
     const entry={};
     cache.set(key,entry);
@@ -77,6 +101,7 @@ export function travel({get,release,wake,stage,available,initial}){
   return {ready,sample(time,settings,renderer,tripTime){
     if(settings.route!==line||settings.dwell!==interval){
       const sameRoute=line===settings.route;
+      if(!sameRoute)missing.clear();
       line=settings.route;interval=settings.dwell;leg=-1;missed=false;
       stops=itinerary(line,available);
       const index=sameRoute?Math.max(0,stops.indexOf(last)):0;
@@ -90,6 +115,9 @@ export function travel({get,release,wake,stage,available,initial}){
     const upcoming=left<=Math.min(28,duration-8)&&next!==key;
     const entering=leg!==sector;
     if(entering){
+      // Retry a failed exposure on its next circuit, never per frame.
+      // Keep a failed preload suppressed throughout its own leg.
+      for(const stop of missing)if(stop!==key)missing.delete(stop);
       // A returning screen may join a leg already visible on the other
       // display. Let that first decode finish even well past the tunnel.
       resuming=synced&&(leg<0||Math.abs(leg-sector)>1||gate>.61||gate<0);
@@ -101,7 +129,7 @@ export function travel({get,release,wake,stage,available,initial}){
     if(!entering&&!resuming&&sector>0&&key!==last&&gate>.61)missed=true;
     if(!missed){
       load(key);
-      if(key!==last&&(key==='teton'||cache.get(key)?.texture)){
+      if(key!==last&&(resident(key)||cache.get(key)?.texture)){
         // Start the local landmarks at the window for each new stop.
         // The tracks, foreground and carriage keep a continuous clock.
         panoramaStart=time-position+sector*duration-(key==='teton'&&duration<144&&stops.length>1?72:0);
@@ -113,11 +141,21 @@ export function travel({get,release,wake,stage,available,initial}){
     }
     if(upcoming)load(next);
     trim([last,...(!missed&&key!==last?[key]:[]),...(upcoming?[next]:[])]);
-    if(upcoming&&next!==last)prepare(renderer,cache.get(next));
+    if(upcoming&&next!==last){
+      try{prepare(renderer,cache.get(next));}
+      catch{
+        missing.add(next);
+        trim([last,key]);
+      }
+    }
     const phase=synced&&key===last?position-(stops.length>1?sector*duration:0)
       +(key==='teton'&&duration<144&&stops.length>1?72:0):time-panoramaStart;
     const local=(phase%144+144)%144;
-    return {place:locations.indexOf(last),key:last,next,left,duration,local,range:cache.get(last)?.texture,gate,unavailable:missing.has(key)||missed};
+    // A through journey moves in one direction until the tunnel. A
+    // single view follows a wide bend with equal position and velocity
+    // at the loop seam. The same world offset feeds both cameras.
+    const ride=stops.length>1?.5-left/duration:.5*Math.sin(local*Math.PI/72);
+    return {place:locations.indexOf(last),key:last,ride,next,left,duration,local,range:cache.get(last)?.texture,gate,unavailable:missing.has(key)||missed};
   },dispose(){
     closed=true;trim([]);
   }};

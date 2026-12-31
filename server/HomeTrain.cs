@@ -59,7 +59,15 @@ internal sealed class HomeTrain {
 // action. The native receiver chooses the folder and name. The renderer
 // cannot choose a path or overwrite a picture. Never use a desktop capture.
 internal static class TrainPrint {
-    internal static bool Save(string folder,string picture,DateTime now){
+    internal static bool SavePacket(string folder,string packet,DateTime now,System.Collections.Generic.IDictionary<string,string> credits){
+        if(String.IsNullOrEmpty(packet)||packet.Length>5600017||credits==null)return false;
+        int end=packet.IndexOf(':');
+        string credit;
+        if(end<3||end>16||!credits.TryGetValue(packet.Substring(0,end),out credit)
+            ||String.IsNullOrEmpty(credit)||credit.Length>2400)return false;
+        return Save(folder,packet.Substring(end+1),now,credit);
+    }
+    internal static bool Save(string folder,string picture,DateTime now,string credit=null){
         if(String.IsNullOrEmpty(folder)||!Directory.Exists(folder)||String.IsNullOrEmpty(picture)
            ||picture.Length>5600000||picture.Length<100||picture.Length%4!=0)return false;
         try{
@@ -81,7 +89,20 @@ internal static class TrainPrint {
                         if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)return false;
                         string name=now.ToString("'Goster Home 'yyyy-MM-dd' 'HH-mm-ss-fff'.jpg'",CultureInfo.InvariantCulture);
                         using(var file=new FileStream(Path.Combine(dir,name),FileMode.CreateNew,FileAccess.Write,FileShare.None)){
-                            clean.Position=0;clean.CopyTo(file);
+                            // Re-encoding above discards all input metadata. Insert just
+                            // the trusted local source credit as a UTF-8 JPEG comment,
+                            // following the optional JFIF header.
+                            if(credit!=null){
+                                var bytes=System.Text.Encoding.UTF8.GetBytes(credit);
+                                var jpeg=clean.GetBuffer();
+                                int offset=jpeg[2]==255&&jpeg[3]==224?4+jpeg[4]*256+jpeg[5]:2;
+                                file.Write(jpeg,0,offset);
+                                file.WriteByte(255);file.WriteByte(254);
+                                file.WriteByte((byte)((bytes.Length+2)>>8));file.WriteByte((byte)(bytes.Length+2));
+                                file.Write(bytes,0,bytes.Length);
+                                clean.Position=offset;
+                            }else clean.Position=0;
+                            clean.CopyTo(file);
                         }
                     }
                 }

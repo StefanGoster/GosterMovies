@@ -197,8 +197,8 @@ export function wallpaperDesk(options){
   const {directory,player,build=screenBuild,launch=spawn}=options;
   const preferences=options.preferences||addonSettings(directory);
   let surfaces,released=Promise.resolve();
-  let worker,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
-  let attempt=0,resume=0,state='off',prior,identity;
+  let worker,retiring,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
+  let attempt=0,resume=0,state='off',prior,identity,attachedAt;
   // This latch lives with the host. Exit leaves startup, RocketDock and
   // the user's original desktop configuration untouched.
   let dismissed=false,launchId;
@@ -206,7 +206,7 @@ export function wallpaperDesk(options){
   // preferences or turning off normal startup at the next Windows sign-in.
   let inheritExit=options.startClosed??(process.env.GOSTER_HOME_START_CLOSED==='1');
   function leaveClosed(settings){
-    launchId=settings?.launchId;dismissed=true;
+    launchId=settings?.launchId;dismissed=true;resume=attempt=0;
     stop();state='exited';
   }
   function send(proc,packet){
@@ -219,13 +219,28 @@ export function wallpaperDesk(options){
     if(worker){
       const child=worker;
       worker=null;content?.close();content=null;
+      // A failed view can still own the Windows lease during shutdown.
+      // Do not try to launch another renderer while this one is unwinding.
+      if(child.pid&&child.exitCode===null&&child.signalCode==null){
+        retiring=child;
+        const retired=()=>{
+          child.off('exit',retired);child.off('close',retired);
+          if(retiring===child)retiring=undefined;
+        };
+        child.once('exit',retired);child.once('close',retired);
+        setTimeout(()=>{
+          if(retiring===child&&child.exitCode===null&&child.signalCode==null&&!child.killed)child.kill();
+        },3500).unref();
+      }
       child.stdin.end('{"cmd":"stop"}\n');
-      setTimeout(()=>{if(child.exitCode===null&&!child.killed)child.kill();},3500).unref();
     }
     state='off';layout=[];dock=undefined;identity=undefined;prior=undefined;
   }
   function trouble(error){
     detail=/^[\w-]{1,96}$/.test(error)?error:'initialization';
+    // An immediate loss after the first frame still counts as a failed
+    // start. A stable minute earns a quick first retry again.
+    if(state==='running'&&Date.now()-attachedAt>=60000)attempt=0;
     stop();state='retry';
     resume=Date.now()+Math.min(60000,1400*2**Math.min(6,attempt++));
   }
@@ -260,7 +275,9 @@ export function wallpaperDesk(options){
       if(msg.kind==='dock'&&state==='running'){dock=msg.dock;return;}
       if(msg.kind==='attached'&&Array.isArray(msg.screens)){
         if(!msg.screens.length||msg.screens.some(s=>!s.attached))return trouble('placement');
-        clearTimeout(startup);state='running';layout=msg.screens;dock=msg.dock;attempt=0;
+        clearTimeout(startup);
+        if(state!=='running')attachedAt=Date.now();
+        state='running';layout=msg.screens;dock=msg.dock;
         identity={tray:msg.tray===true,button:msg.button===true,startedMinimized:msg.minimized===true};
         gallery.start(layout).then(()=>{
           if(worker!==child||closing)return;
@@ -334,7 +351,7 @@ export function wallpaperDesk(options){
       if(worker&&active?.hideMissing!==settings.hideMissing)send(worker,{cmd:'shortcuts',flag:settings.hideMissing===true});
       if(worker&&active?.bar!==settings.bar)send(worker,{cmd:'bar',flag:settings.bar===true});
       active=settings;
-      if(!worker&&Date.now()>=resume)await begin(settings);
+      if(!worker&&!retiring&&Date.now()>=resume)await begin(settings);
     }catch{if(!closing)trouble('build');}
     finally{working=false;}
   }

@@ -20,6 +20,38 @@ export function decode(input,w,h){
   if(out.status!==0||out.stdout.length!==w*h*3)throw Error('Error decoding material '+out.status+' '+out.stderr?.toString().slice(-150));
   return out.stdout;
 }
+// PNG checksums cover the chunk type followed by the exact payload.
+// Keep a portable path independent of the platform's fast CRC. A valid
+// file digest alone cannot catch a defective PNG produced by the baker.
+const crcTable=Uint32Array.from({length:256},(_,n)=>{
+  for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;
+  return n;
+});
+export function pngChecksum(bytes){
+  let state=-1;
+  for(let i=0;i<bytes.length;i++)state=(state>>>8)^crcTable[(state^bytes[i])&255];
+  return (state^-1)>>>0;
+}
+export function validatePng(b){
+  if(b.length<45||b.readBigUInt64BE()!==0x89504e470d0a1a0an||b.readUInt32BE(8)!==13||
+      b.toString('ascii',12,16)!=='IHDR'||!b.readUInt32BE(16)||!b.readUInt32BE(20)||
+      b.readUInt32BE(16)*b.readUInt32BE(20)>16777216)throw Error('Expected a bounded PNG');
+  let pixels=false;
+  for(let i=8;i+12<=b.length;){
+    const n=b.readUInt32BE(i),end=i+8+n;
+    if(end+4>b.length)break;
+    const body=b.subarray(i+4,end),expected=b.readUInt32BE(end);
+    if(crc32(body)!==expected&&pngChecksum(body)!==expected)throw Error('Incorrect PNG checksum');
+    const type=body.toString('ascii',0,4);
+    if(type==='IDAT'&&n)pixels=true;
+    if(type==='IEND'){
+      if(!n&&pixels&&end+4===b.length)return;
+      break;
+    }
+    i=end+4;
+  }
+  throw Error('Incomplete PNG');
+}
 export function png(w,h,pixels,count=4){
   if((count!==3&&count!==4)||pixels.length!==w*h*count)throw Error('Invalid bounds');
   const stride=w*count;
@@ -33,7 +65,7 @@ export function png(w,h,pixels,count=4){
     }
   }
   const word=v=>{const b=Buffer.alloc(4);b.writeUInt32BE(v);return b;};
-  const chunk=(k,data)=>{const d=Buffer.concat([Buffer.from(k),data]);return Buffer.concat([word(data.length),d,word(crc32(d))]);};
+  const chunk=(k,data)=>{const d=Buffer.concat([Buffer.from(k),data]);return Buffer.concat([word(data.length),d,word(pngChecksum(d))]);};
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',Buffer.concat([word(w),word(h),Buffer.from([8,count===3?2:6,0,0,0])])),chunk('IDAT',deflateSync(packed,{level:5})),chunk('IEND',Buffer.alloc(0))]);
 }
 export async function cliff(src,out){

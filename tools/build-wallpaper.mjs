@@ -6,13 +6,13 @@ import { join,resolve } from 'node:path';
 import { pathToFileURL,fileURLToPath } from 'node:url';
 import { chromium } from '../test/browser.mjs';
 import { studioMaterial,textures } from '../server/materials.mjs';
-import { coachFiles } from './coach/pack.mjs';
+import { coachFiles,landscapeCredits } from './coach/pack.mjs';
 import { withoutPads } from '../test/no-pad.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const template=join(root,'tools/wallpaper');
 export const output=join(root,'.runtime/GosterHomeWallpaper');
-const panel=['preferences.html','preferences.css','preferences.js'];
+const panel=['preferences.html','preferences.css','preferences.js','credits.json'];
 const files=['index.html','wallpaper.js','project.json','scenes.js','still.jpg','preview.jpg','Three-LICENSE.txt'];
 
 // file: module imports in ordinary browsers require an HTTP origin. Supply
@@ -24,7 +24,7 @@ function scenes(pack,models,coach,native,folder){
     ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets','player-motion','listening-room','record','classic-face','classic-player','desktop-deck'].map(n=>['./'+n+'.js','dist/'+n+'.js']),
     ...(models.length||coach?[['./rounded.js','node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js']]:[]),
     ...(native?[['./projection.js','tools/wallpaper/projection.js'],['./coach-data.js','tools/wallpaper/coach-data.js']]:[]),
-    ...(coach?['journey','scenery','tree-data','woodland','landmarks','coast','timepiece','linen','window-controls','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
+    ...(coach?['journey','scenery','tree-data','woodland','excursions','landmarks','vistas','plateau','balloons','rock-profiles','outcrops','coast','timepiece','linen','window-controls','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
     ...(models.length?[
       ['./geometry.js','node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'],
       ['./recess.js','tools/wallpaper/recess.js'],
@@ -99,7 +99,12 @@ export async function bundle(folder=output,{materials=false,native=false}={}){
   }
   if(native){
     for(const n of panel.slice(0,2))copyFileSync(join(template,n),join(folder,n));
-    const caps={coach,ledge:plates.includes('ledge-sun.png')&&models.length>0,dualsense:plates.includes('dualsense.glb'),models:models.length>0,trip:plates.includes('skies.png'),linen:plates.includes('linen-sun.png'),
+    const world=plates.includes('vista-picchu.png');
+    const credits=landscapeCredits(world,false,plates.includes('faces.png'));
+    const sideCredits=Object.fromEntries(Object.entries(landscapeCredits(world,true))
+      .filter(([k])=>plates.includes('vista-side-'+k+'.bin')));
+    writeFileSync(join(folder,'credits.json'),JSON.stringify(credits,null,2));
+    const caps={coach,world,credits,sideCredits,ledge:plates.includes('ledge-sun.png')&&models.length>0,dualsense:plates.includes('dualsense.glb'),models:models.length>0,trip:plates.includes('skies.png'),linen:plates.includes('linen-sun.png'),
       cards:plates.filter(s=>s.endsWith('.jpg'))};
     writeFileSync(join(folder,'preferences.js'),'window.gosterFeatures='+JSON.stringify(caps)+';\n'+
       ['home-config.js','preferences.js'].map(f=>readFileSync(join(template,f),'utf8')).join('\n;\n'));
@@ -111,7 +116,7 @@ export async function bundle(folder=output,{materials=false,native=false}={}){
       .replace("img-src 'self' data: blob:","img-src 'self' data: blob: https://loop.goster.invalid")
       .replace("connect-src 'none'","connect-src 'self' blob: https://loop.goster.invalid; media-src https://loop.goster.invalid; frame-src https://loop.goster.invalid"));
   }
-  writeFileSync(join(folder,'scenes.js'),(native?'window.gosterFiles='+JSON.stringify(sums)+';':'')+'window.gosterLedge='+plates.includes('ledge-sun.png')+';window.gosterController='+plates.includes('dualsense.glb')+';window.gosterRock='+plates.includes('basalt.png')+';window.gosterSalon='+plates.includes('salon-sun.png')+';window.gosterForest='+plates.includes('woodland.bin')+';window.gosterTrip='+plates.includes('skies.png')+';window.gosterLinen='+plates.includes('linen-sun.png')+';\n'+scenes(pack,models,coach,native,folder));
+  writeFileSync(join(folder,'scenes.js'),(native?'window.gosterFiles='+JSON.stringify(sums)+';':'')+'window.gosterLedge='+plates.includes('ledge-sun.png')+';window.gosterController='+plates.includes('dualsense.glb')+';window.gosterRock='+plates.includes('basalt.png')+';window.gosterSalon='+plates.includes('salon-sun.png')+';window.gosterForest='+plates.includes('woodland.bin')+';window.gosterWorld='+plates.includes('vista-picchu.png')+';window.gosterTrip='+plates.includes('skies.png')+';window.gosterLinen='+plates.includes('linen-sun.png')+';\n'+scenes(pack,models,coach,native,folder));
   return pack;
 }
 export async function build(folder=output,{materials=false}={}){

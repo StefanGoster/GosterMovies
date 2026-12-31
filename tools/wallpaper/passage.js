@@ -5,7 +5,7 @@ import {period,coastline,field,layer} from './coast.js';
 
 import {trainTime,tableControls} from './window-controls.js';
 import {coachData,bitmap} from './coach-data.js';
-import {travel} from './journey.js';
+import {travel,openRelief} from './journey.js';
 import {linen} from './linen.js';
 import {timepiece} from './timepiece.js';
 
@@ -146,14 +146,25 @@ function seat(scene,grain,time,turn,images){
 // ImageBitmap has already been decoded and flipped by the loader.
 function stagePanorama(renderer,source){
   const {width,height}=source.image;
-  const buffer=new T.FramebufferTexture(width,height);
-  buffer.magFilter=T.LinearFilter;
-  buffer.minFilter=T.LinearMipmapLinearFilter;
-  buffer.flipY=false;
+  const target=new T.WebGLRenderTarget(width,height,{depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+  const buffer=target.texture;
+  buffer.userData.field=source.userData.field;
+  buffer.userData.side=source.userData.side;
+  buffer.addEventListener('dispose',()=>target.dispose());
   const region=new T.Box2();
   const rows=Math.max(1,Math.floor(460800/width));
-  let y=0;
+  let y=-1;
   return {buffer,advance(){
+    if(y<0){
+      // An empty render target can be cleared in one pass. Without that
+      // clear, the driver zeroed a whole 5K texture on its first row upload.
+      const last=renderer.getRenderTarget();
+      try{
+        renderer.setRenderTarget(target);
+        renderer.clear(true,false,false);
+      }finally{renderer.setRenderTarget(last);}
+      y=0;return false;
+    }
     const end=Math.min(height,y+rows);
     region.min.set(0,y);region.max.set(width,end);
     buffer.generateMipmaps=end===height;
@@ -184,7 +195,14 @@ export function passage(wake,portrait,ledge=false){
   }
   const settings=document.body.dataset;
   const full=!inside&&!!window.gosterTrip;
-  const trip=inside?null:travel({get:picture,release,wake,stage:stagePanorama,available:full,initial:settings});
+  let lightReady=false;
+  async function landscape(key){
+    if(!window.gosterWorld)return picture(key);
+    const side=ledge&&!!window.gosterFiles?.['vista-side-'+key+'.bin'];
+    return openRelief(key,side,{image:picture,release,signal:loads.signal,
+      field:name=>coachData(name,undefined,loads.signal)});
+  }
+  const trip=inside?null:travel({get:landscape,release,wake,stage:stagePanorama,available:full,initial:settings,world:!!window.gosterWorld});
   const names=[base+'-sun',base+'-shade'];
   if(!inside){
     names.push('horizon','grove-sun','teton');
@@ -193,6 +211,7 @@ export function passage(wake,portrait,ledge=false){
     if(window.gosterSalon)names.push('salon-sun');
     if(!portrait&&window.gosterLinen)names.push('linen-sun','linen-shade');
     if(full)names.push('skies');
+    if(full&&window.gosterFiles?.['faces.png'])names.push('faces');
     if(ledge)names.push('ledge-reverse');
     else if(full)names.push('window-reverse','linen-reverse');
   }
@@ -207,12 +226,12 @@ export function passage(wake,portrait,ledge=false){
       textures.teton=await coachData('teton.bin',undefined,loads.signal);return;
     }
     try{textures[n]=await picture(n);}
-    catch(e){if(n!=='basalt'&&n!=='salon-sun'&&n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
+    catch(e){if(n!=='faces'&&n!=='basalt'&&n!=='salon-sun'&&n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
   })]).then(()=>{
     if(closed)return;
     if(inside)view=seat(scene,grain,time,turn,textures);
     else{
-      view=coastline({scene,sky:textures.horizon,skies:textures.skies,salon:textures['salon-sun'],basalt:textures.basalt,trees:textures['grove-sun'],
+      view=coastline({scene,sky:textures.horizon,skies:textures.skies,salon:textures['salon-sun'],basalt:textures.basalt,faces:textures.faces,trees:textures['grove-sun'],
         grain,time,turn,terrain:textures.teton,woodland:textures.woodland,left:ledge});
       if(!portrait&&window.wallDesk?.primary)table=tableControls(wake,clock);
       delete textures.woodland;
@@ -243,6 +262,14 @@ export function passage(wake,portrait,ledge=false){
       directLight.value=reverse&&textures[base+'-reverse']||textures[base+'-sun'];
       if(cloth)cloth.material.uniforms.sunlight.value=reverse&&textures['linen-reverse']||textures['linen-sun'];
       view.tick(renderer,inputs,stop);
+      // The first sun reversal used to upload two large light bakes at
+      // the tunnel midpoint. Either lighting direction can come first.
+      if(full&&!lightReady){
+        for(const name of [base+'-sun',base+'-reverse','linen-sun','linen-reverse']){
+          if(textures[name])renderer.initTexture(textures[name]);
+        }
+        lightReady=true;
+      }
     }else view.tick(renderer,inputs);
     renderer.render(scene,view.camera);
     return true;

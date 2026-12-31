@@ -13,7 +13,13 @@
     giza:['Giza Plateau','Egypt','Follow the palms and sandy terraces past the three pyramids.'],
     picchu:['Machu Picchu','Peru','Mountain mist drifts between the terraces as the train crosses the valley.'],
     amalfi:['Amalfi Coast','Italy','Watch sailboats pass the warm hillside villages and tiled domes.'],
-    matterhorn:['Matterhorn','Switzerland','Cable cars pass snow-covered chalets in the last light.']
+    matterhorn:['Matterhorn','Switzerland','Cable cars pass snow-covered chalets in the last light.'],
+    bled:['Lake Bled','Slovenia','A wooden pletna crosses the lake below the island bell tower.'],
+    milford:['Milford Sound','New Zealand','Look for Mitre Peak between the cliffs of Piopiotahi.'],
+    goreme:['Göreme','Türkiye','Drift past the sunrise balloon flights over Cappadocia.'],
+    valley:['Monument Valley','Arizona & Utah','Follow the desert floor below the Mittens and Merrick Butte.'],
+    halong:['Hạ Long Bay','Vietnam','Sail past the cliffs and islands of the Gulf of Tonkin.'],
+    reine:['Reine','Norway','Red fishing cabins beneath the northern lights in Lofoten.']
   };
   const addons={
     dock:['Top dock','Hover over the top edge of the left display. The dock stays hidden if an app covers any part of its strip.'],
@@ -155,11 +161,11 @@
         if(combine){redraw();help('Choose another stop to add it to your route. Select it again to remove it.');}
         else edit({route:stops.includes(stats.wide?.stop)?stats.wide.stop:stops[0]});
       }));
-      actions.append(button('All six','Travel through all six landscapes, then smoothly return to the first.',()=>{
+      actions.append(button('All '+prefs.itinerary.length,'Travel through every landscape, then return to the first.',()=>{
         combine=true;edit({route:prefs.defaults.route});
       },'all-stops'));
     }
-    const gal=el('div','gallery');
+    const gal=el('div',caps.world?'gallery journey':'gallery');
     for(const id of caps.trip?prefs.itinerary:['teton']){
       const [title,country,desc]=places[id];
       const i=caps.trip?stops.indexOf(id):0;
@@ -182,7 +188,7 @@
     if(combine&&stops.length>1){
       const desc='When this time is up the train enters a short tunnel, then continues in the next landscape.';
       row('Time per stop',group('Time per stop','dwell',[
-        ['24','24s','A quick tour. See all six places in 2 minutes 24 seconds.'],
+        ['24','24s','Take a quick tour with 24 seconds at each stop.'],
         ['72','1m 12s',desc],['144','2m 24s','A full loop through each place before moving on.'],['288','4m 48s','Ride through each place twice before the next tunnel.']
       ],cfg.dwell,v=>edit({dwell:v})),desc);
     }
@@ -192,6 +198,16 @@
       ['Trackside wires','wires','Show passing utility poles at Grand Teton and Mount Fuji. Turn off for an unobstructed skyline.'],
       ['Mist & haze','weather','See mountain mist and changing haze outside the carriage.']
     ])if(id!=='curtain'||caps.linen)row(label,toggle(label,id,tip),tip,'',extras);
+    if(caps.world&&caps.credits){
+      const credit=el('details','credits');
+      credit.append(el('summary','','Landscape credits'));
+      credit.dataset.help='Saved photos include the credit for the main window at the instant you take them.';
+      for(const key of prefs.itinerary){
+        credit.append(el('h2','',places[key][0]),el('p','',caps.credits[key]));
+        if(caps.sideCredits?.[key])credit.append(el('h2','','Left window'),el('p','',caps.sideCredits[key]));
+      }
+      body.append(credit);
+    }
   }
   function left(){
     legend('Left display');

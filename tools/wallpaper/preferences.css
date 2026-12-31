@@ -94,6 +94,13 @@ footer svg{width:22px;color:var(--gold)}
 #help{font-size:16px;color:#ebded0;flex:1}
 #help[data-error]{color:#ffb197}
 #reset{font-size:15px;padding:10px}
+.journey{gap:10px}
+.journey .stop{min-width:0;height:clamp(111px,16.45vh,176px);padding:13px 14px}
+.journey .title{font-size:clamp(18px,1.84vw,22px);line-height:1.12}
+.journey .number{top:10px;right:11px;width:27px;height:27px}
+@media(min-width:970px){
+ .journey{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
 @media(max-width:950px){
  .group button{font-size:15px;padding-inline:10px}
  header button{font-size:16px;padding-inline:10px}
@@ -111,3 +118,7 @@ footer svg{width:22px;color:var(--gold)}
  .row>.label{min-width:135px}.columns{grid-template-columns:1fr;gap:0}.columns .row:not(:first-child){border-top:1px solid var(--line)}
 }
 @media(prefers-reduced-motion:reduce){*,:before{transition:none!important}}
+.credits{font-size:15px;color:var(--muted);margin:14px 0 4px;line-height:1.52}
+.credits summary{cursor:pointer;width:max-content;padding:6px 0}
+.credits h2{font-size:17px;margin:18px 0 3px;color:var(--paper)}
+.credits p{white-space:pre-line;overflow-wrap:anywhere;user-select:text}

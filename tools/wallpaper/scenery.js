@@ -2,48 +2,91 @@
 // Air, specular colour, cloud movement and the tunnel are evaluated along
 // the viewing ray, including the rays reflected in the lake.
 export const lights=[
-  [.307,.146,1],[-.363,.163,1],[.432,.209,1],[-.087,.253,1],[-.31,.372,1],[.403,.273,1]
+  [.307,.146,1],[-.363,.163,1],[.432,.209,1],[-.413,.222,1],[-.31,.372,1],[.403,.273,1],
+  [.365,.191,1],[-.193,.289,1],[-.318,.127,1],[.418,.119,1],[-.341,.168,1],[.42,.186,1]
 ];
 export const surfaces=`
 uniform sampler2D skies,salon,basalt;
 uniform bool hasSalon,hasRock;
 uniform vec3 sunDir;
 uniform float place,gate;
-uniform bool weather;
+uniform bool weather,relief;
+// Layered vertical emissions. Angular coordinates keep the folds and
+// pinprick stars continuous across both panes and their lake reflection.
+float smoothField(vec2 p){
+  vec2 f=fract(p);
+  return noise(floor(p)+f*f*(3.-2.*f)+.5);
+}
+vec3 northern(float a,float el,vec3 lit){
+  vec2 pos=vec2(a+.018*sin(turn),el);
+  vec2 field=pos*81.28;
+  vec2 cell=floor(field);
+  vec2 loc=vec2(noise(cell+.5),noise(cell+19.5));
+  float power=noise(cell+77.5);
+  float radius=.045+.088*power*power;
+  float star=(1.-smoothstep(.0,radius,length(fract(field)-(.154+.692*loc))))*smoothstep(.78,1.,power);
+  star*=smoothstep(.018,.19,el)*.789;
+  vec3 c=mix(lit*vec3(.126,.146,.209),vec3(.763,.34,.191),.75*exp(-el*11.));
+  c+=vec3(.86,.806,.715)*star;
+  vec2 drift=vec2(cos(turn),sin(turn));
+  for(int i=0;i<3;i++){
+    float j=float(i);
+    float axis=a+.029*sin(turn*3.+j*2.1)+el*(.189+.088*sin(a*4.+turn));
+    float curl=smoothField(vec2(6.1*axis+j*16.,1.57*j)+1.13*drift);
+    float fine=smoothField(vec2(22.1*axis+curl*1.6,1.47*j+.49)+2.608*drift);
+    float trail=.126+.082*j+.094*cos(axis*5.9+turn+j)+.091*(curl-.5)+.022*fine;
+    float thread=noise(vec2(axis*119.+4.12*curl+5.36*fine,j*7.62)+3.9*drift);
+    float e=el-trail;
+    float beam=exp(-abs(e)*(7.+3.*j))*smoothstep(-.025-.016*j,.013,e);
+    beam*=.26+.317*thread+.416*fine+.38*curl;
+    vec3 hue=mix(vec3(.141,.833,.543),vec3(.617,.221,.485),smoothstep(.001,.166,e));
+    c+=hue*beam*(.491-j*.069)*smoothstep(.005,.069,el);
+  }
+  return c;
+}
 vec3 skylight(vec3 ray){
   float a=atan(ray.x,ray.z),el=max(0.,asin(ray.y));
   float x=.5+(a-atan(sunDir.x,1.))/2.35619;
   x+=.047*sin(turn)+.011*sin(turn*2.+el*6.);
   float y=clamp(el*1.63+.034+.012*sin(turn*2.+a*3.),.012,.989);
-  vec3 lit=texture2D(skies,vec2(clamp(abs(x),.002,.998),1.-.2*place+y*.2)).rgb;
+  float band=place<5.5?place:place==6.?5.:place==7.?4.:place==8.?1.:place==9.?3.:2.;
+  vec3 lit=texture2D(skies,vec2(clamp(abs(x),.002,.998),1.-.2*band+y*.2)).rgb;
   float d=length(ray-normalize(sunDir));
   float focus=exp(-d*4.2),low=exp(-el*6.);
   vec3 c=lit;
   float disc=1.;
-  if(place<1.5){
+  if(place==11.){
+    c=northern(a,el,lit);
+    disc=0.;
+  }else if(place==10.){
+    c=mix(lit*vec3(.963,.615,.673),vec3(1.1,.463,.267),low*.94);
+  }else if(place==7.){
+    c=mix(lit*vec3(.841,.796,.78),vec3(.982,.802,.612),low*.715);
+    disc=.18;
+  }else if(band<1.5){
     c=pow(lit,vec3(1.18,1.67,1.72))*vec3(1.12,.914,.867);
     c=mix(c,vec3(1.,.516,.394),low*.42);
-  }else if(place<2.5){
+  }else if(band<2.5){
     c=pow(lit,vec3(1.27,1.5,1.23))*vec3(.704,.638,.73);
     c=mix(c,vec3(.96,.53,.53),low*.74);
     disc=.76;
-  }else if(place<3.5){
+  }else if(band<3.5){
     c=pow(lit,vec3(1.13,2.03,3.09))*vec3(1.12,.939,.76);
     c=mix(c,vec3(.992,.616,.236),.26+low*.29);
-  }else if(place<4.5){
+  }else if(band<4.5){
     c=mix(lit,vec3(.994,.813,.602),.162+low*.46);
     disc=0.;
   }else{
     c=lit*vec3(1.13,.979,.974);
     c=mix(c,vec3(.99,.669,.422),.09+low*.43);
   }
-  c+=vec3(1.,.678,.437)*(.227*focus+.275*exp(-d*17.)+.186*exp(-d*41.));
+  if(place!=11.)c+=vec3(1.,.678,.437)*(.227*focus+.275*exp(-d*17.)+.186*exp(-d*41.));
   return mix(c,vec3(1.37,1.21,1.),disc*(1.-smoothstep(.019,.021,d)));
 }
 // Two wind fields cross the HDR cloud layer. Their high wisps advect
 // independently of the slow front, including in the reflected sky.
 vec3 skyWind(vec3 light,vec3 ray){
-  if(!weather||ray.y<.007)return light;
+  if(!weather||ray.y<.007||place==11.)return light;
   vec2 angular=ray.xy/(ray.z+.25);
   vec2 polar=vec2(sin(turn),cos(turn));
   vec2 p=angular*vec2(4.7,18.);
@@ -57,6 +100,7 @@ vec3 skyWind(vec3 light,vec3 ray){
   return mix(light,bank,smoothstep(.018,.129,ray.y)*edge*.417);
 }
 vec4 distant(vec2 uv){
+  if(relief)return vec4(0.);
   // Nearer valleys move slightly more than very distant peaks on a bend.
   // The same camera ray is used on both sides of the water line.
   float bend=place==3.?.012:place==4.?.023:place==5.?.026:.0198;
@@ -83,6 +127,7 @@ vec3 drifting(vec3 color,vec3 ray){
   // Depth layers of humid air. Their world periods close at 144 seconds.
   vec2 p=vec2(ray.x,ray.y);
   vec3 outColor=color;
+  if(place==11.)return color;
   if(place>3.5&&place<4.5){
     float a=noise(p*vec2(4.,22.)+vec2(4.*sin(turn),cos(turn*2.)));
     float b=noise(p*vec2(11.,57.)+vec2(8.*sin(turn),cos(turn*3.)+a));

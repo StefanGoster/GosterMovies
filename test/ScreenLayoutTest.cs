@@ -102,11 +102,15 @@ internal static class ScreenLayoutTest {
                 using(var a=Graphics.FromImage(image)){a.Clear(Color.Sienna);}
                 image.Save(encoded,System.Drawing.Imaging.ImageFormat.Jpeg);
                 var data=Convert.ToBase64String(encoded.ToArray());
-                Assert(TrainPrint.Save(temp,data,stamp)==(side==2560));
+                var credits=new System.Collections.Generic.Dictionary<string,string>{{"test","Place · Søl. Test credit."}};
+                Assert(!TrainPrint.SavePacket(temp,"../bad:"+data,stamp,credits));
+                Assert(!TrainPrint.SavePacket(temp,"test::"+data,stamp,credits));
+                Assert(TrainPrint.SavePacket(temp,"test:"+data,stamp,credits)==(side==2560));
                 Assert(!TrainPrint.Save(temp,data,stamp));
             }
             var files=Directory.GetFiles(folder);
             Assert(files.Length==1&&Path.GetFileName(files[0])=="Goster Home 2020-01-03 04-28-33-000.jpg");
+            Assert(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(files[0])).Contains("Place · Søl. Test credit."));
             using(var img=new Bitmap(files[0]))Assert(img.Width==2560&&img.Height==1440);
         }finally{Directory.Delete(temp,true);}
     }

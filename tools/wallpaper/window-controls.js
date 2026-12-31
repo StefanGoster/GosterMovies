@@ -62,7 +62,7 @@ export function tableControls(wake,clock){
   const print=el('print'),picture=el('photo'),keep=el('savePhoto'),close=el('closePhoto');
   const controller=new AbortController(),signal=controller.signal;
   const listen=(n,key,fn)=>n.addEventListener(key,fn,{signal});
-  let view,renderer,stop,blob,negative,working=false,timeout,revision=0,upcoming='',slow=false,still=false,until=0,blocked=false;
+  let view,renderer,stop,blob,negative,locationKey,working=false,timeout,revision=0,upcoming='',slow=false,still=false,until=0,blocked=false;
   function setArea(){
     const active=print.hidden?[cup,ticket,shutter]:[keep,close];
     const zones=[];
@@ -118,6 +118,7 @@ export function tableControls(wake,clock){
   listen(shutter,'click',()=>{
     if(working||!print.hidden||!view||!stop)return;
     const name=places[stop.key]||'Observation car';
+    const exposure=stop.key;
     const n=++revision;
     working=true;
     animate(shutter.querySelector('i'),[{opacity:.06,transform:'scale(1.2)'},{opacity:.96,transform:'scale(.62)'},{opacity:0,transform:'scale(.06)'}]);
@@ -126,7 +127,7 @@ export function tableControls(wake,clock){
       film.toBlob(image=>{
         working=false;
         if(!image||signal.aborted||n!==revision)return;
-        negative=image;blob=URL.createObjectURL(image);
+        negative=image;locationKey=exposure;blob=URL.createObjectURL(image);
         picture.src=blob;
         el('photoLocation').textContent=name;
         el('photoDate').textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
@@ -151,7 +152,7 @@ export function tableControls(wake,clock){
         reader.readAsDataURL(data);
       });
       if(signal.aborted||n!==revision)return;
-      await link.print(jpeg);
+      await link.print(jpeg,locationKey);
       if(n===revision){keep.textContent='Saved in Pictures';retreat(3000);}
     }catch{
       if(n===revision){keep.textContent='Retry save';keep.disabled=false;}

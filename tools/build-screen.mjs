@@ -20,9 +20,9 @@ const hash=b=>createHash('sha256').update(b).digest('hex');
 const core='Microsoft.Web.WebView2.Core.dll';
 const native=['HomeScreen.cs','HomePanel.cs','HomeTray.cs','HomeTrain.cs','HomeBackground.cs','HomeDock.cs','ScreenWindows.cs'];
 const products=['GosterScreen.exe','GosterHome.ico','WebView2Loader.dll',core,'LICENSE.txt','NOTICE.txt',
-  'scene/index.html','scene/wallpaper.js','scene/preferences.html','scene/preferences.js','scene/preferences.css','scene/scenes.js','scene/project.json','scene/Three-LICENSE.txt'];
-const scripts=['tools/home-icon.mjs','tools/coach/raster.mjs','tools/build-screen.mjs','tools/build-wallpaper.mjs','tools/coach/pack.mjs','tools/coach/controller.mjs',
-  ...['index.html','preferences.html','preferences.css','preferences.js','home-config.js','project.json','library.js','journey.js','coach-data.js','scenery.js','tree-data.js','woodland.js','landmarks.js','coast.js','timepiece.js','linen.js','window-controls.js','passage.js','placement.js','equipment.js','dualsense.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
+  'scene/index.html','scene/credits.json','scene/wallpaper.js','scene/preferences.html','scene/preferences.js','scene/preferences.css','scene/scenes.js','scene/project.json','scene/Three-LICENSE.txt'];
+const scripts=['tools/coach/views.json','tools/coach/rock.json','tools/home-icon.mjs','tools/coach/raster.mjs','tools/build-screen.mjs','tools/build-wallpaper.mjs','tools/coach/pack.mjs','tools/coach/controller.mjs',
+  ...['index.html','preferences.html','preferences.css','preferences.js','home-config.js','project.json','library.js','journey.js','coach-data.js','scenery.js','tree-data.js','woodland.js','excursions.js','landmarks.js','vistas.js','plateau.js','balloons.js','rock-profiles.js','outcrops.js','coast.js','timepiece.js','linen.js','window-controls.js','passage.js','placement.js','equipment.js','dualsense.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
   'tools/home-objects.json','tools/cache-props.mjs',
   ...native.map(f=>'server/'+f),
   ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets',

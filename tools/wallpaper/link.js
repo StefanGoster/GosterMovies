@@ -84,11 +84,11 @@
     request,
     decoded:(token,ok)=>host.postMessage('media:'+token+':'+(ok?'1':'0')),
     rail:command=>host.postMessage('rail:'+command),
-    print:jpeg=>new Promise((resolve,reject)=>{
-      if(printer||typeof jpeg!=='string'||jpeg.length>5600000)return reject(Error('Busy'));
+    print:(jpeg,stop)=>new Promise((resolve,reject)=>{
+      if(printer||!/^[a-z]{3,16}$/.test(stop)||typeof jpeg!=='string'||jpeg.length>5600000)return reject(Error('Busy'));
       const id=setTimeout(()=>{printer=null;reject(Error('Save timed out'));},15000);
       printer=ok=>{clearTimeout(id);printer=null;if(ok)resolve();else reject(Error('Cannot save photo'));};
-      host.postMessage('print:'+jpeg);
+      host.postMessage('print:'+stop+':'+jpeg);
     }),
     ready:()=>host.postMessage('ready'),
     failed:()=>host.postMessage('failed'),

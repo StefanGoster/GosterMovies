@@ -15,12 +15,16 @@
     'Constantia':['Constantia,serif',400,'-.051em'],
   };
   const itinerary=['teton','fuji','giza','picchu','amalfi','matterhorn'];
-  const landmarks={teton:'Grand Teton',fuji:'Mount Fuji',giza:'Giza',picchu:'Machu Picchu',amalfi:'Positano',matterhorn:'Matterhorn'};
+  const original=itinerary.join(',');
+  const world=!!(window.gosterWorld||window.gosterFeatures?.world);
+  if(world)itinerary.push('bled','milford','goreme','valley','halong','reine');
+  const landmarks={teton:'Grand Teton',fuji:'Mount Fuji',giza:'Giza',picchu:'Machu Picchu',amalfi:'Positano',matterhorn:'Matterhorn',
+    bled:'Lake Bled',milford:'Milford Sound',goreme:'Göreme',valley:'Monument Valley',halong:'Hạ Long Bay',reine:'Reine'};
   const choices=['smooth','120','90','60','30','still'];
   const defaults={layout:'auto',calendar:true,clock:true,clock24:false,seconds:false,lamp:true,
     showmedia:false,speed:'smooth',room:'reading',font:'Segoe Display',shortcuts:true,models:true,
     captions:false,alcove:true,passage:true,windowShelf:false,black:false,idle:true,curtain:true,wires:true,weather:true,
-    route:itinerary.join(','),dwell:'144'};
+    expanded:world,route:itinerary.join(','),dwell:'144'};
   const key=portrait=>'desk-options-'+(portrait?'portrait':'wide')+'-v2';
   function normalize(saved){
     const p={...defaults};
@@ -29,6 +33,10 @@
       if(!Object.hasOwn(list,p[k]))p[k]=defaults[k];
     if(!choices.includes(p.speed))p.speed=defaults.speed;
     if(!['24','72','144','288'].includes(p.dwell))p.dwell=defaults.dwell;
+    // Upgrade the original All stops preset once. A custom selection
+    // or a subsequent deliberate return to just these six stays intact.
+    if(world&&!saved?.expanded&&p.route===original)p.route=defaults.route;
+    p.expanded=world;
     const route=p.route.length<=110?p.route.split(',').filter(x=>itinerary.includes(x)):[];
     p.route=route.length?[...new Set(route)].join(','):defaults.route;
     return p;

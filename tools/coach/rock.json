@@ -1,0 +1,38 @@
+{
+  "karst": {
+    "source": "https://commons.wikimedia.org/wiki/File:There_still_a_bit_of_time_to_go_before_the_sunset_(30825713763).jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/2/25/There_still_a_bit_of_time_to_go_before_the_sunset_%2830825713763%29.jpg",
+    "creator": "shankar s. from Dubai, united arab emirates",
+    "license": "CC BY 2.0",
+    "href": "https://creativecommons.org/licenses/by/2.0",
+    "w": 6000,
+    "h": 4000,
+    "size": 12170760,
+    "sha256": "12389b8ec8cd8953f320aaf2cb6eb6ca9ed336231d738ca9fdc0d311b0dc901d",
+    "place": "halong"
+  },
+  "cone": {
+    "source": "https://commons.wikimedia.org/wiki/File:Goreme_Sword_Valley_Horseback_Tour.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/0/09/Goreme_Sword_Valley_Horseback_Tour.jpg",
+    "creator": "JaredMWr",
+    "license": "CC BY-SA 4.0",
+    "href": "https://creativecommons.org/licenses/by-sa/4.0",
+    "w": 5120,
+    "h": 3840,
+    "size": 6846304,
+    "sha256": "f83691b17346b4ac5aed5295a4fa9609a41fa8407ddcee77bcd27e643b8905dd",
+    "place": "goreme"
+  },
+  "cap": {
+    "source": "https://commons.wikimedia.org/wiki/File:Goreme_fairy_chimneys-3.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/8/85/Goreme_fairy_chimneys-3.jpg",
+    "creator": "Aytazeynep",
+    "license": "CC BY-SA 4.0",
+    "href": "https://creativecommons.org/licenses/by-sa/4.0",
+    "w": 5109,
+    "h": 3406,
+    "size": 1416028,
+    "sha256": "8e7086a5513de3aa2dec705ca4e43a14b37b2d8c3edec437224a29fc353f0d7f",
+    "place": "goreme"
+  }
+}

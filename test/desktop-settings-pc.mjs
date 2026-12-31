@@ -40,7 +40,8 @@ try{
     const send=window.host=data=>receive({data});
     function handle(raw){
       if(raw.startsWith('print:')){
-        const valid=raw.startsWith('print:/9j/')&&raw.length>30000&&raw.length<5600006;
+        const valid=/^print:(teton|picchu):\/9j\//.test(raw)&&raw.length>30000&&raw.length<=5600023;
+        if(valid)events.push('exposed-'+raw.slice(6,raw.indexOf(':',6)));
         events.push(valid?'photo-valid':'photo-invalid');
         send({type:'printed',ok:valid});return;
       }
@@ -77,7 +78,7 @@ try{
     await page.goto(origin+(panel?'/preferences.html':'/index.html'));
     if(panel)await page.evaluate(()=>host({type:'init',page:'wide',seat:{width:1080,height:1920,hz:60},wide:{width:3840,height:2160,hz:120}}));
     else{
-      await page.evaluate(()=>host({type:'screen',panel:true,hz:innerHeight>innerWidth?60:120}));
+      await page.evaluate(()=>host({type:'screen',panel:true,number:innerHeight>innerWidth?1:0,hz:innerHeight>innerWidth?60:120}));
       await page.waitForFunction(()=>events.includes('ready')||events.includes('failed'));
       assert.ok(await page.evaluate(()=>events.includes('ready')&&!events.includes('failed')),errors.join(' '));
     }
@@ -115,6 +116,16 @@ try{
       },id);
     };
     await wide.waitForFunction(()=>events.includes('rail:on')&&events.some(e=>e.startsWith('area:')&&e.split(';').length===3));
+    const areas=await wide.evaluate(()=>{
+      const actual=events.filter(e=>e.startsWith('area:')).at(-1).slice(5);
+      const expected=['takeTime','boarding','camera'].map(id=>{
+        const rect=document.getElementById(id).getBoundingClientRect();
+        const x=Math.floor(rect.x),y=Math.floor(rect.y);
+        return [x,y,Math.ceil(rect.right)-x,Math.ceil(rect.bottom)-y].join(',');
+      }).join(';');
+      return {actual,expected};
+    });
+    assert.equal(areas.actual,areas.expected,'Only the three table objects should capture a click');
     await visit('takeTime');
     await wide.waitForSelector('#takeTime[aria-pressed=true]');
     await visit('takeTime');
@@ -147,10 +158,32 @@ try{
     await wide.waitForFunction(()=>events.some(m=>m.startsWith('rail:next,')));
     assert.equal(await wide.evaluate(()=>events.filter(m=>m==='photo-valid').length),1);
     assert.equal(await wide.evaluate(()=>events.filter(m=>m==='rail:pace').length),2);
-    assert.equal(await panel.locator('.stop').count(),6);
+    assert.equal(await panel.locator('.stop').count(),caps.world?12:6);
+    if(caps.world){
+      assert.equal(await panel.evaluate(()=>[...document.querySelectorAll('.journey .stop img')]
+        .every(img=>img.naturalWidth>0)),true);
+      assert.equal(await panel.evaluate(()=>document.querySelector('#set-stop-reine').getBoundingClientRect()
+        .bottom<=document.querySelector('main').getBoundingClientRect().bottom),true);
+      assert.match(await panel.locator('details.credits').textContent(),/commons\.wikimedia\.org/);
+    }
     await hit('set-play-one');
     await hit('set-stop-picchu');
     await wide.waitForFunction(()=>document.body.dataset.stop==='picchu');
+    if(caps.world){
+      await visit('camera');
+      await wide.waitForSelector('#print.ready');
+      await hit('set-stop-reine');
+      await wide.waitForFunction(()=>document.body.dataset.stop==='reine');
+      assert.equal(await wide.locator('#photoLocation').innerText(),'Machu Picchu');
+      await visit('savePhoto');
+      await wide.waitForFunction(()=>events.includes('exposed-picchu'));
+      await visit('closePhoto');
+      await wide.waitForSelector('#print',{state:'hidden'});
+      assert.deepEqual(await wide.evaluate(()=>events.filter(s=>s.startsWith('exposed-'))),
+        ['exposed-teton','exposed-picchu']);
+      await hit('set-stop-picchu');
+      await wide.waitForFunction(()=>document.body.dataset.stop==='picchu');
+    }
     await hit('set-play-tour');await hit('set-stop-fuji');await hit('set-stop-amalfi');
     await hit('set-dwell-72');await hit('set-wires');await hit('set-curtain');await hit('set-weather');
     await wide.waitForFunction(()=>{
@@ -159,7 +192,7 @@ try{
     });
     await capture(panel,'route');
     await hit('set-all-stops');await hit('set-speed-120');
-    await wide.waitForFunction(()=>document.body.dataset.route.split(',').length===6&&document.body.dataset.stop==='teton');
+    await wide.waitForFunction(()=>document.body.dataset.route.split(',').length===window.gosterOptions.itinerary.length&&document.body.dataset.stop==='teton');
     await wide.reload();await wide.evaluate(()=>host({type:'screen',hz:120,panel:true}));
     await wide.waitForFunction(()=>events.includes('ready')&&document.body.dataset.wires==='off');
     await wide.evaluate(({url,token})=>host({type:'background',mode:'video',url,token,id:'c'.repeat(64)}),{url:clipUrl,token});
@@ -235,6 +268,13 @@ try{
     await seat.waitForFunction(()=>document.body.dataset.clock==='24'&&!!document.body.dataset.inscription);
     await hit('wide');await hit('set-play-one');await hit('set-stop-fuji');
     await Promise.all([seat,wide].map(page=>page.waitForFunction(()=>document.body.dataset.stop==='fuji')));
+    if(caps.world){
+      for(const key of ['reine','amalfi','picchu','milford','valley','goreme']){
+        await hit('set-stop-'+key);
+        await Promise.all([seat,wide].map(page=>page.waitForFunction(k=>
+          document.body.dataset.stop===k&&!document.body.dataset.routeError,key)));
+      }
+    }
     await hit('set-play-tour');await hit('set-all-stops');
     await Promise.all([seat,wide].map(page=>page.waitForFunction(()=>document.body.dataset.stop==='teton')));
     await hit('seat');await checkFit();
@@ -254,7 +294,7 @@ try{
   assert.equal(await seat.evaluate(()=>events.includes('open')||events.includes('failed')),false);
   assert.equal(await wide.evaluate(()=>events.includes('failed')),false);
   assert.deepEqual(errors,[]);assert.deepEqual(other,[]);
-  console.log('Panel, help, view changes, monitor isolation, clock, shelf, gear, switcher and hot reload passed.',caps.trip?'Checked full route with six previews.':'No optional route pack.');
+  console.log('Panel, help, view changes, monitor isolation, clock, shelf, gear, switcher and hot reload passed.',caps.trip?'Checked route with '+(caps.world?12:6)+' previews.':'No optional route pack.');
 }finally{
   await browser?.close();fixture?.close();
   await rm(folder,{recursive:true,force:true,maxRetries:3});
