@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import vm from 'node:vm';
 import * as THREE from 'three';
+import {loadStreet} from './cedar-visit.mjs';
 
 function build(saved) {
   const window={localStorage:{getItem:()=>saved||null,setItem:(key,value)=>{saved=value;}}};
-  for(const name of ['returns','story','river'])
-    vm.runInNewContext(readFileSync(new URL('../dist/cedar-'+name+'.js',import.meta.url),'utf8'),{window});
+  loadStreet(window);
   const scene=new THREE.Scene();
   scene.fog=new THREE.FogExp2(0,.01);
   const words=[];

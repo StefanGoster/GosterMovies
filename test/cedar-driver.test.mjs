@@ -1,31 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import vm from 'node:vm';
 import * as THREE from 'three';
-
-function build() {
-  const poses=new Map(),window={GosterPeople:{create:()=>({
-    begin(){poses.clear();},end(){},
-    person(id,x,y,z,heading,distance,pace,rain,scale,time,drive,door,browse,context){
-      poses.set(id,{x,y,z,heading,pace,drive,door,context});return true;
-    }
-  })}};
-  for(const name of ['returns','story','river'])
-    vm.runInNewContext(readFileSync(new URL('../dist/cedar-'+name+'.js',import.meta.url),'utf8'),{window});
-  const scene=new THREE.Scene();
-  scene.fog=new THREE.FogExp2(0,.01);
-
-  const river=window.GosterCedarRiver.create({scene,THREE,own:x=>x,
-    texture:()=>new THREE.Texture(),
-    sun:{value:1},light:false,air:{color:new THREE.Color()},warm:{color:new THREE.Color()},
-    shapes:{wagon:[]},halo:{},spill:{},pool:{},showers:{},traffic:{value:new THREE.Vector4()},
-    cars:[],finishes:[],shiny:[],duskLight:{},ground:-.108});
-  river.dress(new THREE.Group(),new THREE.PerspectiveCamera());
-  const pos=new THREE.Vector3(3,1.6,5);
-  const at=t=>river.update(t*1000,pos,false,null);
-  return {river,pos,at,poses,doorPose:window.GosterCedarRiver.doorPose};
-}
+import {buildVisit as build} from './cedar-visit.mjs';
 
 
 test('a blocked spawn waypoint retires and the next customer can leave',()=>{
