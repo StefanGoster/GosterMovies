@@ -157,6 +157,10 @@ internal static class ShellLayer {
     static bool Surface(IntPtr w,out Rectangle area){
         area=Rectangle.Empty;
         if(w==IntPtr.Zero||w==root||w==desktop||!IsWindowVisible(w)||IsIconic(w))return false;
+        // Full-monitor notification and GPU overlays are layered,
+        // non-activating tools, often transparent across their entire
+        // client area. Their reported rectangle is not occlusion.
+        if(Overlay(GetWindowLong(w,-20)))return false;
         int hidden;
         if(DwmGetWindowAttribute(w,14,out hidden,4)==0&&hidden!=0)return false;
         switch(Class(w)){
@@ -211,6 +215,10 @@ internal static class ShellLayer {
         const int caption=0x00C00000;
         return area.Contains(bounds)&&!(zoomed&&(style&caption)==caption);
     }
+    internal static bool Overlay(int ex){
+        const int noActivate=0x08000000,layered=0x00080000,tool=0x80,transparent=0x20;
+        return (ex&(noActivate|layered))==(noActivate|layered)&&(ex&(tool|transparent))!=0;
+    }
     internal static string Activity(Screen[] screens,bool[] covered){
         Array.Clear(covered,0,covered.Length);
         var front=GetForegroundWindow();Rectangle rect;
@@ -229,6 +237,15 @@ internal static class ShellLayer {
             for(int i=0;i<screens.Length;i++)if(span.Contains(screens[i].WorkingArea))covered[i]=true;
             return !covered.All(x=>x);
         },IntPtr.Zero);
+        for(int i=0;i<screens.Length;i++){
+            if(!covered[i])continue;
+            // Auto-hide, final animation frames and borderless helpers can
+            // all look maximized. Defer to Explorer at real hit targets.
+            var box=screens[i].Bounds;
+            if(OnDesktop(new Point(box.Left+box.Width/2,box.Top+box.Height/2))||
+               OnDesktop(new Point(box.Left+box.Width/4,box.Top+box.Height*3/4))||
+               OnDesktop(new Point(box.Left+box.Width*3/4,box.Top+box.Height/3)))covered[i]=false;
+        }
         return "";
     }
 }

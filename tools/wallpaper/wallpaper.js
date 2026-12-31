@@ -133,8 +133,10 @@
   }
   const still=()=>forceStatic||config.speed==='still';
   function state(){return hostSleep||(hidden?'hidden':video&&playing?'movie':still()?'static':'awake');}
+  let nextPulse=false;
   async function pulse(){
-    if(!link||!scene||pulsing)return;
+    if(!link||!scene)return;
+    if(pulsing){nextPulse=true;return;}
     const mode=state();
     pulsing=true;
     try{
@@ -146,7 +148,10 @@
       }
       const r=await link.request({op:'status',stats,...(!sleeping&&selection||{})});
       if(free())station?.peer(r.peer);
-    }catch{}finally{pulsing=false;}
+    }catch{}finally{
+      pulsing=false;
+      if(nextPulse){nextPulse=false;queueMicrotask(pulse);}
+    }
   }
   function schedule(){
     clearInterval(ticker);clearInterval(heartbeat);clearInterval(poller);
