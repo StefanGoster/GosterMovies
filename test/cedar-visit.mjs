@@ -2,16 +2,41 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import * as THREE from 'three';
 
-// Load our three local scene scripts once in the same JS environment as
-// Three.js. Each visit calls them with its own simulated browser window,
-// so poses, clocks and the in-memory save never leak to another visit.
-const scripts=['returns','story','river'].map(name=>{
-  const filename='cedar-'+name+'.js';
-  const script=readFileSync(new URL('../dist/'+filename,import.meta.url),'utf8');
-  return vm.compileFunction(script,['window'],{filename});
-});
+// Compile only the local scene scripts, once per test process in the same
+// JS environment as Three.js. A visit gets fresh browser globals and a
+// fresh run of each script, including its poses and in-memory save.
+const scripts=new Map();
+export function loadScene(window,names,{document,performance}={}){
+  for(const name of names){
+    if(!/^[a-z-]+$/.test(name))throw new Error('Invalid scene name');
+    let install=scripts.get(name);
+    if(!install){
+      const filename='cedar-'+name+'.js';
+      const source=readFileSync(new URL('../dist/'+filename,import.meta.url),'utf8');
+      install=vm.compileFunction(source,['window','document','performance'],{filename});
+      scripts.set(name,install);
+    }
+    install(window,document,performance);
+  }
+}
 export function loadStreet(window){
-  for(const install of scripts)install(window);
+  loadScene(window,['returns','story','river']);
+}
+
+// The cast paints thousands of individual hairs on each texture. Give
+// each canvas stable methods, as in a browser. A misspelled method should
+// also fail the test instead of being silently supplied by a catch-all.
+export function castDocument(){
+  return {createElement(tag){
+    if(tag!=='canvas')throw new Error('Unexpected element '+tag);
+    const ctx={
+      save(){},restore(){},translate(){},scale(){},setLineDash(){},
+      clearRect(){},fillRect(){},strokeRect(){},beginPath(){},arc(){},
+      moveTo(){},lineTo(){},quadraticCurveTo(){},bezierCurveTo(){},
+      fill(){},stroke(){},fillText(){},measureText(){return {width:30};}
+    };
+    return {getContext:kind=>kind==='2d'?ctx:null};
+  }};
 }
 
 export function buildVisit() {

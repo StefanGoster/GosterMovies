@@ -1,6 +1,5 @@
 import {test} from 'node:test';
-import {readFileSync} from 'node:fs';
-import {runInNewContext} from 'node:vm';
+import {castDocument,loadScene} from './cedar-visit.mjs';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 
@@ -36,9 +35,8 @@ function castFixture(){
   head.geometry.morphAttributes.position=['blink','brows','corners','cheeks','jaw','press','pucker','lower','upper'].map(name=>
     Object.assign(new T.BufferAttribute(new Float32Array(q.count*3),3),{name}));
   group.userData={body,head,bones,eyes:{iris:{value:new T.Texture()}}};
-  const ctx=new Proxy({},{get:()=>()=>ctx});
-  const window={},document={createElement:()=>({getContext:()=>ctx})};
-  runInNewContext(readFileSync(new URL('../dist/cedar-people.js',import.meta.url),'utf8'),{window,document});
+  const window={},document=castDocument();
+  loadScene(window,['people'],{document});
   const camera=new T.PerspectiveCamera();
   const cast=window.GosterPeople.create({THREE:T,scene,own:x=>x,group,camera});
   return {p,q,act(id,seconds,x=0,z=1,opts={}){

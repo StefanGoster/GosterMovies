@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
+import { castDocument, loadScene, loadStreet } from './cedar-visit.mjs';
 
 // A small joint fixture in metres. Exercises the same solver without loading
 // a real customer's installation or depending on GPU support in CI.
@@ -47,13 +46,10 @@ function rig(driver=false) {
     });
   }
   group.userData={bones,body,head,mouth};
-  const ctx=new Proxy({},{get:(_,key)=>key==='measureText'?()=>({width:30}):()=>ctx});
-  const window={},document={createElement:()=>({getContext:()=>ctx})};
-  runInNewContext(readFileSync(new URL('../dist/cedar-people.js',import.meta.url),'utf8'),{window,document});
+  const window={},document=castDocument();
+  loadScene(window,['people'],{document});
   if(driver){
-    for(const name of ['returns','story','river']){
-      runInNewContext(readFileSync(new URL('../dist/cedar-'+name+'.js',import.meta.url),'utf8'),{window});
-    }
+    loadStreet(window);
     scene.fog=new T.FogExp2(0,.01);
     const river=window.GosterCedarRiver.create({scene,THREE:T,own:x=>x,
       texture:()=>new T.Texture(),sun:{value:1},light:false,

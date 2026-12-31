@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {runInNewContext} from 'node:vm';
+import {castDocument,loadScene} from './cedar-visit.mjs';
 import * as T from 'three';
 
 // Bind-frame landmarks only, independent of installed art or a GPU.
@@ -36,10 +35,8 @@ function fixture(){
   head.geometry.morphAttributes.position=['blink','brows','corners','cheeks','jaw','press','pucker','lower','upper']
     .map(name=>Object.assign(head.geometry.attributes.position.clone(),{name}));
   group.userData={body,head,bones};
-  const ctx=new Proxy({},{get:()=>()=>ctx});
-  const window={},document={createElement:()=>({getContext:()=>ctx})};
-  for(const file of ['people','motors','cabin','returns','story','river'])
-    runInNewContext(readFileSync(new URL('../dist/cedar-'+file+'.js',import.meta.url),'utf8'),{window,document});
+  const window={},document=castDocument();
+  loadScene(window,['people','motors','cabin','returns','story','river'],{document});
   const own=x=>x,texture=()=>new T.Texture();
   const cast=window.GosterPeople.create({THREE:T,scene,own,group,camera});
   const say=(id,t,context={})=>{
