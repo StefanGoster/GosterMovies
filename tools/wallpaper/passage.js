@@ -4,6 +4,7 @@ import * as T from './vendor/three.module.js';
 import {period,coastline,field,layer} from './coast.js';
 
 import {trainTime,tableControls} from './window-controls.js';
+import {coachData,bitmap} from './coach-data.js';
 import {travel} from './journey.js';
 import {linen} from './linen.js';
 import {timepiece} from './timepiece.js';
@@ -165,7 +166,7 @@ function stagePanorama(renderer,source){
 export function passage(wake,portrait,ledge=false){
   const scene=new T.Scene();
   const textures={},grain=field(),time={value:0},turn={value:0};
-  const loader=new T.ImageBitmapLoader().setOptions({imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'});
+  const loads=new AbortController();
   const base=ledge?'ledge':portrait?'seat':'window',inside=portrait&&!ledge;
   const date=ledge?cutDate():null;
   let view,cloth,table,readyToDraw=false,closed=false;
@@ -173,19 +174,9 @@ export function passage(wake,portrait,ledge=false){
   const directLight={value:null};
   const release=t=>{t?.dispose?.();t?.image?.close?.();};
   async function picture(n){
-    // A transient decoder rejection must not silently retire the entire
-    // scene. Keep GPU uploads independent of DOM image backing stores.
-    let bitmap;
-    for(let pass=0;pass<3;pass++){
-      try{
-        bitmap=await loader.loadAsync('coach/'+n+'.png'+(pass?'?decode='+pass:''));
-        if(bitmap.width&&bitmap.height)break;
-      }catch(e){if(pass===2)throw e;}
-      if(closed)return;
-      await new Promise(resolve=>setTimeout(resolve,90*(pass+1)));
-    }
-    if(closed){bitmap.close();return;}
-    const t=new T.Texture(bitmap);
+    const pixels=await coachData(n+'.png',bitmap,loads.signal);
+    if(closed){pixels.close();return;}
+    const t=new T.Texture(pixels);
     t.flipY=false;t.needsUpdate=true;
     if(n==='grove-sun')t.anisotropy=4;
     if(n==='basalt')t.wrapS=t.wrapT=T.RepeatWrapping;
@@ -208,15 +199,12 @@ export function passage(wake,portrait,ledge=false){
   const ready=Promise.all([trip?.ready,...names.map(async n=>{
     if(n==='woodland'){
       try{
-        const res=await fetch('coach/woodland.bin');
-        if(res.ok)textures.woodland=await res.arrayBuffer();
+        textures.woodland=await coachData('woodland.bin',undefined,loads.signal);
       }catch{/* An older scenery pack can still draw the original grove. */}
       return;
     }
     if(n==='teton'){
-      const res=await fetch('coach/teton.bin');
-      if(!res.ok)throw Error('Terrain unavailable');
-      textures.teton=await res.arrayBuffer();return;
+      textures.teton=await coachData('teton.bin',undefined,loads.signal);return;
     }
     try{textures[n]=await picture(n);}
     catch(e){if(n!=='basalt'&&n!=='salon-sun'&&n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
@@ -259,7 +247,7 @@ export function passage(wake,portrait,ledge=false){
     renderer.render(scene,view.camera);
     return true;
   },dispose(){
-    closed=true;
+    closed=true;loads.abort();
     date?.stamp.dispose();table?.dispose();clock?.dispose();trip?.dispose();grain.dispose();view?.dispose();
     for(const t of Object.values(textures))release(t);
     scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});

@@ -2,11 +2,11 @@
 // The build authenticates the self-contained GLB before serving it.
 // See tools/coach/README.md for the original, credit and changes.
 import * as T from './vendor/three.module.js';
+import {coachData} from './coach-data.js';
 import {GLTFLoader} from './loader.js';
 import {mergeGeometries} from './geometry.js';
 
 export async function dualSense(){
-  const url=new URL('coach/dualsense.glb',location.href);
   const loader=new GLTFLoader();
   // These textures are embedded in the verified binary. Decode each
   // referenced buffer once. A temporary blob URL could otherwise expire
@@ -26,7 +26,7 @@ export async function dualSense(){
       return texture;
     },
   }));
-  const {scene:source}=await loader.loadAsync(url.href);
+  const {scene:source}=await loader.parseAsync(await coachData('dualsense.glb'),'');
   const root=new T.Group(),batch=new Map(),keys=[],sticks=[];
   root.name='DualSense';
   let bar;

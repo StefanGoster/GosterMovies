@@ -4,15 +4,17 @@ import {chromium} from '../../test/browser.mjs';
 import {withoutPads} from '../../test/no-pad.mjs';
 import {bundle} from '../build-wallpaper.mjs';
 import {access,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
-import {join,resolve,sep,dirname} from 'node:path';
+import {desktopHost} from '../../test/desktop-host.mjs';
+import {join,resolve,dirname} from 'node:path';
 
 const dir=resolve(process.argv[2]||'.runtime/HomeStudio');
 const stops={teton:76.9,fuji:4.1,giza:6.4,picchu:6,amalfi:5,matterhorn:5.5};
 const root=await mkdtemp(resolve('.runtime/cards-'));
-let browser;
+let browser,fixture;
 try{
   await bundle(root,{native:true,materials:true});
-  browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio']}));
+  fixture=await desktopHost(root);
+  browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio',...fixture.args]}));
   const cards=[['train',960,540],['seat',540,960],['view-table',720,1280],['view-room',720,1280]];
   if(await readFile(join(root,'preferences.js'),'utf8').then(s=>s.includes('"models":true')))cards.push(['view-shelf',720,1280]);
   if((await readFile(join(root,'coach','skies.png')).catch(()=>null)))for(const stop of Object.keys(stops))cards.push(['stop-'+stop,1280,720,stop]);
@@ -26,26 +28,6 @@ try{
     page.on('pageerror',e=>console.error(e.message,e.stack?.slice(0,480)));
     page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,164));});
     await page.clock.setFixedTime(new Date(2024,0,1,9,41,4));
-    await page.route('**/*',async route=>{
-      const u=new URL(route.request().url());
-      const asset=resolve(root,u.pathname.slice(1));
-      if(u.origin!=='https://desktop.goster.invalid'||!asset.startsWith(root+sep))return route.abort();
-      if(stop){
-        if(u.pathname==='/index.html')return route.fulfill({body:'<!doctype html><style>body{margin:0}</style><canvas></canvas>',contentType:'text/html'});
-        const modules={'three.module.js':'node_modules/three/build/three.module.js','three.core.js':'node_modules/three/build/three.core.js',
-          'rounded.js':'node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js'};
-        const file=u.pathname.split('/').at(-1);
-        if(Object.hasOwn(modules,file)||/^(linen|coast|tree-data|woodland|journey|timepiece|landmarks|scenery|window-controls|passage)\.js$/.test(file)){
-          const text=await readFile(modules[file]||join('tools/wallpaper',file),'utf8');
-          return route.fulfill({body:text.replace("from 'three';","from './vendor/three.module.js';"),contentType:'text/javascript'});
-        }
-      }
-      const data=await readFile(asset).catch(()=>null);
-      if(!data)return route.abort();
-      await route.fulfill({body:data,contentType:asset.endsWith('.html')?'text/html':
-        asset.endsWith('.js')?'text/javascript':asset.endsWith('.jpg')?'image/jpeg':
-        asset.endsWith('.png')?'image/png':'application/octet-stream'});
-    });
     const view=name.startsWith('view-')?name.slice(5):'';
     await page.addInitScript(view=>{
       if(view)localStorage.setItem('desk-options-portrait-v2',JSON.stringify({
@@ -64,10 +46,10 @@ try{
         }
       }});
     },view);
-    await page.goto('https://desktop.goster.invalid/index.html');
+    await page.goto(fixture.origin+'/'+(stop?'view.html':'index.html'));
     if(stop)await page.evaluate(async({place,time,forest})=>{
       window.gosterTrip=true;window.gosterForest=forest;window.gosterLinen=true;
-      const {passage}=await import('/passage.js'),T=await import('/vendor/three.module.js');
+      const {passage}=await import('/res/passage.js'),T=await import('/res/three.module.js');
       document.body.dataset.route=place;document.body.dataset.wires='off';
       const canvas=document.querySelector('canvas');
       const r=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
@@ -89,7 +71,7 @@ try{
     await page.close();
   }
 }finally{
-  await browser?.close();
+  await browser?.close();fixture?.close();
   if(dirname(root)===resolve('.runtime')&&root.startsWith(resolve('.runtime/cards-')))
     await rm(root,{recursive:true,force:true,maxRetries:3});
 }

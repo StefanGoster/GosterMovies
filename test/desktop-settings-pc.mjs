@@ -4,28 +4,35 @@ import {chromium} from './browser.mjs';
 import {withoutPads} from './no-pad.mjs';
 import {sample} from './seed.mjs';
 import {bundle} from '../tools/build-wallpaper.mjs';
-import {join,relative,sep} from 'node:path';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {desktopHost} from './desktop-host.mjs';
+import {mkdtemp,rm,writeFile,readFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 
 const folder=await mkdtemp(join(tmpdir(),'gm-displays-'));
-const origin='https://desktop.goster.invalid';
-let browser;
+let browser,fixture;
 try{
-  await bundle(folder,{materials:true,native:true});
-  browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-unsafe-swiftshader']}));
-  const profile=await browser.newContext({reducedMotion:'no-preference'});
+  const pack=await bundle(folder,{materials:true,native:true});
+  const bootstrap=await readFile(join(folder,'scenes.js'),'utf8');
+  const modules=await readdir(join(folder,'res'));
+  assert.ok(bootstrap.length<8192&&!bootstrap.includes('data:image/')&&!bootstrap.includes('createObjectURL'));
+  assert.ok(modules.includes('desktop-deck.js')&&modules.includes('three.module.js'));
+  for(const [key,value] of Object.entries(pack)){
+    assert.equal(value,'res/'+key);
+    assert.ok(modules.includes(key));
+  }
   const errors=[],other=[];
   const token='3'.repeat(32),clipUrl='https://loop.goster.invalid/'+token+'/';
   const clip=await sample({container:'mp4',width:384,height:216,duration:3,tracks:[]});
-  await profile.route('**/*',route=>{
-    const u=new URL(route.request().url()),path=join(folder,...u.pathname.split('/'));
-    if(u.href===clipUrl+'0')return route.fulfill({contentType:'video/mp4',body:clip});
-    if(u.origin!==origin||relative(folder,path).split(sep).includes('..')){
-      other.push(u.origin);return route.abort();
-    }
-    return route.fulfill({path});
+  fixture=await desktopHost(folder);
+  const {origin}=fixture;
+  browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-unsafe-swiftshader',...fixture.args]}));
+  const profile=await browser.newContext({reducedMotion:'no-preference'});
+  await profile.route(clipUrl+'0',r=>r.fulfill({contentType:'video/mp4',body:clip}));
+  profile.on('request',request=>{
+    const u=new URL(request.url());
+    if(u.origin!==origin&&u.href!==clipUrl+'0'&&!['blob:','data:'].includes(u.protocol))other.push(u.origin);
   });
   await profile.addInitScript(()=>{
     let receive;
@@ -62,12 +69,17 @@ try{
     const page=await profile.newPage();
     page.setDefaultTimeout(19900);
     page.on('pageerror',e=>errors.push(e.message));
+    page.on('console',m=>{
+      if(/texSubImage|CONTEXT_LOST|INVALID_VALUE|shader error|computed .*NaN|passage load failed/i.test(m.text()))
+        errors.push(m.text().slice(0,160));
+    });
     await page.setViewportSize({width,height});
     await page.goto(origin+(panel?'/preferences.html':'/index.html'));
     if(panel)await page.evaluate(()=>host({type:'init',page:'wide',seat:{width:1080,height:1920,hz:60},wide:{width:3840,height:2160,hz:120}}));
     else{
       await page.evaluate(()=>host({type:'screen',panel:true,hz:innerHeight>innerWidth?60:120}));
-      await page.waitForFunction(()=>events.includes('ready'));
+      await page.waitForFunction(()=>events.includes('ready')||events.includes('failed'));
+      assert.ok(await page.evaluate(()=>events.includes('ready')&&!events.includes('failed')),errors.join(' '));
     }
     return page;
   }
@@ -244,6 +256,6 @@ try{
   assert.deepEqual(errors,[]);assert.deepEqual(other,[]);
   console.log('Panel, help, view changes, monitor isolation, clock, shelf, gear, switcher and hot reload passed.',caps.trip?'Checked full route with six previews.':'No optional route pack.');
 }finally{
-  await browser?.close();
+  await browser?.close();fixture?.close();
   await rm(folder,{recursive:true,force:true,maxRetries:3});
 }

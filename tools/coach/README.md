@@ -85,3 +85,9 @@ The shelf uses the CC0 [8 mm projector](https://polyhaven.com/a/filmstrip_projec
 > Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers.
 
 The National Oceanic and Atmospheric Administration provides global ETOPO1 data.
+
+### Local loading and checks
+
+The native bundle loads JavaScript modules from its own virtual host and keeps room artwork separate. The portable file export still contains its room textures. The packager checks the installed files on disk. Before decoding an image or reading a mesh the renderer also compares its bytes to the scene manifest. Each display allows four simultaneous reads and up to three attempts per file. A discarded view cancels pending loads.
+
+Run `node --test test/coach-data.test.mjs` for corruption and cancellation tests. The settings test and thumbnail generator serve only their temporary public scene through a random loopback port. They substitute that exact test origin in memory. They use a separate headless browser without a Windows desktop attachment, certificate installation, library access or wallpaper launch.

@@ -45,7 +45,19 @@ export function studioImage(name){
   if(images.has(name))return images.get(name);
   const img=new Image();img.decoding='async';
   img.src=offline?window.gosterMaterials[name]:'./studio/'+name;
-  const task=img.decode().then(()=>{loaded.set(name,img);return img;}).catch(()=>null);
+  const task=img.decode().then(()=>{
+    let source=img;
+    if(offline&&img.naturalWidth>0&&img.naturalHeight>0){
+      // WebView may discard a dormant image's decoded pixels while the
+      // other display is active. Retain one ready-to-upload canvas per
+      // material in use, with normal top-left orientation for the player.
+      const surface=document.createElement('canvas');
+      surface.width=img.naturalWidth;surface.height=img.naturalHeight;
+      const ctx=surface.getContext('2d');
+      if(ctx){ctx.drawImage(img,0,0);source=surface;}
+    }
+    loaded.set(name,source);return source;
+  }).catch(()=>{images.delete(name);return null;});
   images.set(name,task);
   return task;
 }

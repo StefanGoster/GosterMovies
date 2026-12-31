@@ -2,6 +2,7 @@
 // No SDK or personal data is checked in. Fetch only during explicit install.
 import {homeIcon} from './home-icon.mjs';
 import {coachFiles} from './coach/pack.mjs';
+import {studioMaterial,textures} from '../server/materials.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash,randomUUID} from 'node:crypto';
@@ -21,7 +22,7 @@ const native=['HomeScreen.cs','HomePanel.cs','HomeTray.cs','HomeTrain.cs','HomeB
 const products=['GosterScreen.exe','GosterHome.ico','WebView2Loader.dll',core,'LICENSE.txt','NOTICE.txt',
   'scene/index.html','scene/wallpaper.js','scene/preferences.html','scene/preferences.js','scene/preferences.css','scene/scenes.js','scene/project.json','scene/Three-LICENSE.txt'];
 const scripts=['tools/home-icon.mjs','tools/coach/raster.mjs','tools/build-screen.mjs','tools/build-wallpaper.mjs','tools/coach/pack.mjs','tools/coach/controller.mjs',
-  ...['index.html','preferences.html','preferences.css','preferences.js','home-config.js','project.json','library.js','journey.js','scenery.js','tree-data.js','woodland.js','landmarks.js','coast.js','timepiece.js','linen.js','window-controls.js','passage.js','placement.js','equipment.js','dualsense.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
+  ...['index.html','preferences.html','preferences.css','preferences.js','home-config.js','project.json','library.js','journey.js','coach-data.js','scenery.js','tree-data.js','woodland.js','landmarks.js','coast.js','timepiece.js','linen.js','window-controls.js','passage.js','placement.js','equipment.js','dualsense.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
   'tools/home-objects.json','tools/cache-props.mjs',
   ...native.map(f=>'server/'+f),
   ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets',
@@ -35,6 +36,14 @@ async function digest(folder,files){
     sh.update(name).update(await readFile(filename));
   }
   return sh.digest('hex');
+}
+async function installedDigest(dir,files,materials){
+  const resources=join(dir,'scene','res');
+  if(!(await lstat(resources)).isDirectory())throw Error('Unexpected resource folder');
+  const names=(await readdir(resources)).sort();
+  if(!names.length||names.length>80||names.some(f=>!/^[-a-z0-9.]+\.js$/i.test(f)&&!materials.includes(f))||
+    !materials.every(f=>names.includes(f)))throw Error('Unexpected wallpaper resources');
+  return await digest(dir,[...files,...names.map(f=>'scene/res/'+f)])+JSON.stringify(await verifyObjects(dir));
 }
 async function verifyObjects(folder){
   const list=JSON.parse(await readFile(join(root,'tools','home-objects.json'),'utf8'));
@@ -92,8 +101,10 @@ export async function screenBuild({online=false}={}){
   if(process.platform!=='win32'||process.arch!=='x64')throw Error('Windows x64 is required.');
   const pack=await readdir(join(cache,'HomeObjects')).catch(()=>[]);
   const photos=coachFiles(cache);
+  const materials=[];
+  for(const key of textures)if(!key.startsWith('wall-')&&key!=='wall.jpg'&&await studioMaterial(cache,key))materials.push(key);
   const files=[...products,...photos.map(s=>'scene/coach/'+s)];
-  const id=hash(await digest(root,scripts)+JSON.stringify(pack.sort())+
+  const id=hash(await digest(root,scripts)+JSON.stringify(pack.sort())+JSON.stringify(materials)+
     await digest(join(cache,'HomeStudio'),photos)).slice(0,20);
   const home=join(cache,'Desktop');
   await mkdir(home,{recursive:true});
@@ -106,10 +117,10 @@ export async function screenBuild({online=false}={}){
     await compile(tmp);
     const {bundle}=await import('./build-wallpaper.mjs');
     await bundle(join(tmp,'scene'),{materials:true,native:true});
-    await writeFile(join(tmp,'digest.txt'),await digest(tmp,files)+JSON.stringify(await verifyObjects(tmp)));
+    await writeFile(join(tmp,'digest.txt'),await installedDigest(tmp,files,materials));
     await rename(tmp,dir);
   }
-  if(!(await lstat(dir)).isDirectory()||await digest(dir,files)+JSON.stringify(await verifyObjects(dir))!==await readFile(join(dir,'digest.txt'),'utf8'))
+  if(!(await lstat(dir)).isDirectory()||await installedDigest(dir,files,materials)!==await readFile(join(dir,'digest.txt'),'utf8'))
     throw Error('Installed wallpaper files differ. They were left untouched.');
   return {id,dir,exe:join(dir,'GosterScreen.exe')};
 }
