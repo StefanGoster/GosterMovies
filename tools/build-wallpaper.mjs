@@ -5,6 +5,7 @@ import { join,resolve } from 'node:path';
 import { pathToFileURL,fileURLToPath } from 'node:url';
 import { chromium } from '../test/browser.mjs';
 import { studioMaterial,textures } from '../server/materials.mjs';
+import { coachFiles } from './coach/pack.mjs';
 import { withoutPads } from '../test/no-pad.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -14,14 +15,16 @@ const files=['index.html','wallpaper.js','project.json','scenes.js','still.jpg',
 
 // file: module imports in ordinary browsers require an HTTP origin. Supply
 // the finite dependency graph in memory so offline preview works as well.
-function scenes(pack,models){
+function scenes(pack,models,coach,native){
   const modules=[
     ['./three.core.min.js','node_modules/three/build/three.core.min.js'],
     ['./vendor/three.module.js','node_modules/three/build/three.module.min.js'],
     ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets','player-motion','listening-room','record','classic-face','classic-player','desktop-deck'].map(n=>['./'+n+'.js','dist/'+n+'.js']),
+    ...(models.length||coach?[['./rounded.js','node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js']]:[]),
+    ...(native?[['./projection.js','tools/wallpaper/projection.js']]:[]),
+    ...(coach?['coast','timepiece','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
     ...(models.length?[
       ['./geometry.js','node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'],
-      ['./rounded.js','node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js'],
       ['./recess.js','tools/wallpaper/recess.js'],
       ['./alcove.js','tools/wallpaper/alcove.js'],
       ['./loader.js','node_modules/three/examples/jsm/loaders/GLTFLoader.js'],
@@ -40,6 +43,8 @@ function scenes(pack,models){
     '      for(const [key,url] of links)source=source.replaceAll(key,url);\n'+
     '      links.set(name,URL.createObjectURL(new Blob([source],{type:"text/javascript"})));\n'+
     '    }\n'+
+    '    if(links.has("./projection.js"))window.gosterProjection=await import(links.get("./projection.js"));\n'+
+    '    if(links.has("./passage.js"))window.gosterRide=await import(links.get("./passage.js"));\n'+
     '    if(links.has("./objects.js"))window.gosterObjects=await import(links.get("./objects.js"));\n'+
     '    return {...await import(links.get("./desktop-deck.js")),...await import(links.get("./library.js"))};\n'+
     '  } finally {for(const url of links.values())URL.revokeObjectURL(url);}\n'+
@@ -48,11 +53,11 @@ function scenes(pack,models){
 
 export async function bundle(folder=output,{materials=false,native=false}={}){
   mkdirSync(folder,{recursive:true});
-  if(!lstatSync(folder).isDirectory()||readdirSync(folder).some(n=>native&&n==='objects'?
+  if(!lstatSync(folder).isDirectory()||readdirSync(folder).some(n=>native&&['objects','coach'].includes(n)?
     !lstatSync(join(folder,n)).isDirectory():!files.includes(n)||!lstatSync(join(folder,n)).isFile()))
     throw Error('The wallpaper build folder contains unrelated files. Keep them separate.');
   for(const name of ['index.html','project.json'])copyFileSync(join(template,name),join(folder,name));
-  writeFileSync(join(folder,'wallpaper.js'),['link.js','wallpaper.js'].map(f=>readFileSync(join(template,f),'utf8')).join('\n;\n'));
+  writeFileSync(join(folder,'wallpaper.js'),['link.js','picker.js','wallpaper.js'].map(f=>readFileSync(join(template,f),'utf8')).join('\n;\n'));
   copyFileSync(join(root,'node_modules/three/LICENSE'),join(folder,'Three-LICENSE.txt'));
   // Chromium assigns distinct origins to sibling file: URLs. Decode the
   // verified assets in the document origin so WebGL can upload them.
@@ -63,11 +68,14 @@ export async function bundle(folder=output,{materials=false,native=false}={}){
     if(bytes)pack[key]='data:image/'+(key.endsWith('.png')?'png':'jpeg')+';base64,'+bytes.toString('base64');
   }
   const models=native?await (await import('./cache-props.mjs')).homeModels({folder}):[];
-  if(models.length){
+  const coach=native&&coachFiles(join(root,'.runtime'),folder).length>0;
+  if(native){
     const html=join(folder,'index.html');
-    writeFileSync(html,readFileSync(html,'utf8').replace("connect-src 'none'","connect-src 'self' blob:"));
+    writeFileSync(html,readFileSync(html,'utf8')
+      .replace("img-src 'self' data: blob:","img-src 'self' data: blob: https://loop.goster.invalid")
+      .replace("connect-src 'none'","connect-src 'self' blob: https://loop.goster.invalid; media-src https://loop.goster.invalid; frame-src https://loop.goster.invalid"));
   }
-  writeFileSync(join(folder,'scenes.js'),scenes(pack,models));
+  writeFileSync(join(folder,'scenes.js'),scenes(pack,models,coach,native));
   return pack;
 }
 export async function build(folder=output,{materials=false}={}){

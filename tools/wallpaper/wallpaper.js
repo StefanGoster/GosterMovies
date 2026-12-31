@@ -21,7 +21,7 @@
   const orientation=matchMedia('(max-aspect-ratio:1/1)');
   const media=window.wallpaperMediaIntegration||{PLAYBACK_PLAYING:1,PLAYBACK_STOPPED:0};
   const defaults={layout:'auto',calendar:true,clock:true,clock24:false,seconds:false,lamp:true,
-    showmedia:false,speed:link?'smooth':'engine',room:'reading',font:'Cambria',shortcuts:true,models:true,captions:false,alcove:true};
+    showmedia:false,speed:link?'smooth':'engine',room:'reading',font:'Segoe Display',shortcuts:true,models:true,captions:false,alcove:true,passage:true,black:false};
   let config={...defaults},scene,station,shown='',offset=0,dayKey='',hostRate=60,display=120;
   let hostSleep='',hidden=false,video=false,sleeping=false,ticker,heartbeat,poller,forceStatic=false;
   let supports=true,title='',artist='',playing=false,stopped=false,position=0,duration=0,readAt=0;
@@ -127,12 +127,123 @@
     }catch{mediaDelay=Date.now()+8000;}
     finally{mediaBusy=false;}
   }
+  const backdrop=byId('backdrop');
+  let currentClip='',backdropMode='',backgroundAttempt,guest,guestSource,standby;
+  const movieView=()=>!!currentClip&&backdropMode!=='scene'&&!orientation.matches;
+  function motionState(){
+    const paused=sleeping||still();
+    if(backdropMode!=='video'||paused)backdrop.pause();
+    else if(backdrop.readyState>=2)backdrop.play().catch(()=>{});
+    if(guestSource){
+      // A suspended page can keep its own timers alive. Detach it while
+      // another activity owns this screen and restore from the same source.
+      if(paused&&guest){
+        if(standby)standby.hidden=false;
+        guest.remove();guest=null;
+      }
+      if(!paused&&!guest)guestSource();
+    }
+    scene?.busy(sleeping||movieView());
+  }
+  async function showBackground({mode,id,url,token,plan}){
+    backgroundAttempt?.abort();
+    const controller=backgroundAttempt=new AbortController(),signal=controller.signal;
+    backdrop.onloadeddata=backdrop.onerror=null;
+    backdrop.pause();backdrop.hidden=true;
+    backdrop.removeAttribute('src');backdrop.load();
+    guest?.remove();standby?.remove();standby=guest=guestSource=null;
+    currentClip=backdropMode='';delete document.body.dataset.video;
+    scene?.clearProjection();
+    if(mode==='native'){refresh();return;}
+    let reported=false;
+    const reply=ok=>{if(!signal.aborted&&!reported){reported=true;link.decoded(token,ok);}};
+    const commit=()=>{
+      if(signal.aborted)return;
+      currentClip=id;backdropMode=mode;
+      document.body.dataset.video=orientation.matches?'seat':mode==='scene'?'layer':'wide';
+      if(window.gosterRide&&!config.passage)change({passage:true});
+      else refresh();
+      if(movieView())scene?.releaseWide();
+      motionState();reply(true);
+    };
+    const reject=()=>{
+      if(signal.aborted)return;
+      currentClip=backdropMode='';delete document.body.dataset.video;
+      backdrop.hidden=true;guest?.remove();standby?.remove();standby=guest=guestSource=null;
+      refresh();
+      if(reported)link.decoded(token,false);
+      else reply(false);
+    };
+    if(!/^[0-9a-f]{64}$/.test(id)||!/^[a-f0-9]{32}$/.test(token)||
+       url!=='https://loop.goster.invalid/'+token+'/')return reject();
+    try{
+      if(mode==='scene'){
+        await scene.loadProjection(url,plan,signal);
+        commit();
+      }else if(mode==='web'&&plan?.page){
+        if(plan.preview){
+          standby=new Image();standby.className='backdrop';standby.alt='';
+          standby.src=new URL(plan.preview,url).href;
+          backdrop.after(standby);
+        }
+        guestSource=()=>{
+          if(signal.aborted)return;
+          const frame=guest=document.createElement('iframe');
+          frame.tabIndex=-1;frame.className='backdrop';
+          frame.setAttribute('sandbox','allow-scripts');
+          frame.setAttribute('aria-hidden','true');
+          frame.referrerPolicy='no-referrer';
+          let started=false,loaded=false;
+          const finish=()=>{
+            if(signal.aborted||guest!==frame||!started||!loaded)return;
+            window.removeEventListener('message',ready);
+            if(standby)standby.hidden=true;
+            frame.contentWindow.postMessage({properties:plan.properties},'*');
+            commit();
+          };
+          function ready(e){
+            if(e.source!==frame.contentWindow||e.data!=='goster-document-ready'||e.origin!=='null')return;
+            started=true;finish();
+          }
+          // A sandboxed iframe can fire load even when its document failed.
+          // Acknowledge only the selected frame with the injected local shim.
+          window.addEventListener('message',ready,{signal});
+          frame.addEventListener('load',()=>{loaded=true;finish();},{once:true});
+          frame.onerror=()=>{if(guest===frame)reject();};
+          frame.src=url+plan.page;(standby||backdrop).after(frame);
+        };
+        guestSource();
+      }else if(mode==='poster'){
+        const r=await fetch(url+'0',{cache:'no-store',credentials:'omit',signal});
+        if(!r.ok)throw Error('Preview unavailable');
+        const image=new Image(),blob=URL.createObjectURL(await r.blob());
+        try{
+          image.src=blob;await image.decode();
+          if(signal.aborted)return;
+          guest=image;image.className='backdrop';image.alt='';
+          backdrop.after(image);commit();
+        }finally{URL.revokeObjectURL(blob);}
+      }else if(mode==='video'){
+        backdrop.muted=backdrop.defaultMuted=true;
+        backdrop.preload='auto';
+        backdrop.onloadeddata=()=>{
+          if(signal.aborted)return;
+          backdrop.onloadeddata=null;
+          backdrop.hidden=false;
+          commit();
+        };
+        backdrop.onerror=reject;
+        backdrop.src=url+'0';backdrop.load();
+      }else reject();
+    }catch{reject();}
+  }
+  link?.on('background',showBackground);
   function rate(){
     if(config.speed==='engine')return Math.min(120,hostRate);
     return Math.min(display,Number(config.speed)||120);
   }
   const still=()=>forceStatic||config.speed==='still';
-  function state(){return hostSleep||(hidden?'hidden':video&&playing?'movie':still()?'static':'awake');}
+  function state(){return hostSleep||(hidden?'hidden':video&&playing?'movie':still()?'static':currentClip?backdropMode:'awake');}
   let nextPulse=false;
   async function pulse(){
     if(!link||!scene)return;
@@ -142,10 +253,11 @@
     try{
       const selection=station?.selected();
       const stats={...scene.metrics(),mode,view:station?.view||'desk',art:station?.textures||0,objects:station?.objects||0};
-      if(sleeping||still()||stats.resting){
+      if(sleeping||still()||stats.resting||movieView()){
         stats.rate=stats.frames=stats.cpu=stats.late=stats.p95=stats.max=0;
-        if(!sleeping&&!still()){stats.mode='resting';stats.rate=1;}
+        if(!sleeping&&!still()&&!currentClip){stats.mode='resting';stats.rate=1;}
       }
+      if(backdropMode==='video')stats.clip=backdrop.currentTime;
       const r=await link.request({op:'status',stats,...(!sleeping&&selection||{})});
       if(free())station?.peer(r.peer);
     }catch{}finally{
@@ -156,7 +268,7 @@
   function schedule(){
     clearInterval(ticker);clearInterval(heartbeat);clearInterval(poller);
     sleeping=!!(hostSleep||hidden||video&&playing);
-    scene?.busy(sleeping);
+    motionState();
     pulse();
     if(sleeping)return;
     ticker=setInterval(present,1000);
@@ -166,6 +278,7 @@
     }
     present();
   }
+  const passage=()=>!!(link&&(window.gosterRide&&config.passage||currentClip));
   function style(){
     const [face,weight,kern]=fonts[config.font];
     const root=document.documentElement.style;
@@ -174,15 +287,19 @@
     for(const el of byId('swatches').children)el.setAttribute('aria-pressed',el.dataset.room===config.room);
     byId('room').querySelector('span').textContent=rooms[config.room];
     updateText('mode',names[config.layout]+(config.layout==='auto'?' · '+names[shown]:''));
-    byId('spaceRow').hidden=!link||!window.gosterObjects;
-    updateText('space',config.alcove?'Alcove':'Table');
-    document.body.dataset.space=link&&window.gosterObjects&&config.alcove&&shown!=='room'?'alcove':'table';
+    byId('spaceRow').hidden=!link||!!currentClip||!window.gosterObjects&&!window.gosterRide;
+    updateText('space',passage()?(orientation.matches?'Listening seat':'Coast train'):config.alcove?'Alcove':'Table');
+    document.body.dataset.space=passage()?'passage':link&&window.gosterObjects&&config.alcove&&shown!=='room'?'alcove':'table';
+    document.body.dataset.clock=!config.clock?'off':config.clock24?'24':'12';
+    document.body.dataset.finish=config.black?'black':'silver';
+    byId('finishRow').hidden=!(link&&shown==='classic');
+    updateText('finish',config.black?'Black':'Silver');
     document.body.dataset.lit=config.lamp?'on':'off';
     byId('lamp').setAttribute('aria-pressed',String(config.lamp));
     updateText('font',config.font);
     updateText('speed',config.speed==='smooth'?'Smooth · '+rate()+' fps':config.speed==='still'?'Still':
       config.speed==='engine'?'Wallpaper Engine':config.speed+' fps');
-    updateText('clockStyle',clockModes[config.clock?+config.clock24+2*+config.seconds:4]);
+    updateText('clockStyle',clockModes[config.clock?+config.clock24+2*+(config.seconds&&!passage()):4]);
     updateText('calendarToggle',config.calendar?'On with vinyl':'Off');
     updateText('song',config.showmedia?'Show when playing':'Hidden');
     updateText('shortcuts',config.shortcuts?'On':'Off');
@@ -196,10 +313,11 @@
     byId('browseSetting').hidden=!link;
   }
   function refresh(){
-    shown=config.layout==='auto'?(orientation.matches?'vinyl':'classic'):config.layout;
+    shown=passage()?(orientation.matches?'classic':'room'):
+      config.layout==='auto'?(orientation.matches&&!link?'vinyl':'classic'):config.layout;
     document.body.dataset.side=shown;
     document.body.classList.toggle('linked',!!link&&config.shortcuts);
-    byId('portals').hidden=!link||!config.shortcuts;
+    byId('portals').hidden=passage()||!link||!config.shortcuts;
     byId('touch').hidden=['classic','room'].includes(shown)||document.body.classList.contains('fallback');
     byId('touch').setAttribute('aria-label',shown==='vinyl'?'Spin the record':'Turn the cassette over');
     style();
@@ -208,6 +326,7 @@
     scene?.still(still());scene?.fps(rate());
     if(!config.showmedia){artwork('');lastTrack='';}
     station?.layout();
+    if(movieView())scene?.busy(true);
     schedule();
   }
   let editing=0;
@@ -257,19 +376,26 @@
   byId('done').onclick=byId('save').onclick=()=>settings(false);
   byId('reset').onclick=()=>change(defaults);
   byId('touch').onclick=()=>scene?.flip();
-  byId('mode').onclick=()=>change({layout:cycle(['classic','deck','vinyl','room','auto'],config.layout==='auto'?shown:config.layout)});
+  byId('mode').onclick=()=>change({passage:false,layout:cycle(['classic','deck','vinyl','room','auto'],config.layout==='auto'?shown:config.layout)});
   byId('format').onclick=()=>change({clock24:!config.clock24});
   byId('font').onclick=()=>change({font:cycle(Object.keys(fonts),config.font)});
   byId('speed').onclick=()=>{forceStatic=false;change({speed:cycle(choices,config.speed)});};
   byId('clockStyle').onclick=()=>{
-    const i=(clockModes.indexOf(byId('clockStyle').textContent)+1)%5;
+    let i=(clockModes.indexOf(byId('clockStyle').textContent)+1)%5;
+    if(passage()&&i===2)i=4;
     change({clock:i!==4,clock24:!!(i%2),seconds:i>1&&i<4});
   };
+  byId('finish').onclick=()=>change({black:!config.black});
   byId('song').onclick=()=>change({showmedia:!config.showmedia});
   byId('shortcuts').onclick=()=>change({shortcuts:!config.shortcuts});
   byId('models').onclick=()=>change({models:!config.models});
   byId('lamp').onclick=()=>change({lamp:!config.lamp});
-  byId('space').onclick=()=>change({alcove:!config.alcove,...(shown==='room'?{layout:'auto'}:{})});
+  byId('space').onclick=()=>{
+    if(passage())change({passage:false,alcove:false,layout:'auto'});
+    else if(config.alcove&&window.gosterRide)change({passage:true});
+    else change({alcove:!config.alcove,...(shown==='room'?{layout:'auto'}:{})});
+  };
+  window.addEventListener('ride-failed',()=>{config.passage=false;refresh();});
   byId('captions').onclick=()=>change({captions:!config.captions});
   byId('calendarToggle').onclick=()=>change({calendar:!config.calendar});
   byId('room').onclick=()=>change({room:cycle(Object.keys(rooms),config.room)});
@@ -322,7 +448,8 @@
     readAt=performance.now();present();
   });
   function playerAction(action,key){
-    if(action==='room'&&Object.hasOwn(rooms,key))change({room:key});
+    if(action==='settings')settings(true);
+    else if(action==='room'&&Object.hasOwn(rooms,key))change({room:key});
     else if(action==='instrument')change({layout:key});
     else if(action==='library')station?.enter('music');
     else if(['movies','games'].includes(action))station?.enter(action);

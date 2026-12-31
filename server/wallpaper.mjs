@@ -5,6 +5,7 @@ import {spawn} from 'node:child_process';
 import {settingsAt,addonSettings} from '../tools/home-options.mjs';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
+import {backgrounds} from './backgrounds.mjs';
 import {screenBuild} from '../tools/build-screen.mjs';
 import {movies} from './library.mjs';
 import {sleeve} from './sleeves.mjs';
@@ -47,10 +48,10 @@ async function openDesk(section,id){
 function stats(s){
   if(!s||!Number.isFinite(s.rate))return;
   const result={};
-  for(const k of ['rate','p95','max','width','height','limit','frames','calls','late','cpu','art','samples','objects']){
+  for(const k of ['rate','p95','max','width','height','limit','frames','calls','late','cpu','art','samples','objects','clip']){
     if(Number.isFinite(s[k]))result[k]=Math.min(20000,Math.max(0,Math.round(s[k]*10)/10));
   }
-  if(['awake','paused','movie','game','static','hidden','fullscreen','resting'].includes(s.mode))result.mode=s.mode;
+  if(['awake','paused','movie','game','static','hidden','fullscreen','resting','scene','poster','web','video'].includes(s.mode))result.mode=s.mode;
   if(['desk','movies','games','peer','music'].includes(s.view))result.view=s.view;
   if(['classic','vinyl','deck','room'].includes(s.device))result.device=s.device;
   return result;
@@ -152,14 +153,16 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
 export function wallpaperDesk(options){
   const {directory,player,build=screenBuild,launch=spawn}=options;
   const preferences=options.preferences||addonSettings(directory);
+  let surfaces,released=Promise.resolve();
   let worker,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
   let attempt=0,resume=0,state='off',prior;
   function send(proc,packet){
-    if(!proc||proc!==worker||proc.stdin.destroyed||!proc.stdin.writable)return false;
+    if(!proc||proc!==worker||proc.stdin.destroyed||!proc.stdin.writable)return null;
     return proc.stdin.write(JSON.stringify(packet)+'\n');
   }
   function stop(){
     clearTimeout(startup);clearInterval(busy);
+    if(surfaces){released=surfaces.close().catch(()=>{});surfaces=null;}
     if(worker){
       const child=worker;
       worker=null;content?.close();content=null;
@@ -175,6 +178,7 @@ export function wallpaperDesk(options){
   }
   async function begin(settings){
     state='starting';detail='';
+    await released;
     const result=await build();
     if(closing)return;
     buildId=result.id;
@@ -185,15 +189,24 @@ export function wallpaperDesk(options){
     child.stdin.on('error',lost);child.stdout.on('error',lost);
     startup=setTimeout(()=>{if(worker===child)trouble('timeout');},45000).unref();
     const client=content=desktopContent({...options,preferences,gamesChanged:info=>send(child,{cmd:'games',...info})});
+    const gallery=surfaces=backgrounds({directory,send:message=>send(child,message)});
     let pending=0;
     createInterface({input:child.stdout}).on('line',async line=>{
       if(child!==worker||closing||line.length>6000)return;
       let msg;
       try{msg=JSON.parse(line);}catch{return;}
       if(msg.kind==='error'){trouble(msg.code);return;}
+      if(msg.kind==='decode'){gallery.decoded(msg.i,msg.id,msg.ok===true,msg.token);return;}
       if(msg.kind==='attached'&&Array.isArray(msg.screens)){
         if(!msg.screens.length||msg.screens.some(s=>!s.attached))return trouble('placement');
-        clearTimeout(startup);state='running';layout=msg.screens;dock=msg.dock;attempt=0;return;
+        clearTimeout(startup);state='running';layout=msg.screens;dock=msg.dock;attempt=0;
+        gallery.start(layout).then(()=>{
+          if(worker!==child||closing)return;
+          const {i,state}=gallery.snapshot();
+          if(state.wide==='local'&&state.seat==='local')return;
+          send(child,{cmd:'send',i,json:JSON.stringify({type:'backdropState',state})});
+        }).catch(()=>{if(worker===child)detail='background-fallback';});
+        return;
       }
       if(msg.kind==='settings'){
         const data=msg.name?{op:'change',name:msg.name,value:msg.value}:{op:'options'};
@@ -209,7 +222,8 @@ export function wallpaperDesk(options){
       if(!Number.isSafeInteger(seq))return;
       pending++;
       try{
-        const result=await client.action(i,data);
+        const isPicker=['backdrops','star','background','preview'].includes(data?.op);
+        const result=await (isPicker?gallery.action(i,data):client.action(i,data));
         if(data?.op==='change')reconcile();
         send(child,{cmd:'send',i,json:JSON.stringify({seq,result})});
       }catch{send(child,{cmd:'send',i,json:JSON.stringify({seq,error:true})});}
@@ -245,7 +259,7 @@ export function wallpaperDesk(options){
       if(watch||closing)return;
       watch=setInterval(reconcile,2500).unref();reconcile();
     },
-    report(){return {state,build:buildId,detail,dock,bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i)}))};},
-    close(){closing=true;clearInterval(watch);stop();},
+    report(){return {state,build:buildId,detail,dock,bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i),background:surfaces?.report(i)}))};},
+    close(){closing=true;clearInterval(watch);stop();return released;},
   };
 }

@@ -67,6 +67,7 @@ function connector(body){
   place(plug,new T.CylinderGeometry(.096,.096,.286,36),white,0,.052);
   place(plug,new T.CylinderGeometry(.057,.076,.243,32),boot,0,.306);
   place(plug,new T.CylinderGeometry(.084,.086,.017,32),dark,0,-.086);
+  return plug;
 
 }
 
@@ -84,7 +85,7 @@ export function classicPlayer(scene,{wallpaper,action,announce,wake}){
   // moves naturally across the black border without bleaching the LCD.
   panel(body,2.136,1.621,.008,.047,.012,gasket,0,.945,.206);
   const lcd=texture(face.canvas);
-  place(body,new T.PlaneGeometry(2.05,1.5375),
+  const screen=place(body,new T.PlaneGeometry(2.05,1.5375),
     new T.MeshBasicMaterial({map:lcd}),0,.945,.225);
   const glass=alloy('#0a0c0d',.086,.32,{transparent:true,opacity:.126,depthWrite:false,envMapIntensity:1.85});
   panel(body,2.123,1.604,.004,.036,.009,glass,0,.945,.24);
@@ -108,7 +109,22 @@ export function classicPlayer(scene,{wallpaper,action,announce,wake}){
   place(jack,new T.BoxGeometry(.509,.017,.098),rim);
   place(jack,new T.BoxGeometry(.097,.018,.077),alloy('#f95420'),-.17,.008);
   place(jack,new T.BoxGeometry(.314,.046,.088),satin,.074,.012);
-  connector(body);
+  const plug=connector(body);
+  // The leather scene has a physically rendered contact shadow. For an
+  // independent backdrop, anchor the device with a tight penumbra under
+  // its rim and a broader directional shadow under the curved shell.
+  let shade;
+  function contactShadow(){
+    const c=sheet(384,576);
+    for(const [dx,dy,blur,alpha] of [[-12,19,23,.39],[-3,7,7,.51]]){
+      c.beginPath();c.roundRect(48+dx,44+dy,288,488,33);
+      c.filter='blur('+blur+'px)';c.fillStyle='rgba(19,8,4,'+alpha+')';c.fill();
+    }
+    const plane=place(body,new T.PlaneGeometry(3.2,4.8),
+      new T.MeshBasicMaterial({map:texture(c.canvas),transparent:true,depthWrite:false}),0,0,-.277);
+    plane.renderOrder=-2;
+    return plane;
+  }
   const ray=new T.Raycaster(),pointer=new T.Vector2();
   let finish='silver',drag,glow=0;
   // Convert a world-space pick back into the plane of the actual wheel.
@@ -125,9 +141,34 @@ export function classicPlayer(scene,{wallpaper,action,announce,wake}){
     if(r>1&&!allowOutside)return null;
     return {angle:Math.atan2(x,y),r,key:r<.345?'center':Math.abs(x)>Math.abs(y)?x>0?'next':'previous':y>0?'menu':'play'};
   }
+  // Use the real screen plane as a second input. Buttons and the scroll
+  // wheel keep their hardware positions when the player tilts.
+  function displayPoint(e,camera,canvas){
+    const b=canvas.getBoundingClientRect();
+    pointer.set((e.clientX-b.left)*2/b.width-1,1-(e.clientY-b.top)*2/b.height);
+    ray.setFromCamera(pointer,camera);
+    const hit=ray.intersectObject(screen,false)[0];
+    return hit?{x:hit.uv.x*320,y:(1-hit.uv.y)*240}:null;
+  }
+  let grip='',postedAt=-1000;
+  const corners=[[-1,-1],[-1,1],[1,1],[1,-1]],point=new T.Vector3();
+  function inputArea(canvas,camera){
+    if(!wallpaper||!window.wallDesk?.area||performance.now()-postedAt<117)return;
+    postedAt=performance.now();
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    let a=w,b=h,c=0,d=0;
+    for(const [sx,sy] of corners){
+      point.set(sx*1.21,sy*2.02,.23).applyMatrix4(body.matrixWorld).project(camera);
+      const x=w*(point.x+1)*.5,y=h*(1-point.y)*.5;
+      a=Math.min(a,x);b=Math.min(b,y);c=Math.max(c,x);d=Math.max(d,y);
+    }
+    const x=Math.max(0,Math.floor(a)),y=Math.max(0,Math.floor(b));
+    const value=[x,y,Math.min(w,Math.ceil(c))-x,Math.min(h,Math.ceil(d))-y].join(',');
+    if(grip!==value||!canvas.dataset.grip){canvas.dataset.grip=grip=value;window.wallDesk.area(value);}
+  }
   function click(key){face.tap(key);glow=1;wake();}
   function turn(n){if(!n)return;face.turn(n);glow=.68;wake();}
-  return {group,face,locate,click,turn,
+  return {group,face,locate,click,turn,displayPoint,
     start(hit,pointerId){drag={...hit,pointerId,turn:0,travel:0};glow=.93;wake();},
     move(hit,pointerId){
       if(!drag||drag.pointerId!==pointerId||!hit)return;
@@ -152,6 +193,9 @@ export function classicPlayer(scene,{wallpaper,action,announce,wake}){
       group.rotation.set(.072+.071*y+dx,-.21+.12*x+turns,-.115+.02*x,'YXZ');
       placePortable(group,'classic',scale,at,height,camera.aspect,narrow,wallpaper);
       interior?.(group,turns);
+      plug.visible=!wallpaper||document.body.dataset.video!=='seat';
+      if(!plug.visible&&!shade)shade=contactShadow();
+      if(shade)shade.visible=!plug.visible;
       face.update(track,art,room);
       if(face.finish!==finish){
         finish=face.finish;
@@ -161,6 +205,8 @@ export function classicPlayer(scene,{wallpaper,action,announce,wake}){
       }
       if(face.paint(performance.now(),still,dt))lcd.needsUpdate=true;
       contact.material.opacity=glow*.21;glow=still?0:glow*Math.exp(-dt*7);
+      group.updateMatrixWorld(true);
+      inputArea(canvas,camera);
       const center=new T.Vector3().applyMatrix4(wheel.matrixWorld).project(camera);
       const edge=new T.Vector3(.929,0,0).applyMatrix4(wheel.matrixWorld).project(camera);
       const centerX=Math.round(canvas.clientWidth*(center.x+1)/2),centerY=Math.round(canvas.clientHeight*(1-center.y)/2);

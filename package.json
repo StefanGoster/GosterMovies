@@ -19,6 +19,7 @@
     "home:materials": "node tools/cache-studio.mjs",
     "home:sleeves": "node tools/cache-sleeves.mjs",
     "test:wallpaper": "node test/wallpaper-pc.mjs",
+    "test:picker": "node test/wallpaper-picker-pc.mjs",
     "test:desktop": "node test/desktop-pc.mjs",
     "test:media-transport": "node test/media-transport-pc.mjs",
     "test:rooms": "node test/rooms-pc.mjs",

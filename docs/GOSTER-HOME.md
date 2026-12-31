@@ -72,17 +72,45 @@ Choose the artwork label while looking at a case to import a JPEG, PNG or WebP w
 
 ## Two-screen wallpaper
 
-**Native Windows mode** uses the GosterMovies background host. It starts after sign-in and can run entirely without Wallpaper Engine. Each monitor gets a separate [WebView2 surface](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/working-with-local-content) behind Explorer. The view is local, with no new network listener, saved credentials or global input hooks. Explorer retains its icons, taskbar, Start menu and context menu.
+**Native Windows mode** uses the GosterMovies host and starts after Windows sign-in. Each monitor has a separate [WebView2 surface](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/working-with-local-content) behind Explorer. The native picker reads the installed files directly. It does not launch Wallpaper Engine or change its configuration.
 
-- **Alcove** looks straight through the monitor into a walnut cabinet. Move over the projector, controller or radio and select it to open Movies, Games or Music. The lamp dims the wide cabinet. **Table** keeps the overhead look.
-- **Select a case** by clicking, dragging the row or using the index. The other free screen can show your highlighted case. Choose **Movie details**, **Game options** or **Open Music** to continue in the PC app. Selecting a game never launches it automatically. A reverse is offered only with actual artwork. Covers use the local poster index and verified game images. No covers, notes or history are packaged.
-- **Sliders at the top right** open per-display choices, including six rooms, player type, clock, font, calendar, motion and opt-in current music. The click wheel turns by dragging around the ring. On the portrait calendar, select the month to return to today.
-- **Add-ons** controls shortcut visibility, labels, equipment or cases, the left dock, app switcher, and the All apps section of Start on supported Windows builds. The last three apply to the current Windows account. Pinned items stay intact.
-- **Top edge of the left portrait screen** reveals local RocketDock icons. Leave the area to hide it. A dot indicates a missing or unsupported shortcut. Shortcuts that depend on custom arguments or docklets are skipped for launching. Keep the original program folder and icon settings. **Bottom centre of the primary screen** shows the optional switcher for running windows. The regular taskbar remains available.
-- Smooth motion follows each monitor up to 120 fps. The cabinet slows to one update per second after movement settles. Covered screens pause separately. A detected game, fullscreen window or active PC movie pauses both. The reported rates count WebGL submissions. Physical refresh and panel response are separate.
-- The background host starts only an opted-in renderer and rebuilds the desktop locally after code changes. It retries after disconnects, display changes or Explorer restarts. Windows media can be unavailable if the current user's session manager is unresponsive. The desktop player can still open audio files.
+### The two displays
 
-### Portable Wallpaper Engine option
+With the optional [lighting and terrain pack](../tools/coach/README.md), the wide screen is a moving train window with a fixed camera. The left portrait screen has the Classic player, a clock and the library. The two screens keep separate backgrounds. The movie and game shelves stay on the portrait screen.
+
+| Gesture | Result |
+| --- | --- |
+| Rest the pointer on the top edge of the left portrait screen | Show the dock without activating that monitor. Move away to hide it. |
+| Scroll over the Classic or drag around its wheel | Move through the list. One mouse wheel notch moves one row. |
+| Click the centre button or a row on the LCD | Choose Wallpapers, Movies, Games, Music, Now Playing or Settings. |
+| Press Menu | Return one level. At the top level, return to Wallpapers. |
+| Click Main or Left on the LCD | Change the screen being edited. |
+| Click the top right of the LCD | Cycle All, Saved, Videos, Scenes, Web and Presets. |
+| Press Play or click the star while browsing wallpaper | Save or remove a favorite. |
+| Press the centre button or click the large preview | Apply that choice. Browsing previews never applies them. |
+| Select Coast train or Listening seat in All | Return that display to its built-in background. |
+
+**Settings** includes silver or black, 12-hour, 24-hour or hidden clock, motion and optional current music. The older Table and Alcove arrangements remain under View for a built-in display. **Add-ons** contains the left dock, app switcher and the All apps section of Start on supported Windows builds. Pinned items stay intact. The optional switcher is at the bottom centre of the primary display.
+
+The top four pixels of the portrait screen arm the dock, even when another monitor has focus or is showing a movie. A fullscreen app on the dock's own display still takes priority. The dock reads the local RocketDock settings and artwork. A dot means the target is missing, requires a docklet or has arguments. Keep the original program folder and settings. The separate player input window uses the projected bounds of the player, shelf or settings panel and excludes desktop icons. It consumes wheel and drag messages without an Explorer selection rectangle. The rest of the desktop retains normal selection. There are no global input hooks or Windows mouse setting changes.
+
+Select a case by clicking, dragging the row, scrolling or using the index. Choose **Movie details**, **Game options** or **Open Music** to continue in the PC app. Selecting a game never launches it automatically. A reverse is offered only with actual art. Windows media may be unavailable if the user's session manager is unresponsive. Local audio files can still play through the desk.
+
+Smooth follows each monitor up to 120 fps. Covered displays rest independently. A detected game, fullscreen window or active PC movie pauses the surfaces. Video playback uses a muted media element. Wide video releases the train's graphics resources. The frame rates in the status report count WebGL submissions, so a video can be playing with zero WebGL frames. An offline web wallpaper is detached during sleep and starts again on wake. Its own preview is used when available.
+
+### Saved wallpapers
+
+The native host discovers local Workshop and installed projects, including presets. A fixed local pipe carries file ranges to Windows. No new network port is opened. The LCD gets opaque identifiers, labels and previews. Only a few previews around the cursor are loaded. Save state in `.private/home-backgrounds.json` contains the selected IDs and favorites. A missing drive temporarily restores the built-in view. Failed selections roll back to the previous working view. A failed read during playback returns to the built-in view and retains the choice for next startup.
+
+- **Video** uses local MP4 files, including compatible movie textures in packages. WebView receives bounded, seekable byte ranges.
+- **Local layers** uses original artwork, placement, masks and supported effects. The reader accepts a subset of the [Wallpaper Engine project types](https://help.wallpaperengine.io/en/functionality/editingwallpapers.html) and [texture formats](https://github.com/notscuffed/repkg/blob/master/RePKG.Core/Texture/Enums/TexFormat.cs). No scene scripts or vendor shaders are run. Unsupported 3D models, sprite rigs and particle-only projects can show **Preview only**. Some layered scenes are static or differ from the original.
+- **Offline web** runs only the selected local project in a muted, sandboxed frame with an opaque origin. It can run its own local scripts. It has no movie command interface, host objects, login state, popup or download privileges. Resource policies restrict it to the selection and inline resources. Projects that require online services, sound, other frames or vendor APIs may be incomplete.
+
+The host rebuilds the opted-in desktop on a code change. It retries after display changes or Explorer restarts. For a normal update use `node tools/build-screen.mjs` and restart the idle local host. Keep `.runtime/HomeStudio`, the local WebView profile and `.private` in place. Replacing a previous host or running the optional legacy installer is unnecessary.
+
+### Legacy portable Wallpaper Engine option
+
+On a machine where the separate renderer has crashed, use the native picker above and leave the vendor application closed. The rest of this section describes the older integration only.
 
 Use Wallpaper Engine in separate-display mode. The default is **Classic** and a clock on a wide display, **Vinyl** and a calendar on a tall one. Choose a layout manually in Wallpaper Engine to override the orientation. Select the month title to return to today. The room and next-player controls on the wallpaper work independently per display. The wallpaper respects the host’s pause and frame-rate signals. **Show media** defaults off. If enabled, [Wallpaper Engine media events](https://docs.wallpaperengine.io/en/web/audio/media.html) can display title and progress when available.
 
@@ -102,6 +130,8 @@ npm run build:wallpaper
 ```
 
 Use signed Node and local Chrome. The Windows helper builds on demand with the installed .NET Framework compiler and Windows metadata. The optional `-StartAtSignIn` switch installs the per-user movie host shortcut. The standalone wallpaper build above only prepares files.
+
+For the train and listening seat on a fresh checkout, follow the [one-time build instructions](../tools/coach/README.md). The personal Workshop library and rendered art stay on the PC.
 
 For native mode, install the current [Microsoft WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) and enable the existing GosterMovies sign-in shortcut. From a Windows x64 installation use the following commands. The prop and surface packs are verified by digest. Only the native build loads the prop models.
 
@@ -132,7 +162,9 @@ npm run home:status
 
 ### Regression checks
 
-- `node --test test/wallpaper*.test.mjs` checks frame geometry, options, selection handoff, launch restrictions, pause, installation and recovery using temporary fixtures.
+- `npm run test:picker` checks the native message path, wheel, cancellation, favorites and apply logic in an isolated Chrome profile. With the lighting pack it also tests taps on the LCD, both targets, filters, failure recovery, the shelf and the wide view.
+- `node test/screen-layout-pc.mjs` checks the monitor edge and the seekable stream with synthetic bytes.
+- `node --test test/backgrounds.test.mjs test/wallpaper*.test.mjs` checks frame geometry, options, selection handoff, launch restrictions, pause, installation and recovery using temporary fixtures.
 
 - `npm run test:desktop` exercises a fake library, controller, media player, local game list, explicit launch action, click wheel, jacket import, local audio using silent WAVs and floating dock with isolated Chrome profiles.
 - `npm run test:media-transport` only targets a unique, silent, synthetic Chrome session through Windows. It checks album artwork, pause, play and track controls.

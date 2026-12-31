@@ -111,7 +111,7 @@ function headphoneLead(parent){
     const a=i*Math.PI*2/sides;return [-Math.cos(a),Math.sin(a)];
   });
   return (type,device,inside)=>{
-    lead.visible=!!hardware[type]?.jack;
+    lead.visible=!!hardware[type]?.jack&&!inside?.fixedCable;
     if(!lead.visible)return;
     const spec=hardware[type],r=spec.radius*device.scale.x;
     lead.material.color.set(type==='classic'?'#eeede7':'#1f2026');
@@ -232,7 +232,7 @@ function machine(view) {
 
 export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>{},onSide=()=>{},playerAction=()=>{},announce=()=>{}}={}) {
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:wallpaper?'high-performance':'low-power'});
+  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:!!station,powerPreference:wallpaper?'high-performance':'low-power'});
   const gl=renderer.getContext();
   const samples=gl.getParameter(gl.SAMPLES);
   canvas.dataset.samples=String(samples);
@@ -298,6 +298,15 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
     canvas.dataset.room=room;
     wake();
   }
+  let carriage,unavailable=false,projection;
+  function listeningPose(group){
+    // Calibrated against the leather surface and the real plug exit.
+    // The desk stays still. Input changes light and depresses the controls.
+    group.position.set(-.15,-.585,.1998);
+    group.rotation.set(0,0,.066);
+    group.scale.setScalar(.7629);
+  }
+  listeningPose.fixedCable=true;
   function frameAt(now){
     frame=0;clearTimeout(timer);
     if(signal.aborted||paused||document.hidden||!canvas.clientWidth||!canvas.clientHeight)return;
@@ -316,8 +325,25 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
     const aspect=camera.aspect,narrow=(!wallpaper&&width<740)||aspect<1;
     const t=elapsed,base=wallpaper?.915:screen==='music'?.839:.812;
     const showDesk=!station?.full;
-    const interior=showDesk&&station?.interior(renderer,view,{aspect,instrument,room,x,y,dt,still});
-    if(showDesk){
+    const hasCoach=window.gosterRide&&!unavailable;
+    // A clean installation may have no local lighting pack yet. The
+    // player must still composite over an independent user background.
+    const ride=station&&(hasCoach||document.body.dataset.video)&&document.body.dataset.space==='passage';
+    const needsRide=ride&&hasCoach&&(narrow||!projection);
+    if(needsRide&&(!carriage||carriage.portrait!==narrow)){
+      carriage?.dispose();
+      const next=carriage=window.gosterRide.passage(wake,narrow);
+      next.ready.catch(error=>{
+        canvas.dataset.loadError=error?.name||'load';
+        console.error('Passage load failed',error?.message);
+        if(signal.aborted||next!==carriage)return;
+        unavailable=true;carriage.dispose();carriage=null;
+        window.dispatchEvent(new Event('ride-failed'));wake();
+      });
+    }else if(!needsRide&&carriage){carriage.dispose();carriage=null;}
+    if(needsRide&&!carriage.loaded)return;
+    const interior=ride?listeningPose:showDesk&&station?.interior(renderer,view,{aspect,instrument,room,x,y,dt,still});
+    if(showDesk&&(!ride||narrow)){
     if(!interior)renderRoom.tick(wallpaper?{time:0,x:0,y:0,aspect,instrument}: {time:t,x,y,aspect,instrument});
     const scale=narrow?Math.min(wallpaper?.577:.508,aspect*.979):Math.min(base,.536*aspect);
     const at=narrow?0:1.21*aspect;
@@ -328,7 +354,7 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       classic.group.visible=instrument==='classic';
       if(classic.group.visible)classic.tick({camera,canvas,still,x,y,dt,time:t,
         scale:narrow?(wallpaper?Math.min(.672,aspect*1.067):Math.min(.568,aspect*1.286)):Math.min(wallpaper?1.079:.916,aspect*.701),
-        at,narrow,height:atY,turns:r,track:{title:track,artist,duration,playing,progress},art:albumArt,room,interior});
+        at,narrow,height:atY,turns:r,track:{title:track,artist,duration,playing,progress,poster:station?.coverFor},art:albumArt,room,interior});
     }
     if(record){
       record.group.visible=instrument==='vinyl';
@@ -349,7 +375,13 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       m.material.opacity=m===shadow?.75:.94;
     }
     main.intensity=interior?(document.body.dataset.lit==='off'&&!narrow?.27:1.19):1.74;rim.intensity=interior?1.99:2.59;
-    if(interior)main.position.set(-3.8,4.32,5.3);
+    if(ride){
+      const phase=t*Math.PI*2/144;
+      main.position.set(3.4+Math.sin(phase*4)*1.9+1.4*x,3.25-1.7*y,4.1);
+      const light=carriage?.light??.75;
+      main.intensity=1.11+.53*light;
+      rim.intensity=1.24+.58*light;
+    }else if(interior)main.position.set(-3.8,4.32,5.3);
     else main.position.set(-2.9+x*3,3.85-y*4,4);
     rig.knob.rotation.y=progress*5;
     if(playing&&!still)spin+=dt*2.45;
@@ -359,18 +391,21 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       track?progress:(time.getMinutes()+time.getSeconds()/60)/60);
     }
     try{
+      if(station)renderer.setClearAlpha(ride&&narrow&&document.body.dataset.video==='seat'?0:1);
       renderer.clear();
       if(showDesk){
-        if(!interior)renderer.render(back,camera);
-        if(visible)renderer.render(view,camera);
+        if(projection)projection.draw(renderer,{aspect,time:t});
+        if(needsRide)carriage.draw(renderer,{aspect,time:t,dt,still,width,height});
+        else if(!projection&&!interior)renderer.render(back,camera);
+        if(visible&&(!ride||narrow))renderer.render(view,camera);
       }
-      if(visible)station?.draw(renderer,{dt,time:t,still,aspect,width,height,x,y});
+      if(visible&&(!ride||narrow))station?.draw(renderer,{dt,time:t,still,aspect,width,height,x,y});
       const rendered=visible?instrument:'wall';
       if(canvas.dataset.rendered!==rendered)canvas.dataset.rendered=rendered;
     }catch{dispose();failed();return;}
     // Stay aligned with the monitor clock. A fresh timeout every frame
     // loses a refresh on fast panels. Sleep through long stationary gaps.
-    if(still||!visible){resetClock();return;}
+    if(still||!visible||projection&&!narrow&&!projection.animated){resetClock();return;}
     // A settled cabinet needs no background render loop. One low-frequency
     // refresh keeps the hardware clock accurate. Movement wakes immediately.
     if(station&&document.body.dataset.space==='alcove'&&!playing&&!touching&&!drag&&!station.kinetic&&now-touch>3900){
@@ -389,12 +424,13 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
   }
   function dispose(){
     if(signal.aborted)return;
-    events.abort();station?.dispose();size.disconnect();clearTimeout(timer);cancelAnimationFrame(frame);
+    events.abort();station?.dispose();carriage?.dispose();projection?.dispose();size.disconnect();clearTimeout(timer);cancelAnimationFrame(frame);
     renderRoom?.dispose?.();releaseLighting?.();releases(view);releases(back);renderer.dispose();renderer.forceContextLoss();
   }
   const size=new ResizeObserver(wake);size.observe(canvas);
   const wheelAt=(e,outside=false)=>instrument==='classic'&&classic&&visible&&!paused?
     classic.locate(e,camera,canvas,outside):null;
+  let screenPress;
   const movement=e=>{
     const b=canvas.getBoundingClientRect();
     u=T.MathUtils.clamp((e.clientX-b.left)*2/b.width-1,-1,1);
@@ -408,6 +444,10 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
   canvas.addEventListener('pointerdown',e=>{
     if(!e.isPrimary||e.button!==0||!visible||paused||station?.active)return;
     const point=wheelAt(e);
+    if(wallpaper&&instrument==='classic'&&!point&&classic){
+      const at=classic.displayPoint(e,camera,canvas);
+      if(at){screenPress=at;wake();return;}
+    }
     if(point){
       touching=true;classic.start(point,e.pointerId);
     }else if(wallpaper||instrument==='vinyl'){
@@ -417,22 +457,40 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
     if(e.isTrusted)canvas.setPointerCapture(e.pointerId);wake();
   },{signal});
   canvas.addEventListener('pointerup',e=>{
+    if(screenPress){
+      const from=screenPress;screenPress=null;
+      const to=classic?.displayPoint(e,camera,canvas);
+      if(to&&Math.hypot(to.x-from.x,to.y-from.y)<12){classic.face.press?.(to.x,to.y);wake();}
+      return;
+    }
     if(!touching)return;
     const point=wheelAt(e);
     touching=false;classic.end(point,e.pointerId);
   },{signal});
   const cancelDrag=()=>{
+    screenPress=null;
     if(touching){touching=false;classic.cancel();}
     if(!drag)return;drag=null;
     turns=Math.round(turns/Math.PI)*Math.PI;onSide(Math.cos(turns)<0);wake();
   };
   for(const name of ['lostpointercapture','pointercancel'])canvas.addEventListener(name,cancelDrag,{signal});
-  let scroll=0;
+  let scroll=0,lastNotch=0;
   canvas.addEventListener('wheel',e=>{
-    if(!wheelAt(e)||Math.abs(e.deltaY)<1)return;
+    if(instrument!=='classic'||!classic||paused||!visible||station?.active||!e.deltaY)return;
+    const [gx,gy,gw,gh]=(canvas.dataset.grip||'').split(',').map(Number);
+    const inside=e.clientX>=gx&&e.clientX<gx+gw&&e.clientY>=gy&&e.clientY<gy+gh;
+    if(!wheelAt(e)&&!(wallpaper&&(classic.displayPoint(e,camera,canvas)||inside)))return;
     e.preventDefault();
     const now=performance.now();
-    if(now-scroll>87){classic.turn(e.deltaY>0?1:-1);scroll=now;}
+    // One physical detent is one row even if Windows batches two events
+    // in a frame. Pixel-mode trackpads accumulate to a full step.
+    if(e.deltaMode===1){
+      classic.turn(Math.sign(e.deltaY)*Math.max(1,Math.round(Math.abs(e.deltaY)/3)));scroll=0;
+    }else{
+      if(now-lastNotch>275||Math.sign(scroll)!==Math.sign(e.deltaY))scroll=0;
+      lastNotch=now;scroll+=e.deltaY;
+      if(Math.abs(scroll)>=44){classic.turn(Math.sign(scroll));scroll=0;}
+    }
   },{signal,passive:false});
   window.addEventListener('pointermove',movement,{signal,passive:true});
   canvas.addEventListener('webglcontextlost',()=>{dispose();failed();},{signal});
@@ -441,12 +499,25 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
   background(room);
   return {
     dispose,background,
+    async loadProjection(url,plan,cancel){
+      const result=await window.gosterProjection.projectLayers(renderer,url,plan,cancel);
+      if(cancel.aborted||signal.aborted){result.dispose();return;}
+      projection?.dispose();projection=result;wake();
+    },
+    releaseWide(){
+      if(carriage&&!carriage.portrait){carriage.dispose();carriage=null;}
+    },
+    clearProjection(){
+      if(projection){projection.dispose();projection=null;wake();}
+    },
     instrument(key){
       if(!['deck','classic','vinyl','room'].includes(key))return;
       if(key==='vinyl'&&!record){record=recordPlayer(view);record.sleeve(albumArt);}
       if(key==='classic'&&!classic)classic=classicPlayer(view,{wallpaper,action:playerAction,announce,wake});
       if(instrument!==key){
         if(touching)classic?.cancel();
+        if(wallpaper){window.wallDesk?.area?.('');delete canvas.dataset.grip;}
+        screenPress=null;
         turns=r=0;drag=null;touching=false;instrument=key;onSide(false);canvas.style.cursor='';
         if(roomOnly!==(key==='room')){roomOnly=key==='room';background(room);}
       }

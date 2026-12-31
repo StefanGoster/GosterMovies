@@ -37,6 +37,7 @@ export function classicFace({wallpaper,action,announce,wake}){
   const c=sheet(960,720);c.scale(3,3);
   let page='home',row=0,origin=0,track={},room='reading',cover,printed='',finish='silver',badge='';
   let until=0,slide=0;
+  const picker=wallpaper?window.gosterPicker?.(wake):null;
   const preview=key=>roomPhoto(key,()=>{printed='';wake();});
   function list(){
     if(page==='rooms')return keys.map(k=>[k,rooms[k]]);
@@ -45,24 +46,29 @@ export function classicFace({wallpaper,action,announce,wake}){
     if(page==='music')return [['now','Now Playing'],['lists','Playlists'],['open','YouTube Music'],['library','Library'],['local','On this PC']];
     if(page==='home')return wallpaper?
       window.wallDesk?.connected?
-        [['rooms','Rooms'],['movies','Movies'],['games','Games'],['library','Music'],['now','Now Playing'],['finish','Finish']]:
+        (picker?[['papers','Wallpapers'],['movies','Movies'],['games','Games'],['library','Music'],['now','Now Playing'],['settings','Settings']]:
+        [['rooms','Rooms'],['movies','Movies'],['games','Games'],['library','Music'],['now','Now Playing'],['finish','Finish']]):
         [['rooms','Rooms'],['now','Now Playing'],['date','Date & Time'],['player','Players'],['finish','Finish'],['about','Controls']]:
       [['music','Music'],['rooms','Rooms'],['movies','Movies'],['games','Games'],['finish','Settings'],['now','Now Playing']];
     return [];
   }
-  const heading=()=>({home:'Classic',rooms:'Rooms',music:'Music',now:'Now Playing',date:'Date & Time',player:'Players',finish:'Finish',about:'Controls'})[page];
-  const label=()=>list()[row]?.[1]||heading();
+  const heading=()=>({home:'Classic',papers:'Wallpapers',rooms:'Rooms',music:'Music',now:'Now Playing',date:'Date & Time',player:'Players',finish:'Finish',about:'Controls'})[page];
+  const label=()=>page==='papers'?picker.label:list()[row]?.[1]||heading();
   function speak(){announce(heading(),label());}
   function enter(key){
+    if(key==='papers'){picker?.open();printed='';}
     if(page==='home')origin=row;
     page=key;row=key==='rooms'?keys.indexOf(room):key==='finish'?+(finish==='black'):0;
     slide=0;speak();
   }
   function back(){
     if(page==='home')return false;
+    if(page==='papers')picker?.close();
+    printed='';
     page='home';row=origin;slide=0;speak();return true;
   }
   function turn(delta){
+    if(page==='papers'){picker.turn(delta);return;}
     if(page==='now'&&!wallpaper&&action('seek',delta))return;
     const rows=list();
     if(!rows.length){back();return;}
@@ -72,13 +78,18 @@ export function classicFace({wallpaper,action,announce,wake}){
     speak();
   }
   function tap(key){
-    if(key==='menu'){if(!back())enter('now');return;}
+    if(key==='menu'){
+      if(!back()){if(picker){row=0;speak();}else enter('now');}
+      return;
+    }
+    if(page==='papers'){picker.tap(key);return;}
     if(key==='play'){
       if(wallpaper){if(page==='now')back();else enter('now');}
       else action('toggle');
       return;
     }
     if(key==='previous'||key==='next'){
+      if(picker){enter('papers');picker.tap(key);return;}
       if(wallpaper||page==='rooms'){
         if(page!=='rooms')enter('rooms');turn(key==='previous'?-1:1);
       }else action(key);
@@ -94,7 +105,7 @@ export function classicFace({wallpaper,action,announce,wake}){
       finish=selected;back();
     }else if(page==='player'){
       back();action('instrument',selected);
-    }else if(['movies','games','lists','open','library','local'].includes(selected))action(selected);
+    }else if(['movies','games','lists','open','library','local','settings'].includes(selected))action(selected);
     else enter(selected);
   }
   function gradient(y,h,...stops){
@@ -102,7 +113,7 @@ export function classicFace({wallpaper,action,announce,wake}){
     stops.forEach((s,i)=>g.addColorStop(i/(stops.length-1),s));return g;
   }
   function text(t,x,y,size=16,weight=600,color='#15161b',align='left',w=320){
-    c.font=weight+' '+size+'px Arial, sans-serif';c.fillStyle=color;c.textAlign=align;
+    c.font=weight+' '+size+'px "Segoe UI Variable Display","Segoe UI",Arial,sans-serif';c.fillStyle=color;c.textAlign=align;
     let str=String(t||'');
     if(c.measureText(str).width>w){
       while(str.length&&c.measureText(str+'…').width>w)str=str.slice(0,-1);
@@ -115,23 +126,65 @@ export function classicFace({wallpaper,action,announce,wake}){
     c.fillStyle='#796856';c.fillRect(0,26,320,1);
     text(heading(),160,19,17,700,'#17171a','center',215);
     c.fillStyle='#b56126';
-    if(track.title&&track.playing){c.beginPath();c.moveTo(11,6);c.lineTo(22,13);c.lineTo(11,20);c.fill();}
-    else if(track.title){c.fillRect(10,7,4,12);c.fillRect(17,7,4,12);}
+    if(!picker&&track.title&&track.playing){c.beginPath();c.moveTo(11,6);c.lineTo(22,13);c.lineTo(11,20);c.fill();}
+    else if(!picker&&track.title){c.fillRect(10,7,4,12);c.fillRect(17,7,4,12);}
+    if(picker){
+      if(page!=='home')text('‹',11,20,22,700,'#54361e');
+      else if(track.title)text(track.playing?'▶':'Ⅱ',297,18,13,700,'#805231','right');
+      return;
+    }
     text('PC',287,18,12,700,'#424751','right');
     c.fillStyle='#596265';c.beginPath();c.roundRect(290,7,23,12,2);c.fill();c.fillRect(313,10,2,6);
     c.fillStyle=gradient(7,11,'#baff8e','#74cf49','#378e16');c.fillRect(291.5,8.25,20,9.5);
     c.fillStyle='#fff';c.beginPath();c.moveTo(300,13);c.lineTo(304,8.25);c.lineTo(302,12);c.lineTo(305,12);
     c.lineTo(300,18);c.lineTo(302,13);c.fill();
   }
+  let previewed;
+  function pickerIcon(key){
+    // A simple engraved function glyph when there's no real media cover.
+    c.save();c.translate(247,128);c.lineWidth=6;c.lineJoin=c.lineCap='round';
+    c.strokeStyle='#705442';c.fillStyle='#705442';
+    c.beginPath();
+    if(key==='settings'){
+      for(const [y,x] of [[-22,16],[0,-15],[22,8]]){
+        c.moveTo(-28,y);c.lineTo(x-9,y);c.moveTo(x+9,y);c.lineTo(28,y);
+        c.moveTo(x+7,y);c.arc(x,y,7,0,Math.PI*2);
+      }
+    }else if(key==='papers'){
+      c.roundRect(-33,-24,66,48,5);
+      c.moveTo(-32,11);c.lineTo(-11,-6);c.lineTo(1,3);c.lineTo(11,-5);c.lineTo(32,12);
+      c.moveTo(23,-14);c.arc(19,-14,4,0,Math.PI*2);
+    }else if(key==='movies'){
+      c.roundRect(-29,-24,58,48,4);
+      for(const x of [-19,19]){c.moveTo(x,-23);c.lineTo(x,23);}
+      c.moveTo(-27,0);c.lineTo(27,0);
+    }else if(key==='games'){
+      c.moveTo(-12,-21);c.bezierCurveTo(-32,-27,-42,36,-26,26);
+      c.lineTo(-13,13);c.lineTo(13,13);c.lineTo(26,26);
+      c.bezierCurveTo(42,36,32,-27,12,-21);c.closePath();
+      c.moveTo(-14,-9);c.lineTo(-14,3);c.moveTo(-20,-3);c.lineTo(-8,-3);
+      for(const [x,y] of [[10,0],[19,-7]]){c.moveTo(x,y);c.lineTo(x+.1,y);}
+    }else{
+      c.moveTo(-15,16);c.lineTo(-15,-19);c.lineTo(21,-26);c.lineTo(21,10);
+      for(const x of [-23,13]){c.moveTo(x+9,x<0?19:12);c.ellipse(x,x<0?19:12,9,7,-.31,0,Math.PI*2);}
+    }
+    c.stroke();c.restore();
+  }
   function selection(){
     const rows=list(),h=35.5;
-    const image=rows[row]?.[0]==='rooms'?preview(room):cover;
+    const key=rows[row]?.[0];
+    const image=picker?previewed:key==='rooms'?preview(room):cover;
     c.fillStyle=gradient(27,213,'#fffdfa','#f0e9dc','#baac98');c.fillRect(172,27,148,213);
     c.save();c.beginPath();c.rect(172,27,148,213);c.clip();
-    if(image){
+    if(image&&picker&&(key==='games'||key==='movies')){
+      c.translate(192,46);c.transform(1,-.05,0,1,0,0);
+      c.shadowColor='#1c120b70';c.shadowBlur=12;c.shadowOffsetY=9;
+      c.drawImage(image,0,0,116,168);
+    }else if(image){
       c.translate(187,66);c.transform(1,-.071,0,1,0,0);
       reflect(c,image,0,0,137);
-    }else {
+    }else if(picker)pickerIcon(key);
+    else {
       const now=new Date();
       text(clock(now),245,128,40,600,'#382d24','center',134);
       text(now.toLocaleDateString(undefined,{month:'short',day:'numeric'}),245,155,16,600,'#654d35','center',138);
@@ -184,6 +237,13 @@ export function classicFace({wallpaper,action,announce,wake}){
     text(track.duration?'−'+timer(track.duration-sec):'—',308,223,14,600,'#47464e','right');
   }
   function paint(t,still,dt){
+    if(page==='papers')return picker.draw(c,t,dt,still);
+    if(picker&&page==='home'){
+      const key=list()[row]?.[0];
+      const next=key==='papers'?picker.sample():key==='settings'?null:
+        ['movies','games'].includes(key)?track.poster?.(key):cover;
+      if(next!==previewed){previewed=next;printed='';}
+    }
     const d=new Date(),seconds=Math.floor((track.progress||0)*(track.duration||0));
     if(t>=until&&badge)badge='';
     const stamp=[page,row,room,finish,track.title,track.artist,track.playing,Math.round(296*track.progress),seconds,
@@ -203,8 +263,15 @@ export function classicFace({wallpaper,action,announce,wake}){
     if(badge){c.fillStyle='#12131bce';c.fillRect(0,208,320,32);text(badge,160,229,15,700,'#fff','center',305);}
     return true;
   }
-  return {canvas:c.canvas,paint,turn,tap,back,get page(){return page;},get finish(){return finish;},label,
-    update(data,art,key){track=data;room=Object.hasOwn(rooms,key)?key:'reading';if(cover!==art){cover=art;printed='';}},
+  function press(x,y){
+    if(page==='papers'){picker.press(x,y);return;}
+    if(y<27){tap('menu');return;}
+    const index=Math.floor((y-27)/35.5);
+    if(x<174&&index>=0&&index<list().length)row=index;
+    tap('center');
+  }
+  return {canvas:c.canvas,paint,turn,tap,back,press,get page(){return page;},get finish(){return finish;},label,
+    update(data,art,key){if(picker&&document.body.dataset.finish)finish=document.body.dataset.finish;track=data;room=Object.hasOwn(rooms,key)?key:'reading';if(cover!==art){cover=art;printed='';}},
     message(text){badge=text;until=performance.now()+2100;}
   };
 }

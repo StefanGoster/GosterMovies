@@ -19,6 +19,7 @@ internal sealed class HomeScreen : ApplicationContext {
     readonly Stopwatch clock=Stopwatch.StartNew();
     Screen[] screens;
     WallpaperWindow[] windows;
+    DesktopControl[] controls;
     CoreWebView2Controller[] controllers;
     HomeDock dock,taskbar;
     bool showBar;
@@ -33,7 +34,9 @@ internal sealed class HomeScreen : ApplicationContext {
     long nextCheck=-1,checkLayout=-1,steady;
     int code=0;
     public class Command {
-        public string cmd,json,mode,profile,output,activity;
+        public string cmd,json,mode,profile,output,activity,id,token,page;
+        public HomeBackground.Part[] parts;
+        public object plan;
         public int i;
         public bool dock,flag,bar;
         public bool? all;
@@ -92,6 +95,7 @@ internal sealed class HomeScreen : ApplicationContext {
             if(c.cmd=="bar"){showBar=c.flag;if(taskbar!=null&&!showBar)taskbar.Hide();return;}
             if(c.cmd=="menu"&&!probe&&!preview){Menu(c);return;}
             if(controllers==null||c.i<0||c.i>=controllers.Length||controllers[c.i]==null)return;
+            if(c.cmd=="background"){SetBackground(c);return;}
             if(c.cmd=="send"&&c.json!=null)controllers[c.i].CoreWebView2.PostWebMessageAsJson(c.json);
             if(c.cmd=="capture"&&preview&&!previewDone){
                 previewDone=true;
@@ -126,6 +130,8 @@ internal sealed class HomeScreen : ApplicationContext {
         screens=Screen.AllScreens.OrderByDescending(s=>s.Primary).Take(4).ToArray();
         int n=screens.Length;
         if(n==0){Fail("waiting-monitor");return;}
+        backgrounds=new HomeBackground[n];
+        controls=new DesktopControl[n];
         windows=new WallpaperWindow[n];controllers=new CoreWebView2Controller[n];
         ready=new bool[n];modes=new string[n];covered=new bool[n];
         hz=screens.Select(ShellLayer.Hertz).ToArray();
@@ -144,12 +150,29 @@ internal sealed class HomeScreen : ApplicationContext {
         for(int i=0;i<n;i++){
             if(closing)return;
             windows[i]=new WallpaperWindow(screens[i],i);
+            if(!preview&&!probe){
+                int index=i;
+                try{
+                    controls[i]=new DesktopControl(screens[i].Bounds,(phase,x,y,steps)=>{
+                        if(lastScreen>=0){lastScreen=held=-1;previousButton=false;}
+                        Post(index,new {type="mouse",phase=phase,x=x,y=y,steps=steps,control=true});
+                    });
+                }catch{controls[i]=null;}
+            }
             var ctrl=await env.CreateCoreWebView2ControllerAsync(windows[i].Handle);
             if(closing){ctrl.Close();return;}
             controllers[i]=ctrl;
             Configure(i,ctrl);
         }
         timer.Interval=25;timer.Start();
+    }
+    HomeBackground[] backgrounds;
+    void SetBackground(Command c){
+        var bg=backgrounds[c.i];
+        try{
+            if(!bg.Select(c.mode,c.id,c.token,c.parts,c.page))throw new IOException();
+            Post(c.i,new {type="background",mode=c.mode,id=c.id,token=c.token,url=bg.Prefix,plan=c.plan});
+        }catch{Send(new{kind="decode",i=c.i,id=c.id,token=c.token,ok=false});}
     }
     void Configure(int i,CoreWebView2Controller ctrl){
         var web=ctrl.CoreWebView2;
@@ -173,10 +196,10 @@ internal sealed class HomeScreen : ApplicationContext {
         ctrl.Bounds=new Rectangle(Point.Empty,screens[i].Bounds.Size);
         ctrl.IsVisible=true;
         web.IsMuted=true;
+        backgrounds[i]=new HomeBackground(web);
         web.SetVirtualHostNameToFolderMapping("desktop.goster.invalid",Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"scene"),CoreWebView2HostResourceAccessKind.DenyCors);
         string uri=Site+"index.html";
         web.NavigationStarting+=(sender,e)=>{ if(e.Uri!=uri||ready[i])e.Cancel=true; };
-        web.FrameNavigationStarting+=(sender,e)=>{e.Cancel=true;};
         web.NewWindowRequested+=(sender,e)=>{e.Handled=true;};
         web.PermissionRequested+=(sender,e)=>{e.State=CoreWebView2PermissionState.Deny;};
         web.DownloadStarting+=(sender,e)=>{e.Cancel=true;e.Handled=true;};
@@ -191,10 +214,20 @@ internal sealed class HomeScreen : ApplicationContext {
             string data;
             try{data=e.TryGetWebMessageAsString();}catch{return;}
             if(data==null||data.Length>2200)return;
+            if(data.StartsWith("media:",StringComparison.Ordinal)){
+                var bg=backgrounds[i];
+                if(bg.Id!=null&&(data=="media:"+bg.Token+":1"||data=="media:"+bg.Token+":0"))
+                    Send(new{kind="decode",i=i,id=bg.Id,token=bg.Token,ok=data.EndsWith(":1")});
+                return;
+            }
+            if(data.StartsWith("area:",StringComparison.Ordinal)){
+                if(controls[i]!=null&&data.Length<72)controls[i].Area(data.Substring(5));
+                return;
+            }
             if(data=="ready"){
                 ready[i]=true;
                 if(!revealed&&ready.All(v=>v)){
-                    for(int j=0;j<windows.Length;j++)windows[j].Reveal();
+                    for(int j=0;j<windows.Length;j++)windows[j].Reveal(preview||probe);
                     revealed=true;steady=clock.ElapsedMilliseconds;
                     Report();
                 }
@@ -239,9 +272,14 @@ internal sealed class HomeScreen : ApplicationContext {
         bool launch=dock!=null&&enabled&&!preview&&!probe;
         bool overDock=launch&&dock.Tick(p,t,!valid||dock.Blocked(p,busy));
         if(taskbar!=null&&showBar&&!preview&&!probe&&taskbar.Tick(p,t,busy||!valid))overDock=true;
-        if(!preview&&!probe&&valid&&!overDock&&!busy)Input(p);
+        bool drag=false;
+        for(int i=0;i<controls.Length;i++)if(controls[i]!=null){
+            controls[i].Tick(t,valid&&!busy&&!overDock&&modes[i]!="hidden",p);
+            drag|=controls[i].Pressed;
+        }
+        if(!preview&&!probe&&valid&&!overDock&&!busy&&!drag)Input(p);
         else if(lastScreen>=0)Leave();
-        int target=overDock?9:launch&&valid&&dock.NearEdge(p)?12:busy?(launch?42:160):lastScreen>=0?12:32;
+        int target=(overDock||drag)?8:launch&&valid&&dock.NearEdge(p)?12:busy?(launch?42:160):lastScreen>=0?12:32;
         if(timer.Interval!=target)timer.Interval=target;
     }
     void Leave(){
@@ -271,6 +309,7 @@ internal sealed class HomeScreen : ApplicationContext {
     void Stop(int result){
         if(closing)return;
         closing=true;code=result;timer.Stop();
+        if(controls!=null)foreach(var entry in controls)if(entry!=null)entry.Dispose();
         if(dock!=null)dock.Dispose();
         if(taskbar!=null)taskbar.Dispose();
         if(controllers!=null)foreach(var c in controllers)if(c!=null)try{c.Close();}catch{}

@@ -284,6 +284,10 @@ export function libraryStation(link,notify){
   };
   function layout(){
     located=false;
+    if(document.body.dataset.space!=='passage'&&wake){
+      if(!objects)objects=window.gosterObjects?.tabletop(wake);
+      if(!haveList)refresh();
+    }
     if(!active())wake?.();
   }
   function measure(){
@@ -388,6 +392,7 @@ export function libraryStation(link,notify){
     finally{opening=false;}
   }
   function peer(data){
+    if(document.body.dataset.space==='passage')return;
     if(!data){
       peerBlock='';
       if(selectedPeer){back();peerBlock='';}
@@ -448,7 +453,7 @@ export function libraryStation(link,notify){
     if(slide){changeTitle(k);position=k;}
   }
   function connect(el,drawNext,signal){
-    canvas=el;wake=drawNext;art=prints(link,wake);objects=window.gosterObjects?.tabletop(wake);
+    canvas=el;wake=drawNext;art=prints(link,wake);
     for(const [i,b] of jump.entries()){
       const set=()=>{hover=i;wake();};
       b.addEventListener('click',()=>enter(keys[i]),{signal});
@@ -463,6 +468,11 @@ export function libraryStation(link,notify){
     on('seek','pointerdown',e=>{slide=true;if(e.isTrusted)stepper.setPointerCapture(e.pointerId);scrub(e);},signal);
     on('seek','pointermove',scrub,signal);
     for(const name of ['pointerup','pointercancel','pointerleave'])on('seek',name,()=>{slide=false;preview.hidden=true;},signal);
+    canvas.addEventListener('wheel',e=>{
+      if(!active()||selectedPeer||section==='music'||!e.deltaY)return;
+      e.stopImmediatePropagation();e.preventDefault();
+      changeTitle(positions[section]+(e.deltaMode===1?Math.round(e.deltaY/3):Math.sign(e.deltaY)));wake();
+    },{signal,passive:false,capture:true});
     canvas.addEventListener('pointerdown',start,{signal,capture:true});
     canvas.addEventListener('pointermove',move,{signal});
     canvas.addEventListener('pointerup',end,{signal});
@@ -476,7 +486,7 @@ export function libraryStation(link,notify){
       if(e.key==='ArrowLeft'||e.key==='ArrowRight')changeTitle(positions[section]+(e.key==='ArrowLeft'?-1:1));
       if(e.key==='Enter')open();if(e.key===' ')toggle();
     },{signal});
-    refresh();
+    if(portrait()||document.body.dataset.space!=='passage')refresh();
   }
   let album=null;
   function media(title,by,image){
@@ -519,7 +529,8 @@ export function libraryStation(link,notify){
     camera.updateMatrixWorld();
     if(!show&&amount===0&&$('portals').hidden)return;
     visible.length=0;
-    const models=objects?.ready&&document.body.dataset.objects!=='cases';
+    const quietDesk=document.body.dataset.space==='passage';
+    const models=!quietDesk&&objects?.ready&&document.body.dataset.objects!=='cases';
     if(models&&q<.61&&document.body.dataset.space!=='alcove')objects.draw(renderer,camera,{aspect,spots,moves,hover,chosen,q,dt,still,device:document.body.dataset.side!=='room'});
     for(let i=0;i<3;i++){
       const d=doors[i],spot=spots[i],category=keys[i];
@@ -528,6 +539,7 @@ export function libraryStation(link,notify){
       const load=category!=='music'&&art.request(item,category);
       moves[i]=lerp(moves[i],i===hover&&!show?1:0,speed);
       const lift=moves[i];
+      if(quietDesk&&!(category==='music'&&flying)){d.node.visible=false;continue;}
       if(models&&!(category==='music'&&flying&&q>.45)){d.node.visible=false;continue;}
       if(i!==2){
         d.show(load);d.floor.material.opacity=.81-lift*.19;
@@ -600,6 +612,12 @@ export function libraryStation(link,notify){
     }else if(canvas.dataset.print)delete canvas.dataset.print;
   }
   return {layout,connect,draw,media,enter,back,peer,
+    coverFor(kind){
+      const entry=list[kind]?.[positions[kind]];
+      if(!entry||!art)return;
+      const item=art.peek(entry.id)||art.request(entry,kind);
+      return item?.front?.image;
+    },
     interior(renderer,view,state){
       return objects?.room(renderer,view,{...state,moves,hover,chosen:keys.indexOf(section||from),
         q:smooth(amount),show:!$('portals').hidden,models:objects.ready&&document.body.dataset.objects!=='cases'});
@@ -611,7 +629,7 @@ export function libraryStation(link,notify){
     get textures(){return art?.size||0;},
     get objects(){return objects?.ready?3:0;},
     selected(){
-      if(section&&section!=='music'&&!selectedPeer&&current())return {section,id:current().id};
+      if(document.body.dataset.space!=='passage'&&section&&section!=='music'&&!selectedPeer&&current())return {section,id:current().id};
     },
     dispose(){
       clearTimeout(errorTimer);clearTimeout(reverseTimer);art?.dispose();objects?.dispose();

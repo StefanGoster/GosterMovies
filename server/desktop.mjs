@@ -41,7 +41,7 @@ export function epicEntry(data) {
   const uri='com.epicgames.launcher://apps/'+parts.join('%3A')+'?action=launch&silent=true';
   return {id:key('Epic',...parts),title:label(DisplayName),store:'Epic',uri};
 }
-async function steamPath() {
+export async function steamPath() {
   try {
     const {stdout}=await exec(join(process.env.SystemRoot,'System32','reg.exe'),
       ['query','HKCU\\Software\\Valve\\Steam','/v','SteamPath'],{windowsHide:true,timeout:3500,maxBuffer:4096});

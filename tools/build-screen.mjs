@@ -1,5 +1,6 @@
 // The optional desktop renderer uses the installed Evergreen WebView2.
 // No SDK or personal data is checked in. Fetch only during explicit install.
+import {coachFiles} from './coach/pack.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash,randomUUID} from 'node:crypto';
@@ -15,11 +16,11 @@ const sdk=join(cache,'Microsoft.Web.WebView2.'+version+'.nupkg');
 const url='https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/'+version+'/microsoft.web.webview2.'+version+'.nupkg';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const core='Microsoft.Web.WebView2.Core.dll';
-const native=['HomeScreen.cs','HomeDock.cs','ScreenWindows.cs'];
+const native=['HomeScreen.cs','HomeBackground.cs','HomeDock.cs','ScreenWindows.cs'];
 const products=['GosterScreen.exe','WebView2Loader.dll',core,'LICENSE.txt','NOTICE.txt',
   'scene/index.html','scene/wallpaper.js','scene/scenes.js','scene/project.json','scene/Three-LICENSE.txt'];
-const scripts=['tools/build-screen.mjs','tools/build-wallpaper.mjs',
-  ...['index.html','project.json','library.js','placement.js','objects.js','alcove.js','recess.js','link.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
+const scripts=['tools/build-screen.mjs','tools/build-wallpaper.mjs','tools/coach/pack.mjs',
+  ...['index.html','project.json','library.js','coast.js','timepiece.js','passage.js','placement.js','objects.js','alcove.js','recess.js','link.js','picker.js','projection.js','wallpaper.js'].map(s=>'tools/wallpaper/'+s),
   'tools/home-objects.json','tools/cache-props.mjs',
   ...native.map(f=>'server/'+f),
   ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets',
@@ -86,7 +87,10 @@ async function compile(folder){
 export async function screenBuild({online=false}={}){
   if(process.platform!=='win32'||process.arch!=='x64')throw Error('Windows x64 is required.');
   const pack=await readdir(join(cache,'HomeObjects')).catch(()=>[]);
-  const id=hash(await digest(root,scripts)+JSON.stringify(pack.sort())).slice(0,20);
+  const photos=coachFiles(cache);
+  const files=[...products,...photos.map(s=>'scene/coach/'+s)];
+  const id=hash(await digest(root,scripts)+JSON.stringify(pack.sort())+
+    await digest(join(cache,'HomeStudio'),photos)).slice(0,20);
   const home=join(cache,'Desktop');
   await mkdir(home,{recursive:true});
   if(!(await lstat(home)).isDirectory())throw Error('Unexpected desktop runtime folder');
@@ -98,10 +102,10 @@ export async function screenBuild({online=false}={}){
     await compile(tmp);
     const {bundle}=await import('./build-wallpaper.mjs');
     await bundle(join(tmp,'scene'),{materials:true,native:true});
-    await writeFile(join(tmp,'digest.txt'),await digest(tmp,products)+JSON.stringify(await verifyObjects(tmp)));
+    await writeFile(join(tmp,'digest.txt'),await digest(tmp,files)+JSON.stringify(await verifyObjects(tmp)));
     await rename(tmp,dir);
   }
-  if(!(await lstat(dir)).isDirectory()||await digest(dir,products)+JSON.stringify(await verifyObjects(dir))!==await readFile(join(dir,'digest.txt'),'utf8'))
+  if(!(await lstat(dir)).isDirectory()||await digest(dir,files)+JSON.stringify(await verifyObjects(dir))!==await readFile(join(dir,'digest.txt'),'utf8'))
     throw Error('Installed wallpaper files differ. They were left untouched.');
   return {id,dir,exe:join(dir,'GosterScreen.exe')};
 }
