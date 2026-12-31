@@ -236,11 +236,12 @@ internal sealed class HomeScreen : ApplicationContext {
         }
         Point p;bool valid=ShellLayer.Cursor(out p);
         bool busy=quiet!=""&&quiet!="paused";
-        bool overDock=dock!=null&&enabled&&!preview&&!probe&&dock.Tick(p,t,busy||!valid);
+        bool launch=dock!=null&&enabled&&!preview&&!probe;
+        bool overDock=launch&&dock.Tick(p,t,!valid||dock.Blocked(p,busy));
         if(taskbar!=null&&showBar&&!preview&&!probe&&taskbar.Tick(p,t,busy||!valid))overDock=true;
         if(!preview&&!probe&&valid&&!overDock&&!busy)Input(p);
         else if(lastScreen>=0)Leave();
-        int target=overDock?9:busy?160:lastScreen>=0?12:38;
+        int target=overDock?9:launch&&valid&&dock.NearEdge(p)?12:busy?(launch?42:160):lastScreen>=0?12:32;
         if(timer.Interval!=target)timer.Interval=target;
     }
     void Leave(){

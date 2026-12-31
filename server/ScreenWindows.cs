@@ -208,12 +208,17 @@ internal static class ShellLayer {
         if(IsIconic(h))ShowWindowAsync(h,9);
         SetForegroundWindow(h);
     }
-    // With auto-hide, a maximized window fills Screen.Bounds. It still
-    // has a normal caption and resize frame. Keep both edge controls alive
-    // and put only that display to sleep. Games always take precedence.
-    internal static bool Fullscreen(Rectangle area,Rectangle bounds,bool zoomed,int style){
-        const int caption=0x00C00000;
-        return area.Contains(bounds)&&!(zoomed&&(style&caption)==caption);
+    // Auto-hide and frameless desktop apps can cover the entire display
+    // with no caption. Windows still reports them as maximized. Games
+    // are recognized separately, including borderless windowed games.
+    internal static bool Fullscreen(Rectangle area,Rectangle bounds,bool zoomed){
+        return !zoomed&&area.Contains(bounds);
+    }
+    internal static bool Occupied(Rectangle display){
+        var front=GetForegroundWindow();Rectangle rect;
+        if(!Surface(front,out rect))return false;
+        rect.Inflate(2,2);
+        return rect.Contains(display)&&(Game(front)||!IsZoomed(front));
     }
     internal static bool Overlay(int ex){
         const int noActivate=0x08000000,layered=0x00080000,tool=0x80,transparent=0x20;
@@ -225,9 +230,8 @@ internal static class ShellLayer {
         if(Surface(front,out rect)){
             if(Game(front))return "game";
             rect.Inflate(2,2);
-            int style=GetWindowLong(front,-16);
             bool zoomed=IsZoomed(front);
-            if(screens.Any(s=>Fullscreen(rect,s.Bounds,zoomed,style)))return "fullscreen";
+            if(screens.Any(s=>Fullscreen(rect,s.Bounds,zoomed)))return "fullscreen";
         }
         // A maximized editor on one screen should leave the other alive.
         EnumWindows(delegate(IntPtr w,IntPtr arg){

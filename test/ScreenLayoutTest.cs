@@ -12,10 +12,13 @@ internal static class ScreenLayoutTest {
         Assert(ShellLayer.Overlay(0x08080020));
         Assert(!ShellLayer.Overlay(0x00240100));
         Assert(!ShellLayer.Overlay(0x00080000));
-        Assert(!ShellLayer.Fullscreen(main,main,true,0x17cf0000));
-        Assert(!ShellLayer.Fullscreen(main,left,false,0));
-        Assert(ShellLayer.Fullscreen(left,left,false,0));
-        Assert(ShellLayer.Fullscreen(main,main,true,0x17000000));
+        Assert(!ShellLayer.Fullscreen(main,main,true));
+        Assert(!ShellLayer.Fullscreen(main,left,false));
+        Assert(ShellLayer.Fullscreen(left,left,false));
+        Assert(ShellLayer.Fullscreen(main,main,false));
+        Assert(!ShellLayer.Fullscreen(main,left,true));
+        Assert(!ShellLayer.Fullscreen(left,main,false));
+        Assert(HomeDock.Edge(-580-left.Left,91-left.Top,left.Width,left.Height)==1);
         Assert(HomeDock.Edge(10,2,1080,1920)==1);
         Assert(HomeDock.Edge(10,10,1080,1920)==0);
         Assert(HomeDock.Edge(-1,0,1080,1920)==0);

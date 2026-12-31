@@ -115,7 +115,7 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
         using(var key=Registry.CurrentUser.OpenSubKey(@"Software\RocketDock\Icons")){
             if(key==null||reg==null)return;
             normal=Math.Max(42,Number(reg,"IconMin",70,144));
-            delay=Number(reg,"PopupDelay",240,1000);linger=Number(reg,"AutoHideDelay",250,1000);
+            delay=Math.Min(115,Number(reg,"PopupDelay",115,1000));linger=Number(reg,"AutoHideDelay",250,1000);
             int count=Number(key,"count",0,50);
             for(int i=0;i<count;i++){
                 var r=i+"-";
@@ -159,6 +159,14 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
     }
     internal static int Edge(int x,int y,int width,int height){
         return x>=0&&x<width&&y>=0&&y<Math.Min(4,height)?1:0;
+    }
+    // A movie or game on the other screen can rest both renderers.
+    // The launcher is independent and never needs to take focus first.
+    internal bool Blocked(Point cursor,bool busy){
+        return busy&&(visible||monitor.Bounds.Contains(cursor))&&ShellLayer.Occupied(monitor.Bounds);
+    }
+    internal bool NearEdge(Point cursor){
+        return visible||armed>=0||Edge(cursor.X-left,cursor.Y-top,width,height)!=0;
     }
     static bool BinFull(){
         Bin b=new Bin();b.size=Marshal.SizeOf(b);
