@@ -119,18 +119,20 @@ Physical controllers, real app launch, signed-in music accounts, actual Wallpape
 
 ### Rendering checks
 
-An isolated Chrome run at 2560 × 1440 with verified materials and film editions measured frame submissions through the canvas state this app publishes. These are browser timings on one machine. They do not measure the compositor, decoder or physical screen.
+Isolated Chrome runs at 2560 × 1440 with verified materials and film editions measured frame submissions through the canvas state this app publishes. These are browser timings on one machine. They do not measure the compositor, decoder or physical screen.
 
 | Operation | Earlier build | Tuned build |
 | --- | --- | --- |
 | First shelf submission in a fresh profile | 2.56 s | 2.47 s |
-| Initial camera movement, 95th percentile frame interval | 76.1 ms | 16.3 ms |
-| Longest interval during arrival | 195.3 ms | 79.6 ms |
+| First 1.18 seconds including idle time, 95th percentile gap | 76.1 ms | 16.3 ms |
+| Longest gap in that same window | 195.3 ms | 79.6 ms |
 | Quick reopen, three trials | 600–615 ms | 224–235 ms |
 
-The tuned run averaged 109 frames per second panning, 119 opening and turning the case, 80–82 putting it back and 120 flipping Classic. Two intervals on first arrival exceeded 50 ms. No measured active interaction after arrival exceeded 50 ms. The desk settled at 15 frames per second at rest. The offline wallpaper also observes its own frame cap, up to 60.
+The first pass above included deliberate idle frames after the 950 ms camera move. The current benchmark separates those phases. It also times repeated selection, changing an open case and paging away and back twice. The page test includes the time from key input to the first new frame. On the full 14-case page, the two longest return gaps fell from 77 and 63 ms to 32 and 29 ms in paired trials.
 
-The shelf batches static woodwork, stages texture uploads during shader compilation and prepares the selected disc before the hinge opens. A desktop can reuse a single empty room for 20 seconds. Closing releases the cases and full-sized render buffers. Video playback, hiding the tab or leaving the page retires the spare graphics context.
+A separate run of the extended benchmark measured a 1.26 s first submission, 119 frames per second during the camera move, 117 across seven selections and 120 switching between open cases. The longest gaps on two returns to the full row were 31.6 and 35.8 ms. Reopening took 65 to 72 ms. Results vary with driver state and system load. At rest the shelf settled at about 13 frames per second and the desk at 15. The offline wallpaper observes its own frame cap, up to 60.
+
+The shelf batches static woodwork, stages texture uploads during shader compilation and prepares the selected disc before the hinge opens. Cases in a row share identical geometry. During browsing, the selected and hovered cases get first access to two jacket updates per frame. Changing rows clears the queue. The final covers and the jacket reader keep their full detail. A desktop can reuse a single empty room for 20 seconds. Closing releases the cases and full-sized render buffers. Video playback, hiding the tab or leaving the page retires the spare graphics context.
 
 ## Design notes
 

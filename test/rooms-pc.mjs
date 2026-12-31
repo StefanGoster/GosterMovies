@@ -101,6 +101,10 @@ try {
   await page.waitForSelector('#cabinet canvas[data-real=true]');
   await pulse(7);assert.equal(await page.locator('#cabinet').getAttribute('data-page'),'1');
   await pulse(6);assert.equal(await page.locator('#cabinet').getAttribute('data-page'),'0');
+  // Reduced motion has no idle animation to drain an artwork queue.
+  // Repeated trigger presses must discard any jobs for the abandoned row.
+  await pulse(7,6);
+  await page.waitForSelector('#cabinet canvas[data-focused="0"][data-real="true"][data-posters="14"]');
   await pulse(1);
   await page.click('.studio-shortcuts [data-action=rooms]');
   await page.click('#lookFollow');

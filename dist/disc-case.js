@@ -40,8 +40,11 @@ function printLogo(c,image,x,y,w,h) {
   const a=image.naturalWidth*scale,b=image.naturalHeight*scale;
   c.drawImage(image,x+(w-a)*.5,y+(h-b)*.5,a,b);
 }
-function spine(item,image,index,warm){
-  const c=sheet(164,1344),n=inkset(item);
+function spine(item,image,index,warm,preview=false){
+  // The temporary, typeset label needs only the on-shelf resolution.
+  // Always use the full binding for a jacket, a scan or the reader.
+  const c=preview?sheet(82,672):sheet(164,1344),n=inkset(item);
+  if(preview)c.scale(.5,.5);
   const pale=!item.store&&n%7<2;
   const palettes=[
     ['#342116','#f2d7ac'],['#70171f','#fff4d7'],['#222a17','#cfe3df'],['#292022','#ffe9b4'],
@@ -208,24 +211,33 @@ const plane=(p,w,h,m,...xyz)=>mesh(p,new T.PlaneGeometry(w,h),m,...xyz);
 const block=(p,w,h,d,m,...xyz)=>mesh(p,new T.BoxGeometry(w,h,d),m,...xyz);
 const ring=(p,r,t,m,...xyz)=>mesh(p,new T.TorusGeometry(r,t,7,84),m,...xyz);
 
-export function jewel(parent,item,number,warm){
+// Each visible row owns one set of identical moulded parts. Only mesh
+// transforms and the printed inserts change per title. The rack disposer
+// de-duplicates the geometry, so none of these buffers outlive the row.
+export function caseParts(){
+  return {
+    body:rounded(2.01,3.024,.108,.058),lid:rounded(1.982,3.024,.071,.058),
+    hinge:new T.CylinderGeometry(.034,.034,3.028,16),strip:curve(),
+  };
+}
+export function jewel(parent,item,number,warm,parts){
   const g=mesh(parent);g.userData.pick=item.index;
   const shell=lit(item.store?'#3e2d17':'#1c1d24',.272),silver=lit('#cfc1b4',.18,.88),insert=lit('#e1cead');
-  const binding=texture(spine(item,item.map.image,number,warm));
+  const binding=texture(spine(item,item.map.image,number,warm,!item.detailed));
   const spineMat=printed(binding,.437);
   const bindingGroup=mesh(g);
-  const strip=mesh(bindingGroup,curve(),spineMat);strip.receiveShadow=true;
+  const strip=mesh(bindingGroup,parts.strip,spineMat);strip.receiveShadow=true;
   const volume=block(bindingGroup,.137,3.028,.342,shell,-.984,0,0);
   // The narrow metal line is distinct from the printed, rounded binding.
   for(const sign of [-1,1]){
     block(bindingGroup,.124,.029,.354,shell,-.998,sign*1.508,0);
     block(bindingGroup,.037,.01,.307,silver,-1.034,sign*1.526,0);
   }
-  const body=mesh(g,rounded(2.01,3.024,.108,.058),shell,.024,0,-.111);
+  const body=mesh(g,parts.body,shell,.024,0,-.111);
   const pivot=mesh(g,null,null,-1.006,0,.134);
-  const lid=mesh(pivot,rounded(1.982,3.024,.071,.058),shell,1.036,0,.008);
+  const lid=mesh(pivot,parts.lid,shell,1.036,0,.008);
   const front=plane(pivot,1.977,2.982,printed(item.map,.73),1.036,0,.056);
-  mesh(pivot,new T.CylinderGeometry(.034,.034,3.028,16),shell);
+  mesh(pivot,parts.hinge,shell);
   block(g,.057,3.016,.069,shell,-1.006,0,.085);
   // A fine strip of the insert remains visible between the clamshell lips.
   const paper=block(g,1.8,2.97,.11,insert,.015,0,.014);
@@ -241,6 +253,7 @@ export function jewel(parent,item,number,warm){
   }
   function logoArt(image){
     if(scan)return;
+    if(binding.image.width!==164)binding.dispose();
     item.logoArt=image;binding.image=spine(item,item.map.image,number,warm);binding.needsUpdate=true;
     if(reverseMap){reverseMap.image=reverse(item,landscape||artwork||item.map.image);reverseMap.needsUpdate=true;}
   }
@@ -339,6 +352,9 @@ export function jewel(parent,item,number,warm){
       item.map.dispose();item.map.image=scan.front;item.map.needsUpdate=true;
       if(reverseMap){reverseMap.dispose();reverseMap.image=scan.back;reverseMap.needsUpdate=true;}
     }else if(artwork&&!scan)apply(artwork);
+    else if(!scan&&!item.logoArt){
+      binding.dispose();binding.image=spine(item,item.map.image,number,warm);binding.needsUpdate=true;
+    }
   }
   function prime(renderer){
     if(disc)return false;

@@ -7,7 +7,7 @@ import {releases} from './release-scene.js';
 import {cabinet} from './cabinet-room.js';
 import {lens} from './lens.js';
 import {slot,advanceCases,casePose,cameraPose} from './case-motion.js';
-import {jewel,proof} from './disc-case.js';
+import {caseParts,jewel,proof} from './disc-case.js';
 
 export function mount(canvas,failed,onArt=()=>{},placeMarker=()=>{}){
   const motion=matchMedia('(prefers-reduced-motion:reduce)');
@@ -25,6 +25,21 @@ export function mount(canvas,failed,onArt=()=>{},placeMarker=()=>{}){
   let active=0,hovered=-1,mode='',tx=0,ty=0,x=0,y=0,pan=0,grip=0,held=0,intro=-1,artKey;
   let lighting=false,linking=false;
   const staging=new Set();
+  // A page can return every jacket from memory in the same task. Updating
+  // 14 fronts, backs and bindings together can stall the next GPU frames.
+  // Keep one pending update per visible slot, prioritising the reader.
+  const pending=new Map();
+  function queue(item,paint){
+    if(lighting||linking){paint();return;}
+    pending.set(item,paint);wake();
+  }
+  function printBatch(){
+    for(let i=0;i<2&&pending.size;i++){
+      const focus=prints[active],near=prints[hovered];
+      const item=pending.has(focus)?focus:pending.has(near)?near:pending.keys().next().value;
+      const paint=pending.get(item);pending.delete(item);paint();
+    }
+  }
   function stageMaps(root){
     root.traverse(mesh=>{
       const m=mesh.material;
@@ -38,7 +53,7 @@ export function mount(canvas,failed,onArt=()=>{},placeMarker=()=>{}){
   function schedule(){if(!paused&&!frame&&!signal.aborted&&!document.hidden)frame=requestAnimationFrame(draw);}
   function wake(){touch=performance.now();clearTimeout(timer);schedule();}
   function clear(){
-    staging.clear();
+    staging.clear();pending.clear();
     if(rack){set.framed(null);releases(rack,prints);set.root.remove(rack);}
     prints=[];cases=[];targets=[];signature=null;rack=null;artKey=null;
     delete canvas.dataset.posters;delete canvas.dataset.ready;
@@ -52,10 +67,11 @@ export function mount(canvas,failed,onArt=()=>{},placeMarker=()=>{}){
     return i;
   }
   function load(item,model,loadWrap){
-    let live=true,pixels=0,refine,local;
+    let live=true,pixels=0,refine,local,wrapped=false;
     const apply=image=>{
-      if(!live||model.scanned||image.naturalWidth<=pixels)return;
-      pixels=image.naturalWidth;model.apply(image);wake();
+      if(!live||wrapped||image.naturalWidth<=pixels)return;
+      pixels=image.naturalWidth;
+      queue(item,()=>{model.apply(image);wake();});
     };
     let abort,reverse,logo,asked=false;
     function poster(){
@@ -72,15 +88,22 @@ export function mount(canvas,failed,onArt=()=>{},placeMarker=()=>{}){
     }
     if(loadWrap)item.cancelWrap=loadWrap(item,(image,span,kind)=>{
       if(!live)return;
-      model.apply(image,span);item.source=kind;abort?.();refine?.();wake();
-      if(linking)stageMaps(model.g);
+      wrapped=true;abort?.();refine?.();
+      const paint=()=>{
+        model.apply(image,span);item.source=kind;wake();
+        if(linking)stageMaps(model.g);
+      };
+      // A personal ImageBitmap is closed as soon as this callback returns.
+      // Copy it now and cancel any queued poster for the same case.
+      if(kind==='personal'){pending.delete(item);paint();}
+      else queue(item,paint);
     },poster);
     else poster();
     item.sharpen=()=>{
       if(item.store&&item.reverse&&!model.scanned&&!reverse){
         reverse=new Image();reverse.onload=()=>{if(live){model.rearArt(reverse);wake();}};reverse.src=item.reverse;
       }
-      if(item.store||model.scanned||refine||pixels>=600||!asked)return;
+      if(item.store||wrapped||refine||pixels>=600||!asked)return;
       refine=window.GosterArtwork.jacket(item,null,apply,undefined,{highOnly:true});
     };
     item.cancel=()=>{
@@ -120,10 +143,11 @@ export function mount(canvas,failed,onArt=()=>{},placeMarker=()=>{}){
     if(signature!==next){
       clear();signature=next;range=start;hovered=-1;
       rack=new T.Group();set.root.add(rack);
+      const parts=caseParts();
       for(const [index,movie] of list.entries()){
         const item={...movie,index,detailed:index===active,map:texture(proof(movie,start+index+1))};
         item.map.anisotropy=4;
-        const model=jewel(rack,item,start+index+1,['reading','dossier'].includes(name));
+        const model=jewel(rack,item,start+index+1,['reading','dossier'].includes(name),parts);
         Object.assign(model,{pull:0,open:0,turn:0,lift:0});
         prints.push(item);cases.push(model);targets.push(model.g);
         load(item,model,loadWrap);
@@ -161,6 +185,7 @@ export function mount(canvas,failed,onArt=()=>{},placeMarker=()=>{}){
         if(staging.size||!optic.ready()){schedule();return;}
         linking=false;touch=now;
       }
+      if(pending.size)printBatch();
       const dt=Math.min(.064,Math.max(.001,(now-nowAt)/1000)),still=motion.matches;
       nowAt=now;
       const arrive=still?0:intro<0?1:1-smooth(now-intro,0,950);
@@ -212,7 +237,8 @@ export function mount(canvas,failed,onArt=()=>{},placeMarker=()=>{}){
       const source=item?.source||(item?.map.userData.poster?'jacket':'type');
       if(artKey!==source){artKey=source;canvas.dataset.jacket=source;onArt(source);}
       canvas.dataset.pose=mode&&obj?.pull===1&&(!moving||still)?mode:cases.some(c=>c.pull>0)?'moving':'shelf';
-      if(!still){
+      if(pending.size)schedule();
+      else if(!still){
         if(moving||now-touch<1050||mode&&obj?.pull===1&&mode==='open'&&!obj.open)schedule();
         else timer=setTimeout(schedule,now-touch<16000?64:140);
       }

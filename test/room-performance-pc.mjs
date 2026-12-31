@@ -77,8 +77,17 @@ try{
   });
   await page.waitForFunction(()=>window.frames.length>1);
   console.log('Shelf submitted after click (ms)',await page.evaluate(()=>Math.round(window.frames[0]-window.begin)));
-  await page.waitForTimeout(1180);
-  describe('Arrival',await page.evaluate(()=>window.frames));
+  // The camera move takes 950 ms. Include the first frame to reach the
+  // rest position, even when one long gap straddles that boundary. The
+  // renderer intentionally slows down at rest, so measure that separately.
+  await page.waitForFunction(()=>window.frames.at(-1)-window.frames[0]>=950);
+  const arrival=await page.evaluate(()=>window.frames);
+  const end=arrival.findIndex(t=>t-arrival[0]>=950);
+  describe('Camera arrival',arrival.slice(0,end+1));
+  await page.waitForTimeout(450);
+  await page.evaluate(()=>{window.frames=[];});
+  await page.waitForTimeout(1150);
+  describe('Shelf idle',await page.evaluate(()=>window.frames));
   for(const [label,operation,expected] of [['Pan',null,'shelf'],['Open','case','open'],['Return','put','shelf'],
     ['Open again','case','open'],['Turn','turn','back'],['Return from back','put','shelf']]){
     await page.evaluate(op=>{
@@ -89,6 +98,41 @@ try{
     await page.waitForFunction(pose=>window.frames.length>2&&document.querySelector('#cabinet canvas').dataset.pose===pose,expected);
     await page.waitForTimeout(operation?60:750);
     describe(label,await page.evaluate(()=>window.frames));
+  }
+  // A single pointer move exercises the camera but misses selection
+  // changes, artwork refinement and the journey between two open cases.
+  await page.evaluate(()=>{window.frames=[];document.getElementById('shelfInspect').focus();});
+  for(let key=0;key<7;key++){
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(160);
+  }
+  await page.waitForTimeout(520);
+  assert.equal(await page.locator('#cabinet').getAttribute('data-position'),'7');
+  describe('Browse seven cases',await page.evaluate(()=>window.frames));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#cabinet canvas[data-pose="open"]')!==null);
+  await page.evaluate(()=>{window.frames=[performance.now()];});
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(()=>document.querySelector('#cabinet canvas[data-pose="moving"]')!==null);
+  await page.waitForFunction(()=>document.querySelector('#cabinet canvas[data-pose="open"][data-focused="8"]')!==null);
+  describe('Change open case',await page.evaluate(()=>window.frames));
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>document.querySelector('#cabinet canvas[data-pose="shelf"]')!==null);
+  // Include input to first paint. A page can look perfectly smooth after
+  // a large blocking gap if the first timestamp comes from the new page.
+  for(const key of ['PageDown','PageUp','PageDown','PageUp']){
+    await page.evaluate(()=>{window.frames=[performance.now()];});
+    await page.keyboard.press(key);
+    const start=key==='PageDown'?14:0;
+    await page.waitForFunction(index=>{
+      const {focused,ready}=document.querySelector('#cabinet canvas').dataset;
+      return ready==='true'&&Number(focused)===index;
+    },start);
+    await page.waitForTimeout(590);
+    const at=await page.evaluate(()=>window.frames);
+    console.log(key,'input to first submission (ms)',rounded(at[1]-at[0]));
+    describe(key+' including input',at);
+    if(start===0)await page.waitForSelector('#cabinet canvas[data-posters="14"]');
   }
   await page.evaluate(()=>{window.bay=document.querySelector('#cabinet canvas');});
   for(let visit=0;visit<3;visit++){
