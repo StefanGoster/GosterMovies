@@ -60,13 +60,14 @@ export function startStage(world = null) {
   let buttons = [], hero, items = [], key, scene, camera, pose, targets, drag, visible = true;
   let frame = 0, last = 0, count = 0, active = 0, cursor = 0, goal = 0, hover = -1;
   let x = 0, y = 0, tx = 0, ty = 0, width = 0, height = 0;
-  const paused = () => (!world && (!visible || !pose)) || events.signal.aborted || document.hidden || player?.open || document.getElementById('cabinet')?.open || document.getElementById('gosterHome')?.open || store?.hidden === false;
+  const covered = () => document.getElementById('cabinet')?.open || document.getElementById('gosterHome')?.open;
+  const paused = () => (!world && (!visible || !pose)) || events.signal.aborted || document.hidden || player?.open || covered() || store?.hidden === false;
   function redraw() {
     if (!frame && !paused()) frame = requestAnimationFrame(draw);
   }
 
   function sync() {
-    if (events.signal.aborted) return;
+    if (events.signal.aborted || covered()) return;
     try { updateStage(); }
     catch { dispose(); }
   }
@@ -115,7 +116,7 @@ export function startStage(world = null) {
     buttons.forEach((button, i) => items.push(print(button, i, redraw)));
     (world ? world.load(name) : scenes[name]()).then(module => {
       if (events.signal.aborted || selection !== key || pose) return;
-      pose = module.createScene({scene, camera, items});
+      pose = module.createScene({scene, camera, items, redraw});
       canvas.dataset.scene = name;
       redraw();
     }).catch(() => {

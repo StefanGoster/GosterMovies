@@ -6,7 +6,7 @@
   const $=id=>document.getElementById(id),library=window.gmHomeLibrary;
   const call=(action,id)=>window.gmApi('desktop',id?{action,id}:{action});
   const rooms=[
-    ['kowloon','Kowloon','#81f4fa'],['north','Northern Lights','#a2ffe4'],['cirrus','Cloud Nine','#ffd4c5'],
+    ['kowloon','Kowloon','#ffc995'],['north','Northern Lights','#dae4b7'],['cirrus','Cloud Nine','#f8d5a4'],
     ['reading','After Hours','#ffcc96'],['punchline','Laugh Track','#ffd886'],['dossier','Case Files','#f3df97'],
   ];
   const pages={desk:'Desk',movies:'Movies',music:'Music',games:'Games'};
@@ -45,19 +45,26 @@
     '<button id="hClose" aria-label="Back to GosterMovies" title="Back to GosterMovies">'+icon('close')+'</button></div>'+
     '<div id="hLanding">'+
       '<div id="hClock"><div id="hDay"></div><time></time><small></small></div>'+
-      '<div class="h-radio"><div id="hLive"><img id="hSleeve" alt="" hidden><i></i><span>Windows audio</span></div>'+
+      '<div class="h-radio"><div id="hLive"><img id="hSleeve" alt="" hidden><i></i><span>Windows audio</span>'+
+      '<button id="hRetry" hidden aria-label="Retry Windows media sync">Retry</button></div>'+
       '<h2 id="hTrack"></h2><p id="hArtist"></p>'+
-      '<div id="hProgress" hidden><span id="hPosition"></span><b><i></i></b><span id="hDuration"></span></div>'+
+      '<div id="hProgress" hidden><span id="hPosition"></span><b><i></i><input id="hSeek" aria-label="Seek in local audio" type="range" min="0" step=".05" hidden></b><span id="hDuration"></span></div>'+
       '<div id="hTransport" data-line hidden>'+
         ['previous','toggle','next'].map((op,i)=>'<button id="h'+op+'" data-control="'+op+'" aria-label="'+['Previous track','Play','Next track'][i]+'">'+icon(i===1?'play':op)+'</button>').join('')+
         '<button id="hSource" hidden></button></div>'+
       '<div id="hActions" data-line>'+link('','YouTube Music','hListen')+link('library','Library','hListenLibrary')+
-      '<button id="hLists">'+icon('pin')+'Playlists</button></div></div>'+
+      '<button id="hLists">'+icon('pin')+'Playlists</button><button id="hLocal" title="Choose or drop audio from this PC">Open audio</button></div>'+
+      '<input type="file" id="hFileInput" accept=".mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.weba" multiple hidden></div>'+
     '</div>'+
-    '<div id="hKnobs" data-line><button id="hFlip" title="Drag the player or flip sides">'+icon('turn')+' Flip</button></div>'+
+    '<div id="hKnobs" data-line aria-label="Listening desk">'+
+      '<div id="hMachines" role="group" aria-label="Music player">'+
+      '<button data-instrument="classic">Classic</button><button data-instrument="deck">Tape</button><button data-instrument="vinyl">Vinyl</button></div>'+
+      '<button id="hWheel" aria-pressed="false" title="Use arrows and Enter on the click wheel">'+icon('music')+' Wheel</button>'+
+      '<button id="hFlip" title="Drag to rotate the player">'+icon('turn')+' Flip</button></div>'+
+      '<div id="hWheelText" class="sr-only" aria-live="polite"></div>'+
     '<section id="hBrowse" hidden><div class="h-heading" data-line><h2 id="hHeading"></h2><span id="hTotal"></span>'+
       '<button id="hBefore" aria-label="Previous row">'+icon('back')+'</button><button id="hMore" aria-label="Next row">'+icon('next')+'</button>'+
-      '<button id="hMovies">Open GosterMovies '+icon('out')+'</button><button id="hLink">'+icon('plus')+'Link a game</button>'+
+      '<button id="hShelf">3D shelf</button><button id="hMovies">Open GosterMovies '+icon('out')+'</button><button id="hLink">'+icon('plus')+'Link a game</button>'+
       '<button id="hRescan" aria-label="Rescan installed games" title="Rescan installed games">'+icon('refresh')+'</button></div>'+
       '<div id="hFilters" data-line></div><div id="hCollection"></div></section>'+
     '<div id="hInspector" hidden><div id="hInspectCard"></div></div>'+
@@ -71,7 +78,7 @@
   function read(key,empty){try{return JSON.parse(localStorage.getItem('gm-home-'+key+'-v1'))??empty;}catch{return empty;}}
   function save(key,value){try{localStorage.setItem('gm-home-'+key+'-v1',JSON.stringify(value));return true;}catch{say('This browser cannot save the change.');return false;}}
   const pins=new Set([read('pins',[])].flat().filter(v=>typeof v==='string'));
-  let room=Math.max(0,rooms.findIndex(r=>r[0]===read('room','kowloon')));
+  let room=Math.max(0,rooms.findIndex(r=>r[0]===read('room','reading')));
   let page='desk',mode='',deck,clock,seenAt=0,message,returnTo,choice,player,tracks=[],input=false;
   let games=[],rows=[],gamesLoaded=false,pending,group=0,items=[],ready,selected='',serial=0,sessionTimer,version=0;
   const pad=n=>String(n).padStart(2,'0');
@@ -105,18 +112,64 @@
     }
     const duration=player?.duration||0;
     const playing=player?.playing||false;
-    const seconds=Math.max(0,Math.min(duration,(player?.seconds||0)+(playing?(performance.now()-seenAt)/1000:0)));
+    const seconds=player?.local?files.position:Math.max(0,Math.min(duration,(player?.seconds||0)+(playing?(performance.now()-seenAt)/1000:0)));
     const amount=duration>0?seconds/duration:0;
     syncDock(amount);
+    $('hSeek').hidden=!player?.local;
+    if(player?.local){
+      $('hSeek').max=String(duration);$('hSeek').value=String(seconds);
+      $('hSeek').setAttribute('aria-valuetext',stamp(seconds)+' of '+stamp(duration));
+    }
     $('hProgress').hidden=duration<=0;
     if(duration>0){
       q('#hProgress i').style.transform='scaleX('+amount+')';
       $('hPosition').textContent=stamp(seconds);$('hDuration').textContent=stamp(duration);
     }
-    deck?.sync(player?.title||'',playing,amount);
+    deck?.sync(player?.title||'',playing,amount,player?.artist||'',duration);
   }
   let artId='',sleeve=null,backSide=false;
-  function flipLabel(){ $('hFlip').lastChild.textContent=backSide?' Flip back':sleeve?' Flip for art':' Flip'; }
+  let instrument=read('instrument','classic'),tuning=false;
+  if(!['classic','deck','vinyl'].includes(instrument))instrument='classic';
+  function flipLabel(){
+    $('hFlip').lastChild.textContent=instrument==='vinyl'?' Spin':backSide?' Flip back':instrument==='deck'&&sleeve?' Flip for art':' Flip';
+    $('hFlip').title=instrument==='vinyl'?'Spin the platter':'Drag or flip the player';
+    $('hWheel').hidden=instrument!=='classic'||backSide;
+  }
+  function tune(on){
+    tuning=on;
+    $('hWheel').setAttribute('aria-pressed',String(on));
+    $('hWheel').lastChild.textContent=on?' Select':' Wheel';
+    if(on)say('↑ ↓ Scroll    •    A or Enter Select    •    B or Esc Back');
+  }
+  function switchPlayer(key,remember=true){
+    tune(false);
+    instrument=key;hub.dataset.instrument=key;
+    if(remember)save('instrument',key);
+    for(const b of hub.querySelectorAll('[data-instrument]'))b.setAttribute('aria-pressed',String(b.dataset.instrument===key));
+    backSide=false;deck?.instrument(key);flipLabel();
+  }
+  function playerAction(action,key){
+    if(action==='local'){show('music');local();return;}
+    if(action==='seek')return !!files?.active&&files.command('seek',files.position+key*5);
+    if(action==='room'){
+      const i=rooms.findIndex(([id])=>id===key);
+      if(i>=0){room=i;save('room',key);color();}
+    }else if(action==='movies'||action==='games')show(action);
+    else if(action==='lists'){show('music');playlists();}
+    else if(action==='open'||action==='library')$(action==='open'?'hListen':'hListenLibrary').click();
+    else if(['toggle','next','previous'].includes(action)){
+      if(player?.[action])control(action);
+      else if(!player){show('music');say('Start YouTube Music or choose audio from this PC.');}
+      else say('This player does not provide that control.');
+    }
+  }
+  function announce(title,selection){$('hWheelText').textContent=title+' · '+selection;}
+  $('hWheel').onclick=()=>{
+    if(tuning)deck?.wheel('center');
+    else{tune(true);focus($('hWheel'));}
+  };
+  $('hWheel').onblur=()=>tune(false);
+  q('#hMachines').onclick=e=>{const k=e.target.closest('button')?.dataset.instrument;if(k)switchPlayer(k);};
   const renderSleeve=()=>deck?.sleeve(sleeve,player?.title||'');
   async function loadSleeve(){
     const id=player?.id||'';
@@ -128,7 +181,7 @@
     image.removeAttribute('src');
     flipLabel();
     renderSleeve();
-    if(!id)return;
+    if(!id||player.local)return;
     const v=version;
     const current=()=>artId===id&&version===v&&hub.open;
     try{
@@ -151,18 +204,26 @@
     $('hTrack').textContent=player?.title||'YouTube Music';
     $('hTrack').title=player?.title||'';
     $('hArtist').textContent=player?[player.artist,player.album].filter(Boolean).join('  ·  ')||player.player:
-      supported?'Start a song in your browser to bring the controls here.':'Windows media controls are unavailable. Open the web player below.';
+      supported?'Start YouTube Music or drop audio files here.':'Open a track from this PC while Windows reconnects.';
     $('hLive').dataset.playing=String(!!playing);
-    q('#hLive span').textContent=player?(playing?'Now playing':'Paused')+'   /   '+player.player:'Listen on this PC';
+    q('#hLive span').textContent=player?(playing?'Now playing':'Paused')+'   /   '+player.player:
+      supported?'Listen on this PC':'Waiting for Windows';
+    const retrying=document.activeElement===$('hRetry');
+    $('hRetry').hidden=!!supported;
+    $('hRetry').textContent='Retry';
+    $('hRetry').removeAttribute('aria-busy');
     $('hTransport').hidden=!player;
-    $('hSource').hidden=tracks.length<=1;
-    $('hSource').textContent='Player '+(tracks.indexOf(player)+1)+' of '+tracks.length;
+    $('hSource').hidden=!player?.local&&tracks.length<=1;
+    $('hSource').textContent=player?.local?'Eject':'Player '+(tracks.indexOf(player)+1)+' of '+tracks.length;
+    $('hLocal').hidden=page==='desk'&&!!player&&!player.local;
+    $('hLocal').textContent=player?.local?'Up next':'Open audio';
     for(const control of hub.querySelectorAll('[data-control]'))control.disabled=!player?.[control.dataset.control];
     const label=playing?'Pause':'Play';
     if($('htoggle').getAttribute('aria-label')!==label){
       $('htoggle').innerHTML=icon(label.toLowerCase());$('htoggle').setAttribute('aria-label',label);
     }
     if(page==='desk'||page==='music')$('hListen').hidden=page==='desk'&&!!player;
+    if(retrying&&supported)focus(player?.toggle?$('htoggle'):player?nav(page):$('hListen'));
     loadSleeve();seenAt=performance.now();time();
   }
   // A floating dock is only created by a user gesture. It has no independent
@@ -243,25 +304,92 @@
       closeDock();say('Open Goster Home in a separate Chrome window to use the mini dock.');
     }
   };
+  // File objects, the queue and their titles live only as long as this desk.
+  let files,loadTicket=0,queueLabel='';
+  function eject(){
+    loadTicket++;serial++;clearTimeout(sessionTimer);
+    files?.close();tracks=[];choice=undefined;transport();
+    if(hub.open){focus($('hListen'));update();}
+  }
+  function audioChanged(track){
+    if(!hub.open)return;
+    if(!track){
+      if(mode==='queue')dismiss();
+      eject();return;
+    }
+    serial++;clearTimeout(sessionTimer);
+    tracks=[track];choice=track.id;transport();
+    if(mode==='queue')paintQueue();
+  }
+  async function loadFiles(list){
+    if(!list.length)return;
+    const ticket=++loadTicket;
+    try{
+      const {queue}=await import('./desk-audio.js');
+      if(!hub.open||ticket!==loadTicket||$('playerDialog').open||$('trailerDialog')?.open)return;
+      if(mode==='queue')dismiss();
+      files??=queue(audioChanged,say);
+      files.load(list);
+      if(files.active){show('music');focus($('htoggle'));}
+    }catch{say('Could not open this audio. Try a different file.');}
+  }
+  function paintQueue(){
+    const list=$('hQueue');
+    if(!list)return;
+    const titles=files.labels;
+    if(queueLabel!==titles.length){
+      queueLabel=titles.length;
+      list.replaceChildren(...titles.map((label,i)=>button(pad(i+1)+'   '+label,()=>{dismiss();files.select(i);})));
+    }
+    for(const b of list.children)b.setAttribute('aria-current',String(b===list.children[player.index]));
+  }
+  function local(){
+    if(!files?.active){$('hFileInput').click();return;}
+    if(mode)return;
+    const box=inspector($('hLocal'),'queue');
+    const list=node('div','h-queue');list.id='hQueue';
+    box.append(node('h2','','Up next'),node('p','','These tracks stay on this PC. Closing the desk clears the queue.'),list,
+      button('Choose new files',()=>$('hFileInput').click()),button('Back',dismiss));
+    queueLabel='';paintQueue();focus(list.children[player.index]);
+  }
+  $('hLocal').onclick=local;
+  $('hFileInput').onchange=e=>{
+    const list=Array.from(e.target.files);e.target.value='';loadFiles(list);
+  };
+  for(const event of ['dragover','drop'])hub.addEventListener(event,e=>{
+    if(!e.dataTransfer?.types.includes('Files'))return;
+    e.preventDefault();
+    if(!mode&&event==='drop')loadFiles(Array.from(e.dataTransfer.files));
+  });
+  $('hSeek').oninput=e=>files?.command('seek',Number(e.target.value));
+  for(const dialog of [$('playerDialog'),$('trailerDialog')]){
+    if(dialog)new MutationObserver(()=>{if(dialog.open)files?.pause();}).observe(dialog,{attributes:true,attributeFilter:['open']});
+  }
   // Poll only while this surface is visible. Do not write listening history to disk.
-  function active(){return hub.open&&(!document.hidden||docked())&&!$('playerDialog').open&&!$('filmDialog').open;}
+  function active(){return hub.open&&(!document.hidden||docked())&&!$('playerDialog').open&&!$('filmDialog').open&&!$('cabinet')?.open;}
+  let misses=0;
   async function update(){
     clearTimeout(sessionTimer);
     if(!active())return;
+    if(files?.active){files.report();return;}
     const request=++serial;
     try{
       const data=await call('sessions');
       if(request!==serial||!active())return;
+      misses=data.available?0:Math.min(4,misses+1);
       tracks=data.sessions;transport(data.available);
     }catch(e){
       if(request!==serial||!active())return;
-      tracks=[];transport(false);if(e.status===401)report(e);
+      misses=Math.min(4,misses+1);tracks=[];transport(false);if(e.status===401)report(e);
     }finally{
-      if(request===serial&&active())sessionTimer=setTimeout(update,player?.playing?3700:4800);
+      // A stalled Windows session broker should not keep starting helpers
+      // or compete with the shelf. Focus and Retry still ask immediately.
+      if(request===serial&&active())sessionTimer=setTimeout(update,misses?[0,6000,12000,24000,45000][misses]:player?.playing?3700:4800);
     }
   }
   async function control(op){
     if(!player?.[op]||input)return;
+    if(player.local){files?.command(op);return;}
     input=true;serial++;clearTimeout(sessionTimer);
     try{await call(op,player.id);}catch(e){report(e);}
     finally{input=false;sessionTimer=setTimeout(update,360);}
@@ -269,7 +397,7 @@
   function cover(item,isMovie,eager=false){
     const sleeve=node('div','h-sleeve');
     const mark=Array.from(item.title).find(ch=>/[\p{Letter}\p{Number}]/u.test(ch))||'G';
-    sleeve.style.setProperty('--tile',String(25+mark.codePointAt(0)*113%280));
+    sleeve.style.setProperty('--tile',String([18,28,38,58,80,96,6][mark.codePointAt(0)%7]));
     sleeve.append(node('span','h-monogram',mark));
     if(isMovie)sleeve.append(library.poster(item,eager));
     else if(item.cover){
@@ -374,6 +502,7 @@
       b.setAttribute('aria-pressed',String(i===group));return b;
     }));
     items=categories[group]?.[1]||[];
+    $('hShelf').disabled=!categories.some(([,list])=>list.length);
     $('hTotal').textContent=items.length;
     $('hBefore').hidden=$('hMore').hidden=true;
     list.replaceChildren(...items.map((item,i)=>{
@@ -565,8 +694,52 @@
     actions.append(add,cancel);
     paint();box.append(title,note,choices,name,url,actions);focus(choices.querySelector('a')||name);
   }
+  let entering=0;
+  async function enterBay(from){
+    const ticket=++entering,here=page,isGame=page==='games',revision=version;
+    const current=()=>ticket===entering&&revision===version&&hub.open&&page===here&&!mode;
+    try{
+      if(isGame&&!gamesLoaded)await discover();
+      const {openShelf}=await import('./screening.js');
+      if(!current())return;
+      const groups=filters().map(([title,films],i)=>({title,films,i})).filter(row=>row.films.length);
+      if(!groups.length)return;
+      const start=Math.max(0,groups.findIndex(row=>row.i===group));
+      const dlg=openShelf({
+        desk:true,games:isGame,groups,index:start,trigger:from,initial:from?.dataset.tile,
+        poster:m=>{
+          if(!isGame)return library.poster(m);
+          if(!m.cover)return node('strong','',m.title);
+          const img=node('img');img.src=m.cover;img.alt='';img.loading='lazy';return img;
+        },
+        caption:id=>isGame?'':library.caption(id),minutes:library.minutes,
+        saved:id=>isGame?pins.has(id):library.saved(id),
+        bookmark:id=>isGame?pin(games.find(game=>game.id===id)):library.bookmark(id),
+        details:library.details,play:isGame?null:m=>{hub.close();library.play(m);},
+        closed:(m,reason)=>{
+          if(!current()||reason==='play')return;
+          deck?.busy(false);
+          if(reason==='game'||reason==='manage'){
+            if(reason==='manage')save('library','covers');
+            group=Math.max(0,filters().findIndex(([,list])=>list.some(v=>v.id===m.id)));
+            browse(false);
+            const tile=[...$('hCollection').children].find(el=>el.dataset.tile===m.id);
+            focus(tile||$('hShelf'));
+            if(reason==='game')inspect(m,false,tile||$('hShelf'));
+          }else show('desk');
+          update();
+        }
+      });
+      if(dlg){
+        serial++;clearTimeout(sessionTimer);closeDock();deck?.busy(true);
+      }
+    }catch{if(current())say('This shelf could not open. The covers are still available.');}
+  }
+  $('hShelf').onclick=()=>{save('library','shelf');enterBay($('hShelf'));};
   function show(view,aim=true){
+    entering++;
     if(mode)dismiss();
+    tune(false);
     page=view;hub.dataset.page=page;
     for(const name in pages)nav(name).setAttribute('aria-pressed',String(name===page));
     const grid=page==='movies'||page==='games',listen=page==='music';
@@ -575,12 +748,14 @@
     $('hClock').hidden=listen;
     $('hListenLibrary').hidden=$('hLists').hidden=!listen;
     $('hListen').hidden=!listen&&!!player;
+    $('hLocal').hidden=!listen&&!!player&&!player.local;
     $('hKnobs').hidden=grid||hub.classList.contains('no-deck');
     if(page==='movies')libraryRows();
     if(grid){
       group=0;
       browse(aim);
       if(!gamesLoaded&&page==='games')discover();
+      if(aim&&!hub.classList.contains('no-deck')&&read('library','shelf')==='shelf')enterBay(nav(view));
     }else{
       $('hCollection').replaceChildren();$('hFilters').replaceChildren();
       if(aim)focus(listen?(player?.toggle?$('htoggle'):$('hListen')):nav(page));
@@ -591,8 +766,13 @@
   // column when moving through a multi-line grid.
   const interactive='button:enabled,a[href],input:enabled';
   function direction(dir){
+    if(tuning&&document.activeElement===$('hWheel')){
+      if(dir==='left'){if(!deck?.wheel('back'))tune(false);}
+      else deck?.wheel(dir==='right'?'center':dir==='up'?-1:1);
+      return;
+    }
     const lines=[];
-    const roots=mode?[$('hInspectCard')]:[q('.h-top'),$('hTransport'),$('hActions'),$('hKnobs'),q('.h-heading'),$('hFilters'),$('hCollection'),q('.h-bottom')];
+    const roots=mode?[$('hInspectCard')]:[q('.h-top'),$('hLive'),$('hTransport'),$('hActions'),$('hKnobs'),q('.h-heading'),$('hFilters'),$('hCollection'),q('.h-bottom')];
     for(const root of roots){
       if(!root?.getClientRects().length)continue;
       let y=-Infinity;
@@ -623,6 +803,7 @@
     }
   }
   function back(){
+    if(tuning){if(!deck?.wheel('back'))tune(false);return;}
     if(mode)dismiss();
     else if(page!=='desk')show('desk');
     else hub.close();
@@ -647,7 +828,7 @@
         }else control(step===1?'next':'previous');
       }else if(action==='search')$('hExpand').click();
       else if(action==='audio')color(true);
-      else if(action==='subtitles')deck?.flip();
+      else if(action==='subtitles'){if(tuning)tune(false);deck?.flip();}
     }
     return true;
   };
@@ -657,6 +838,7 @@
   }
   async function open(){
     if(hub.open||document.querySelector('dialog[open]'))return;
+    misses=0;
     const revision=++version;
     document.title='Goster Home';
     document.querySelector('link[rel="icon"]').href='brand-home.svg';
@@ -680,7 +862,9 @@
       const module=await import('./desktop-deck.js');
       if(revision!==version||!hub.open)return;
       backSide=false;flipLabel();
-      deck=module.mount(next,{room:rooms[room][0],failed:fallback,onSide:back=>{backSide=back;flipLabel();}});
+      deck=module.mount(next,{room:rooms[room][0],failed:fallback,playerAction,announce,
+        onSide:back=>{backSide=back;tune(false);flipLabel();}});
+      switchPlayer(instrument,false);
       deck.page(page);if(mode)deck.busy(true);if(sleeve)renderSleeve();time();
     }catch{fallback();}
   }
@@ -691,7 +875,7 @@
     closeDock();
     document.title=moviesTitle;
     document.querySelector('link[rel="icon"]').href='brand-mark.svg';
-    ++serial;++version;
+    ++serial;++version;++loadTicket;files?.close();files=null;
     clearTimeout(sessionTimer);clearInterval(clock);clearInterval(ready);
     deck?.dispose();deck=null;
     $('hCollection').replaceChildren();$('hFilters').replaceChildren();$('hArcade').replaceChildren();$('hRecall').replaceChildren();
@@ -719,12 +903,17 @@
   window.addEventListener('focus',()=>{if(active())update();});
   $('hClose').onclick=()=>hub.close();
   $('hRoom').onclick=()=>color(true);
+  $('hRetry').onclick=()=>{
+    const retry=$('hRetry');
+    if(!active()||retry.hasAttribute('aria-busy'))return;
+    retry.setAttribute('aria-busy','true');retry.textContent='Checking…';update();
+  };
   $('hFlip').onclick=()=>deck?.flip();
   $('hRescan').onclick=()=>discover();
   $('hLink').onclick=()=>discover('choose');
   $('hMovies').onclick=()=>{hub.close();window.GosterMoviesNavigation.goHome();};
   $('hLists').onclick=playlists;
-  $('hSource').onclick=()=>{choice=tracks[(tracks.indexOf(player)+1)%tracks.length]?.id;transport();};
+  $('hSource').onclick=()=>{if(player?.local)return eject();choice=tracks[(tracks.indexOf(player)+1)%tracks.length]?.id;transport();};
   for(const name in pages)nav(name).onclick=()=>show(name);
   for(const b of hub.querySelectorAll('[data-control]'))b.onclick=()=>control(b.dataset.control);
   function launch(){if(location.hash==='#desktop')open();}

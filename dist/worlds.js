@@ -103,7 +103,7 @@ export function startStage() {
       room=new T.Scene();
       camera=new T.PerspectiveCamera(36.87,1,.05,100);
       camera.position.z=9;
-      ambient=m.environment({scene:room,camera});
+      ambient=m.environment({scene:room,camera,refresh:wake});
       wake();
     }).catch(()=>{ if(name===world)ambient=null; });
     wake();
@@ -170,7 +170,7 @@ export function startStage() {
       if(img && cases.paint(renderer,img,all.aspect,{...all,name:world,accent,focus:true,dt:interval},true))next.add(img);
     } else {
       if (home&&pose&&set(canvas.getBoundingClientRect())) {
-        pose({...state,time:seconds});
+        pose({...state,time:seconds,dt:interval});
         renderer.render(scene,eye);
       }
       track();

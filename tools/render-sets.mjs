@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const browser = withoutPads(await chromium.launch({ channel: 'chrome', headless: true, args:['--mute-audio','--enable-unsafe-swiftshader'] }));
 try {
   const page = await browser.newPage();
-  const scripts = ['studio-sets.js','set-art.js','parallax-art.js','vendor/three.module.js','vendor/three.core.js'];
+  const scripts = ['studio-sets.js','studio-light.js','room-layout.js','feature-rail.js','set-art.js','parallax-art.js','vendor/three.module.js','vendor/three.core.js'];
   await page.route('**/*', r => {
     const key = new URL(r.request().url()).pathname.slice(1);
     if (!key) return r.fulfill({contentType:'text/html',body:'<!doctype html><title>Studio</title>'});
@@ -16,6 +16,7 @@ try {
   });
   await page.goto('http://localhost/');
   const gallery = await page.evaluate(async () => {
+    window.gosterMaterials={};
     const T=await import('/vendor/three.module.js');
     const {stage,texture}=await import('/studio-sets.js');
     const {tones}=await import('/set-art.js');

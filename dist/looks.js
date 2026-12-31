@@ -76,7 +76,11 @@
   // The front case is full width. Each other button covers its exposed edge.
   let previousPick;
   let stage, loadingStage, kind;
+  const covered = () => document.getElementById('cabinet')?.open || document.getElementById('gosterHome')?.open;
+  window.addEventListener('gm-home-closed', syncStage);
+  window.addEventListener('gm-cabinet-closed', syncStage);
   function syncStage() {
+    if (covered()) return;
     const desired = isWorld(chosen) ? 'world' : threeD.includes(chosen) ? 'collection' : chosen === 'parallax' ? 'parallax' : null;
     if (kind !== desired || stage?.disposed) {
       stage?.dispose();
@@ -87,7 +91,7 @@
     if (stage) stage.sync();
     else if (!loadingStage) {
       loadingStage = (desired === 'world' ? import('./worlds.js') : desired === 'collection' ? import('./collection.js') : import('./parallax-room.js'))
-        .then(module => { if (kind === desired) stage = module.startStage(); })
+        .then(module => { if (kind === desired && !covered()) stage = module.startStage(); })
         .catch(() => { /* The standard cover and buttons still work. */ })
         .finally(() => {
           loadingStage = null;

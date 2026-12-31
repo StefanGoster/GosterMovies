@@ -63,24 +63,35 @@ async function gameArt(steam,id) {
     for(const file of await names(folder))if(!candidates.has(file))candidates.set(file,join(folder,file));
   }
   const options=['library_600x900.jpg','library_capsule.jpg','library_600x900.png',
-    ...files.filter(f=>/^[a-f\d]{32,64}\.(?:jpe?g|png)$/i.test(f)).slice(0,8),
+    ...[...candidates.keys()].filter(f=>/^[a-f\d]{32,64}\.(?:jpe?g|png)$/i.test(f)).slice(0,12),
     'library_header.jpg','header.jpg','library_hero.jpg','logo.png'];
-  let best;
+  let best,front,wide,mark;
   for(const file of options) {
     const path=candidates.get(file);
     if(!path)continue;
     if(!await installed(path))continue;
+    if(file==='logo.png')mark=path;
     // Hashed covers use the same dimensions as Steam's named capsule art.
     const portrait=/^library_(?:600x900|capsule)/.test(file);
-    if(portrait)return {path,portrait:true};
+    if(portrait){front??={path,portrait:true};continue;}
     if(/^[a-f\d]{32,64}\./i.test(file)) {
       const size=await dimensions(path).catch(()=>null);
       if(!size||size.w<168||size.h<70)continue;
-      if(size.h>size.w*1.26)return {path,portrait:true};
+      if(file.endsWith('.png')&&size.w>=400&&size.w>size.h&&size.w<1600){
+        mark??=path;continue;
+      }
+      if(size.h>size.w*1.26){front??={path,portrait:true};continue;}
+      if(size.w>=460&&size.w>size.h*1.55&&(!wide||size.w>wide.width))wide={path,width:size.w};
     }
     best??={path,portrait:false};
   }
-  return best;
+  const jacket=front||best;
+  if(jacket){
+    const hero=candidates.get('library_hero.jpg')||wide?.path||candidates.get('header.jpg')||candidates.get('library_header.jpg');
+    if(hero&&hero!==jacket.path&&await installed(hero))jacket.reverse={path:hero};
+    if(mark&&mark!==jacket.path&&mark!==hero)jacket.logo={path:mark};
+  }
+  return jacket;
 }
 async function dimensions(path){
   const f=await open(path,'r');
@@ -259,6 +270,8 @@ export function windowsHome(privatePath,{scan=scanGames,send,run=launch,now=Date
   }
   const list=()=>({games:[...games.values()].map(({id,title,store,art})=>({
     id,title,store,cover:art?'pc-art/'+id:null,portrait:!!art?.portrait,
+    ...(art?.reverse?{reverse:'pc-art/'+id+'/reverse'}:{}),
+      ...(art?.logo?{logo:'pc-art/'+id+'/logo'}:{}),
   })).sort((a,b)=>a.title.localeCompare(b.title,undefined,{numeric:true}))});
   async function scanAll(){
     if(!scanning)scanning=(async()=>{
@@ -326,6 +339,9 @@ export function windowsHome(privatePath,{scan=scanGames,send,run=launch,now=Date
   return {
     command, get busy(){return choosing;},
     close(){bridge?.close();last=undefined;},
-    art:async id=>idRE.test(id)?cover(games.get(id)?.art):null,
+    art:async (id,part)=>{
+      const art=idRE.test(id)?games.get(id)?.art:null;
+      return art?cover(part==='logo'?art.logo:part==='reverse'?art.reverse:art):null;
+    },
   };
 }

@@ -77,9 +77,11 @@ try {
   await pulse(1);
   assert.equal(await page.locator('#cabinet').getAttribute('data-position'),at);
   const title=await page.locator('.cab-copy h2').textContent();
+  await pulse(0);await page.waitForSelector('#cabinet canvas[data-pose=open]');
   await pulse(0);await page.waitForSelector('#filmDialog[open]');
   assert.equal(await page.locator('#filmTitle').textContent(),title);
   await pulse(1);await page.waitForSelector('#shelfInspect:focus');
+  await pulse(1);await page.waitForSelector('#cabinet canvas[data-pose=shelf]');
   await pulse(5);
   assert.equal(await page.locator('#cabinet').getAttribute('data-position'),'0');
   await pulse(4,11);await page.waitForSelector('.cab-pop .is-rooms');

@@ -2,22 +2,44 @@
 
 ## Choose a starting point
 
-Open **Goster Home** in Windows Start, visit [the desk](http://127.0.0.1:8080/#desktop) or select **… → Goster Home** on the PC. The full-screen button puts the clock, music player, movie library and games in one window. **Mini dock** opens a small floating window in a compatible browser. It stays above other apps until you close the dock, leave Goster Home or open a film. The dock uses [Chrome's Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture).
+The paired installation adds three entries to Windows Start.
 
-**GosterMovies** in Start and [the usual address](http://127.0.0.1:8080/) still open the film library directly. Both launchers can start the same host. Neither changes Explorer, the Windows taskbar, startup applications or the current wallpaper.
+| Entry | What it does |
+| --- | --- |
+| **Goster Home** | Applies the offline, full-screen Wallpaper Engine project to the two displays. It stays behind desktop icons and open windows. |
+| **Goster Home Desk** | Opens the interactive player, games and movie shelves in an app window. |
+| **Goster Home Restore** | Restores the previous wallpaper on displays still using this installation. |
 
-### Music
+On a PC without the paired installation, **Goster Home** opens the desk. You can always visit [the desk](http://127.0.0.1:8080/#desktop) or select **… → Goster Home** on the PC. The full-screen button puts the clock, music player, movie library and games in one window. **Mini dock** opens a small floating window in a compatible browser. It stays above other apps until you close the dock, leave Goster Home or open a film. The dock uses [Chrome's Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture).
+
+**GosterMovies** in Start and [the usual address](http://127.0.0.1:8080/) still open the film library directly. The film library and desk use the same host. Explorer, the taskbar and existing sign-in settings stay in place.
+
+### Using the players
+
+Choose **Classic**, **Tape** or **Vinyl** on the desk. Flip Classic to see the polished back, turn over the tape or spin the record. Drag around the click wheel or click **Wheel** to use the keyboard or a controller. Up and down scroll, the centre or A selects and Menu or B goes back. **Cover Flow** changes the room. Select **Settings** on Classic to choose a silver or black finish.
+
+### Local music
+
+Select **Open audio**, drop tracks on the desk or choose **Music → On this PC** on Classic. The actual file picker is a Windows dialog. Pick up to 256 MP3, M4A, AAC, WAV, Ogg, Opus, FLAC or WebM audio files. Codec support depends on the browser. The desk reads the displayed title and optional artist from the filename. The first track starts immediately. **Up next** lets you jump to a track or replace the selection.
+
+The timeline seeks within the current track. From **Now Playing** on Classic, each wheel step moves five seconds. Switching players preserves the position. The queue advances automatically, skips unreadable files and pauses when a movie or trailer opens. **Eject** returns to Windows controls. Ejecting and closing the desk both release the local queue. The app keeps no copy or listening history and sends no file to the host.
+
+### YouTube Music and Windows audio
 
 1. Open **Music → YouTube Music**, then start a song in your normal browser. The [YouTube Music web app](https://support.google.com/youtubemusic/answer/9231765?co=GENIE.Platform%3DDesktop&hl=en) also works as a launch point.
 2. Return to Goster Home. Pick **Player 1 of 2** if more than one player is present. YouTube Music can appear as Chrome or Edge. A browser may offer only its latest tab.
 3. Goster Home follows the selected [Windows media session](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager). Controls, metadata, duration and artwork depend on what that player publishes. Flip the stereo to see the sleeve if Windows provides one. The mini dock shows the same session.
 4. To save a playlist, choose **Music → Playlists**, enter a name, paste the link and pin it. You can also copy a selection of playlist links from the Library and paste in the link field. Review the recognized names, skip any you don't want, then confirm. A bulk paste requires the browser to include named links. Plain text works for a single playlist URL or ID.
 
-Playback stays in the music app. The integration follows current playback and opens the original playlists so changes there remain current. It does not copy the account, liked songs, listening history, media, passwords or browser cookies. The browser stores up to 24 pinned playlist names and IDs in its own profile. No Google API key is required.
+**Retry** requests a fresh list if Windows stops responding. The desk backs off between attempts. If Windows cannot supply a session, use the YouTube Music link or play a local file. No external account sign-in is performed by the desk.
+
+For Windows sessions, playback stays in the music app. The integration follows current playback and opens the original playlists so changes there remain current. It does not copy the account, liked songs, listening history, media, passwords or browser cookies. The browser stores up to 24 pinned playlist names and IDs in its own profile. No Google API key is required.
 
 ### Movies and games
 
 The quick film at the bottom left returns to Continue Watching or the current pick. **Movies** uses the same library, player and title detail menu as GosterMovies. **Open GosterMovies** goes to all the sections. On a separate phone or tablet, use the normal paired movie site.
+
+**Movies** and **Games** open a physical shelf by default on a new desk with WebGL. Select a spine or drag across the row. **Open case** reveals the insert and disc. **Turn over** shows the reverse and **Put back** restores the case to its slot. **Covers** switches temporarily. **Library** or **Manage** opens the standard browser and remembers that choice. Use **3D shelf** to switch back. A game always opens its options before an explicit launch.
 
 **Games** reads installed Steam and Epic manifests, checks install directories and uses Steam's local artwork where available. Select a title to pin it or press **Play game**. Rescan after installing a game. **Link a game** opens a Windows file picker on the PC for a trusted local executable. Confirm the selection in Windows. Linking and pinning don't launch anything. If the executable changes, re-link it. **Unlink** removes only the shortcut.
 
@@ -30,7 +52,8 @@ Press a button to connect a standard controller. A selects, B goes back. Menu to
 | Area | Controls |
 | --- | --- |
 | Movie browser | D-pad moves between whole cases. Click the right stick for the shelf or the left stick for **Open torrent**. |
-| 3D shelf | Left and right pull out a case. A opens details. X saves. Y toggles covers. B returns. Bumpers change shelves, triggers page and the right stick opens the room picker. |
+| 3D shelf | Left and right choose a spine. A opens the case and A again opens details. B returns one step. X saves or pins. Y toggles covers. Bumpers change shelves, triggers page, left stick click turns the case and right stick click opens the room picker. |
+| Jacket reader | In a case, select its artwork label to view the entire jacket or either cover. Choose Zoom in and pan with the D-pad or by dragging. B zooms out first. |
 | Goster Home | Bumpers switch Desk, Movies, Music and Games. Triggers change rows in the libraries or tracks on Desk and Music. Y toggles full screen. Click the left stick to change rooms or the right stick to flip the stereo. |
 | Goster Home selection | X pins a game, saves a film or toggles the current song when browsing the desk. A opens a game panel before Play. |
 | During playback | Use the player shortcuts shown in the View guide. Stick clicks select audio and subtitles when available. |
@@ -41,11 +64,19 @@ Open **… → Choose a look → Rooms**. Choose a single scene or **Match rooms
 
 **Comedy** includes spoof movies, buddy cops, Jackie Chan, physical comedy and other throwbacks. Use a collection button to jump to a row. **3D shelf** opens a case rack. Drag the cases, tap a spine or switch to **Covers**. Real jacket images use the PC's saved copies first, with sharper art for a focused case when available. A title label remains usable if a provider has no artwork. When WebGL is unavailable the cover grid still opens. The public room previews use only generated demonstration sleeves.
 
-## Optional wallpaper
+### Jacket sources
 
-On this PC the offline **Goster Home** web wallpaper can be added to Wallpaper Engine's local projects. Choose it there to apply it. Alternatively, use Wallpaper Engine's [web wallpaper editor](https://docs.wallpaperengine.io/en/web/first/gettingstarted.html) with the generated `.runtime/GosterHomeWallpaper/index.html`. Only import this generated folder. The repository and the rest of `.runtime` contain unrelated private files.
+The shelf first checks for an imported full jacket in this browser. Next it looks for a matching PC edition from the optional, fixed film pack. A custom layout uses the actual title art if a full wrap is unavailable. For games, a wide library image and a logo can supply the reverse and spine. A custom reverse is labelled accordingly. If the original artwork is missing, the title remains readable. Film editions can vary by language or region.
 
-Choose a room, motion, clock and 12/24-hour display. **Show media** is off by default. If enabled, the wallpaper uses [Wallpaper Engine media events](https://docs.wallpaperengine.io/en/web/audio/media.html) for the current title and progress. It needs no movie host, remote requests, account or library. Playback controls live in Goster Home and the floating dock. The wallpaper and the launcher have independent preferences.
+Choose the artwork label while looking at a case to import a JPEG, PNG or WebP with the back on the left, spine centred and front on the right. **Use original artwork** clears that title’s local override. Files are re-encoded into the browser’s IndexedDB. The app never sends these personal imports to the server, the wallpaper or Git.
+
+## Two-screen wallpaper
+
+Use Wallpaper Engine in separate-display mode. The default is **Classic** and a clock on a wide display, **Vinyl** and a calendar on a tall one. Choose a layout manually in Wallpaper Engine to override the orientation. Select the month title to return to today. The room and next-player controls on the wallpaper work independently per display. The wallpaper respects the host’s pause and frame-rate signals. **Show media** defaults off. If enabled, [Wallpaper Engine media events](https://docs.wallpaperengine.io/en/web/audio/media.html) can display title and progress when available.
+
+The [web wallpaper environment](https://docs.wallpaperengine.io/en/web/first/environment.html) restricts external windows and programs. Open **Goster Home Desk** to play files, launch games or use YouTube Music. The wallpaper is self-contained and works without the movie host. Only a fixed file list, verified room materials, generated previews and the Three.js licence are packaged. It has no access to game lists, personal images, movie history or pairing information.
+
+The installer checks the signed Windows host, separate display mode and two connected screens. It uses the [Wallpaper Engine controls](https://help.wallpaperengine.io/en/functionality/cli.html) to change only Monitor0 and Monitor1. It saves the previous selections under `.private/home-wallpaper.json` before changing either screen, checks each result and attempts rollback on failure. Restore skips displays you have since changed manually. Keep the original projects available. The app does not modify the engine configuration file directly or publish anything to Steam.
 
 ## Installation and tests
 
@@ -58,16 +89,49 @@ node tools/windows-icon.mjs
 npm run build:wallpaper
 ```
 
-The signed Node installation and local Chrome are required by the shortcut and icon tools. The 64-bit Windows helper builds with the installed .NET Framework compiler and Windows metadata on demand. The optional `-StartAtSignIn` switch installs the per-user movie host shortcut. To add a new local Wallpaper Engine project, run `node tools/build-wallpaper.mjs --install` with an optional Wallpaper Engine path after the flag. It copies a fixed list of files and refuses to overwrite an existing project. It never applies a wallpaper or publishes to Steam.
+Use signed Node and local Chrome. The Windows helper builds on demand with the installed .NET Framework compiler and Windows metadata. The optional `-StartAtSignIn` switch installs the per-user movie host shortcut. The standalone wallpaper build above only prepares files.
 
-- `npm run test:desktop` exercises a fake library, controller, media player, local game list, explicit launch action and floating dock with isolated Chrome profiles.
+Optional PC materials and the paired installation use these commands. Run from a Windows checkout with Wallpaper Engine in the standard Steam folder, a separate wallpaper per screen and the current selections saved.
+
+```powershell
+npm run home:materials
+npm run home:sleeves
+npm run home:install
+./tools/install-shortcuts.ps1 -Wallpaper -HomeOnly
+npm run home:apply
+npm run home:status
+```
+
+`home:materials` prepares checked [Poly Haven](https://polyhaven.com/license) walnut and plaster surfaces and six warm exterior views. `home:sleeves` requests the fixed public film editions in `tools/cache-sleeves.mjs` from [Cover Century](https://www.covercentury.com/). Both packs are optional and local. Neither builder queries a personal library. Existing files are preserved. Skip either command to use procedural materials or custom jackets instead. `npm run home:restore` reverses the paired selection.
+
+### Regression checks
+
+- `npm run test:desktop` exercises a fake library, controller, media player, local game list, explicit launch action, click wheel, jacket import, local audio using silent WAVs and floating dock with isolated Chrome profiles.
 - `npm run test:media-transport` only targets a unique, silent, synthetic Chrome session through Windows. It checks album artwork, pause, play and track controls.
 - `npm run test:wallpaper` builds an isolated copy and checks the six rooms, property events, media callbacks, reduced motion, fallback and network isolation.
 - `npm run test:rooms` checks TV safe areas, poster textures, switching scenes, mobile layout and controller navigation.
 - `npm run test:torrents` uses generated video, a local peer, the real engine, a new browser profile and temporary hosts. It checks exact selection, language, seeking, stop, resume, a concurrent Prepare/Play handoff and restarting a partial download.
 
+- `npm run test:room-performance -- --studio` measures a disposable profile using the local pack. It checks the release of jacket resources and GPU buffers on close and the dormant context when playback opens. Omit `--studio` for procedural materials.
+- `node --test test/case-motion.test.mjs test/feature-rail.test.mjs test/player-motion.test.mjs test/wallpaper.test.mjs` checks case clearances, sight lines, player geometry and reversible wallpaper changes.
+
 Physical controllers, real app launch, signed-in music accounts, actual Wallpaper Engine rendering and mobile hardware require separate checks. No account data, game inventory or media is needed in a public test.
+
+### Rendering checks
+
+An isolated Chrome run at 2560 × 1440 with verified materials and film editions measured frame submissions through the canvas state this app publishes. These are browser timings on one machine. They do not measure the compositor, decoder or physical screen.
+
+| Operation | Earlier build | Tuned build |
+| --- | --- | --- |
+| First shelf submission in a fresh profile | 2.56 s | 2.47 s |
+| Initial camera movement, 95th percentile frame interval | 76.1 ms | 16.3 ms |
+| Longest interval during arrival | 195.3 ms | 79.6 ms |
+| Quick reopen, three trials | 600–615 ms | 224–235 ms |
+
+The tuned run averaged 109 frames per second panning, 119 opening and turning the case, 80–82 putting it back and 120 flipping Classic. Two intervals on first arrival exceeded 50 ms. No measured active interaction after arrival exceeded 50 ms. The desk settled at 15 frames per second at rest. The offline wallpaper also observes its own frame cap, up to 60.
+
+The shelf batches static woodwork, stages texture uploads during shader compilation and prepares the selected disc before the hinge opens. A desktop can reuse a single empty room for 20 seconds. Closing releases the cases and full-sized render buffers. Video playback, hiding the tab or leaving the page retires the spare graphics context.
 
 ## Design notes
 
-The original portable stereo and its physical controls take cues from [Sony Walkman](https://www.landing.love/sites/sonywalkman/), the larger typography from [Ultra Text](https://www.landing.love/sites/ultra-text/) and the pull-out spine interaction from [Jjangik](https://www.landing.love/sites/jjangik/) and the [Interaction Library](https://library.jjangik.kr/). See also the [Three.js showcase](https://threejsresources.com/showcase). These links are references only. The scenes, icons and motion are built here.
+The click wheel uses the [iPod classic user guide](https://cdsassets.apple.com/live/6GJYWVAV/user/ma1195_ipod_classic_160gb_user_guide.pdf) as an interaction reference. The original portable stereo and its physical controls take cues from [Sony Walkman](https://www.landing.love/sites/sonywalkman/), the larger typography from [Ultra Text](https://www.landing.love/sites/ultra-text/) and the pull-out spine interaction from [Jjangik](https://www.landing.love/sites/jjangik/) and the [Interaction Library](https://library.jjangik.kr/). See also the [Three.js showcase](https://threejsresources.com/showcase). These links are references only. The scenes, icons and motion are built here.

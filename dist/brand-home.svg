@@ -1,20 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-label="Goster Home">
 <defs>
   <linearGradient id="shell" x1=".14" y1="0" x2=".8" y2="1">
-    <stop stop-color="#193957"/><stop offset=".45" stop-color="#131a32"/><stop offset="1" stop-color="#190f2d"/>
+    <stop stop-color="#674124"/><stop offset=".45" stop-color="#301c10"/><stop offset="1" stop-color="#201309"/>
   </linearGradient>
   <linearGradient id="edge" x2=".78" y2=".9">
-    <stop stop-color="#abf5ff"/><stop offset=".75" stop-color="#4089e4" stop-opacity=".26"/><stop offset="1" stop-color="#dc94ff"/>
+    <stop stop-color="#ffedbf"/><stop offset=".75" stop-color="#e88b45" stop-opacity=".26"/><stop offset="1" stop-color="#d7883d"/>
   </linearGradient>
   <linearGradient id="wave" x1=".17" y1=".2" x2=".86" y2=".89">
-    <stop stop-color="#9bfcff"/><stop offset=".26" stop-color="#50d3ff"/><stop offset=".57" stop-color="#9988ff"/><stop offset=".8" stop-color="#ff83dc"/><stop offset="1" stop-color="#ffb584"/>
+    <stop stop-color="#fff6d1"/><stop offset=".26" stop-color="#ffd592"/><stop offset=".57" stop-color="#ea9444"/><stop offset=".8" stop-color="#dc6a2f"/><stop offset="1" stop-color="#ffd7a4"/>
   </linearGradient>
   <radialGradient id="bloom" cx=".58" cy=".48" r=".58">
-    <stop stop-color="#3dc2ee" stop-opacity=".48"/><stop offset="1" stop-color="#7459ff" stop-opacity="0"/>
+    <stop stop-color="#f2a760" stop-opacity=".48"/><stop offset="1" stop-color="#bc6b28" stop-opacity="0"/>
   </radialGradient>
 </defs>
 <path d="M64 2C114 2 126 14 126 64S114 126 64 126 2 114 2 64 14 2 64 2Z" fill="url(#shell)" stroke="url(#edge)" stroke-width="2"/>
 <circle cx="64" cy="64" r="60" fill="url(#bloom)"/>
 <path d="M98 42a40 40 0 1 0 6 22H66" fill="none" stroke="url(#wave)" stroke-width="14" stroke-linecap="round"/>
-<path d="M45 67v-6m10 16V51m10 30V47m10 7v-1" stroke="#f2f5ff" stroke-linecap="round" stroke-width="5"/>
+<path d="M45 67v-6m10 16V51m10 30V47m10 7v-1" stroke="#fff4d9" stroke-linecap="round" stroke-width="5"/>
 </svg>

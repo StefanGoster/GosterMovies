@@ -915,6 +915,7 @@
   if (document.querySelector('meta[name="goster-desktop"]')) {
     window.gmHomeLibrary = {
       rows: () => homeModel(true).rows, details: openFilm, poster,
+      minutes:runtimeText, play:movie=>playback?.play(movie),
       caption: id => playback?.caption(id), saved: id => state[id]?.watchlist,
       bookmark: toggleWatchlist,
     };

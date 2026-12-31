@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { epicEntry, steamEntry, scanGames, windowsHome, publicSessions, mediaBridge } from '../server/desktop.mjs';
 import { startHost } from '../server/main.mjs';
+import { validWrap,sleeve } from '../server/sleeves.mjs';
+import { studioMaterial,textures } from '../server/materials.mjs';
 
 function temp(t) {
   const dir = mkdtempSync(join(tmpdir(),'gm-home-'));
@@ -47,6 +49,69 @@ test('installed folders, nested Steam capsules and image type checks stay on the
   assert.equal(await home.art('../other'),null);
   writeFileSync(file,'<svg></svg>');
   assert.equal(await home.art(game.id),undefined);
+  writeFileSync(file,png);
+  writeFileSync(join(cache,'library_hero.jpg'),png);
+  writeFileSync(join(cache,'logo.png'),png);
+  const other=windowsHome(dir,{scan:()=>scanGames({steam,epic:dir})});
+  const cards=(await other.command({action:'games'})).games;
+  assert.deepEqual(cards,[{...data.games[0],reverse:'pc-art/'+game.id+'/reverse',logo:'pc-art/'+game.id+'/logo'}]);
+  const host=await startHost({directory:dir,port:0,config:{},testing:{desktop:other}});
+  t.after(()=>host.close());
+  const {origin}=host,homePage=await fetch(origin),cookie=homePage.headers.get('set-cookie').split(';')[0];
+  for(const item of [cards[0].cover,cards[0].reverse,cards[0].logo]){
+    const url=origin+'/'+item;
+    assert.equal((await fetch(url)).status,401);
+    const image=await fetch(url,{headers:{cookie}});
+    assert.equal(image.headers.get('content-type'),'image/png');
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()),png);
+    assert.equal((await fetch(url+'?extra',{headers:{cookie}})).status,404);
+  }
+  writeFileSync(join(cache,'library_hero.jpg'),'<svg></svg>');
+  assert.equal(await other.art(game.id,'reverse'),undefined);
+  assert.deepEqual(await other.art(game.id,'logo'),{bytes:png,type:'image/png'});
+});
+
+test('a full sleeve is PC only, validates its bounds and cannot name arbitrary files',async t=>{
+  const directory=temp(t),id='tt0111111',dir=join(directory,'CaseSleeves');
+  mkdirSync(dir);
+  // Synthetic JPEG frame header. No artwork files are required for the route.
+  function header(w,h){
+    const b=Buffer.alloc(82);
+    b.writeUInt16BE(0xffd8);b.writeUInt16BE(0xffe0,2);b.writeUInt16BE(8,4);
+    b.writeUInt16BE(0xffc0,12);b.writeUInt16BE(17,14);b[16]=8;
+    b.writeUInt16BE(h,17);b.writeUInt16BE(w,19);b.writeUInt16BE(0xffd9,80);return b;
+  }
+  const ok=header(1700,1050);assert.equal(validWrap(ok),true);
+  for(const bytes of [Buffer.alloc(0),ok.subarray(0,79),header(440,295),header(800,1150),
+    header(1000,1000),header(2950,490),header(6000,3500)])assert.equal(validWrap(bytes),false);
+  writeFileSync(join(dir,id+'.jpg'),ok);
+  assert.deepEqual(await sleeve(directory,id),ok);
+  assert.equal(await sleeve(directory,'../'+id),undefined);
+  for(const enabled of [true,false]){
+    const host=await startHost({directory,port:0,config:{},testing:enabled?{desktop:{art:async()=>null}}:{}});
+    try{
+      const page=await fetch(host.origin),headers={cookie:page.headers.get('set-cookie').split(';')[0]};
+      const url=host.origin+'/sleeves/'+id+'.jpg';
+      assert.equal((await fetch(url)).status,401);
+      const response=await fetch(url,{headers});
+      assert.equal(response.status,enabled?200:404);
+      if(enabled)assert.deepEqual(Buffer.from(await response.arrayBuffer()),ok);
+      assert.equal((await fetch(url+'?extra',{headers})).status,404);
+      assert.equal((await fetch(host.origin+'/pc-art/'+game.id+'/logo',{headers})).status,enabled?404:403);
+    }finally{await host.close();}
+  }
+  writeFileSync(join(dir,id+'.jpg'),header(500,500));
+  assert.equal(await sleeve(directory,id),undefined);
+});
+
+test('studio only serves known, unmodified textures',async t=>{
+  const directory=temp(t),dir=join(directory,'HomeMaterials');
+  mkdirSync(dir);assert.equal(textures.length,12);
+  for(const name of ['walnut.jpg','reading.png','unknown.jpg']){
+    writeFileSync(join(dir,name),'bad data');
+    assert.equal(await studioMaterial(directory,name),undefined);
+  }
+  assert.equal(await studioMaterial(directory,'../walnut.jpg'),undefined);
 });
 
 test('game launch requires a scanned identity, origin-independent input cannot add arguments',async t=>{

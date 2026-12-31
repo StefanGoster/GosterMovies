@@ -20,6 +20,8 @@ import { shotNotebook } from './shots.mjs';
 import { cleanupEngines } from './engine.mjs';
 import { createSearch, searchCatalog } from './discovery.mjs';
 import { fetchArtwork } from './artwork.mjs';
+import { sleeve } from './sleeves.mjs';
+import { studioMaterial } from './materials.mjs';
 import { offlineLibrary } from './offline.mjs';
 import { senseStream } from './sense.mjs';
 
@@ -68,8 +70,23 @@ const allowed = new Set([
   'world-cases.js',
   'set-art.js',
   'studio-sets.js',
+  'feature-rail.js',
   'screening.js',
   'shelf-stage.js',
+  'case-motion.js',
+  'lens.js',
+  'studio-light.js',
+  'listening-room.js',
+  'record.js',
+  'classic-player.js',
+  'classic-face.js',
+  'room-details.js',
+  'room-layout.js',
+  'hifi.js',
+  'rigid-parts.js',
+  'cabinet-room.js',
+  'disc-case.js',
+  'sleeves.js',
   'finish.css',
   ...['reading', 'kowloon', 'punchline', 'dossier', 'north', 'cirrus'].map(name => 'set-' + name + '.webp'),
   ...['drift','bloom','metro','prism','motor','ripple','vault','polaroid','fold','drive']
@@ -128,7 +145,9 @@ const allowed = new Set([
   'video-store.css',
   'desktop.css',
   'desktop.js',
+  'desk-audio.js',
   'desktop-deck.js',
+  'player-motion.js',
   'release-scene.js',
   'brand-home.svg',
   'brand-goster.svg',
@@ -314,8 +333,9 @@ export async function startHost({ directory = join(root, '.private'), port = 808
         const desktop = home && !remote && !proxy && req.socket.remoteAddress === '127.0.0.1';
         if (name.startsWith('pc-art/')) {
           if (!desktop) return fail(403);
-          if (req.method !== 'GET' || !/^\/pc-art\/[a-f0-9]{64}$/.test(req.url)) return fail(404);
-          const art = await home.art(name.slice(7));
+          const gameAsset=/^\/pc-art\/([a-f0-9]{64})(?:\/(reverse|logo))?$/.exec(req.url);
+          if (req.method !== 'GET' || !gameAsset) return fail(404);
+          const art = await home.art(gameAsset[1],gameAsset[2]);
           if (!art) return fail(404);
           res.setHeader('Content-Type', art.type);
           return res.end(art.bytes);
@@ -395,6 +415,24 @@ export async function startHost({ directory = join(root, '.private'), port = 808
             }
           }
           return res.end(data);
+        }
+        if (name.startsWith('studio/')) {
+          if(req.method!=='GET'||req.url!=='/'+name)return fail(404);
+          const bytes=await studioMaterial(testing?directory:join(root,'.runtime'),name.slice(7));
+          if(!bytes)return res.writeHead(204).end();
+          res.setHeader('Content-Type',name.endsWith('.png')?'image/png':'image/jpeg');
+          res.setHeader('Content-Length',bytes.length);
+          res.setHeader('Cache-Control','private, max-age=86400');
+          return res.end(bytes);
+        }
+        if (name.startsWith('sleeves/')) {
+          const key=/^sleeves\/(tt\d{7,10})\.jpg$/.exec(name);
+          if (!desktop || !key || req.method!=='GET' || req.url !== '/'+name) return fail(404);
+          const bytes=await sleeve(testing?directory:join(root,'.runtime'),key[1]);
+          if(!bytes)return res.writeHead(204).end();
+          res.setHeader('Content-Type','image/jpeg');
+          res.setHeader('Content-Length',bytes.length);
+          return res.end(bytes);
         }
         if (name.startsWith('covers/') && req.method === 'GET') {
           const cover = offline.cover(decodeURIComponent(name.slice(7)));

@@ -5,7 +5,9 @@ const browser = withoutPads(await chromium.launch({ channel: 'chrome', headless:
 try {
   const page = await browser.newPage();
   await page.route('**/*', (r) => r.abort());
-  for (const [name,mark] of [['GosterMovies','mark'],['GosterHome','home']]) {
+  const marks=process.argv.includes('--home-only') ? [['GosterHomeAmber','home']] :
+    [['GosterMovies','mark'],['GosterHome','home'],['GosterHomeAmber','home']];
+  for (const [name,mark] of marks) {
     const logo = readFileSync(new URL('../dist/brand-'+mark+'.svg', import.meta.url), 'utf8');
     const images = [];
     for (const size of [16, 24, 32, 48, 64, 96, 128, 256]) {

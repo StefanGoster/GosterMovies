@@ -1,11 +1,11 @@
 // Local print masters for the Parallax cases. Each canvas is baked once per texture.
 const palettes = [
-  ['#051622', '#247578', '#9ce8cf', '#ffbb68'],
-  ['#160e23', '#814053', '#ff9773', '#ffdda3'],
-  ['#06112d', '#294894', '#91deed', '#a4ffe4'],
-  ['#121425', '#485369', '#ffbb74', '#ff7366'],
-  ['#04191f', '#185455', '#62bdab', '#f6e19f'],
-  ['#111327', '#664985', '#f0929b', '#a0f5ed'],
+  ['#261d16', '#83623c', '#f5d2a7', '#ffbb68'],
+  ['#271513', '#814132', '#ff9773', '#ffdda3'],
+  ['#172118', '#576b44', '#dfd397', '#ffefcd'],
+  ['#241914', '#775647', '#ffbb74', '#ff7366'],
+  ['#24180e', '#96622d', '#ceab67', '#f6e19f'],
+  ['#221315', '#743435', '#f09284', '#ffe8cf'],
 ];
 const palette = index => palettes[Math.abs(index | 0) % palettes.length];
 const tau = Math.PI * 2;
@@ -15,6 +15,28 @@ function paper(w, h) {
   canvas.width = w;
   canvas.height = h;
   return canvas.getContext('2d', { alpha: false });
+}
+
+// Grain is independent of the design. Print it as a repeatable ink pass
+// instead of making the browser read every cover back from the GPU.
+let grain;
+function inkGrain(ctx, opacity) {
+  if (!grain) {
+    const c = paper(193, 233), image = c.createImageData(193, 233);
+    let seed = 17;
+    for (let i = 0; i < image.data.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      image.data.fill(seed >>> 24, i, i+3);
+      image.data[i+3] = 255;
+    }
+    c.putImageData(image, 0, 0);
+    grain = c.canvas;
+  }
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.fillStyle = ctx.createPattern(grain, 'repeat');
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.restore();
 }
 
 function blend(gradient, ...colors) {
@@ -125,14 +147,7 @@ export function coverPrint(title, year, index, image) {
   c.fillStyle = foil;
   c.fillText(String(year || '').split('').join(' '), 256, 712, 160);
   for (const dx of [44, 344]) c.fillRect(dx, 711, 124, 2);
-  const grain = c.getImageData(0, 0, 512, 768);
-  for (let i = 0; i < grain.data.length; i += 4) {
-    const noise = (random() - 0.5) * 13;
-    grain.data[i] += noise;
-    grain.data[i + 1] += noise;
-    grain.data[i + 2] += noise;
-  }
-  c.putImageData(grain, 0, 0);
+  inkGrain(c, .05);
   return c.canvas;
 }
 
@@ -307,14 +322,7 @@ export function collectionPrint(title, year, index, image) {
   c.font='bold 28px Arial, sans-serif';
   c.textAlign='right';
   c.fillText(String(year || ''),482,731,170);
-  const grain = c.getImageData(0,0,512,768);
-  for (let i=0;i<grain.data.length;i+=4) {
-    const speck = (random()-.5)*22;
-    grain.data[i] += speck;
-    grain.data[i+1] += speck;
-    grain.data[i+2] += speck;
-  }
-  c.putImageData(grain,0,0);
+  inkGrain(c, .08);
   return c.canvas;
 }
 

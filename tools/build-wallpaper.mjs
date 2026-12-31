@@ -4,6 +4,7 @@ import { mkdirSync,copyFileSync,existsSync,writeFileSync,readFileSync,lstatSync,
 import { join,resolve } from 'node:path';
 import { pathToFileURL,fileURLToPath } from 'node:url';
 import { chromium } from '../test/browser.mjs';
+import { studioMaterial,textures } from '../server/materials.mjs';
 import { withoutPads } from '../test/no-pad.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -13,13 +14,13 @@ const files=['index.html','wallpaper.js','project.json','scenes.js','still.jpg',
 
 // file: module imports in ordinary browsers require an HTTP origin. Supply
 // the finite dependency graph in memory so offline preview works as well.
-function scenes(){
+function scenes(pack){
   const modules=[
     ['./three.core.min.js','node_modules/three/build/three.core.min.js'],
     ['./vendor/three.module.js','node_modules/three/build/three.module.min.js'],
-    ...['set-art','release-scene','studio-sets','desktop-deck'].map(n=>['./'+n+'.js','dist/'+n+'.js']),
+    ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets','player-motion','listening-room','record','classic-face','classic-player','desktop-deck'].map(n=>['./'+n+'.js','dist/'+n+'.js']),
   ].map(([key,path])=>[key,readFileSync(join(root,path),'utf8')]);
-  return 'window.gosterScene=(async()=>{\n'+
+  return 'window.gosterMaterials='+JSON.stringify(pack)+';\nwindow.gosterScene=(async()=>{\n'+
     '  const modules='+JSON.stringify(modules)+';\n'+
     '  const links=new Map();\n'+
     '  try {\n'+
@@ -32,25 +33,36 @@ function scenes(){
     '})();\n';
 }
 
-export async function build(folder=output){
+export async function build(folder=output,{materials=false}={}){
   mkdirSync(folder,{recursive:true});
   if(!lstatSync(folder).isDirectory()||readdirSync(folder).some(n=>!files.includes(n)||!lstatSync(join(folder,n)).isFile()))
     throw Error('The wallpaper build folder contains unrelated files. Keep them separate.');
   for(const name of ['index.html','wallpaper.js','project.json'])copyFileSync(join(template,name),join(folder,name));
   copyFileSync(join(root,'node_modules/three/LICENSE'),join(folder,'Three-LICENSE.txt'));
-  writeFileSync(join(folder,'scenes.js'),scenes());
+  // Chromium assigns distinct origins to sibling file: URLs. Decode the
+  // verified assets in the document origin so WebGL can upload them.
+  const pack={};
+  if(materials)for(const key of textures){
+    if(key.startsWith('wall-')||key==='wall.jpg')continue;
+    const bytes=await studioMaterial(join(root,'.runtime'),key);
+    if(bytes)pack[key]='data:image/'+(key.endsWith('.png')?'png':'jpeg')+';base64,'+bytes.toString('base64');
+  }
+  writeFileSync(join(folder,'scenes.js'),scenes(pack));
   const browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-unsafe-swiftshader']}));
   try{
     const page=await browser.newPage({viewport:{width:1920,height:1080},reducedMotion:'reduce'});
     await page.clock.setFixedTime(new Date(2024,0,6,21,41,0));
     const unexpected=[];
     page.on('pageerror',e=>unexpected.push(e.message));
+    page.on('console',m=>{if(/texSubImage|tainted|GL_INVALID|shader error|securityerror|cross-origin/i.test(m.text()))unexpected.push(m.text().slice(0,122));});
     await page.route('**/*',r=>{
       if(new URL(r.request().url()).protocol==='file:')return r.continue();
       unexpected.push('The wallpaper attempted an external request.');return r.abort();
     });
     await page.goto(pathToFileURL(join(folder,'index.html')).href);
-    await page.waitForSelector('#deck[data-rendered=deck]',{timeout:12000});
+    await page.waitForSelector('#deck[data-rendered=classic]',{timeout:12000});
+    await page.waitForFunction(()=>document.querySelector('#deck').dataset.pack!=='waiting');
+    if(Object.keys(pack).length===9&&await page.locator('#deck').getAttribute('data-pack')!=='studio')throw Error('The local wallpaper materials could not be read.');
     if(unexpected.length)throw Error(unexpected.join('\n'));
     await page.evaluate(()=>document.querySelector('main').hidden=true);
     await page.screenshot({path:join(folder,'still.jpg'),quality:90});
@@ -64,19 +76,24 @@ export async function build(folder=output){
       document.getElementById('ampm').textContent='PM';
     });
     await page.screenshot({path:join(folder,'preview.jpg'),quality:91});
+    if(unexpected.length)throw Error(unexpected.join('\n'));
   }finally{await browser.close();}
   return folder;
 }
 
 // Local registration only. Never start Steam, apply a wallpaper, or replace
 // a project someone already edited in Wallpaper Engine.
-export function install(folder,engine){
+export function install(folder,engine,project='goster-home'){
   if(!existsSync(join(engine,'wallpaper64.exe'))&&!existsSync(join(engine,'wallpaper32.exe')))
     throw Error('Select the installed Wallpaper Engine directory.');
-  const target=join(engine,'projects/myprojects/goster-home');
+  if(project!=='goster-home'&&!/^goster-home-stereo-[0-9a-f]{12}$/.test(project))throw Error('Unsupported project name.');
+  const target=join(engine,'projects/myprojects',project);
   if(existsSync(target))throw Error('Goster Home is already present. The current project has been preserved.');
   mkdirSync(target);
-  for(const name of files)copyFileSync(join(folder,name),join(target,name),constants.COPYFILE_EXCL);
+  for(const name of files){
+    if(!lstatSync(join(folder,name)).isFile())throw Error('The wallpaper contains an unexpected file.');
+    copyFileSync(join(folder,name),join(target,name),constants.COPYFILE_EXCL);
+  }
   for(const name of files)if(!readFileSync(join(folder,name)).equals(readFileSync(join(target,name))))
     throw Error('Wallpaper verification failed.');
   return target;

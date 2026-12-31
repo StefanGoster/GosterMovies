@@ -1,5 +1,5 @@
 // PC application with only fake session, game actions, and artwork. No game,
-// Windows account, native picker, playlist or media player is opened.
+// Windows account, native picker, playlist or external player is opened.
 import { chromium } from './browser.mjs';
 import { withoutPads, pad } from './no-pad.mjs';
 import { startHost } from '../server/main.mjs';
@@ -10,15 +10,15 @@ import assert from 'node:assert/strict';
 
 const directory=mkdtempSync(join(tmpdir(),'gm-desktop-'));
 const calls=[],errors=[];
-let sleeveData;
+let sleeveData,online=true;
 const games=Array.from({length:53},(_,i)=>({title:'Game '+i,id:String(i).padStart(64,'0'),portrait:true,
-  store:i%2?'Epic':'Steam',cover:i%8===2?null:'/set-cirrus.webp'}));
+  store:i%2?'Epic':'Steam',cover:i%8===2?null:'/set-cirrus.webp',reverse:'/set-reading.webp',logo:'/set-north.webp'}));
 const track={id:'e'.repeat(64),title:'Test signal',artist:'Test only',duration:280,seconds:142,playing:true,
   toggle:true,next:true,previous:true,player:'Chrome'};
 const desktop={async command(body){
   calls.push(body);
   const {action,id}=body;
-  if(action==='sessions')return {available:true,sessions:[track]};
+  if(action==='sessions')return {available:online,sessions:online?[track]:[]};
   if(action==='games')return {games};
   if(action==='sleeve'&&id===track.id)return {image:sleeveData};
   if(action==='launch'){assert.equal(id,games[0].id);return {requested:true};}
@@ -29,7 +29,7 @@ const desktop={async command(body){
 }};
 const host=await startHost({directory,port:0,config:{},testing:{desktop,catalogFetch:async()=>Response.json({})}});
 const browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-unsafe-swiftshader']}));
-async function launch(tv,webgl){
+async function launch(tv,webgl,legacy=true){
   const page=await browser.newPage({viewport:{width:1280,height:720},reducedMotion:'reduce'});
   page.setDefaultTimeout(9000);
   sleeveData=await page.evaluate(()=>{
@@ -48,16 +48,22 @@ async function launch(tv,webgl){
     return r.fulfill({contentType:'image/svg+xml',headers:{'Access-Control-Allow-Origin':'*'},
       body:'<svg width="200" height="300" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="300" fill="#804535"/></svg>'});
   });
-  await page.addInitScript(({tv,webgl})=>{
+  await page.addInitScript(({tv,webgl,legacy})=>{
     localStorage.setItem('gostermovies:display:v1',JSON.stringify({version:1,tv}));
+    // The original grid remains an explicit library preference. The
+    // default 3D path has its own end-to-end shelf test.
+    if(legacy){
+      localStorage.setItem('gm-home-library-v1',JSON.stringify('covers'));
+      localStorage.setItem('gm-home-instrument-v1',JSON.stringify('deck'));
+    }
     if(!webgl){
       const original=HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext=function(type,...args){return type==='webgl2'?null:original.call(this,type,...args);};
     }
-  },{tv,webgl});
+  },{tv,webgl,legacy});
   await page.goto(host.origin+'/#desktop');
   await page.waitForFunction(()=>window.gmSynced&&document.getElementById('gosterHome')?.open&&document.getElementById('hArcade')?.textContent);
-  await page.waitForSelector(webgl?'#hDeck[data-rendered=deck]':'#gosterHome.no-deck');
+  await page.waitForSelector(webgl?'#hDeck[data-rendered='+(legacy?'deck':'classic')+']':'#gosterHome.no-deck');
   return page;
 }
 async function tile(page){
@@ -73,7 +79,177 @@ async function tile(page){
   assert.ok(bounds.safe&&bounds.height>95&&bounds.ratio===67,JSON.stringify(bounds));
   return bounds;
 }
+async function listening(){
+  // A full run has already exercised transport and game launch in the
+  // grid. Start the wheel regression with its own command history.
+  calls.length=0;
+  Object.assign(track,{title:'Test signal',playing:true});
+  const page=await launch(true,true,false),pulse=await pad(page);
+  const option=key=>page.waitForSelector('#hDeck[data-option="'+key+'"]');
+  const screen=name=>page.waitForSelector('#hDeck[data-classic='+name+']');
+  await option('Music');
+  await page.waitForSelector('#hDeck[data-art=true]');
+  const [x,y,r]=(await page.locator('#hDeck').getAttribute('data-wheel')).split(',').map(Number);
+  assert.ok(x>650&&y>250&&r>56);
+  const mouse=page.mouse;
+  const point=a=>[x+Math.sin(a)*.76*r,y-Math.cos(a)*.76*r];
+  await mouse.move(...point(2.95));await mouse.down();
+  for(const a of [3.13,-3.05,-2.9,-2.82])await mouse.move(...point(a));
+  await mouse.up();
+  await option('Cover Flow');
+  assert.equal(calls.filter(call=>['toggle','next','previous'].includes(call.action)).length,0);
+  await mouse.click(x,y);await screen('rooms');
+  const old=await page.locator('#hDeck').getAttribute('data-room');
+  await mouse.click(x+.75*r,y);await mouse.click(x,y);
+  await screen('home');
+  assert.notEqual(await page.locator('#hDeck').getAttribute('data-room'),old);
+  await mouse.click(x,y+.75*r);
+  await page.waitForSelector('#htoggle[aria-label=Play]');
+  await mouse.click(x,y+.75*r);
+  await page.waitForSelector('#htoggle[aria-label=Pause]');
+  await page.click('#hWheel');
+  await pulse(13);await option('Movies');await pulse(0);
+  await page.waitForSelector('#cabinet canvas[data-pose=shelf]');
+  await pulse(0);await page.waitForSelector('#cabinet canvas[data-pose=open]');
+  await pulse(10);await page.waitForSelector('#cabinet canvas[data-pose=back]');
+  await pulse(1,1);await page.waitForSelector('#cabinet',{state:'detached'});
+  await page.click('#hDock [data-view=games]');
+  await page.waitForSelector('#cabinet.is-games canvas[data-real=true]');
+  await pulse(0);await page.waitForSelector('#cabinet.is-games canvas[data-pose=open]');
+  await page.click('#cabinet [data-op=wrap]');
+  const jpeg=await page.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=1500;c.height=1000;
+    const p=c.getContext('2d');
+    for(const [x,w,color] of [[0,712,'#772233'],[712,76,'#ffdcaa'],[788,712,'#295daa']]){
+      p.fillStyle=color;p.fillRect(x,0,w,1000);
+    }
+    return c.toDataURL('image/jpeg').split(',')[1];
+  });
+  const chooser=page.waitForEvent('filechooser');
+  await page.getByRole('button',{name:'Choose a sleeve'}).click();
+  await (await chooser).setFiles({name:'wrap.jpg',mimeType:'image/jpeg',buffer:Buffer.from(jpeg,'base64')});
+  await page.waitForSelector('#cabinet canvas[data-jacket=personal][data-pose=open]');
+  await page.click('#cabinet [data-op=wrap]');
+  const readSide=()=>page.locator('.cab-reader canvas').evaluate(el=>{
+    const ctx=el.getContext('2d');
+    return [.2,.5,.8].map(pos=>{
+      const [r,g,b]=ctx.getImageData(Math.floor(el.width*pos),el.height/2,1,1).data;
+      return b>r?'front':g>145?'spine':'back';
+    });
+  });
+  assert.deepEqual(await readSide(),['back','spine','front']);
+  await pulse(15,0);
+  assert.deepEqual(await readSide(),['back','back','back']);
+  await pulse(15,0);
+  assert.deepEqual(await readSide(),['front','front','front']);
+    await pulse(15,0);
+    await page.waitForSelector('.cab-sheet.closer');
+    const origin=()=>page.locator('.cab-sheet canvas').evaluate(node=>node.style.transformOrigin);
+    const middle=await origin();
+    await pulse(12,15);
+    assert.notEqual(await origin(),middle);
+    await pulse(1);
+    await page.waitForSelector('.cab-sheet:not(.closer)');
+    assert.equal(await page.locator('#cabinet').isVisible(),true);
+  await page.getByRole('button',{name:'Use original artwork'}).click();
+  assert.equal(await page.locator('.cab-reader canvas').count(),0);
+  await page.waitForSelector('#cabinet canvas[data-jacket=jacket][data-pose=open]');
+  await page.focus('#shelfInspect');await pulse(0);
+  await page.waitForSelector('#hLaunch:focus');
+  assert.ok(!calls.some(call=>call.action==='launch'));
+  await pulse(1);await page.click('#hShelf');
+  await page.waitForSelector('#cabinet.is-games canvas[data-ready=true]');
+  await page.click('#cabinet [data-op=manage]');await page.waitForSelector('#hCollection .h-tile:focus');
+  await page.click('#hDock [data-view=desk]');
+  for(const key of ['vinyl','deck','classic']){
+    await page.click('#hMachines [data-instrument='+key+']');
+    await page.waitForSelector('#hDeck[data-rendered='+key+']');
+    await page.click('#hFlip');
+    if(key!=='vinyl')await page.click('#hFlip');
+  }
+  for(const [width,height] of [[1280,720],[1920,1080],[2560,1440],[1080,1920],[920,660],[810,1080],[390,844]]){
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    assert.deepEqual(await page.evaluate(()=>{
+      const panel=document.querySelector('#hLanding').getBoundingClientRect(),dock=document.querySelector('#hDock').getBoundingClientRect();
+      const outside=[];
+      for(const el of document.querySelectorAll('#hTransport button,#hKnobs button')){
+        if(!el.getClientRects().length)continue;
+        const b=el.getBoundingClientRect();
+        if(b.left<0||b.right>innerWidth||b.top<0||b.bottom>dock.top||
+          (el.closest('#hTransport')&&(b.bottom>panel.bottom+1||b.top<panel.top-1))||
+          !el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)))outside.push(el.id||el.textContent);
+      }
+      return outside;
+    }),[],width+' × '+height+' control clipped');
+  }
+  await page.close();
+  console.log('Classic wheel seam, media controls, room choice, gamepad handoff, movies, games, private scan import/revert and player sizes passed');
+}
+async function localPlayback(){
+  online=false;calls.length=0;
+  const page=await launch(true,true,false);
+  await page.waitForSelector('#hRetry');
+  const pulse=await pad(page);
+  await page.evaluate(()=>{
+    const make=URL.createObjectURL.bind(URL),remove=URL.revokeObjectURL.bind(URL);
+    const held=window.held=new Set();
+    URL.createObjectURL=value=>{
+      const result=make(value);
+      if(value instanceof File)held.add(result);
+      return result;
+    };
+    URL.revokeObjectURL=value=>{held.delete(value);remove(value);};
+  });
+  const silent=Buffer.alloc(44+16000*30);
+  for(const [off,value] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])silent.write(value,off);
+  for(const [off,v] of [[4,silent.length-8],[16,16],[24,8000],[28,16000],[40,silent.length-44]])silent.writeUInt32LE(v,off);
+  for(const [off,v] of [[20,1],[22,1],[32,2],[34,16]])silent.writeUInt16LE(v,off);
+  const audio=(name,buffer=silent)=>({name:name+'.wav',mimeType:'audio/wav',buffer});
+  const chooser=page.waitForEvent('filechooser');await page.click('#hLocal');
+  await (await chooser).setFiles([audio('Fixture - First'),audio('Broken',Buffer.alloc(128)),audio('Fixture - Last')]);
+  const playing=label=>page.waitForFunction(s=>document.getElementById('hTrack').textContent===s&&
+    document.getElementById('hLive').dataset.playing==='true'&&+document.getElementById('hSeek').max>29,label);
+  await playing('First');
+  await page.waitForFunction(()=>+document.getElementById('hSeek').value>.5);
+  await page.click('#htoggle');await page.waitForSelector('#htoggle[aria-label=Play]');
+  await page.click('#hWheel');await pulse(0,0);
+  await page.waitForSelector('#hDeck[data-classic=now]');
+  const position=async()=>Number(await page.inputValue('#hSeek'));
+  const start=await position();await pulse(13);
+  assert.ok(Math.abs(await position()-start-5)<.2);
+  await pulse(12);
+  assert.ok(Math.abs(await position()-start)<.2);
+  await pulse(1);
+  await page.locator('#hSeek').evaluate(el=>{el.value=12;el.dispatchEvent(new Event('input',{bubbles:true}));});
+  for(const key of ['deck','vinyl','classic']){
+    await page.click('#hMachines [data-instrument='+key+']');
+    await page.waitForSelector('#hDeck[data-rendered='+key+']');
+    assert.ok(Math.abs(await position()-12)<.15);
+  }
+  await page.click('#hnext');await playing('Last');
+  await page.click('#hLocal');await page.waitForSelector('#hQueue button[aria-current=true]');
+  assert.equal(await page.locator('#hQueue button').count(),2);
+  await page.locator('#hQueue button').first().click();await playing('First');
+  await page.evaluate(()=>document.getElementById('playerDialog').showModal());
+  await page.waitForSelector('#htoggle[aria-label=Play]',{state:'attached'});
+  await page.evaluate(()=>document.getElementById('playerDialog').close());
+  assert.ok(!calls.some(c=>c.id?.startsWith('local-')));
+  assert.ok(await page.evaluate(()=>held.size===1&&!JSON.stringify(localStorage).includes('Fixture - First')));
+  await page.click('#hSource');
+  await page.waitForSelector('#hRetry');
+  assert.equal(await page.evaluate(()=>held.size),0);
+  await page.setInputFiles('#hFileInput',[audio('Second queue')]);await playing('Second queue');
+  await page.click('#hClose');await page.waitForFunction(()=>held.size===0);
+  await page.close();online=true;
+  console.log('Silent files, actual audio clock, wheel seek, three players, skipped bad file, queue, video handoff, eject and close passed');
+}
 try{
+  if(process.argv.includes('--local-audio')){
+    await localPlayback();assert.deepEqual(errors,[]);
+  }else if(process.argv.includes('--listening')){
+    await listening();assert.deepEqual(errors,[]);
+  }else{
   const page=await launch(true,true);
   const pulse=await pad(page);
   const view=key=>page.waitForSelector('#gosterHome[data-page='+key+']');
@@ -181,7 +357,29 @@ try{
   await fallback.click('#hClose');await fallback.waitForSelector('#gosterHome',{state:'hidden'});
   assert.equal(await fallback.evaluate(()=>location.hash),'');
   assert.deepEqual(errors,[]);
+  await fallback.close();
   console.log('Desktop keyboard and no-WebGL mode passed');
+  online=false;
+  const retry=await launch(false,true,false);
+  await retry.waitForSelector('#hRetry');
+  assert.equal(await retry.isVisible('#hTransport'),false);
+  assert.equal(await retry.locator('#hListen').getAttribute('href'),'https://music.youtube.com/');
+  for(const [width,height] of [[1080,1920],[390,844],[1280,720]]){
+    await retry.setViewportSize({width,height});
+    await retry.waitForFunction(()=>['hRetry','hListen'].every(id=>{
+      const r=document.getElementById(id).getBoundingClientRect();
+      return r.width>0&&r.top>0&&r.right<innerWidth&&r.bottom<innerHeight;
+    }));
+  }
+  online=true;
+  await retry.click('#hRetry');await retry.waitForSelector('#hTransport');
+  assert.equal(await retry.isVisible('#hRetry'),false);
+  await retry.close();
+  console.log('Offline music launch link, portrait controls and media session retry passed');
+  }
+  if(!process.argv.includes('--listening')&&!process.argv.includes('--local-audio')){
+    await localPlayback();await listening();assert.deepEqual(errors,[]);
+  }
 }finally{
   await browser.close();await host.close();rmSync(directory,{recursive:true,force:true,maxRetries:3});
 }

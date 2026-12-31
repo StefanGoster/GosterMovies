@@ -26,6 +26,10 @@ Run `npm run test:continue` for temporary Chrome profiles, synthetic 1080p playb
 
 Read [Goster Home](GOSTER-HOME.md) and [PC sources](PC.md#open-torrent). Keep the desktop bridge in `server/desktop.mjs` and `server/HomeMedia.cs` restricted to the PC listener. Never use a real player's transport or start a real game in unattended testing. Use the isolated desktop, media, rooms, wallpaper and torrent checks described in the guide. The scene builder must only copy the fixed wallpaper file list. Respect existing local projects.
 
+The desk and offline wallpaper share `dist/desktop-deck.js`, `dist/classic-face.js`, `dist/classic-player.js`, `dist/record.js` and `dist/listening-room.js`. Keep the wallpaper module list in dependency order in `tools/build-wallpaper.mjs`. Build the offline project with `npm run home:install` before applying changes. Only `tools/home-wallpaper.mjs` controls the two display selections. Preserve `.private/home-wallpaper.json` between builds. Local file playback in `dist/desk-audio.js` lives entirely in the desk. Windows media sessions are a separate integration. Test those with the muted fixture and report an unavailable Windows manager separately.
+
+The main shelf and inspection dialog share the window geometry from `dist/room-layout.js`. The featured track uses `dist/feature-rail.js`. The physical collection uses `dist/case-motion.js` and `dist/shelf-stage.js`. Rebuild synthetic previews with `node tools/render-sets.mjs` after set changes. Only the PC listener can serve film jackets and game images. Never commit the contents of `.runtime/CaseSleeves`, `.runtime/HomeMaterials`, generated wallpapers or browser imports. See [Goster Home](GOSTER-HOME.md#regression-checks) for the performance test and fixture suite.
+
 `server/torrent-input.mjs` validates public metadata before `server/torrents.mjs` assigns exact-file identities. The broker owns a magnet engine after claiming it. Check the live-opening race as well as completed Prepare, sign-in restart and metadata reuse. The main player, progress and managed eviction remain shared with the library.
 
 ## Daily Home and the right Sense

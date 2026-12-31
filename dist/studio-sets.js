@@ -1,5 +1,8 @@
 import * as T from './vendor/three.module.js';
-import {tones, plate, walnut, sheet, lightMap, rng} from './set-art.js';
+import {featurePose,rail,bindings,librarySizes} from './feature-rail.js';
+import {pane,opening,windowParts,windowProjection} from './room-layout.js';
+import {resident,studioImage,mill} from './studio-light.js';
+import {tones, plate, sunset, walnut, sheet, lightMap, rng} from './set-art.js';
 
 export function texture(image) {
   const map=new T.CanvasTexture(image);
@@ -68,12 +71,45 @@ function atmosphere(scene,name) {
   place(scene,rain?new T.LineSegments(geo,mat):new T.Points(geo,mat));
   return mat.uniforms.clock;
 }
-export function environment({scene,camera},name,immersive=false) {
-  const film=panel(scene,1,1,flat('#ffffff',texture(plate(name))),0,0,-6);
+// The sash is a single instanced draw. Set the exterior well behind the
+// wall and let the frame and horizon move at different speeds.
+function readingWindow(scene,camera,film,refresh){
+  const frame=place(scene,new T.Group()),parts=windowParts();
+  const inks={wood:'#985634',iron:'#221814',dark:'#41281e',sash:'#563322',brass:'#eab469',blind:'#bc895e'};
+  instanced(frame,new T.BoxGeometry(),lit('#ffe8ca',26),parts.length,(o,i)=>{
+    const p=parts[i];
+    o.scale.set(p.width,p.height,p.depth);o.rotation.set(p.tilt,0,0);
+    o.position.set(p.cx-pane.x,p.cy-pane.y,p.cz-pane.z);
+    return inks[p.finish];
+  });
+  place(scene,new T.HemisphereLight('#fff6de','#916343',1.4));
+  place(scene,new T.DirectionalLight('#ffe2bc',1.55),-2,4,6);
+  const ready=resident('reading.png');
+  const far=panel(scene,1,1,flat('#fff0da',texture(ready||sunset())),0,0,-10.5);
+  if(!ready){
+    let active=true;
+    far.material.addEventListener('dispose',()=>{active=false;});
+    studioImage('reading.png').then(image=>{
+      if(!image||!active)return;
+      far.material.map.dispose();far.material.map.image=image;
+      far.material.map.needsUpdate=true;
+      refresh?.();
+    });
+  }
+  return (width,x,y)=>{
+    const p=windowProjection(width,film.position.x,film.position.y,camera.position.z,x,y);
+    frame.position.set(p.cx,p.cy,-6);frame.scale.set(p.sx,p.sy,.58);
+    far.position.set(p.skyX,p.skyY,-10.5);far.scale.set(p.skyW,p.skyH,1);
+  };
+}
+export function environment({scene,camera,refresh},name,immersive=false) {
+  const cutout=name==='reading'?opening:null;
+  const film=panel(scene,1,1,flat('#ffffff',texture(plate(name,cutout)),{alphaTest:cutout?.45:0}),0,0,-6);
+  const sash=cutout?readingWindow(scene,camera,film,refresh):null;
   const clock=atmosphere(scene,name);
   const c=sheet(512,256),g=c.createLinearGradient(0,0,512,0);
   const col=tones[name][0];
-  g.addColorStop(0,col+'ef');g.addColorStop(.26,col+'d7');g.addColorStop(.58,col+'2a');g.addColorStop(1,col+'07');
+  g.addColorStop(0,col+(sash?'d6':'ef'));g.addColorStop(.26,col+(sash?'b8':'d7'));g.addColorStop(.58,col+'2a');g.addColorStop(1,col+'07');
   c.fillStyle=g;c.fillRect(0,0,512,256);
   const dim=panel(scene,1,1,flat('#ffffff',texture(c.canvas),{transparent:true,depthWrite:false}),0,0,-.5);
   dim.renderOrder=4;
@@ -85,6 +121,10 @@ export function environment({scene,camera},name,immersive=false) {
     const width=Math.max(h*16/9,aspect*h)*1.06;
     film.scale.set(width,width*9/16,1);
     film.position.x=-x*.12;film.position.y=y*.11+Math.min(1,scroll)*.06;
+    if(sash){
+      if(immersive)film.position.x+=Math.max(0,Math.min((width-aspect*h)*.5-.18,width*.338-aspect*h*.18));
+      sash(width,x,y);
+    }
     clock.value=time;
     dim.visible=!immersive&&aspect>.95&&!shelf;
     dim.scale.set(aspect*7.4,7.4,1);shade.scale.copy(dim.scale);
@@ -119,8 +159,8 @@ export function caseModel(parent,item,name,ordinal=item.index+1) {
   const paper=name==='reading'||name==='dossier',photos=name==='dossier';
   const fabric=['#edb25d','#c37142','#f7dab0','#edb569','#d9915a','#ead0a4','#ecac83','#dba553'];
   const hue=paper?fabric[ordinal%fabric.length]:tones[name][ordinal%2+2];
-  const edge=lit(paper?'#583629':'#191b27',60);
-  const side=spine(item,ordinal,paper?'#361e0f':hue,paper?hue:'#151727');
+  const edge=lit(paper?'#583629':'#261a10',60);
+  const side=spine(item,ordinal,paper?'#361e0f':hue,paper?hue:'#291a10');
   box(g,2.07,3.09,.306,edge,0,0,-.01);
   const binding=panel(g,.302,3.067,flat('#ffffff',side),-1.037,0,-.01);
   binding.rotation.y=-Math.PI/2;
@@ -144,15 +184,13 @@ export function caseModel(parent,item,name,ordinal=item.index+1) {
   if(photos){
     mesh(g,new T.SphereGeometry(.085,14,10),lit('#cc3221',85),.08,1.507,.227);
   }
-  const shadow=soft(g,2.8,.24,'#000000',0,-1.525,-.1,true);
-  shadow.rotation.x=-1.44;
-  return {g,mat,shadow,sheen:reflection.uniforms.tilt,binding};
+  return {g,mat,sheen:reflection.uniforms.tilt,binding};
 }
-function lamp(parent,x,top,z,scale) {
+function lamp(parent,x,top,z,scale,ceiling) {
   const g=place(parent,new T.Group(),x,top,z);
   const brass=lit('#c88c4b',76),black=lit('#131010',50);
-  mesh(g,new T.CylinderGeometry(.021,.021,2.2,10),black,0,1.26,0);
-  mesh(g,new T.CylinderGeometry(.122,.095,.45,20),brass,0,.48,0);
+  const neck=(ceiling-top)/scale-.38;
+  mesh(g,new T.CylinderGeometry(.137,.109,neck,20),brass,0,.38+neck/2,0);
   const shade=new T.LatheGeometry([[.1,.41],[.24,.29],[.73,.035],[.79,-.005],[.795,-.055],[.77,-.061],[.75,-.03],[.1,.36]].map(([x,y])=>new T.Vector2(x,y)),54);
   black.side=T.DoubleSide;
   mesh(g,shade,black);
@@ -165,7 +203,7 @@ function lamp(parent,x,top,z,scale) {
   return g;
 }
 function foot(parent,ink,wood,w,y,z){
-  const board=wood?lit('#fff3e3',16,{map:texture(walnut())}):lit('#242035',46);
+  const board=wood?lit('#fff3e3',16,{map:texture(walnut())}):lit('#2f2219',46);
   box(parent,w,.16,1.92,board,0,y,z);
   box(parent,w+.04,.05,1.98,lit(wood?'#a56e42':'#282434',43),0,y+.089,z);
   if(!wood)box(parent,w,.016,.017,flat(ink),0,y+.099,z+1);
@@ -185,41 +223,123 @@ function instanced(parent,geo,mat,count,pose){
 }
 // Props share geometry and material per run. No shadow-map or postprocess
 // pass is needed, even with hundreds of bulbs or many labelled cases.
-export function furniture(parent,name,wide=false) {
+// The shelf, end stiles and coving meet along their inside faces. A single
+// instanced set of cloth bindings stands on the same deck as the cases.
+function library(parent,wide,r,refresh){
+  const a=librarySizes(wide);
+  const {base,ceiling,post,depth,centre}=a;
+  const maple=resident('walnut.jpg');
+  const grain=texture(maple||walnut());
+  grain.wrapS=grain.wrapT=T.RepeatWrapping;
+  if(!maple){
+    let live=true;
+    grain.addEventListener('dispose',()=>{live=false;});
+    studioImage('walnut.jpg').then(img=>{
+      if(img&&live){
+        // Immutable GPU storage has the dimensions of the procedural map.
+        // Release it before switching to the larger veneer photograph.
+        grain.dispose();grain.image=img;grain.needsUpdate=true;refresh?.();
+      }
+    });
+  }
+  const outer=lit('#d5a988',12,{map:grain});
+  const surface=lit('#fff0ca',14,{map:grain});
+  const back=lit('#754d37',6,{map:grain});
+  const brass=lit('#e4b777',62),edge=lit('#52331b',13);
+  const wood=(w,h,d,m,x,y,z)=>mill(box(parent,w,h,d,m,x,y,z),y*.203+.35+x*.031);
+  const length=2*post+.436,mid=(base+ceiling)/2,height=ceiling-base;
+  wood(length,.2,depth,surface,0,base-.1,centre);
+  wood(length-.112,.074,depth-.096,outer,0,base-.237,centre);
+  box(parent,length,.013,.008,brass,0,base-.052,rail.tip+.004);
+  box(parent,length,.012,.008,edge,0,base-.161,rail.tip+.004);
+  wood(length+.12,.208,depth+.056,outer,0,ceiling+.104,centre);
+  wood(length+.21,.066,depth+.165,surface,0,ceiling+.241,centre);
+  box(parent,length+.12,.016,.01,brass,0,ceiling+.135,rail.tip+.033);
+  wood(2*post+.24,height,.11,back,0,mid,a.backCentre);
+  for(const sign of [-1,1]){
+    const x=sign*(post+.06);
+    const postDepth=rail.tip-.14-a.wall;
+    const stile=wood(height,.12,postDepth,outer,x,mid,a.wall+postDepth/2);
+    stile.rotation.z=Math.PI/2;
+    box(parent,.019,height,.01,brass,x,mid,rail.tip-.135);
+    lamp(parent,sign*(wide?3.55:2.69),a.lampY,.343,a.lampScale,ceiling);
+  }
+  // Cloth grain, curved spines and fine foil stamps on the books beyond.
+  const c=sheet(128,768),g=c.createLinearGradient(0,0,128,0);
+  for(const [n,col] of [[0,'#684137'],[.06,'#956e52'],[.16,'#fff1dd'],[.44,'#ebcbaa'],[.86,'#b38f73'],[1,'#442720']])g.addColorStop(n,col);
+  c.fillStyle=g;c.fillRect(0,0,128,768);
+  for(let i=0;i<948;i++){
+    c.fillStyle=r()>.5?'#170e081f':'#fff7c714';c.fillRect(r()*128,r()*768,1,2+r()*39);
+  }
+  for(const y of [24,35,93,103,563,573,696,728]){
+    c.fillStyle='#4018099e';c.fillRect(0,y+3,128,6);
+    c.fillStyle='#fff3b6';c.fillRect(0,y,128,3);
+  }
+  c.fillStyle='#fff5c9';c.textAlign='center';c.font='40px Georgia';c.fillText('✦',64,84);
+  const colours=['#865034','#9e5531','#60312b','#755339','#405035','#4a372e','#944331'];
+  instanced(parent,new T.BoxGeometry(),lit('#fff4de',7,{map:texture(c.canvas)}),a.n,(o,i)=>{
+    const h=2.08+r()*1.15;
+    o.scale.set(.229+r()*.023,h,bindings.front-bindings.back);
+    o.position.set(a.first+i*bindings.pitch,base+h*.5,(bindings.back+bindings.front)*.5);
+    return colours[i%colours.length];
+  });
+  const glow=soft(parent,5.1,.31,'#ffba59',0,ceiling-.08,.56);
+  glow.material.opacity=.47;
+}
+
+// Evaluate three soft contact shadows directly on the bounded top face.
+// The footprints follow the yaw and scale even during fast re-selection.
+// One transparent pass stays inside the wood and requires no shadow map.
+function contact(parent,name){
+  const wood=name==='reading',rear=wood?rail.rear:-.99,front=rail.tip;
+  const slots=Array.from({length:3},()=>new T.Vector4(100,0,1,0));
+  const mesh=panel(parent,wood?7.936:7.94,front-rear,new T.ShaderMaterial({
+    uniforms:{feet:{value:slots},centre:{value:(front+rear)/2},wood:{value:wood}},
+    transparent:true,depthWrite:false,
+    vertexShader:`
+      uniform float centre;
+      varying vec2 at;
+      void main(){
+        at=vec2(position.x,centre-position.y);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      uniform vec4 feet[3];
+      uniform bool wood;
+      varying vec2 at;
+      void main(){
+        float dark=0.;
+        if(wood){
+          dark=.68*smoothstep(.34,1.15,-at.y)+.6*smoothstep(3.05,3.78,abs(at.x));
+        }
+        for(int i=0;i<3;i++){
+          vec2 pos=at-feet[i].xy;
+          vec2 axis=feet[i].zw;
+          vec2 local=vec2(dot(pos,axis),dot(pos,vec2(-axis.y,axis.x)));
+          vec2 b=abs(local)-vec2(1.01,.146);
+          float d=length(max(b,vec2(0.)));
+          float value=.52*exp(-d*13.)+.41*exp(-d*3.4);
+          dark=1.-(1.-dark)*(1.-value);
+        }
+        gl_FragColor=vec4(.048,.016,.006,clamp(dark,0.,.96));
+      }`,
+  }),0,rail.deck+.0018,(front+rear)/2);
+  mesh.rotation.x=-Math.PI/2;
+  return {
+    reset(){for(const p of slots)p.x=100;},
+    place(i,p){slots[i]?.set(p.cx,p.cz,Math.cos(p.yaw)/p.scale,-Math.sin(p.yaw)/p.scale);},
+  };
+}
+export function furniture(parent,name,wide=false,refresh) {
   const [, ,ink,trim]=tones[name],r=rng(1581);
   const props=place(parent,new T.Group());
   const animations=[];
   const add=(fn)=>animations.push(fn);
-  const floor=wide?-1.65:-2.12;
+  const floor=wide?-1.65:rail.deck-.114;
   const side=wide?5.08:3.81;
   const breadth=side*2+.32;
   if(name==='reading'){
-    foot(props,ink,true,breadth,floor,0);
-    const walnutMat=lit('#cda78b',12,{map:texture(walnut())});
-    const back=box(props,breadth- .12,4.78,.14,lit('#4e2e20',5,{map:texture(walnut())}),0,floor+2.37,-1.65);
-    back.rotation.z=0;
-    for(const x of [-side,side]){
-      const post=box(props,4.91,.12,2.04,walnutMat,x,floor+2.33,-.41);
-      post.rotation.z=Math.PI*.5;
-      box(props,.031,4.62,.04,lit('#bd9353'),x+.006,floor+2.3,.61);
-    }
-    foot(props,ink,true,breadth+.14,floor+4.73,-.39);
-    // Rows of old paperbacks beyond the illuminated picks.
-    instanced(props,new T.BoxGeometry(),lit('#bca181',8),wide?39:28,(o,i)=>{
-      const h=1.92+r()*1.37;
-      o.scale.set(.222+r()*.048,h,.48);
-      o.position.set(-side+.22+i*.256,floor+.12+h*.5,-1.29);
-      return ['#4b2521','#815139','#462624','#4d3526','#392f24','#252d28'][i%6];
-    });
-    instanced(props,new T.BoxGeometry(),lit('#bf8b51'),wide?78:56,(o,i)=>{
-      o.position.set(-side+.22+Math.floor(i/2)*.256,floor+.48+(i%2)*.137,-1.039);
-      o.scale.set(.207,.018,.01);
-    });
-    const pendant=lamp(props,wide?-3.55:-2.66,wide?2.37:2.27,.76,wide?.96:.76);
-    // Keep this lamp above the actual cases, not in the selectable area.
-    add(t=>{pendant.rotation.z=Math.sin(t*.63)*.019;});
-    const pendant2=lamp(props,wide?3.55:2.66,wide?2.37:2.27,.76,.72);
-    add(t=>{pendant2.rotation.z=-Math.sin(t*.55)*.016;});
+    library(props,wide,r,refresh);
   } else if(name==='punchline'){
     foot(props,ink,false,breadth,floor,.03);
     const arch=place(props,new T.Group(),0,-.76,-1.36);
@@ -230,7 +350,9 @@ export function furniture(parent,name,wide=false) {
     });
     add(t=>{light.material.color.setRGB(1,.85+.12*Math.cos(3.1*t),.5);});
     for(const k of [-1,1]){
-      const group=place(props,new T.Group(),k*(side-.21),floor+.23,0);
+      const xx=k*(side-.21);
+      box(props,.48,.14,.57,lit('#573221'),xx,floor+.018,1.223);
+      const group=place(props,new T.Group(),xx,floor+.268,1.289);
       // Short brass footlights and their cones of light.
       mesh(group,new T.CylinderGeometry(.19,.18,.36,24),lit('#553733'));
       mesh(group,new T.CylinderGeometry(.157,.157,.02,24),flat('#fff4d1'),0,.184,0);
@@ -239,7 +361,7 @@ export function furniture(parent,name,wide=false) {
       add(t=>{const a=k*(.23+.14*Math.sin(t*.62));beam.position.x=-2*Math.sin(a);beam.rotation.z=a;});
     }
   } else if(name==='kowloon'){
-    foot(props,ink,false,breadth,floor,-.2);
+    foot(props,ink,false,breadth,floor,0);
     for(let i=0;i<5;i++){
       const k=i%2?1:-1, x=k*(side-.24-i*.11),z=-1-i*.7,m=flat(k>0?ink:trim);
       const rail=box(props,.047,7,.055,m,x,0,z);rail.rotation.z=-.22;
@@ -247,7 +369,7 @@ export function furniture(parent,name,wide=false) {
       add(t=>{rail.position.y=.25*Math.sin(t*1.4+i);});
     }
     const bar=box(props,.56,.04,.045,flat('#ffffcd'),0,floor-.045,1);
-    soft(bar,2.2,.44,'#4df4ff',0,0,.01);
+    soft(bar,2.2,.44,'#ffd382',0,0,.01);
     add(t=>{bar.position.x=Math.sin(t)*side*.9;});
   } else if(name==='dossier'){
     if (wide) foot(props,ink,true,breadth,floor,-.22);
@@ -258,20 +380,20 @@ export function furniture(parent,name,wide=false) {
       mesh(props,new T.SphereGeometry(.1,20,12),brass,x,y,-1.02);
       strand(props,[[x,y,-1.04],[x*.74,.4,-1.11],[Math.sin(i+1)*3.45,-1.92,-1.02]],'#d33a2f',.026);
     }
-    const loupe=place(props,new T.Group(),side-.95,-1.27,wide?-1.2:1.08);
+    const loupe=place(props,new T.Group(),side-.95,-1.27,wide?-1.2:1.52);
     mesh(loupe,new T.TorusGeometry(.4,.046,10,40),brass);
-    mesh(loupe,new T.CircleGeometry(.37,40),flat('#8ed9f4',null,{transparent:true,opacity:.16}));
+    mesh(loupe,new T.CircleGeometry(.37,40),flat('#ffba76',null,{transparent:true,opacity:.16}));
     mesh(loupe,new T.CylinderGeometry(.054,.076,.87,16),lit('#2c1611'),0,-.8,0);
     loupe.rotation.z=.91;
     add((t,x)=>{loupe.position.y=-1.24+.06*Math.cos(t)+.12*x;});
   } else if(name==='north'){
-    const base=mesh(props,new T.CylinderGeometry(side*.94,side*.8,.29,11),lit('#7ccecb',76),0,floor-.24,0);
+    const base=mesh(props,new T.CylinderGeometry(side*.94,side*.8,.29,11),lit('#babe82',76),0,floor-.24,0);
     base.scale.z=.41;
-    instanced(props,new T.ConeGeometry(1,1,5,1),lit('#bbfaf7',48),34,(o,i)=>{
+    instanced(props,new T.ConeGeometry(1,1,5,1),lit('#fff3c4',48),34,(o,i)=>{
       const h=r()*.89+.4;
       o.position.set(side*(i/17-1),floor-h*.5,-r()*.5);
       o.scale.set(.37,h,.39);o.rotation.set(.05,r(),Math.PI);
-      return i%2?'#91afda':'#449aab';
+      return i%2?'#f9b77c':'#ab7044';
     });
     const band=place(props,new T.Group(),0,-.31,-3.45);
     for(let k=0;k<4;k++){
@@ -299,38 +421,29 @@ export function studio(scene,name){
   const source=lights(scene,name);
   return (x,y)=>source.position.set(-2+x*4,5-y*2,4);
 }
-function showcase({scene,items},name){
+function showcase({scene,items,redraw},name){
   const illuminate=studio(scene,name);
   const root=place(scene,new T.Group());
-  const update=furniture(root,name);
+  const update=furniture(root,name,false,redraw);
+  const shade=['reading','kowloon','punchline'].includes(name)?contact(root,name):null;
   const prints=items.map(item=>caseModel(root,item,name));
-  const n=items.length;
-  return ({aspect,cursor,x,y,hover,time,reduced})=>{
+  const n=items.length,lifts=new Float32Array(n);
+  return ({aspect,cursor,x,y,hover,time,reduced,dt=16})=>{
     root.scale.setScalar(Math.min(1,aspect/1.52));
     root.rotation.set(.025+y*.032,-.07*x,.003*x);
     illuminate(x,y);update(time,x,y);
+    shade?.reset();let slot=0;
     prints.forEach(({g,mat,sheen},i)=>{
-      const a=(i-cursor)*2*Math.PI/n;
-      const center=Math.max(0,Math.cos(a)),s=Math.sin(a),c=Math.cos(a);
-      const h=i===hover&&!reduced?.09:0;
-      const rear=c<-.01;
-      const drift=reduced?0:Math.sin(.84*time+i*.91);
-      const zoom=.93+center*.314+h*.47;
-      g.scale.setScalar(zoom);
-      let px=s*2.61,py=-.52+center*.46+h,pz=c*1.21-.36,roll=0,turn=-s*.57-.1;
-      // Distinct mechanisms while leaving the selected print uninterrupted.
-      if(name==='dossier'){roll=s*.12-.043+drift*.012;py+=s*.48+.22;turn*=.41;}
-      if(name==='cirrus'){py+=.42*Math.sin(a*2)+drift*.17;roll=s*.16;turn*=.7;}
-      if(name==='kowloon'){px*=1.05;turn*=1.18;py=-1.994+zoom*1.55+h;}
-      if(name==='north'){py+=.12*drift;roll=s*.056;turn*=-.77;}
-      if(name==='punchline'){roll=-s*.13;py=-1.994+zoom*1.55+h+.14*Math.abs(s);turn*=.83;}
-      if(name==='reading'){py=-2.005+zoom*1.545+h;pz=.13+center*.46;turn=-s*.56+.09;}
-      if(rear)pz-=1.88*Math.abs(c);
-      g.visible=c>-.58;
-      g.position.set(px,py,pz);
-      g.rotation.set(.018+.055*y,turn+x*.094,roll);
-      mat.color.setScalar(.64+.36*center);
-      sheen.value=x+s*.45;
+      lifts[i]=reduced?0:T.MathUtils.lerp(lifts[i],i===hover?1:0,1-Math.exp(-dt/69));
+      const p=featurePose(name,i,n,cursor,{x,raise:lifts[i],time,reduced});
+      g.visible=p.visible;
+      if(!p.visible)return;
+      shade?.place(slot++,p);
+      g.scale.setScalar(p.scale);
+      g.position.set(p.cx,p.cy,p.cz);
+      g.rotation.set(0,p.yaw,p.roll);
+      mat.color.setScalar(.64+.36*p.focus);
+      sheen.value=x+p.aim*.45;
     });
   };
 }

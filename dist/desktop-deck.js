@@ -3,12 +3,17 @@
 import * as T from './vendor/three.module.js';
 import { environment, texture } from './studio-sets.js';
 import { sheet, rng, tones, lightMap } from './set-art.js';
+import {hardware,placePortable,leadPath,jacketTop} from './player-motion.js';
+import { table,contactShadow } from './listening-room.js';
+import { studioLight } from './studio-light.js';
+import { classicPlayer } from './classic-player.js';
+import { recordPlayer } from './record.js';
 import { releases } from './release-scene.js';
 
 function face(back=false,cover,title) {
   const c=sheet(1000,1240), rand=rng(1998);
   const alloy=c.createLinearGradient(0,0,855,1210);
-  for(const [a,col] of [[0,'#adb3bc'],[.16,'#eef0ee'],[.38,'#a8a8ab'],[.55,'#f4ede2'],[.79,'#cbc7c0'],[1,'#999699']])
+  for(const [a,col] of [[0,'#bdb5a9'],[.16,'#eef0ee'],[.38,'#a8a8ab'],[.55,'#f4ede2'],[.79,'#cbc7c0'],[1,'#999699']])
     alloy.addColorStop(a,col);
   c.fillStyle=alloy;c.fillRect(0,0,1000,1240);
   for(let i=0;i<4600;i++){
@@ -54,7 +59,7 @@ function face(back=false,cover,title) {
   block(60,217,880,3,ink);
   block(57,248,887,535,'#fff8e4',59);
   block(57,246,887,531,ink,59);
-  block(62,252,877,520,'#555662',54);
+  block(62,252,877,520,'#635951',54);
   block(69,258,863,506,'#14141d',48);
   block(86,275,828,469,'#090c11',36);
   label('A',127,363,45,800,'#edebe1');
@@ -77,11 +82,11 @@ function face(back=false,cover,title) {
 function reflection() {
   const c=sheet(512,256);
   const g=c.createLinearGradient(0,0,443,189);
-  for(const [a,col] of [[0,'#a8cfff1f'],[.45,'#bed5ff44'],[.46,'#bdd8ff14'],[.63,'#aaaaff00'],[.85,'#fde3c708'],[1,'#fff8ec34']])g.addColorStop(a,col);
+  for(const [a,col] of [[0,'#ffe3c01f'],[.45,'#ffeaca44'],[.46,'#ffe9c214'],[.63,'#ffebcc00'],[.85,'#fde3c708'],[1,'#fff8ec34']])g.addColorStop(a,col);
   c.fillStyle=g;c.beginPath();c.roundRect(0,0,512,256,22);c.fill();
   return c.canvas;
 }
-const metal=(color,shininess=47,extra={})=>new T.MeshPhongMaterial({color,shininess,specular:'#80828c',...extra});
+const metal=(color,shininess=47,extra={})=>new T.MeshPhongMaterial({color,shininess,specular:'#8c857d',...extra});
 function object(parent,geo,mat,x=0,y=0,z=0) {
   const m=geo?new T.Mesh(geo,mat):new T.Group();
   m.position.set(x,y,z);parent.add(m);return m;
@@ -100,9 +105,39 @@ function disc(p,r,d,m,...pos){
   const mesh=object(p,new T.CylinderGeometry(r,r,d,48),m,...pos);
   mesh.rotation.x=Math.PI/2;return mesh;
 }
-function cord(parent,points,r,material){
-  const curve=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)));
-  return object(parent,new T.TubeGeometry(curve,145,r,10),material);
+// One swept tube, resampled in place. Carry the previous radial axis
+// forward to avoid twisting the normals on the bends.
+function headphoneLead(parent){
+  const profile=hardware.classic;
+  const n=104,sides=9;
+  const points=leadPath(profile,new T.Matrix4()).map(p=>new T.Vector3(...p));
+  const spline=new T.CatmullRomCurve3(points),geom=new T.TubeGeometry(spline,n,.03,sides);
+  const {position,normal}=geom.attributes;
+  for(const b of [position,normal])b.setUsage(T.DynamicDrawUsage);
+  const lead=object(parent,geom,metal('#eee',34));
+  lead.frustumCulled=false;
+  const axis=new T.Vector3(),across=new T.Vector3(),up=new T.Vector3(),p=new T.Vector3(),delta=new T.Vector3();
+  const curve=Array.from({length:n+1},()=>new T.Vector3());
+  return (type,device)=>{
+    lead.visible=!!hardware[type]?.jack;
+    if(!lead.visible)return;
+    const spec=hardware[type],r=spec.radius*device.scale.x;
+    lead.material.color.set(type==='classic'?'#eeede7':'#1f2026');
+    leadPath(spec,device.matrixWorld).forEach((v,i)=>points[i].fromArray(v));
+    for(let i=0;i<=n;i++)spline.getPoint(i/n,curve[i]);
+    across.set(1,0,0);
+    for(let i=0;i<=n;i++){
+      axis.subVectors(curve[Math.min(n,i+1)],curve[Math.max(i-1,0)]).normalize();
+      up.crossVectors(axis,across).normalize();across.crossVectors(up,axis);
+      for(let j=0;j<=sides;j++){
+        const a=j*Math.PI*2/sides,k=i*(sides+1)+j;
+        delta.copy(across).multiplyScalar(-Math.cos(a)).addScaledVector(up,Math.sin(a));
+        p.copy(curve[i]).addScaledVector(delta,r);
+        normal.setXYZ(k,delta.x,delta.y,delta.z);position.setXYZ(k,p.x,p.y,p.z);
+      }
+    }
+    position.needsUpdate=normal.needsUpdate=true;
+  };
 }
 function machine(view) {
   const shell=object(view);
@@ -155,13 +190,13 @@ function machine(view) {
     if(printed===key)return;
     printed=key;
     lcd.fillStyle='#0c1114';lcd.fillRect(0,0,644,128);
-    lcd.font='bold 55px Consolas, monospace';lcd.fillStyle='#b1ffe0';
-    lcd.shadowColor='#74ffac';lcd.shadowBlur=5;
+    lcd.font='bold 55px Consolas, monospace';lcd.fillStyle='#ffdb9b';
+    lcd.shadowColor='#ffaf49';lcd.shadowBlur=5;
     const chars=Array.from(text||'GOSTER');
     lcd.fillText(chars.length>18?chars.slice(0,17).join('')+'…':text,5,69,630);
     lcd.shadowBlur=0;
     for(let i=0;i<26;i++){
-      lcd.fillStyle=i<Math.floor(progress*26)?(i>21?'#ff7946':'#6adfb7'):'#273431';
+      lcd.fillStyle=i<Math.floor(progress*26)?(i>21?'#ff7946':'#ffca63'):'#302519';
       lcd.fillRect(i*24+7,94,19,11);
     }
     screen.needsUpdate=true;
@@ -184,8 +219,7 @@ function machine(view) {
   object(shell,new T.CylinderGeometry(.126,.126,.188,32),copper,-.94,2.053,-.08);
   object(shell,new T.CylinderGeometry(.138,.137,.326,32),dark,-.94,2.28,-.08);
   for(let j=0;j<5;j++)object(shell,new T.CylinderGeometry(.098,.109,.046,32),charcoal,-.94,2.47+j*.053,-.08);
-  cord(shell,[[-.94,2.57,-.08],[-.958,2.96,-.15],[-1.2,3.32,-.2],[-1.73,3.43,-.28],
-    [-2.23,3.01,-.45],[-2.29,1.67,-.87],[-2.1,-.9,-1.2],[-1.6,-2.3,-1.67],[.44,-3.42,-1.8],[2.1,-4.9,-2.4],[3,-8,-2.7],[4,-24,-3.2]],.052,charcoal);
+
   const blank=rear.material.map.image;
   function sleeve(image,title){
     rear.material.map.image=image?face(true,image,title):blank;
@@ -194,32 +228,42 @@ function machine(view) {
   return { shell,spools,knob,update,sleeve };
 }
 
-export function mount(canvas,{wallpaper=false,room='kowloon',failed=()=>{},onSide=()=>{}}={}) {
+export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSide=()=>{},playerAction=()=>{},announce=()=>{}}={}) {
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'low-power'});
   renderer.autoClear=false;
   const camera=new T.PerspectiveCamera(36.87,1,.05,90);
   camera.position.z=9;
   const view=new T.Scene(),events=new AbortController(),{signal}=events;
-  const rig=machine(view);
-  const main=new T.DirectionalLight('#fff3de',1.74),rim=new T.DirectionalLight('#f78d7b',2.59);
-  const edge=new T.DirectionalLight('#cceeff',1.29);
+  const rig=machine(view),lead=headphoneLead(view);
+  // All three machines share one context. Allocate switches on demand.
+  let instrument='deck',record,classic,touching=false,roomOnly=false;
+  let albumArt,artist='',duration=0,releaseLighting;
+  camera.updateMatrixWorld();
+  const main=new T.DirectionalLight('#fff3de',1.74),rim=new T.DirectionalLight('#ffaf69',2.59);
+  const edge=new T.DirectionalLight('#ffd7a9',1.29);
   rim.position.set(5,1.5,-1.4);edge.position.set(-5,1,-.8);
-  view.add(main,rim,edge,new T.HemisphereLight('#fffaf6','#a8a4bd',1.36));
-  const shadow=panel(view,5,6.9,new T.MeshBasicMaterial({map:texture(lightMap('#030412',true)),transparent:true,
-    opacity:.67,depthWrite:false}),0,0,-1.2);
+  view.add(main,rim,edge,new T.HemisphereLight('#fffaf6','#b8a797',1.36));
+  const shadow=panel(view,4.36,5.45,contactShadow(1,1,.153,.077),0,0,jacketTop+.01);
+  const dark=panel(view,4.6,5.62,contactShadow(1,1,.064,.062),0,0,jacketTop+.016);
   let frame=0,timer=0,elapsed=0,touch=0,last=0,x=0,y=0,u=0,v=0,r=0,spin=0,drag;
   let width=0,height=0,screen='desk',back,renderRoom,paused=false,turns=0;
-  let track='',playing=false,progress=0,visible=true,staticFrame=false,frameRate=20;
+  let track='',playing=false,progress=0,visible=true,staticFrame=false,frameRate=60,due=0;
   function schedule(){
     if(!frame&&!document.hidden&&!paused&&!signal.aborted)frame=requestAnimationFrame(frameAt);
   }
-  function wake(){touch=performance.now();clearTimeout(timer);schedule();}
+  function wake(){touch=performance.now();due=0;clearTimeout(timer);schedule();}
   function background(key){
     if(!tones[key])return;
-    releases(back);back=new T.Scene();
+    renderRoom?.dispose?.();releaseLighting?.();releases(back);back=new T.Scene();
     room=key;
-    renderRoom=environment({scene:back,camera},room,true);
+    releaseLighting=studioLight(view,room);
+    renderRoom=roomOnly?{tick:environment({scene:back,camera,refresh:wake},room,true)}:table(back,room,wake,wallpaper);
+    canvas.dataset.pack=roomOnly?'room':'waiting';
+    const selection=renderRoom;
+    selection.ready?.then(ok=>{
+      if(selection===renderRoom&&!signal.aborted){canvas.dataset.pack=ok?'studio':'built-in';wake();}
+    });
     rim.color.set(tones[key][3]);edge.color.set(tones[key][2]);
     canvas.dataset.room=room;
     wake();
@@ -227,11 +271,12 @@ export function mount(canvas,{wallpaper=false,room='kowloon',failed=()=>{},onSid
   function frameAt(now){
     frame=0;clearTimeout(timer);
     if(signal.aborted||paused||document.hidden||!canvas.clientWidth||!canvas.clientHeight)return;
+    if(due&&now<due-1){schedule();return;}
     const dt=Math.max(.001,Math.min(.12,(now-last)/1000)),still=motion.matches||staticFrame;
     last=now;
     if(!still)elapsed+=dt;
     const rate=still?1:1-Math.exp(-dt*8.9);
-    x+=((still?0:u)-x)*rate;y+=((still?0:v)-y)*rate;
+    if(!touching){x+=((still?0:u)-x)*rate;y+=((still?0:v)-y)*rate;}
     r+=(turns-r)*rate;
     if(width!==canvas.clientWidth||height!==canvas.clientHeight){
       width=canvas.clientWidth;height=canvas.clientHeight;
@@ -239,49 +284,103 @@ export function mount(canvas,{wallpaper=false,room='kowloon',failed=()=>{},onSid
       camera.aspect=width/height;camera.updateProjectionMatrix();
     }
     const aspect=camera.aspect,narrow=(!wallpaper&&width<740)||aspect<1;
-    const t=elapsed,base=wallpaper?.89:screen==='music'?.975:.86;
-    renderRoom({time:t,x,y,aspect});
-    const scale=narrow?Math.min(.43,aspect*.81):Math.min(base,.536*aspect);
-    const at=narrow?.49*aspect:1.21*aspect;
-    rig.shell.position.set(at,narrow?1.06:.15+Math.sin(t*.7)*.054,0);
-    rig.shell.scale.setScalar(scale);
+    const t=elapsed,base=wallpaper?.915:screen==='music'?.839:.812;
+    renderRoom.tick({time:t,x,y,aspect,instrument});
+    const scale=narrow?Math.min(wallpaper?.577:.508,aspect*.979):Math.min(base,.536*aspect);
+    const at=narrow?0:1.21*aspect;
+    const atY=narrow?(wallpaper?1.126:1.135):wallpaper?.109:.352;
+    rig.shell.visible=instrument==='deck';
+    shadow.visible=dark.visible=instrument!=='room';
+    if(classic){
+      classic.group.visible=instrument==='classic';
+      if(classic.group.visible)classic.tick({camera,canvas,still,x,y,dt,time:t,
+        scale:narrow?(wallpaper?Math.min(.672,aspect*1.067):Math.min(.568,aspect*1.286)):Math.min(wallpaper?1.079:.916,aspect*.701),
+        at,narrow,height:atY,turns:r,track:{title:track,artist,duration,playing,progress},art:albumArt,room});
+    }
+    if(record){
+      record.group.visible=instrument==='vinyl';
+      if(record.group.visible)record.tick({aspect,dt,still,x,y,playing,progress,time:t,wallpaper,height:atY,at,narrow});
+    }
     rig.shell.rotation.set(.16+.085*y-.069*Math.cos(t*.55),-.31+x*.31+r+Math.sin(t*.54)*.104,-.13-.055*x+Math.cos(t*.71)*.048,'YXZ');
-    shadow.position.x=at+.1;shadow.position.y=rig.shell.position.y-.35;shadow.scale.setScalar(scale*1.16);
+    if(rig.shell.visible)placePortable(rig.shell,'deck',scale,at,atY,aspect,narrow,wallpaper);
+    const device=classic?.group.visible?classic.group:record?.group.visible?record.group:rig.shell;
+    device.updateMatrixWorld(true);
+    lead(instrument,device);
+    const turn=instrument==='vinyl',skinny=instrument==='classic';
+    const size=device.scale.x*(1-.61*Math.abs(Math.sin(r)));
+    for(const m of [shadow,dark]){
+      m.position.x=at*1.126+(m===shadow?.143:.031);m.position.y=atY*1.126-(m===shadow?.186:.049);
+      m.rotation.z=device.rotation.z;
+      m.scale.set(size*(skinny?.802:turn?1.45:1.12),device.scale.x*(turn?1.076:1.07),1);
+      m.material.opacity=m===shadow?.75:.94;
+    }
     main.position.set(-2.9+x*3,3.85-y*4,4);
     rig.knob.rotation.y=progress*5;
     if(playing&&!still)spin+=dt*2.45;
     rig.spools[0].rotation.z=-spin;rig.spools[1].rotation.z=-spin*.85+.2;
     const time=new Date(),pad=n=>String(n).padStart(2,'0');
-    rig.update(track||('SIDE A  •  '+pad(time.getHours())+':'+pad(time.getMinutes())),playing,
+    if(rig.shell.visible)rig.update(track||('SIDE A  •  '+pad(time.getHours())+':'+pad(time.getMinutes())),playing,
       track?progress:(time.getMinutes()+time.getSeconds()/60)/60);
     try{
       renderer.clear();renderer.render(back,camera);
-      if(visible){renderer.clearDepth();renderer.render(view,camera);}
-      canvas.dataset.rendered=visible?'deck':'wall';
+      if(visible)renderer.render(view,camera);
+      canvas.dataset.rendered=visible?instrument:'wall';
     }catch{dispose();failed();return;}
-    // Once the dock settles, spend very little GPU time in the background.
+    // Stay aligned with the monitor clock. A fresh timeout every frame
+    // loses a refresh on fast panels. Sleep through long stationary gaps.
     if(still||!visible)return;
-    timer=setTimeout(schedule,wallpaper?1000/frameRate:now-touch<800?10:playing?27:61);
+    const moving=touching||drag||now-touch<1250;
+    const cadence=moving?Infinity:playing&&instrument!=='classic'?60:now-touch<4500?30:15;
+    const period=1000/Math.min(wallpaper?frameRate:Infinity,cadence);
+    due=period?Math.max(now-period*.65,Math.min(now+1,due||now))+period:0;
+    if(period>35)timer=setTimeout(schedule,Math.max(0,due-performance.now()-15));
+    else schedule();
   }
   function dispose(){
     if(signal.aborted)return;
     events.abort();size.disconnect();clearTimeout(timer);cancelAnimationFrame(frame);
-    releases(view);releases(back);renderer.dispose();renderer.forceContextLoss();
+    renderRoom?.dispose?.();releaseLighting?.();releases(view);releases(back);renderer.dispose();renderer.forceContextLoss();
   }
   const size=new ResizeObserver(wake);size.observe(canvas);
+  const wheelAt=(e,outside=false)=>instrument==='classic'&&classic&&visible&&!paused?
+    classic.locate(e,camera,canvas,outside):null;
   const movement=e=>{
     const b=canvas.getBoundingClientRect();
-    u=(e.clientX-b.left)*2/b.width-1;v=(e.clientY-b.top)*2/b.height-1;
-    if(drag&&drag.pointer===e.pointerId)turns=drag.start+(e.clientX-drag.x)*.012;
-    if(visible)wake();
+    u=T.MathUtils.clamp((e.clientX-b.left)*2/b.width-1,-1,1);
+    v=T.MathUtils.clamp((e.clientY-b.top)*2/b.height-1,-1,1);
+    if(touching)classic.move(wheelAt(e,true),e.pointerId);
+    else if(drag&&drag.pointer===e.pointerId)turns=drag.start+(e.clientX-drag.x)*.012;
+    if(instrument==='classic')canvas.style.cursor=touching?'grabbing':wheelAt(e)?'pointer':'grab';
+    if(visible&&(!wallpaper||touching))wake();
   };
-  if(!wallpaper)canvas.addEventListener('pointerdown',e=>{
-    if(!e.isPrimary||e.button!==0)return;
-    drag={x:e.clientX,start:turns,pointer:e.pointerId};canvas.setPointerCapture(e.pointerId);wake();
+  canvas.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button!==0||!visible||paused)return;
+    const point=wheelAt(e);
+    if(point){
+      touching=true;classic.start(point,e.pointerId);
+    }else if(wallpaper||instrument==='vinyl'){
+      if(instrument==='vinyl')record?.cue();
+      wake();return;
+    }else drag={x:e.clientX,start:turns,pointer:e.pointerId};
+    canvas.setPointerCapture(e.pointerId);wake();
+  },{signal});
+  canvas.addEventListener('pointerup',e=>{
+    if(!touching)return;
+    const point=wheelAt(e);
+    touching=false;classic.end(point,e.pointerId);
   },{signal});
   canvas.addEventListener('lostpointercapture',()=>{
-    if(!drag)return;drag=null;turns=Math.round(turns/Math.PI)*Math.PI;onSide(Math.cos(turns)<0);wake();
+    if(touching){touching=false;classic.cancel();}
+    if(!drag)return;drag=null;
+    turns=Math.round(turns/Math.PI)*Math.PI;onSide(Math.cos(turns)<0);wake();
   },{signal});
+  let scroll=0;
+  canvas.addEventListener('wheel',e=>{
+    if(!wheelAt(e)||Math.abs(e.deltaY)<1)return;
+    e.preventDefault();
+    const now=performance.now();
+    if(now-scroll>87){classic.turn(e.deltaY>0?1:-1);scroll=now;}
+  },{signal,passive:false});
   window.addEventListener('pointermove',movement,{signal,passive:true});
   canvas.addEventListener('webglcontextlost',()=>{dispose();failed();},{signal});
   document.addEventListener('visibilitychange',wake,{signal});
@@ -289,18 +388,42 @@ export function mount(canvas,{wallpaper=false,room='kowloon',failed=()=>{},onSid
   background(room);
   return {
     dispose,background,
-    fps(value){frameRate=Math.min(30,Math.max(1,Number(value)||20));},
+    instrument(key){
+      if(!['deck','classic','vinyl','room'].includes(key))return;
+      if(key==='vinyl'&&!record)record=recordPlayer(view);
+      if(key==='classic'&&!classic)classic=classicPlayer(view,{wallpaper,action:playerAction,announce,wake});
+      if(instrument!==key){
+        if(touching)classic?.cancel();
+        turns=r=0;drag=null;touching=false;instrument=key;onSide(false);canvas.style.cursor='';
+        if(roomOnly!==(key==='room')){roomOnly=key==='room';background(room);}
+      }
+      wake();
+    },
+    wheel(which){
+      if(instrument!=='classic'||!classic)return false;
+      if(Math.cos(turns)<0){turns=r=0;onSide(false);}
+      if(which==='back'){const done=classic.face.back();wake();return done;}
+      if(typeof which==='number')classic.turn(which);else classic.click(which);
+      return true;
+    },
+    fps(value){frameRate=Math.min(60,Math.max(1,Number(value)||60));},
     still(value){staticFrame=value;wake();},
-    flip(){turns+=Math.PI;onSide(Math.cos(turns)<0);wake();},
-    sleeve(image,title){rig.sleeve(image,title);canvas.dataset.art=String(!!image);wake();},
-    busy(flag){paused=flag;if(!flag)wake();},
+    flip(){
+      if(instrument==='vinyl')record?.cue();
+      else {turns+=Math.PI;onSide(Math.cos(turns)<0);}
+      wake();
+    },
+    sleeve(image,title){albumArt=image;rig.sleeve(image,title);canvas.dataset.art=String(!!image);wake();},
+    busy(flag){paused=flag;if(flag){clearTimeout(timer);cancelAnimationFrame(frame);frame=0;}else wake();},
     page(name){
       screen=name;visible=['desk','music'].includes(screen);wake();
     },
-    sync(label,active,amount){
-      const changed=track!==label||playing!==active;
+    sync(label,active,amount,by='',seconds=0){
+      const changed=track!==label||playing!==active||by!==artist||seconds!==duration;
+      artist=by;duration=seconds;
       track=label;playing=active;progress=amount;
-      if(visible&&(changed||motion.matches||staticFrame))schedule();
+      if(visible&&changed)wake();
+      else if(visible&&(motion.matches||staticFrame))schedule();
     },
   };
 }

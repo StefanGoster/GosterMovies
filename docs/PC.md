@@ -4,7 +4,7 @@ Open **GosterMovies** from Windows Start or visit [the PC host](http://127.0.0.1
 
 ## Goster Home
 
-Open **Goster Home** from Start or **… → Goster Home** on the PC. See [Goster Home and the cinema rooms](GOSTER-HOME.md) for the music player, playlist pins, games, floating dock, room picker, controller layout and optional Wallpaper Engine installation.
+On a paired installation, **Goster Home** in Start selects the two live wallpapers. **Goster Home Desk** or [the desk](http://127.0.0.1:8080/#desktop) opens the interactive music, movie and game controls. **Goster Home Restore** brings back the prior wallpapers. On a desk-only installation the original **Goster Home** shortcut still opens the desk. See [Goster Home and the cinema rooms](GOSTER-HOME.md) for the click wheel, local audio, YouTube Music, cover scans, game options, controller guide and reversible Wallpaper Engine setup.
 
 ## Daily picks
 

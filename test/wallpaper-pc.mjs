@@ -24,7 +24,8 @@ try{
   browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-unsafe-swiftshader']}));
   const errors=[],requests=[];
   const page=await browser.newPage({viewport:{width:1680,height:720},reducedMotion:'reduce'});
-  page.setDefaultTimeout(8500);
+  page.setDefaultTimeout(17000);
+  await page.clock.setFixedTime(new Date(2028,1,29,21,41));
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>{
     const url=new URL(r.request().url());
@@ -38,7 +39,23 @@ try{
       window['wallpaperRegisterMedia'+name+'Listener']=fn=>window.listeners[name]=fn;
   });
   await page.goto(pathToFileURL(join(local,'index.html')).href);
-  await page.waitForSelector('#deck[data-rendered=deck]');
+  await page.waitForSelector('#deck[data-rendered=classic]');
+  async function wheelHit(side){
+    const [x,y,r]=(await page.locator('#deck').getAttribute('data-wheel')).split(',').map(Number);
+    await page.mouse.click(x+side*r*.771,y);
+  }
+  await wheelHit(0);
+  await page.waitForSelector('#deck[data-classic=rooms]');
+  const previous=await page.locator('#deck').getAttribute('data-room');
+  await wheelHit(1);await wheelHit(0);
+  await page.waitForSelector('#deck[data-classic=home]:not([data-room='+previous+'])');
+  await page.click('#format');
+  assert.equal(await page.locator('#time').textContent(),'21:41');
+  await page.click('#mode');await page.waitForSelector('#deck[data-rendered=deck]');
+  await page.click('#touch');await page.click('#mode');await page.waitForSelector('#deck[data-rendered=vinyl]');
+  await page.click('#touch');
+  await page.click('#mode');await page.waitForSelector('#deck[data-rendered=classic]');
+  await page.evaluate(()=>wallpaperPropertyListener.applyUserProperties({layout:{value:'auto'}}));
   await page.evaluate(()=>{
     listeners.Status({enabled:true});listeners.Properties({title:'Silent signal',artist:'Fixture'});
     listeners.Playback({state:1});listeners.Timeline({position:12,duration:60});
@@ -62,8 +79,20 @@ try{
     listeners.Status({enabled:false});
   });
   assert.equal(await page.locator('#media').isVisible(),false);
-  for(const [width,height] of [[1920,1080],[800,1000],[2560,1080],[3840,2160]]){
+  for(const [width,height] of [[2560,1440],[1080,1920],[1920,1080],[800,1000],[2560,1080],[3840,2160]]){
     await page.setViewportSize({width,height});
+    await page.waitForSelector('#deck[data-rendered='+(height>=width?'vinyl':'classic')+']');
+    if(height===1920){
+      assert.equal(await page.locator('#days [aria-current=date]').textContent(),'29');
+      assert.equal(await page.locator('#days span:not(.name)').count(),29);
+      await page.click('#next');
+      assert.equal(await page.locator('#days span:not(.name)').count(),31);
+      assert.equal(await page.locator('#days [aria-current=date]').count(),0);
+      await page.click('#prev');await page.click('#prev');
+      assert.match(await page.locator('#month').textContent(),/January/);
+      await page.click('#month');
+      assert.equal(await page.locator('#days [aria-current=date]').textContent(),'29');
+    }
     assert.ok(await page.evaluate(()=>{
       const b=document.querySelector('main').getBoundingClientRect();
       return b.left>=0&&b.right<=innerWidth&&b.top>=0&&b.bottom<=innerHeight;
@@ -77,7 +106,7 @@ try{
   await page.waitForSelector('body.fallback');
   assert.ok(requests.every(protocol=>protocol==='file:'));
   assert.deepEqual(errors,[]);
-  console.log('Private offline wallpaper package, six rooms, clock, opt-in synthetic media events, pause and 3D fallback passed');
+  console.log('Offline wallpaper, display roles, Classic wheel, six rooms, tape, vinyl, leap day, opt-in media, pause and fallback passed');
 }finally{
   await browser?.close();
   rmSync(dir,{force:true,recursive:true,maxRetries:5});

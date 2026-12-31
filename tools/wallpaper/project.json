@@ -1,15 +1,28 @@
 {
-  "title": "Goster Home",
+  "title": "Goster Home · Stereo",
   "type": "web",
   "file": "index.html",
   "preview": "preview.jpg",
-  "description": "A portable stereo, six rooms and an optional Windows media display. Everything renders locally.",
+  "description": "Classic on the wide display and a turntable on the tall one. Change players or rooms on either screen. Turn the wheel to browse and click the center to select.",
   "general": {
     "properties": {
+      "layout": {
+        "text": "Display layout",
+        "type": "combo",
+        "value": "auto",
+        "options": [
+          {"value":"auto","label":"Automatic by orientation"},
+          {"value":"classic","label":"Classic · Click wheel"},
+          {"value":"deck","label":"Side A · Tape deck"},
+          {"value":"vinyl","label":"Side B · Turntable"},
+          {"value":"room","label":"Room only"}
+        ],
+        "order": 0
+      },
       "room": {
         "text": "Room",
         "type": "combo",
-        "value": "kowloon",
+        "value": "reading",
         "options": [
           {
             "value": "kowloon",
@@ -61,6 +74,12 @@
         "type": "bool",
         "value": false,
         "order": 5
+      },
+      "calendar": {
+        "text": "Show Side B calendar",
+        "type": "bool",
+        "value": true,
+        "order": 6
       }
     }
   }
