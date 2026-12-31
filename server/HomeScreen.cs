@@ -1,0 +1,279 @@
+// Private Windows desktop companion. Started and supervised by the local
+// GosterMovies host. EOF closes only its own surfaces, even on a host crash.
+using System;
+using System.IO;
+using System.Text;
+using System.Linq;
+using System.Diagnostics;
+using System.Drawing;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+
+internal sealed class HomeScreen : ApplicationContext {
+    const string Site="https://desktop.goster.invalid/";
+    readonly JavaScriptSerializer serializer=new JavaScriptSerializer{MaxJsonLength=25000000};
+    readonly Control dispatch=new Control();
+    readonly Timer timer=new Timer();
+    readonly Stopwatch clock=Stopwatch.StartNew();
+    Screen[] screens;
+    WallpaperWindow[] windows;
+    CoreWebView2Controller[] controllers;
+    HomeDock dock,taskbar;
+    bool showBar;
+    bool[] ready,covered;
+    string[] modes;
+    int[] hz;
+    bool preview,probe,previewDone,started,closing,enabled,revealed,forcePause;
+    string quiet="",owner="",profile,output;
+    Point last;
+    int lastScreen=-1,held=-1;
+    bool previousButton;
+    long nextCheck=-1,checkLayout=-1,steady;
+    int code=0;
+    public class Command {
+        public string cmd,json,mode,profile,output,activity;
+        public int i;
+        public bool dock,flag,bar;
+        public bool? all;
+        public string[] folders,linked;
+    }
+    [STAThread] static int Main(){
+        ShellLayer.SetProcessDpiAwarenessContext(new IntPtr(-4));
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Console.SetIn(new StreamReader(Console.OpenStandardInput(),new UTF8Encoding(false)));
+        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
+        using(var app=new HomeScreen()){
+            Application.ThreadException+=delegate{app.Fail("message");};
+            Application.Run(app);return app.code;
+        }
+    }
+    HomeScreen(){
+        dispatch.CreateControl();
+        timer.Tick+=delegate{ Tick(); };
+        Task.Run((Action)Listen);
+    }
+    void Listen(){
+        try{
+            var parser=new JavaScriptSerializer{MaxJsonLength=25000000};
+            string line;
+            while((line=Console.ReadLine())!=null){
+                if(line.Length>25000000)break;
+                var data=parser.Deserialize<Command>(line);
+                dispatch.BeginInvoke((Action)(()=>Read(data)));
+            }
+        }catch{}
+        try{dispatch.BeginInvoke((Action)(()=>Stop(0)));}catch{}
+    }
+    void Send(object obj){
+        if(closing)return;
+        try{Console.WriteLine(serializer.Serialize(obj));}
+        catch{Stop(0);}
+    }
+    void Post(int i,object obj){
+        if(closing||controllers==null||i<0||i>=controllers.Length||controllers[i]==null)return;
+        controllers[i].CoreWebView2.PostWebMessageAsJson(serializer.Serialize(obj));
+    }
+    async void Read(Command c){
+        if(closing||c==null)return;
+        try{
+            if(c.cmd=="stop"){Stop(0);return;}
+            if(c.cmd=="init"&&!started){
+                started=true;preview=c.mode=="preview";probe=c.mode=="probe";
+                profile=c.profile;output=c.output;enabled=c.dock;showBar=c.bar;
+                await Start();return;
+            }
+            if(c.cmd=="games"){ShellLayer.Games(c.folders,c.linked);return;}
+            if(c.cmd=="activity"){owner=c.activity=="movie"?"movie":"";nextCheck=-1;return;}
+            if(c.cmd=="pause"){forcePause=c.flag;nextCheck=-1;return;}
+            if(c.cmd=="dock"){enabled=c.flag;if(dock!=null&&!enabled)dock.Hide();return;}
+            if(c.cmd=="bar"){showBar=c.flag;if(taskbar!=null&&!showBar)taskbar.Hide();return;}
+            if(c.cmd=="menu"&&!probe&&!preview){Menu(c);return;}
+            if(controllers==null||c.i<0||c.i>=controllers.Length||controllers[c.i]==null)return;
+            if(c.cmd=="send"&&c.json!=null)controllers[c.i].CoreWebView2.PostWebMessageAsJson(c.json);
+            if(c.cmd=="capture"&&preview&&!previewDone){
+                previewDone=true;
+                for(int j=0;j<controllers.Length;j++){
+                    using(var stream=new FileStream(Path.Combine(output,"screen"+j+".png"),FileMode.Create,FileAccess.Write)){
+                        await controllers[j].CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
+                    }
+                }
+                if(dock!=null)dock.Preview(Path.Combine(output,"dock.png"));
+                Send(new {kind="captured"});previewDone=false;
+            }
+        }catch(Exception e){
+            var win=e as System.ComponentModel.Win32Exception;
+            Fail("command-"+e.GetType().Name+"-"+(win!=null?win.NativeErrorCode.ToString():e.HResult.ToString("X8"))+"-"+(e.TargetSite==null?"unknown":e.TargetSite.Name));
+        }
+    }
+    void Menu(Command c){
+        var menu=new ContextMenuStrip{BackColor=Color.FromArgb(40,34,29),ForeColor=Color.FromArgb(255,245,224),
+            ShowImageMargin=false,ShowCheckMargin=true,Padding=new Padding(7)};
+        Action<string,string,bool> item=(label,name,value)=>{
+            var b=new ToolStripMenuItem(label){Checked=value,Padding=new Padding(7)};
+            b.Click+=delegate{Send(new{kind="settings",name=name,value=!value});};
+            menu.Items.Add(b);
+        };
+        item("Left dock","dock",c.dock);item("App switcher","bar",c.bar);
+        if(c.all.HasValue)item("All apps in Start","all",c.all.Value);
+        menu.Closed+=delegate{menu.Dispose();};
+        menu.Show(Cursor.Position);
+    }
+    async Task Start(){
+        if(!ShellLayer.Find()){Fail("waiting-desktop");return;}
+        screens=Screen.AllScreens.OrderByDescending(s=>s.Primary).Take(4).ToArray();
+        int n=screens.Length;
+        if(n==0){Fail("waiting-monitor");return;}
+        windows=new WallpaperWindow[n];controllers=new CoreWebView2Controller[n];
+        ready=new bool[n];modes=new string[n];covered=new bool[n];
+        hz=screens.Select(ShellLayer.Hertz).ToArray();
+        int left=Array.FindIndex(screens,s=>s.Bounds.Height>s.Bounds.Width&&s.Bounds.Left<screens[0].Bounds.Left);
+        if(left>=0){
+            try{dock=new HomeDock(screens[left],delegate{
+                int free=Array.FindIndex(covered,v=>!v);
+                if(free<0)Send(new{kind="settings"});
+                else Post(covered[left]?free:left,new{type="settings"});
+            });}
+            catch{dock=null;}
+        }
+        try{taskbar=new HomeDock(screens[0],delegate{},true);}catch{taskbar=null;}
+        var env=await CoreWebView2Environment.CreateAsync(null,profile,null);
+        if(closing)return;
+        for(int i=0;i<n;i++){
+            if(closing)return;
+            windows[i]=new WallpaperWindow(screens[i],i);
+            var ctrl=await env.CreateCoreWebView2ControllerAsync(windows[i].Handle);
+            if(closing){ctrl.Close();return;}
+            controllers[i]=ctrl;
+            Configure(i,ctrl);
+        }
+        timer.Interval=25;timer.Start();
+    }
+    void Configure(int i,CoreWebView2Controller ctrl){
+        var web=ctrl.CoreWebView2;
+        web.Settings.AreDefaultContextMenusEnabled=false;
+        web.Settings.AreDevToolsEnabled=false;
+        web.Settings.AreBrowserAcceleratorKeysEnabled=false;
+        web.Settings.AreDefaultScriptDialogsEnabled=false;
+        web.Settings.IsStatusBarEnabled=false;
+        web.Settings.IsZoomControlEnabled=false;
+        web.Settings.IsWebMessageEnabled=true;
+        web.Settings.AreHostObjectsAllowed=false;
+        web.Settings.IsPasswordAutosaveEnabled=false;
+        web.Settings.IsGeneralAutofillEnabled=false;
+        web.Settings.IsSwipeNavigationEnabled=false;
+        web.Settings.IsPinchZoomEnabled=false;
+        web.Settings.IsBuiltInErrorPageEnabled=false;
+        ctrl.AllowExternalDrop=false;
+        ctrl.ShouldDetectMonitorScaleChanges=false;
+        ctrl.RasterizationScale=1;
+        ctrl.DefaultBackgroundColor=Color.FromArgb(255,43,29,21);
+        ctrl.Bounds=new Rectangle(Point.Empty,screens[i].Bounds.Size);
+        ctrl.IsVisible=true;
+        web.IsMuted=true;
+        web.SetVirtualHostNameToFolderMapping("desktop.goster.invalid",Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"scene"),CoreWebView2HostResourceAccessKind.DenyCors);
+        string uri=Site+"index.html";
+        web.NavigationStarting+=(sender,e)=>{ if(e.Uri!=uri||ready[i])e.Cancel=true; };
+        web.FrameNavigationStarting+=(sender,e)=>{e.Cancel=true;};
+        web.NewWindowRequested+=(sender,e)=>{e.Handled=true;};
+        web.PermissionRequested+=(sender,e)=>{e.State=CoreWebView2PermissionState.Deny;};
+        web.DownloadStarting+=(sender,e)=>{e.Cancel=true;e.Handled=true;};
+        web.ProcessFailed+=(sender,e)=>{if(e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited||
+            e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited)Fail("web-view");};
+        web.NavigationCompleted+=(sender,e)=>{
+            if(!e.IsSuccess){Fail("load-"+e.WebErrorStatus);return;}
+            Post(i,new {type="screen",hz=hz[i],number=i,left=screens[i].Bounds.Left<screens[0].Bounds.Left});
+        };
+        web.WebMessageReceived+=(sender,e)=>{
+            if(e.Source!=uri||closing)return;
+            string data;
+            try{data=e.TryGetWebMessageAsString();}catch{return;}
+            if(data==null||data.Length>2200)return;
+            if(data=="ready"){
+                ready[i]=true;
+                if(!revealed&&ready.All(v=>v)){
+                    for(int j=0;j<windows.Length;j++)windows[j].Reveal();
+                    revealed=true;steady=clock.ElapsedMilliseconds;
+                    Report();
+                }
+            }else if(data=="failed")Fail("render");
+            else Send(new {kind="request",i=i,json=data});
+        };
+        web.Navigate(uri);
+    }
+    void Report(){
+        Send(new {kind="attached",screens=windows.Select((window,i)=>new{
+            hz=hz[i],width=screens[i].Bounds.Width,height=screens[i].Bounds.Height,
+            portrait=screens[i].Bounds.Height>screens[i].Bounds.Width,
+            attached=window.Attached&&ShellLayer.IsWindowVisible(window.Handle)
+        }).ToArray(),dock=dock==null?null:new{count=dock.Count,icons=dock.Icons,missing=dock.Unavailable,enabled=enabled}});
+    }
+    void Tick(){
+        if(closing||!revealed)return;
+        long t=clock.ElapsedMilliseconds;
+        if(t>=nextCheck){
+            nextCheck=t+455;
+            quiet=ShellLayer.Activity(screens,covered);
+            if(owner!="")quiet=owner;
+            if(forcePause)quiet="paused";
+            if(preview||probe){quiet=forcePause?"paused":owner;Array.Clear(covered,0,covered.Length);}
+            if(t>=checkLayout){
+                checkLayout=t+4020;
+                if(!ShellLayer.IsWindow(ShellLayer.Desktop)||windows.Any(w=>!w.Attached)
+                    ||screens.Length!=Math.Min(4,Screen.AllScreens.Length)
+                    ||!screens.All(s=>Screen.AllScreens.Any(n=>n.Bounds==s.Bounds&&n.DeviceName==s.DeviceName))
+                    ||!screens.Select(ShellLayer.Hertz).SequenceEqual(hz)){
+                    Fail("display-change");return;
+                }
+            }
+            for(int i=0;i<screens.Length;i++){
+                string mode=quiet!=""?quiet:covered[i]?"hidden":"";
+                if(mode==modes[i])continue;
+                modes[i]=mode;Post(i,new {type="quiet",value=mode});
+            }
+        }
+        Point p;bool valid=ShellLayer.Cursor(out p);
+        bool busy=quiet!=""&&quiet!="paused";
+        bool overDock=dock!=null&&enabled&&!preview&&!probe&&dock.Tick(p,t,busy||!valid);
+        if(taskbar!=null&&showBar&&!preview&&!probe&&taskbar.Tick(p,t,busy||!valid))overDock=true;
+        if(!preview&&!probe&&valid&&!overDock&&!busy)Input(p);
+        else if(lastScreen>=0)Leave();
+        int target=overDock?9:busy?160:lastScreen>=0?12:38;
+        if(timer.Interval!=target)timer.Interval=target;
+    }
+    void Leave(){
+        if(lastScreen>=0)Post(lastScreen,new{type="mouse",phase="leave"});
+        lastScreen=held=-1;previousButton=false;
+    }
+    void Input(Point p){
+        int i=Array.FindIndex(screens,s=>s.Bounds.Contains(p));
+        if(i<0||modes[i]=="hidden"||!ShellLayer.OnDesktop(p)){if(lastScreen>=0)Leave();return;}
+        bool down=ShellLayer.Down();
+        if(i!=lastScreen){
+            Leave();lastScreen=i;previousButton=down;last=new Point(int.MinValue,int.MinValue);
+        }
+        if(last==p&&previousButton==down)return;
+        var b=screens[i].Bounds;
+        string phase="move";
+        if(down&&!previousButton){
+            if(ShellLayer.EmptyPoint(p)){held=i;phase="down";}
+        }else if(!down&&previousButton){
+            phase=held==i&&ShellLayer.EmptyPoint(p)?"up":"cancel";
+            held=-1;
+        }
+        previousButton=down;last=p;
+        Post(i,new {type="mouse",phase=phase,x=p.X-b.Left,y=p.Y-b.Top});
+    }
+    void Fail(string message){Send(new{kind="error",code=message});Stop(1);}
+    void Stop(int result){
+        if(closing)return;
+        closing=true;code=result;timer.Stop();
+        if(dock!=null)dock.Dispose();
+        if(taskbar!=null)taskbar.Dispose();
+        if(controllers!=null)foreach(var c in controllers)if(c!=null)try{c.Close();}catch{}
+        if(windows!=null)foreach(var w in windows)if(w!=null)w.Dispose();
+        ExitThread();
+    }
+}

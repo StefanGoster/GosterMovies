@@ -1,5 +1,6 @@
 import { identity, privateDevices, proxyPort } from './tailscale.mjs';
 import { homeHTTPS } from './home-https.mjs';
+import { wallpaperDesk } from './wallpaper.mjs';
 import { cacheLocation } from './cache.mjs';
 import { createUpdater } from './updates.mjs';
 import http from 'node:http';
@@ -222,6 +223,9 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       ...testing?.shots,
     });
   } catch { /* Left as it is on disk. The page reports the notebook as unavailable. */ }
+  const wall = home && (local || testing?.wallpaper)
+    ? wallpaperDesk({ directory, home, offline, db, player, updates, ...testing?.wallpaper })
+    : null;
   let devices, tail;
   const servers = [];
   async function listen(tls, proxy = false) {
@@ -481,7 +485,8 @@ export async function startHost({ directory = join(root, '.private'), port = 808
             if (updates.switching) return fail(503);
             const body = await json(req, 512);
             if (updates.switching || res.destroyed) return fail(503);
-            const data = await home.command(body);
+            const data = wall && body?.action === 'wallpaper' && Object.keys(body).length === 1
+              ? wall.report() : await home.command(body);
             res.setHeader('Content-Type', 'application/json');
             return res.end(JSON.stringify(data));
           }
@@ -586,6 +591,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
   async function close() {
     clearInterval(filler);
     offline.close();
+    wall?.close();
     home?.close?.();
     await devices?.close();
     for (const srv of servers) {
@@ -614,6 +620,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
       }
     }
     player.restore();
+    wall?.start();
     return { origin, close, player, testProxyPort: testing?.tailStatus && tail ? servers.at(-1).address().port : undefined };
   } catch (error) {
     await close();

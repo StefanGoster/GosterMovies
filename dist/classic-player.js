@@ -56,11 +56,9 @@ function controls(black){
 }
 function engraving(){
   const c=sheet(612,996);c.fillStyle='#20262bc2';c.textAlign='center';
-  c.font='600 61px "Segoe UI"';c.fillText('Classic',306,283);
-  c.font='bold 27px "Segoe UI"';c.fillText('160 GB',306,795);
-  c.lineWidth=2;c.strokeStyle='#20262bbb';c.beginPath();c.roundRect(240,759,132,50,12);c.stroke();
-  c.font='bold 22px "Segoe UI"';c.fillText('GOSTER     /     HOME',306,876);
-  c.font='20px "Segoe UI"';c.fillText('Portable player    •    2009 edition',306,913);
+  // The reverse is unbranded brushed steel.
+  c.strokeStyle='#2825234d';c.lineWidth=1;
+  for(let i=0;i<3;i++){c.beginPath();c.arc(306,847,13+i*7,0,Math.PI*2);c.stroke();}
   return texture(c.canvas);
 }
 function connector(body){
@@ -149,10 +147,11 @@ export function classicPlayer(scene,{wallpaper,action,announce,wake}){
       wake();
     },
     cancel(){drag=null;glow=0;wake();},
-    tick({camera,canvas,still,x,y,dt,time,scale,at,height,turns,track,art,room,narrow}){
+    tick({camera,canvas,still,x,y,dt,time,scale,at,height,turns,track,art,room,narrow,interior}){
       const dx=drag?0:.013*Math.sin(time*.47);
       group.rotation.set(.072+.071*y+dx,-.21+.12*x+turns,-.115+.02*x,'YXZ');
       placePortable(group,'classic',scale,at,height,camera.aspect,narrow,wallpaper);
+      interior?.(group,turns);
       face.update(track,art,room);
       if(face.finish!==finish){
         finish=face.finish;

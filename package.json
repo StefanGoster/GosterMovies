@@ -10,6 +10,8 @@
     "start": "node server/main.mjs",
     "test": "node --test test/*.test.mjs",
     "build:wallpaper": "node tools/build-wallpaper.mjs",
+    "home:objects": "node tools/cache-props.mjs",
+    "home:native": "node tools/home-native.mjs install",
     "home:install": "node tools/home-wallpaper.mjs install",
     "home:apply": "node tools/home-wallpaper.mjs apply",
     "home:restore": "node tools/home-wallpaper.mjs restore",

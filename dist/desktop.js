@@ -880,7 +880,7 @@
     deck?.dispose();deck=null;
     $('hCollection').replaceChildren();$('hFilters').replaceChildren();$('hArcade').replaceChildren();$('hRecall').replaceChildren();
     games=[];tracks=[];player=undefined;items=[];rows=[];transport();
-    if(location.hash==='#desktop')history.replaceState(null,'',location.pathname+location.search);
+    if(/^#desktop(?:\/|$)/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);
     window.dispatchEvent(new Event('gm-home-closed'));
     if(!document.querySelector('dialog[open]'))focus($('toolsMenu').querySelector('summary'));
   });
@@ -916,7 +916,23 @@
   $('hSource').onclick=()=>{if(player?.local)return eject();choice=tracks[(tracks.indexOf(player)+1)%tracks.length]?.id;transport();};
   for(const name in pages)nav(name).onclick=()=>show(name);
   for(const b of hub.querySelectorAll('[data-control]'))b.onclick=()=>control(b.dataset.control);
-  function launch(){if(location.hash==='#desktop')open();}
+  async function launch(){
+    const target=location.hash;
+    const match=/^#desktop(?:\/(music|games\/([a-f0-9]{64})))?$/.exec(target);
+    if(!match)return;
+    // Resolve the local game's ID against a fresh scan. The URL never
+    // accepts a command or a path, and only Play in the dialog can run it.
+    if(!hub.open)open();
+    if(!hub.open||!match[1])return;
+    if(match[1]==='music')return show('music');
+    show('games',false);
+    const batch=version;
+    await discover();
+    if(!hub.open||page!=='games'||version!==batch||location.hash!==target||mode)return;
+    const item=games.find(g=>g.id===match[2]);
+    if(item)inspect(item,false,nav('games'));
+    else say('This game is no longer in your installed library.');
+  }
   window.addEventListener('hashchange',launch);
   window.addEventListener('DOMContentLoaded',launch,{once:true});
 })();

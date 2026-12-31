@@ -158,7 +158,7 @@ export function openShelf({groups,index,initial,trigger,poster,details,play,save
       posters?'← →  Browse     Enter  Details     Esc  Back':'← →  Browse     Enter  '+(inspection==='open'?'Details':'Open case')+'     F  Turn over     Esc  Back';
   }
   function artLabel(key){
-    op('wrap').textContent=({scan:'Full sleeve',personal:'Your scan',jacket:'Custom jacket',type:'Title edition'})[key]+'  ···';
+    op('wrap').textContent=({scan:'Full sleeve',personal:'Your scan',jacket:'Cover art',type:'Title only'})[key]+'  ···';
   }
   function unhover(){hover=-1;gl?.point(null);annotation.hidden=true;}
   function present(value){
@@ -245,7 +245,7 @@ export function openShelf({groups,index,initial,trigger,poster,details,play,save
       box.append(zoom);read(0);
     }
     const text=document.createElement('p');
-    text.textContent=({scan:'Scanned edition',personal:'Your sleeve',jacket:'Custom jacket',type:'Title edition'}[type]||'Case artwork')+
+    text.textContent=({scan:'Scanned edition',personal:'Your sleeve',jacket:'Cover art',type:'Title only'}[type]||'Case artwork')+
       '  ·  Import with the back on the left. Your scans stay in this browser.';
     const pick=document.createElement('button');pick.textContent='Choose a sleeve';
     pick.onclick=()=>find('[data-import]').click();box.append(pick);

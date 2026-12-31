@@ -16,8 +16,9 @@ if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { throw 'Missing applic
 $icon = Join-Path $bin 'GosterMovies.ico'
 $homeIcon = Join-Path $bin 'GosterHomeAmber.ico'
 $wallEntry = Join-Path $PSScriptRoot 'home-wallpaper.mjs'
-$registered = Test-Path -LiteralPath (Join-Path $root '.private\home-wallpaper.json') -PathType Leaf
-if ($Wallpaper -and -not $registered) { throw 'Install the offline wallpaper first.' }
+$registered = (Test-Path -LiteralPath (Join-Path $root '.private\home-native.json') -PathType Leaf) -or
+    (Test-Path -LiteralPath (Join-Path $root '.private\home-wallpaper.json') -PathType Leaf)
+if ($Wallpaper -and -not $registered) { throw 'Install the desktop or portable wallpaper first.' }
 if ($registered -and -not (Test-Path -LiteralPath $wallEntry -PathType Leaf)) { throw 'Missing wallpaper launcher.' }
 if (-not $HomeOnly -and -not (Test-Path -LiteralPath $icon -PathType Leaf)) {
     & $node (Join-Path $PSScriptRoot 'windows-icon.mjs')

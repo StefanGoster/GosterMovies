@@ -11,11 +11,26 @@
         "type": "combo",
         "value": "auto",
         "options": [
-          {"value":"auto","label":"Automatic by orientation"},
-          {"value":"classic","label":"Classic · Click wheel"},
-          {"value":"deck","label":"Side A · Tape deck"},
-          {"value":"vinyl","label":"Side B · Turntable"},
-          {"value":"room","label":"Room only"}
+          {
+            "value": "auto",
+            "label": "Automatic by orientation"
+          },
+          {
+            "value": "classic",
+            "label": "Classic · Click wheel"
+          },
+          {
+            "value": "deck",
+            "label": "Tape deck"
+          },
+          {
+            "value": "vinyl",
+            "label": "Turntable"
+          },
+          {
+            "value": "room",
+            "label": "Room only"
+          }
         ],
         "order": 0
       },
@@ -76,10 +91,84 @@
         "order": 5
       },
       "calendar": {
-        "text": "Show Side B calendar",
+        "text": "Show calendar with turntable",
         "type": "bool",
         "value": true,
         "order": 6
+      },
+      "speed": {
+        "text": "Frame rate",
+        "type": "combo",
+        "value": "engine",
+        "options": [
+          {
+            "value": "engine",
+            "label": "Wallpaper Engine"
+          },
+          {
+            "value": "smooth",
+            "label": "Up to 120 fps"
+          },
+          {
+            "value": "60",
+            "label": "60 fps"
+          },
+          {
+            "value": "30",
+            "label": "30 fps"
+          },
+          {
+            "value": "still",
+            "label": "Still"
+          }
+        ],
+        "order": 7
+      },
+      "font": {
+        "text": "Typeface",
+        "type": "combo",
+        "value": "Cambria",
+        "options": [
+          {
+            "value": "Cambria",
+            "label": "Cambria"
+          },
+          {
+            "value": "Segoe Display",
+            "label": "Segoe Display"
+          },
+          {
+            "value": "Palatino",
+            "label": "Palatino"
+          },
+          {
+            "value": "Bahnschrift",
+            "label": "Bahnschrift"
+          },
+          {
+            "value": "Consolas",
+            "label": "Consolas"
+          },
+          {
+            "value": "Georgia",
+            "label": "Georgia"
+          },
+          {
+            "value": "Segoe Light",
+            "label": "Segoe Light"
+          },
+          {
+            "value": "Constantia",
+            "label": "Constantia"
+          }
+        ],
+        "order": 8
+      },
+      "seconds": {
+        "text": "Show seconds",
+        "type": "bool",
+        "value": false,
+        "order": 9
       }
     }
   }

@@ -99,6 +99,15 @@ async function platform(engine){
   return {exe,running:stdout.trim()==='ready'};
 }
 function readActive(engine){return activePair(read(join(engine,'config.json')));}
+export async function verifyManagedPair(){
+  const engine=engineDir();
+  await platform(engine);
+  const now=readActive(engine);
+  const saved=read(stateFile);
+  if(saved.version!==1||!Array.isArray(saved.managed)||locations.some(id=>
+    !managed(now[id],engine)||!saved.managed.includes(basename(dirname(now[id])))))
+    throw Error('An unrelated wallpaper is selected. It was preserved.');
+}
 export function wallpaperArguments({display,to}){
   const monitor=locations.indexOf(display);
   if(monitor<0)throw Error('Unknown display.');
@@ -157,6 +166,10 @@ export async function changePair(state,op,{engine,readSelection,change,confirm,p
 async function start(){
   const op=process.argv[2]||'status';
   if(process.platform!=='win32'||!['install','apply','restore','status'].includes(op))throw Error('Use install, apply, restore or status on Windows.');
+  if(op!=='install'&&existsSync(join(app,'.private','home-native.json'))){
+    const {nativeCommand}=await import('./home-native.mjs');
+    return nativeCommand(op,{confirm:verifyManagedPair});
+  }
   const engine=engineDir(),{exe,running}=await platform(engine);
   const state=existsSync(stateFile)?read(stateFile):{version:1,previous:{},managed:[]};
   if(state.version!==1||!state.previous||!Array.isArray(state.managed)||state.managed.some(s=>!prefix.test(s)))throw Error('Preserved unrecognized wallpaper state.');

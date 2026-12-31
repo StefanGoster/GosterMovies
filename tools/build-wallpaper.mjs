@@ -14,13 +14,25 @@ const files=['index.html','wallpaper.js','project.json','scenes.js','still.jpg',
 
 // file: module imports in ordinary browsers require an HTTP origin. Supply
 // the finite dependency graph in memory so offline preview works as well.
-function scenes(pack){
+function scenes(pack,models){
   const modules=[
     ['./three.core.min.js','node_modules/three/build/three.core.min.js'],
     ['./vendor/three.module.js','node_modules/three/build/three.module.min.js'],
     ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets','player-motion','listening-room','record','classic-face','classic-player','desktop-deck'].map(n=>['./'+n+'.js','dist/'+n+'.js']),
-  ].map(([key,path])=>[key,readFileSync(join(root,path),'utf8')]);
-  return 'window.gosterMaterials='+JSON.stringify(pack)+';\nwindow.gosterScene=(async()=>{\n'+
+    ...(models.length?[
+      ['./geometry.js','node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'],
+      ['./rounded.js','node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js'],
+      ['./recess.js','tools/wallpaper/recess.js'],
+      ['./alcove.js','tools/wallpaper/alcove.js'],
+      ['./loader.js','node_modules/three/examples/jsm/loaders/GLTFLoader.js'],
+      ['./objects.js','tools/wallpaper/objects.js'],
+    ]:[]),
+    ['./placement.js','tools/wallpaper/placement.js'],
+    ['./library.js','tools/wallpaper/library.js'],
+  ].map(([key,path])=>[key,readFileSync(join(root,path),'utf8')
+    .replaceAll("from 'three';","from './vendor/three.module.js';")
+    .replaceAll("../utils/BufferGeometryUtils.js","./geometry.js")]);
+  return 'window.gosterMaterials='+JSON.stringify(pack)+';\nwindow.gosterModels='+JSON.stringify(models)+';\nwindow.gosterScene=(async()=>{\n'+
     '  const modules='+JSON.stringify(modules)+';\n'+
     '  const links=new Map();\n'+
     '  try {\n'+
@@ -28,16 +40,19 @@ function scenes(pack){
     '      for(const [key,url] of links)source=source.replaceAll(key,url);\n'+
     '      links.set(name,URL.createObjectURL(new Blob([source],{type:"text/javascript"})));\n'+
     '    }\n'+
-    '    return await import(links.get("./desktop-deck.js"));\n'+
+    '    if(links.has("./objects.js"))window.gosterObjects=await import(links.get("./objects.js"));\n'+
+    '    return {...await import(links.get("./desktop-deck.js")),...await import(links.get("./library.js"))};\n'+
     '  } finally {for(const url of links.values())URL.revokeObjectURL(url);}\n'+
     '})();\n';
 }
 
-export async function build(folder=output,{materials=false}={}){
+export async function bundle(folder=output,{materials=false,native=false}={}){
   mkdirSync(folder,{recursive:true});
-  if(!lstatSync(folder).isDirectory()||readdirSync(folder).some(n=>!files.includes(n)||!lstatSync(join(folder,n)).isFile()))
+  if(!lstatSync(folder).isDirectory()||readdirSync(folder).some(n=>native&&n==='objects'?
+    !lstatSync(join(folder,n)).isDirectory():!files.includes(n)||!lstatSync(join(folder,n)).isFile()))
     throw Error('The wallpaper build folder contains unrelated files. Keep them separate.');
-  for(const name of ['index.html','wallpaper.js','project.json'])copyFileSync(join(template,name),join(folder,name));
+  for(const name of ['index.html','project.json'])copyFileSync(join(template,name),join(folder,name));
+  writeFileSync(join(folder,'wallpaper.js'),['link.js','wallpaper.js'].map(f=>readFileSync(join(template,f),'utf8')).join('\n;\n'));
   copyFileSync(join(root,'node_modules/three/LICENSE'),join(folder,'Three-LICENSE.txt'));
   // Chromium assigns distinct origins to sibling file: URLs. Decode the
   // verified assets in the document origin so WebGL can upload them.
@@ -47,7 +62,16 @@ export async function build(folder=output,{materials=false}={}){
     const bytes=await studioMaterial(join(root,'.runtime'),key);
     if(bytes)pack[key]='data:image/'+(key.endsWith('.png')?'png':'jpeg')+';base64,'+bytes.toString('base64');
   }
-  writeFileSync(join(folder,'scenes.js'),scenes(pack));
+  const models=native?await (await import('./cache-props.mjs')).homeModels({folder}):[];
+  if(models.length){
+    const html=join(folder,'index.html');
+    writeFileSync(html,readFileSync(html,'utf8').replace("connect-src 'none'","connect-src 'self' blob:"));
+  }
+  writeFileSync(join(folder,'scenes.js'),scenes(pack,models));
+  return pack;
+}
+export async function build(folder=output,{materials=false}={}){
+  const pack=await bundle(folder,{materials});
   const browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio','--enable-unsafe-swiftshader']}));
   try{
     const page=await browser.newPage({viewport:{width:1920,height:1080},reducedMotion:'reduce'});

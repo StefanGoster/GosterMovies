@@ -1,7 +1,6 @@
 // A sleeve is a single edition. A scan is split once at its real fold lines.
-// When only a jacket exists the same key art is used on the binding, insert,
-// reverse and disc, with local catalogue text. We never clone the front onto
-// the back or present that treatment as a scanned retail copy.
+// With no scan, keep the actual poster and use a plain index label and
+// the catalogue facts. Never print a made-up release or publisher.
 import * as T from './vendor/three.module.js';
 import {sheet} from './set-art.js';
 import {texture} from './studio-sets.js';
@@ -28,99 +27,40 @@ function print(c,text,width,height,lines,x,y){
   }
   if(row&&lines)c.fillText(row,x,y,width);
 }
-function inkset(item) {
-  // A tint sampled from the jacket is more distinctive at shelf distance
-  // than a shelf full of the same numbered label.
-  let n=7;
-  for(const char of item.title)n=(n*37+char.codePointAt(0))>>>0;
-  return n;
-}
 function printLogo(c,image,x,y,w,h) {
   const scale=Math.min(w/image.naturalWidth,h/image.naturalHeight);
   const a=image.naturalWidth*scale,b=image.naturalHeight*scale;
   c.drawImage(image,x+(w-a)*.5,y+(h-b)*.5,a,b);
 }
 function spine(item,image,index,warm,preview=false){
-  // The temporary, typeset label needs only the on-shelf resolution.
-  // Always use the full binding for a jacket, a scan or the reader.
-  const c=preview?sheet(82,672):sheet(164,1344),n=inkset(item);
+  const c=preview?sheet(82,672):sheet(164,1344);
   if(preview)c.scale(.5,.5);
-  const pale=!item.store&&n%7<2;
-  const palettes=[
-    ['#342116','#f2d7ac'],['#70171f','#fff4d7'],['#222a17','#cfe3df'],['#292022','#ffe9b4'],
-    ['#4b3022','#f2eddd'],['#1c1413','#ff8650'],['#1a1721','#fff2d7'],['#18120b','#c9d48b'],
-  ];
-  const [base,ink]=pale?(warm?['#efe5d5','#25191a']:['#e4decb','#21170f']):palettes[n%palettes.length];
-  crop(c,image,0,0,164,1344,.36);
-  c.fillStyle=gradient(c,0,1290,base+'97',base+'ed',base+'ca',base+'fc',base+'75');
-  c.fillRect(0,0,164,1344);
-  c.textAlign='center';c.fillStyle=ink;
-  const pc=item.store;
-  if(pc){
-    c.fillStyle=gradient(c,0,113,'#eeeeef','#c0b6a4','#e5e5e5');c.fillRect(0,0,164,116);
-    c.font='1000 61px Arial';c.fillStyle='#241d14';c.fillText('PC',82,86);
-    c.fillStyle='#160e05';c.fillRect(0,117,164,8);
-  }else{
-    crop(c,image,0,0,164,202,.08);
-    c.fillStyle=gradient(c,104,212,'#01040900',base);c.fillRect(0,102,164,119);
+  if(item.detailed||item.map?.userData.poster)crop(c,image,0,0,164,1344,.47);
+  c.fillStyle=gradient(c,0,1344,'#191614ba','#141110dc','#0e0c0cc5');c.fillRect(0,0,164,1344);
+  c.translate(82,672);c.rotate(Math.PI/2);c.textAlign='center';c.textBaseline='middle';
+  if(item.logoArt)printLogo(c,item.logoArt,-555,-57,1110,114);
+  else{
+    c.fillStyle='#fff9ee';c.font='650 66px "Segoe UI",sans-serif';
+    c.fillText(item.title,0,0,1160);
   }
-  c.fillStyle=ink;c.save();c.translate(82,pc?597:611);c.rotate(Math.PI/2);
-  c.textBaseline='middle';c.textAlign='center';
-  c.shadowColor=pale?'#e5dee3':'#0e0702';c.shadowBlur=9;
-  const design=n%5;
-  const face=['900 71px Impact','bold 69px Georgia','700 74px "Segoe UI"','italic 900 73px "Arial Black"','bold 70px "Times New Roman"'][design];
-  c.font=face+', sans-serif';
-  if(item.logoArt&&item.logoArt.naturalWidth/item.logoArt.naturalHeight>2.73){
-    printLogo(c,item.logoArt,-403,-62,806,124);
-  }else{
-    const text=design===2?item.title:item.title.toUpperCase();
-    if(c.measureText(text).width>1290){
-      const words=text.split(' ');let line='';
-      while(words.length>1&&line.length<text.length*.39)line+=(line?' ':'')+words.shift();
-      c.font=face.replace(/\d+px/,'48px')+', sans-serif';
-      c.fillText(line,0,-26,774);c.fillText(words.join(' '),0,28,774);
-    }else c.fillText(text,0,0,pc?838:771);
-  }
-  c.restore();
-  c.fillStyle=base;c.fillRect(0,1167,164,177);
-  if(item.logoArt&&item.logoArt.naturalWidth/item.logoArt.naturalHeight<=2.73)printLogo(c,item.logoArt,8,1044,148,125);
-  else crop(c,image,3,1024,158,156,.294);
-  c.fillStyle=ink;c.textAlign='center';
-  c.font='900 italic 44px Arial';c.fillText(pc?'GAME':'DVD',82,1240,117);
-  c.fillRect(35,1251,94,2);
-  c.font='bold 28px Consolas';c.fillText(pc?String(index).padStart(3,'0'):item.year||'GOSTER',82,1297,116);
   return c.canvas;
 }
 function reverse(item,image){
   const c=sheet(680,984);
-  crop(c,image,0,0,680,984);
+  c.fillStyle='#191714';c.fillRect(0,0,680,984);
   if(item.store){
-    c.fillStyle=gradient(c,0,956,'#1a10090d','#1a0a0500','#120905ee','#13121a');c.fillRect(0,0,680,984);
-    if(item.logoArt)printLogo(c,item.logoArt,62,359,554,246);
-    c.fillStyle='#fdf6ef';c.font='bold 47px "Segoe UI",sans-serif';c.fillText(item.title,41,724,593);
-    c.fillStyle='#ddc093';c.fillRect(42,750,592,2);
-    c.font='600 23px "Segoe UI",sans-serif';c.fillText('PC     /     '+item.store.toUpperCase(),41,800,580);
-    c.fillStyle='#c9bca7';c.font='500 20px "Segoe UI",sans-serif';
-    c.fillText('Installed on this PC',42,842);
-    c.font='bold 20px Consolas';c.fillText('GOSTER     •     HOME',42,933);
-    c.textAlign='right';c.fillText('GAME LIBRARY',633,933);
+    if(image)printLogo(c,image,0,132,680,566);
+    if(item.logoArt)printLogo(c,item.logoArt,88,686,504,160);
+    else{
+      c.fillStyle='#f8f2e6';c.textAlign='center';c.font='600 42px "Segoe UI",sans-serif';
+      c.fillText(item.title,340,728,580);
+    }
     return c.canvas;
   }
-  c.fillStyle=gradient(c,101,892,'#080a1000','#1b0e05c9','#170c04f6','#090b11de');
-  c.fillRect(0,0,680,984);
-  c.font='bold 46px "Segoe UI",sans-serif';c.fillStyle='#fff2d3';
-  c.fillText(item.title,41,446,599);
-  c.fillStyle='#dfbd84';c.font='bold 21px Consolas';
-  c.fillText([item.store||item.year,...(item.genres||[]).slice(0,3)].filter(Boolean).join('   /   ').toUpperCase(),42,489,600);
-  c.fillRect(42,518,596,2);
-  c.font='500 24px "Segoe UI",sans-serif';c.fillStyle='#fff';
-  print(c,item.description||(item.store?'Installed on this PC':'') ,596,32,8,42,564);
-  const cast=item.cast||item.actors||[];
-  c.font='bold 19px "Segoe UI",sans-serif';
-  if(Array.isArray(cast))c.fillText(cast.slice(0,4).map(a=>typeof a==='string'?a:a.name).filter(Boolean).join('    •    '),42,835,592);
-  c.fillStyle='#ffedd2';c.fillRect(42,876,596,2);
-  c.font='800 23px "Segoe UI",sans-serif';c.fillText(item.store?'GOSTER    /    PC':'GOSTER    /    CINEMA',42,927);
-  c.font='18px Consolas';c.textAlign='right';c.fillText('HOUSE EDITION',634,927);
+  c.fillStyle='#fff2da';c.font='48px Georgia';print(c,item.title,550,59,3,64,154);
+  c.fillStyle='#dec092';c.font='600 23px "Segoe UI",sans-serif';
+  c.fillText([item.year,...(item.genres||[]).slice(0,3)].filter(Boolean).join('   ·   '),64,340,546);
+  c.fillStyle='#f1eade';c.font='25px "Segoe UI",sans-serif';print(c,item.description,550,37,12,64,431);
   return c.canvas;
 }
 function leaf(image,start,end,limit=1336){
@@ -138,39 +78,18 @@ export function cuts(image,span=.051,fine=false){
   return {back:leaf(image,0,a,fine?1376:368),binding:leaf(image,a,1-a,1216),
     front:leaf(image,1-a,1,fine?1376:548)};
 }
-export function proof(item,index){
-  const c=sheet(216,324),i=inkset(item)%4;
-  const paper=['#b9b299','#8c4730','#b97944','#465038'][i];
-  c.fillStyle=paper;c.fillRect(0,0,216,324);
-  c.strokeStyle='#fff3d788';c.strokeRect(8,8,200,308);
-  c.fillStyle='#ffefd1';c.font='bold 11px Consolas';
-  c.fillText('G O S T E R   /   '+String(index).padStart(2,'0'),18,31);
-  c.fillRect(18,49,180,1);c.fillRect(18,269,180,1);
-  c.font='bold 23px Georgia';print(c,item.title,179,27,6,18,93);
-  c.font='bold 13px Consolas';c.fillText(item.year||item.store||'CINEMA',18,298,179);
+export function proof(item){
+  const c=sheet(216,324);
+  c.fillStyle='#221d18';c.fillRect(0,0,216,324);
+  c.fillStyle='#fcf2e6';c.font='22px Georgia';print(c,item.title,174,26,6,21,115);
   return c.canvas;
 }
-function discPrint(item,image){
+function discPrint(){
   const c=sheet(768,768);
   const metallic=c.createConicGradient(-.82,384,384);
   const colors=['#58493b','#adaeb1','#efe9d9','#605165','#847b73','#e7d7bb','#f6daa9','#888692','#58493b'];
   colors.forEach((a,i)=>metallic.addColorStop(i/8,a));
   c.fillStyle=metallic;c.fillRect(0,0,768,768);
-  c.save();c.beginPath();c.arc(384,383,368,0,tau);c.clip();
-  crop(c,image,1,-60,767,613,.33);
-  c.fillStyle=gradient(c,68,558,'#0000079a','#03030b00','#11080566','#100905f7');c.fillRect(0,0,768,553);
-  c.fillStyle='#080910';c.fillRect(0,552,768,7);
-  c.fillStyle='#fff1c4';c.fillRect(0,558,768,3);
-  c.textAlign='center';c.fillStyle='#fffaf3';c.font='bold italic 30px Arial';
-  c.fillText(item.store?'PC':'DVD',384,116,90);
-  c.font='bold 46px Georgia';c.fillStyle='#14131b';
-  c.fillText(item.title.toUpperCase(),384,626,455);
-  c.font='bold 18px Consolas';c.fillText(item.store?item.store.toUpperCase()+'   /   PC':'GOSTER    •    '+(item.year||'CINEMA'),384,662,311);
-  c.restore();
-  c.save();c.translate(384,384);c.font='bold 13px Consolas';c.fillStyle='#13121c';c.textAlign='center';
-  const rim=['GOSTER',item.title,item.store||item.year||'MOVIE'].join('    •    ').toUpperCase()+'     /     ';
-  for(let i=0;i<212;i++){c.fillText(rim[i%rim.length],0,-370);c.rotate(tau/212);}
-  c.restore();
   return c.canvas;
 }
 function curve(){
@@ -248,14 +167,13 @@ export function jewel(parent,item,number,warm,parts){
   let disc,foil,scan,backing,reverseMap,artwork,landscape,master;
   function rearArt(image){
     landscape=image;
-    if(disc){disc.material.map.image=discPrint(item,image);disc.material.map.needsUpdate=true;}
     if(reverseMap&&!scan){reverseMap.image=reverse(item,landscape);reverseMap.needsUpdate=true;}
   }
   function logoArt(image){
     if(scan)return;
     if(binding.image.width!==164)binding.dispose();
     item.logoArt=image;binding.image=spine(item,item.map.image,number,warm);binding.needsUpdate=true;
-    if(reverseMap){reverseMap.image=reverse(item,landscape||artwork||item.map.image);reverseMap.needsUpdate=true;}
+    if(reverseMap){reverseMap.image=reverse(item,landscape);reverseMap.needsUpdate=true;}
   }
   function fill(){
     if(disc)return;
@@ -270,7 +188,7 @@ export function jewel(parent,item,number,warm,parts){
     ring(inside,.943,.029,cradle,0,0,-.013);
     const rainbowMat=ink(rainbow());
     foil=mesh(inside,new T.RingGeometry(.115,.912,128),rainbowMat,0,0,.029);
-    const label=texture(discPrint(item,landscape||item.map.image));
+    const label=texture(discPrint());
     disc=mesh(inside,new T.CircleGeometry(.877,104),printed(label,.64),0,0,.033);
     disc.material.roughness=.21;disc.material.metalness=.33;
     ring(inside,.216,.007,silver,0,0,.041);
@@ -286,11 +204,6 @@ export function jewel(parent,item,number,warm,parts){
       const a=tau*i/12;
       block(inside,.043,.081,.027,cradle,.097*Math.sin(a),.097*Math.cos(a),.047).rotation.z=-a;
     }
-    const badge=sheet(512,96);badge.fillStyle='#191b23';badge.fillRect(0,0,512,96);
-    badge.strokeStyle='#897866';badge.strokeRect(1,1,510,94);
-    badge.textAlign='center';badge.font='bold 32px Consolas';badge.fillStyle='#fff1d8';
-    badge.fillText(item.store?'GOSTER    /    PC':'GOSTER    /    DVD',256,61);
-    plane(inside,1.1,.206,ink(texture(badge.canvas)),0,1.211,.022);
     const base=mesh(inside,new T.PlaneGeometry(1.944,2.952),lit('#251c13'),.027,0,-.041);
     base.receiveShadow=true;
     insertArt.userData.insert=true;hub.userData.center=true;
@@ -310,17 +223,13 @@ export function jewel(parent,item,number,warm,parts){
       const c=sheet(item.detailed?710:324,item.detailed?1065:486);
       if(!item.detailed)c.scale(324/710,324/710);
       if(item.store&&image.naturalWidth>image.naturalHeight){
-        crop(c,image,0,0,710,1065);
-        c.fillStyle=gradient(c,0,1065,'#29120944','#170e0877','#1c0d05ef');c.fillRect(0,0,710,1065);
-        const h=710*image.naturalHeight/image.naturalWidth;
-        c.drawImage(image,0,(1065-h)/2,710,h);
-        c.fillStyle='#fff';c.textAlign='center';c.font='bold 42px "Segoe UI"';c.fillText(item.title,355,923,640);
+        c.fillStyle='#161312';c.fillRect(0,0,710,1065);
+        printLogo(c,image,0,0,710,1065);
       }else crop(c,image,0,0,710,1065);
       item.map.image=c.canvas;binding.image=spine(item,c.canvas,number,warm);
     }
     for(const map of [item.map,binding]){map.needsUpdate=true;map.userData.poster=true;}
-    if(disc){disc.material.map.image=discPrint(item,item.map.image);disc.material.map.needsUpdate=true;}
-    if(reverseMap){reverseMap.dispose();reverseMap.image=scan?.back||reverse(item,landscape||artwork||item.map.image);reverseMap.needsUpdate=true;}
+    if(reverseMap){reverseMap.dispose();reverseMap.image=scan?.back||reverse(item,landscape);reverseMap.needsUpdate=true;}
   }
   // Allocate details for a case only when it actually leaves the shelf.
   function pose(pull,opening,turn,x,lift){
@@ -336,7 +245,7 @@ export function jewel(parent,item,number,warm,parts){
       disc.rotation.z=(1-opening)*.42+x*.038;
     }
     if((lifted||item.index===0||item.detailed||scan)&&!reverseMap){
-      reverseMap=texture(scan?.back||reverse(item,landscape||artwork||item.map.image));back.material.map=back.material.emissiveMap=reverseMap;
+      reverseMap=texture(scan?.back||reverse(item,landscape));back.material.map=back.material.emissiveMap=reverseMap;
     }
     // The flexible binding folds in as the hinge opens. Keep its rear
     // seam fixed. This leaves a channel for the inside edge of the door.
@@ -370,7 +279,7 @@ export function jewel(parent,item,number,warm,parts){
   // No capture of the 3D scene, re-fetch or persistent copy is needed.
   function jacket(){
     sharpen();
-    return [scan?.back||reverseMap?.image||reverse(item,landscape||artwork||item.map.image),
+    return [scan?.back||reverseMap?.image||reverse(item,landscape),
       binding.image,item.map.image];
   }
   return {g,apply,pose,prime,sharpen,jacket,spineMat,rearArt,logoArt,get scanned(){return !!scan;}};

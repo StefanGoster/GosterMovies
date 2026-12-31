@@ -51,10 +51,12 @@ try{
   await page.waitForSelector('#deck[data-classic=home]:not([data-room='+previous+'])');
   await page.click('#format');
   assert.equal(await page.locator('#time').textContent(),'21:41');
-  await page.click('#mode');await page.waitForSelector('#deck[data-rendered=deck]');
-  await page.click('#touch');await page.click('#mode');await page.waitForSelector('#deck[data-rendered=vinyl]');
+  const nextDevice=async()=>{await page.click('#gear');await page.click('#mode');await page.click('#done');};
+  await nextDevice();await page.waitForSelector('#deck[data-rendered=deck]');
+  await page.click('#touch');await nextDevice();await page.waitForSelector('#deck[data-rendered=vinyl]');
   await page.click('#touch');
-  await page.click('#mode');await page.waitForSelector('#deck[data-rendered=classic]');
+  await nextDevice();await page.waitForSelector('#deck[data-rendered=room]');
+  await nextDevice();await page.waitForSelector('#deck[data-rendered=classic]');
   await page.evaluate(()=>wallpaperPropertyListener.applyUserProperties({layout:{value:'auto'}}));
   await page.evaluate(()=>{
     listeners.Status({enabled:true});listeners.Properties({title:'Silent signal',artist:'Fixture'});

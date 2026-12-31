@@ -1,0 +1,154 @@
+{
+  "filmstrip_projector_8mm": {
+    "filmstrip_projector_8mm_1k.gltf": {
+      "source": "gltf/1k/filmstrip_projector_8mm/filmstrip_projector_8mm_1k.gltf",
+      "sha256": "dc30aca1cb04428207e92d6b3d2b032cc854fdb1a157aca5ea2570a75b883488"
+    },
+    "textures/filmstrip_projector_8mm_nor_gl_1k.jpg": {
+      "source": "jpg/1k/filmstrip_projector_8mm/filmstrip_projector_8mm_nor_gl_1k.jpg",
+      "sha256": "c6a3fa4e056e994c50894f58fb8a00a22c6d57eb6a201b6da91fb7f2d8312c4c"
+    },
+    "textures/filmstrip_projector_8mm_diff_1k.jpg": {
+      "source": "jpg/1k/filmstrip_projector_8mm/filmstrip_projector_8mm_diff_1k.jpg",
+      "sha256": "a8140e030bf8518c865d9ff13d99e55bc931ff854cf0ed1103e1328984e75862"
+    },
+    "textures/filmstrip_projector_8mm_arm_1k.jpg": {
+      "source": "jpg/1k/filmstrip_projector_8mm/filmstrip_projector_8mm_arm_1k.jpg",
+      "sha256": "388fe49eadb464e5b95ae8415cc087addacdfabcb60da2a9b71c9db36e2b85d4"
+    },
+    "filmstrip_projector_8mm.bin": {
+      "source": "gltf/8k/filmstrip_projector_8mm/filmstrip_projector_8mm.bin",
+      "sha256": "2c41210e7fb412e1484290ef44834b5c99040b31e1b1f48ccee7fdc49e53faba"
+    }
+  },
+  "gamepad": {
+    "gamepad_1k.gltf": {
+      "source": "gltf/1k/gamepad/gamepad_1k.gltf",
+      "sha256": "30eabe08b4c76013efb27322ef8834ba915dd0ff46950ebf69390e7fbeef3dea"
+    },
+    "textures/gamepad_diff_1k.jpg": {
+      "source": "jpg/1k/gamepad/gamepad_diff_1k.jpg",
+      "sha256": "d66b82f9790c304efaae5b0dc45a1dffd57ff64ec57d57d7e5a2fe1b1b067b5c"
+    },
+    "gamepad.bin": {
+      "source": "gltf/4k/gamepad/gamepad.bin",
+      "sha256": "f1bf4c355880932ae321d0ee7221767d0f9b9a0f3d00522424847ce21462b701"
+    },
+    "textures/gamepad_nor_gl_1k.jpg": {
+      "source": "jpg/1k/gamepad/gamepad_nor_gl_1k.jpg",
+      "sha256": "90b7eb4ce8578797c2e5386f979c306a247a8a280ba980eb5380828dcb42edd8"
+    },
+    "textures/gamepad_arm_1k.jpg": {
+      "source": "jpg/1k/gamepad/gamepad_arm_1k.jpg",
+      "sha256": "cb5481bb081c12a92213a5decbe41112788896fe4e1810ee74f086e45e4cf5f1"
+    }
+  },
+  "boombox": {
+    "boombox_1k.gltf": {
+      "source": "gltf/1k/boombox/boombox_1k.gltf",
+      "sha256": "8f5851b81d0d0b16fadf9ca89133b59ee48718ed8d9f8244b87e4d293755d2d3"
+    },
+    "textures/boombox_nor_gl_1k.jpg": {
+      "source": "jpg/1k/boombox/boombox_nor_gl_1k.jpg",
+      "sha256": "684211254308ea8c8235852dc93b5c22dc80f62f2acfa83f71cf083076ab00cd"
+    },
+    "textures/boombox_speakers_arm_1k.jpg": {
+      "source": "jpg/1k/boombox/boombox_speakers_arm_1k.jpg",
+      "sha256": "00d7de33b77f5c8f7386679dfcc9daad3f5ca124ced0021f641ecb6739364443"
+    },
+    "textures/boombox_diff_1k.jpg": {
+      "source": "jpg/1k/boombox/boombox_diff_1k.jpg",
+      "sha256": "8ad03125524ecc218810f2b100dc047958184b3e98c6c2d89854fd7ec88be981"
+    },
+    "boombox.bin": {
+      "source": "gltf/4k/boombox/boombox.bin",
+      "sha256": "2579a18ff22b3c3466cd557ce3e4bbe517091bb7158172bdf9371ca993f9c49f"
+    },
+    "textures/boombox_speakers_diff_1k.jpg": {
+      "source": "jpg/1k/boombox/boombox_speakers_diff_1k.jpg",
+      "sha256": "4240a5bbbed85dab19e10c753aa6022a9d5e8d3d1c3ff05620b8e62459dcd1b3"
+    },
+    "textures/boombox_arm_1k.jpg": {
+      "source": "jpg/1k/boombox/boombox_arm_1k.jpg",
+      "sha256": "8fa0c9a71c2606a9acea192763adc733298267243a3abae75c75a2477f42cbf6"
+    }
+  },
+  "potted_plant_02": {
+    "potted_plant_02_1k.gltf": {
+      "source": "gltf/1k/potted_plant_02/potted_plant_02_1k.gltf",
+      "sha256": "c533dcce0d1aa4379eb7db04601a04983f8df2422b28578de922655a416e64a9"
+    },
+    "textures/potted_plant_02_leaves_diff_1k.jpg": {
+      "source": "jpg/1k/potted_plant_02/potted_plant_02_leaves_diff_1k.jpg",
+      "sha256": "3643dce6e6c0a9f40129bd837ec1a11802e8f43ea43cb29e58219d82e0ac632b"
+    },
+    "potted_plant_02.bin": {
+      "source": "gltf/8k/potted_plant_02/potted_plant_02.bin",
+      "sha256": "9c9812482c78a59789ed32fa842b4cbd9365e09c900c31ebb998e5efe627fe97"
+    },
+    "textures/potted_plant_02_pot_rough_1k.jpg": {
+      "source": "jpg/1k/potted_plant_02/potted_plant_02_pot_rough_1k.jpg",
+      "sha256": "4e92ad8ee0f098050785d9a025e2c5a7d55bc7a7f7e1916cc7627fc7824a938f"
+    },
+    "textures/potted_plant_02_leaves_rough_1k.jpg": {
+      "source": "jpg/1k/potted_plant_02/potted_plant_02_leaves_rough_1k.jpg",
+      "sha256": "ac8959f70c0e91e77f3cd6fd3f73578b8aed64ac6c33fc34ac027a4e88276960"
+    },
+    "textures/potted_plant_02_pot_diff_1k.jpg": {
+      "source": "jpg/1k/potted_plant_02/potted_plant_02_pot_diff_1k.jpg",
+      "sha256": "684949bf24821d7e951d46915366b5a388d2e4ccaaa9d5284e718c83604705e9"
+    },
+    "textures/potted_plant_02_leaves_nor_gl_1k.jpg": {
+      "source": "jpg/1k/potted_plant_02/potted_plant_02_leaves_nor_gl_1k.jpg",
+      "sha256": "e0fe090ff7a511729c9bbe59df7288b400430fdab178529443dec75e0f06007d"
+    },
+    "textures/potted_plant_02_pot_nor_gl_1k.jpg": {
+      "source": "jpg/1k/potted_plant_02/potted_plant_02_pot_nor_gl_1k.jpg",
+      "sha256": "981a68721c8b7b9ac26b96d0210334599d5e8f529362f505082c071a0a58e86c"
+    }
+  },
+  "portable_cassette_player": {
+    "portable_cassette_player_1k.gltf": {
+      "source": "gltf/1k/portable_cassette_player/portable_cassette_player_1k.gltf",
+      "sha256": "7ef3e7b815429601a462fef9cca46639bfc90c0768bc61e0f7a6814ed27ef1e5"
+    },
+    "textures/portable_cassette_player_nor_gl_1k.jpg": {
+      "source": "jpg/1k/portable_cassette_player/portable_cassette_player_nor_gl_1k.jpg",
+      "sha256": "0c2ded713627055753d65d2344abfb7284cd7963f77f5b6f0924997edaba84cd"
+    },
+    "textures/portable_cassette_player_diff_1k.jpg": {
+      "source": "jpg/1k/portable_cassette_player/portable_cassette_player_diff_1k.jpg",
+      "sha256": "bea3b6d37788842c414e49cb618d84d5aa3da08853170ecc6e79b9b70707c8ee"
+    },
+    "textures/portable_cassette_player_arm_1k.jpg": {
+      "source": "jpg/1k/portable_cassette_player/portable_cassette_player_arm_1k.jpg",
+      "sha256": "ebbb6ec6f5b5c75b87b1b72160d35a9b94d27d6b44e8be8c5cf7460ad1361f3d"
+    },
+    "portable_cassette_player.bin": {
+      "source": "gltf/4k/portable_cassette_player/portable_cassette_player.bin",
+      "sha256": "c56e64a87077f7969202acad96de59e9a2423579ab1f0acc5de64bd3daade716"
+    }
+  },
+  "binder_notebook": {
+    "binder_notebook_1k.gltf": {
+      "source": "gltf/1k/binder_notebook/binder_notebook_1k.gltf",
+      "sha256": "714596552fad383ae3ca76d42038b03a20b6864d6ef5bc6d12620ac21fef1b1e"
+    },
+    "textures/binder_notebook_nor_gl_1k.jpg": {
+      "source": "jpg/1k/binder_notebook/binder_notebook_nor_gl_1k.jpg",
+      "sha256": "24b18d9792c3816337d7d09b30aed400a887747ea6beb04b23612b6e1210a29e"
+    },
+    "textures/binder_notebook_diff_1k.jpg": {
+      "source": "jpg/1k/binder_notebook/binder_notebook_diff_1k.jpg",
+      "sha256": "8591cce815138bd737c252dc12a4d9bf41bceb499ace7dbfef0725e64dadda2d"
+    },
+    "textures/binder_notebook_arm_1k.jpg": {
+      "source": "jpg/1k/binder_notebook/binder_notebook_arm_1k.jpg",
+      "sha256": "c0bc38cd13e5ada9552c3a9b60f88c36acf9e672011d97d066a6c0148f01898a"
+    },
+    "binder_notebook.bin": {
+      "source": "gltf/8k/binder_notebook/binder_notebook.bin",
+      "sha256": "68e28e6fac708a6e172230c42debd990e48819566fa07f222415467b1034b9c0"
+    }
+  }
+}

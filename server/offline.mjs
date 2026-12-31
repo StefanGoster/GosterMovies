@@ -184,6 +184,7 @@ export function offlineLibrary(directory, pictures, db, { fetchImpl = fetch, pro
       save();
       return true;
     },
+    hasCover(id) { return !!coverName(id) && covers.has(id); },
     cover(id) {
       const name = coverName(id);
       if (!name || !covers.has(id)) return null;

@@ -1,40 +1,23 @@
 // A 320 x 240 logical display drawn at three times resolution. The same
 // small state machine handles click-wheel, keyboard and gamepad navigation.
-import {sheet,tones,rng} from './set-art.js';
+import {sheet,tones} from './set-art.js';
 import {studioImage,resident} from './studio-light.js';
 const rooms={reading:'After Hours',kowloon:'Kowloon',north:'Northern Lights',cirrus:'Cloud Nine',punchline:'Laugh Track',dossier:'Case Files'};
 const keys=Object.keys(rooms);
 const timer=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
 const clock=now=>(now.getHours()%12||12)+':'+String(now.getMinutes()).padStart(2,'0');
-const editions=new Map();
-function record(key,refresh){
-  if(editions.has(key))return editions.get(key);
-  const [black,bg,main,tint]=tones[key],c=sheet(410,410),random=rng(key.length*257);
-  const g=c.createLinearGradient(0,0,410,410);
-  g.addColorStop(0,bg);g.addColorStop(.71,black);g.addColorStop(1,bg);c.fillStyle=g;c.fillRect(0,0,410,410);
+// Material swatches belong exclusively to the appearance picker.
+const swatches=new Map();
+function roomPhoto(key,refresh){
   const path=key+'.png',photo=resident(path);
-  if(!photo){
-    c.save();c.translate(206,221);c.rotate(-.1*key.length);
-    for(let i=0;i<41;i++){
-      c.lineWidth=3;c.strokeStyle=i<19?main:tint;
-      c.beginPath();c.ellipse(-41+i*2,0,63+i,165,.074*i,0,Math.PI*2);c.stroke();
-    }
-    c.restore();
-    studioImage(path).then(image=>{
-      if(image){editions.delete(key);refresh();}
-    });
-  }else{
-    square(c,photo,0,0,410);
-    const shade=c.createLinearGradient(0,0,0,410);
-    shade.addColorStop(0,'#190c0485');shade.addColorStop(.33,'#25160b06');shade.addColorStop(1,'#130807ae');
-    c.fillStyle=shade;c.fillRect(0,0,410,410);
+  if(photo)return photo;
+  if(!swatches.has(key)){
+    const c=sheet(160,160);
+    tones[key].forEach((color,i)=>{c.fillStyle=color;c.fillRect(i*40,0,40,160);});
+    swatches.set(key,c.canvas);
+    studioImage(path).then(image=>{if(image)refresh();});
   }
-  for(let i=0;i<3200;i++){c.fillStyle=random()>.5?'#fff1':'#0001';c.fillRect(random()*410,random()*410,2,2);}
-  c.fillStyle='#fff6e2';c.font='bold 18px Consolas';c.fillText('G O S T E R   R E C O R D S',19,35);
-  c.fillText('0'+(keys.indexOf(key)+1),366,35);
-  c.fillRect(18,49,374,2);
-  c.font='bold 51px "Segoe UI"';c.fillText(rooms[key],15,380,378);
-  editions.set(key,c.canvas);return c.canvas;
+  return swatches.get(key);
 }
 function square(c,image,x,y,w){
   const a=image.naturalWidth||image.width,b=image.naturalHeight||image.height,size=Math.min(a,b);
@@ -54,18 +37,20 @@ export function classicFace({wallpaper,action,announce,wake}){
   const c=sheet(960,720);c.scale(3,3);
   let page='home',row=0,origin=0,track={},room='reading',cover,printed='',finish='silver',badge='';
   let until=0,slide=0;
-  const album=key=>record(key,()=>{printed='';wake();});
+  const preview=key=>roomPhoto(key,()=>{printed='';wake();});
   function list(){
     if(page==='rooms')return keys.map(k=>[k,rooms[k]]);
     if(page==='player')return [['classic','Classic'],['deck','Tape deck'],['vinyl','Turntable']];
     if(page==='finish')return [['silver','Silver'],['black','Black']];
     if(page==='music')return [['now','Now Playing'],['lists','Playlists'],['open','YouTube Music'],['library','Library'],['local','On this PC']];
     if(page==='home')return wallpaper?
-      [['rooms','Cover Flow'],['now','Now Playing'],['date','Date & Time'],['player','Players'],['finish','Finish'],['about','Controls']]:
-      [['music','Music'],['rooms','Cover Flow'],['movies','Movies'],['games','Games'],['finish','Settings'],['now','Now Playing']];
+      window.wallDesk?.connected?
+        [['rooms','Rooms'],['movies','Movies'],['games','Games'],['library','Music'],['now','Now Playing'],['finish','Finish']]:
+        [['rooms','Rooms'],['now','Now Playing'],['date','Date & Time'],['player','Players'],['finish','Finish'],['about','Controls']]:
+      [['music','Music'],['rooms','Rooms'],['movies','Movies'],['games','Games'],['finish','Settings'],['now','Now Playing']];
     return [];
   }
-  const heading=()=>({home:'Classic',rooms:'Cover Flow',music:'Music',now:'Now Playing',date:'Date & Time',player:'Players',finish:'Finish',about:'Controls'})[page];
+  const heading=()=>({home:'Classic',rooms:'Rooms',music:'Music',now:'Now Playing',date:'Date & Time',player:'Players',finish:'Finish',about:'Controls'})[page];
   const label=()=>list()[row]?.[1]||heading();
   function speak(){announce(heading(),label());}
   function enter(key){
@@ -140,11 +125,17 @@ export function classicFace({wallpaper,action,announce,wake}){
   }
   function selection(){
     const rows=list(),h=35.5;
-    const image=rows[row]?.[0]==='rooms'?album(room):cover||album(room);
+    const image=rows[row]?.[0]==='rooms'?preview(room):cover;
     c.fillStyle=gradient(27,213,'#fffdfa','#f0e9dc','#baac98');c.fillRect(172,27,148,213);
     c.save();c.beginPath();c.rect(172,27,148,213);c.clip();
-    c.translate(187,66);c.transform(1,-.071,0,1,0,0);
-    reflect(c,image,0,0,137);
+    if(image){
+      c.translate(187,66);c.transform(1,-.071,0,1,0,0);
+      reflect(c,image,0,0,137);
+    }else {
+      const now=new Date();
+      text(clock(now),245,128,40,600,'#382d24','center',134);
+      text(now.toLocaleDateString(undefined,{month:'short',day:'numeric'}),245,155,16,600,'#654d35','center',138);
+    }
     c.restore();
     c.fillStyle='#fffcf5';c.fillRect(0,27,173,213);
     c.fillStyle='#92979b';c.fillRect(172,27,1,213);
@@ -171,7 +162,7 @@ export function classicFace({wallpaper,action,announce,wake}){
       const d=i+slide,tilt=Math.min(1,Math.abs(d)),w=134-29*tilt;
       c.save();c.translate(160+70*d,46+tilt*14);
       c.transform(1-.54*tilt,-.155*tilt*Math.sign(d),0,1,0,0);
-      reflect(c,album(at(i)),-w*.5,0,w);
+      reflect(c,preview(at(i)),-w*.5,0,w);
       c.restore();
     }
     c.fillStyle=gradient(180,60,'#0000','#0f0906');c.fillRect(0,180,320,60);
@@ -180,9 +171,10 @@ export function classicFace({wallpaper,action,announce,wake}){
   }
   function nowPlaying(){
     c.fillStyle=gradient(27,213,'#fff','#f6f6f6','#dfdfe2');c.fillRect(0,27,320,213);
-    reflect(c,cover||album(room),12,55,119);
+    if(cover)reflect(c,cover,12,55,119);
+    else text(clock(new Date()),70,115,35,600,'#382d24','center',110);
     text(track.title||'No track',143,88,18,700,'#101015','left',167);
-    text(track.artist||rooms[room],143,113,16,500,'#292930','left',167);
+    text(track.artist||'',143,113,16,500,'#292930','left',167);
     text(track.title?(track.playing?'Playing':'Paused'):wallpaper?'Media display':'Windows audio',143,137,14,500,'#685643','left',167);
     c.fillStyle='#efe9e0';c.fillRect(0,188,320,52);
     c.fillStyle=gradient(192,12,'#77797b','#c8c4bc','#fafbfe');c.fillRect(12,192,296,12);
@@ -195,7 +187,7 @@ export function classicFace({wallpaper,action,announce,wake}){
     const d=new Date(),seconds=Math.floor((track.progress||0)*(track.duration||0));
     if(t>=until&&badge)badge='';
     const stamp=[page,row,room,finish,track.title,track.artist,track.playing,Math.round(296*track.progress),seconds,
-      clock(d),cover?.naturalWidth,slide.toFixed(2),badge].join('|');
+      wallpaper&&window.wallDesk?.connected,clock(d),cover?.naturalWidth,slide.toFixed(2),badge].join('|');
     if(stamp===printed&&!slide)return false;
     printed=stamp;c.fillStyle='#faf7f2';c.fillRect(0,0,320,240);
     if(page==='rooms'){

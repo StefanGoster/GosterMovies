@@ -96,7 +96,7 @@ async function listening(){
   await mouse.move(...point(2.95));await mouse.down();
   for(const a of [3.13,-3.05,-2.9,-2.82])await mouse.move(...point(a));
   await mouse.up();
-  await option('Cover Flow');
+  await option('Rooms');
   assert.equal(calls.filter(call=>['toggle','next','previous'].includes(call.action)).length,0);
   await mouse.click(x,y);await screen('rooms');
   const old=await page.locator('#hDeck').getAttribute('data-room');

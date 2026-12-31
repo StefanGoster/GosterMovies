@@ -1,5 +1,5 @@
 // A small, original two-spool field player. This scene is shared with
-// the optional offline Windows wallpaper. It has no network or device APIs.
+// the native and offline Windows wallpapers. It has no network or device APIs.
 import * as T from './vendor/three.module.js';
 import { environment, texture } from './studio-sets.js';
 import { sheet, rng, tones, lightMap } from './set-art.js';
@@ -29,48 +29,37 @@ function face(back=false,cover,title) {
   }
   if(back){
     if(cover){
-      label('GOSTER    /    SIDE B',75,101,42,850);
-      label('STEREO',765,98,34,720,accent);
       block(72,144,856,856,ink,22);
       c.save();
       c.beginPath();c.roundRect(87,159,826,826,14);c.clip();
       const size=Math.min(cover.naturalWidth,cover.naturalHeight);
       c.drawImage(cover,(cover.naturalWidth-size)*.5,(cover.naturalHeight-size)*.5,size,size,87,159,826,826);
       c.restore();
-      label('ON TAPE     •     01',77,1064,32,680,accent,'Consolas');
       c.fillStyle=ink;c.font='750 58px "Segoe UI",sans-serif';
       const line=Array.from(title);
       while(line.length&&c.measureText(line.join('')).width>810)line.pop();
       c.fillText(line.join('')+(line.length<Array.from(title).length?'…':''),72,1140,856);
       return c.canvas;
     }
-    label('GOSTER',60,142,82,900);
-    label('HOME    /    PORTABLE SYSTEM',64,193,29);
-    block(65,248,870,3,ink);
-    for(let i=0;i<27;i++)block(66+33*i,271,15,rand()*280+100,i%3===0?accent:ink,6);
-    label('G–01',46,887,308,850);
-    label('DESIGN SERIES      •      TWO CHANNEL',69,962,35);
-    label('01     02     03     04     05     06',69,1140,38,700,ink,'Consolas');
+    for(let i=0;i<9;i++){
+      const x=359+i%3*135,y=495+Math.floor(i/3)*91;
+      for(let j=0;j<5;j++)block(x+j*15,y,7,48,'#333131',4);
+    }
     return c.canvas;
   }
-  label('GOSTER',56,124,75,880);
-  label('G–01',767,119,59,760);
-  label('STEREO  /  HOME EDITION',61,174,28);
+  for(let i=0;i<4;i++)block(55+i*26,116,15,55,[ink,ink,ink,accent][i],4);
   block(60,217,880,3,ink);
   block(57,248,887,535,'#fff8e4',59);
   block(57,246,887,531,ink,59);
   block(62,252,877,520,'#635951',54);
   block(69,258,863,506,'#14141d',48);
   block(86,275,828,469,'#090c11',36);
-  label('A',127,363,45,800,'#edebe1');
   block(187,337,455,6,'#f5ede4');
   block(650,337,95,6,'#ff9b21');block(752,337,95,6,'#ff4e2e');
   label('HI–FI',743,701,34,700,'#fff7ed');
-  label('01',133,701,31,700,'#fff7ed','Consolas');
   for(let i=0;i<31;i++)block(225+i*15,662,2,i%5?12:24,'#9798a0');
   for(let i=0;i<4;i++)block(0,834+i*11,1000,6,['#faac14','#fb791c','#f53d19','#bb2525'][i]);
   label('AUTO REVERSE',58,952,34,800);
-  label('2 × 45',754,952,36,700,ink,'Consolas');
   block(58,988,596,155,'#f7f3e7',18);
   block(58,982,596,155,'#12131b',18);
   for(let i=0;i<15;i++)for(let j=0;j<10;j++){
@@ -118,20 +107,33 @@ function headphoneLead(parent){
   lead.frustumCulled=false;
   const axis=new T.Vector3(),across=new T.Vector3(),up=new T.Vector3(),p=new T.Vector3(),delta=new T.Vector3();
   const curve=Array.from({length:n+1},()=>new T.Vector3());
-  return (type,device)=>{
+  const circle=Array.from({length:sides+1},(_,i)=>{
+    const a=i*Math.PI*2/sides;return [-Math.cos(a),Math.sin(a)];
+  });
+  return (type,device,inside)=>{
     lead.visible=!!hardware[type]?.jack;
     if(!lead.visible)return;
     const spec=hardware[type],r=spec.radius*device.scale.x;
     lead.material.color.set(type==='classic'?'#eeede7':'#1f2026');
-    leadPath(spec,device.matrixWorld).forEach((v,i)=>points[i].fromArray(v));
+    if(inside){
+      const top=points[0].fromArray(spec.jack).applyMatrix4(device.matrixWorld);
+      const scale=device.scale.x;
+      for(let i=1;i<points.length;i++){
+        const a=i/(points.length-1),b=Math.min(1,a*3.4);
+        const elevation=(1-Math.cos(b*Math.PI))*.5;
+        points[i].set(top.x+spec.side*scale*(.284*elevation+.48*a*a),
+          top.y+scale*(.394*Math.sin(b*Math.PI)-4.4*a*a*a),
+          top.z-scale*(.98*elevation+1.14*a*a));
+      }
+    }else leadPath(spec,device.matrixWorld).forEach((v,i)=>points[i].fromArray(v));
     for(let i=0;i<=n;i++)spline.getPoint(i/n,curve[i]);
     across.set(1,0,0);
     for(let i=0;i<=n;i++){
       axis.subVectors(curve[Math.min(n,i+1)],curve[Math.max(i-1,0)]).normalize();
       up.crossVectors(axis,across).normalize();across.crossVectors(up,axis);
       for(let j=0;j<=sides;j++){
-        const a=j*Math.PI*2/sides,k=i*(sides+1)+j;
-        delta.copy(across).multiplyScalar(-Math.cos(a)).addScaledVector(up,Math.sin(a));
+        const k=i*(sides+1)+j;
+        delta.copy(across).multiplyScalar(circle[j][0]).addScaledVector(up,circle[j][1]);
         p.copy(curve[i]).addScaledVector(delta,r);
         normal.setXYZ(k,delta.x,delta.y,delta.z);position.setXYZ(k,p.x,p.y,p.z);
       }
@@ -192,7 +194,7 @@ function machine(view) {
     lcd.fillStyle='#0c1114';lcd.fillRect(0,0,644,128);
     lcd.font='bold 55px Consolas, monospace';lcd.fillStyle='#ffdb9b';
     lcd.shadowColor='#ffaf49';lcd.shadowBlur=5;
-    const chars=Array.from(text||'GOSTER');
+    const chars=Array.from(text||'');
     lcd.fillText(chars.length>18?chars.slice(0,17).join('')+'…':text,5,69,630);
     lcd.shadowBlur=0;
     for(let i=0;i<26;i++){
@@ -228,10 +230,14 @@ function machine(view) {
   return { shell,spools,knob,update,sleeve };
 }
 
-export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSide=()=>{},playerAction=()=>{},announce=()=>{}}={}) {
+export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>{},onSide=()=>{},playerAction=()=>{},announce=()=>{}}={}) {
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'low-power'});
+  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:wallpaper?'high-performance':'low-power'});
+  const gl=renderer.getContext();
+  const samples=gl.getParameter(gl.SAMPLES);
+  canvas.dataset.samples=String(samples);
   renderer.autoClear=false;
+  renderer.info.autoReset=false;
   const camera=new T.PerspectiveCamera(36.87,1,.05,90);
   camera.position.z=9;
   const view=new T.Scene(),events=new AbortController(),{signal}=events;
@@ -249,16 +255,40 @@ export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSid
   let frame=0,timer=0,elapsed=0,touch=0,last=0,x=0,y=0,u=0,v=0,r=0,spin=0,drag;
   let width=0,height=0,screen='desk',back,renderRoom,paused=false,turns=0;
   let track='',playing=false,progress=0,visible=true,staticFrame=false,frameRate=60,due=0;
+  // Count completed WebGL submissions, not just callbacks. Only numbers
+  // from the last sample are retained. The main app does no sampling.
+  const spans=new Float32Array(480);
+  let count=0,started=0,cpu=0,latest={},quality=1,misses=0,resting=false;
+  function sample(now,wallTime,rate){
+    if(!started){started=now;return;}
+    spans[count++]=now-last;cpu+=performance.now()-wallTime;
+    if(now-started<2875&&count<spans.length)return;
+    const sorted=spans.slice(0,count).sort();
+    const fps=count*1000/(now-started);
+    latest={rate:fps,p95:sorted[Math.floor(.95*(count-1))],max:sorted[count-1],frames:count,
+      late:sorted.filter(ms=>ms>1550/rate).length,cpu:cpu/count,width:canvas.width,height:canvas.height,
+      calls:renderer.info.render.calls,limit:rate,device:instrument,samples};
+    if(rate>=60&&!station?.full){
+      misses=fps<rate*.87?Math.max(misses,0)+1:fps>=rate*.98?Math.min(misses,0)-1:0;
+      if(misses>=2&&quality>.57){quality=Math.max(.57,quality*.8);width=0;misses=0;}
+    }
+    started=now;count=cpu=0;
+  }
+  function resetClock(){
+    started=count=cpu=last=due=0;
+  }
   function schedule(){
     if(!frame&&!document.hidden&&!paused&&!signal.aborted)frame=requestAnimationFrame(frameAt);
   }
-  function wake(){touch=performance.now();due=0;clearTimeout(timer);schedule();}
+  function wake(){touch=performance.now();resting=false;if(!wallpaper)due=0;clearTimeout(timer);schedule();}
+  station?.connect(canvas,wake,signal);
   function background(key){
     if(!tones[key])return;
     renderRoom?.dispose?.();releaseLighting?.();releases(back);back=new T.Scene();
     room=key;
     releaseLighting=studioLight(view,room);
     renderRoom=roomOnly?{tick:environment({scene:back,camera,refresh:wake},room,true)}:table(back,room,wake,wallpaper);
+    renderRoom.sleeve?.(albumArt);
     canvas.dataset.pack=roomOnly?'room':'waiting';
     const selection=renderRoom;
     selection.ready?.then(ok=>{
@@ -271,31 +301,34 @@ export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSid
   function frameAt(now){
     frame=0;clearTimeout(timer);
     if(signal.aborted||paused||document.hidden||!canvas.clientWidth||!canvas.clientHeight)return;
-    if(due&&now<due-1){schedule();return;}
-    const dt=Math.max(.001,Math.min(.12,(now-last)/1000)),still=motion.matches||staticFrame;
-    last=now;
+    if(due&&now<due-1.3){schedule();return;}
+    const dt=last?Math.max(.001,Math.min(.066,(now-last)/1000)):1/Math.max(30,frameRate),still=motion.matches||staticFrame;
+    const wallTime=performance.now();renderer.info.reset();
     if(!still)elapsed+=dt;
     const rate=still?1:1-Math.exp(-dt*8.9);
     if(!touching){x+=((still?0:u)-x)*rate;y+=((still?0:v)-y)*rate;}
     r+=(turns-r)*rate;
     if(width!==canvas.clientWidth||height!==canvas.clientHeight){
       width=canvas.clientWidth;height=canvas.clientHeight;
-      renderer.setDrawingBufferSize(width,height,Math.min(devicePixelRatio,2,Math.sqrt((wallpaper?2050000:3000000)/(width*height))));
+      renderer.setDrawingBufferSize(width,height,Math.min(devicePixelRatio,2,Math.sqrt((wallpaper?8294400*quality:3000000)/(width*height))));
       camera.aspect=width/height;camera.updateProjectionMatrix();
     }
     const aspect=camera.aspect,narrow=(!wallpaper&&width<740)||aspect<1;
     const t=elapsed,base=wallpaper?.915:screen==='music'?.839:.812;
-    renderRoom.tick({time:t,x,y,aspect,instrument});
+    const showDesk=!station?.full;
+    const interior=showDesk&&station?.interior(renderer,view,{aspect,instrument,room,x,y,dt,still});
+    if(showDesk){
+    if(!interior)renderRoom.tick(wallpaper?{time:0,x:0,y:0,aspect,instrument}: {time:t,x,y,aspect,instrument});
     const scale=narrow?Math.min(wallpaper?.577:.508,aspect*.979):Math.min(base,.536*aspect);
     const at=narrow?0:1.21*aspect;
     const atY=narrow?(wallpaper?1.126:1.135):wallpaper?.109:.352;
     rig.shell.visible=instrument==='deck';
-    shadow.visible=dark.visible=instrument!=='room';
+    shadow.visible=dark.visible=!interior&&instrument!=='room';
     if(classic){
       classic.group.visible=instrument==='classic';
       if(classic.group.visible)classic.tick({camera,canvas,still,x,y,dt,time:t,
         scale:narrow?(wallpaper?Math.min(.672,aspect*1.067):Math.min(.568,aspect*1.286)):Math.min(wallpaper?1.079:.916,aspect*.701),
-        at,narrow,height:atY,turns:r,track:{title:track,artist,duration,playing,progress},art:albumArt,room});
+        at,narrow,height:atY,turns:r,track:{title:track,artist,duration,playing,progress},art:albumArt,room,interior});
     }
     if(record){
       record.group.visible=instrument==='vinyl';
@@ -304,8 +337,9 @@ export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSid
     rig.shell.rotation.set(.16+.085*y-.069*Math.cos(t*.55),-.31+x*.31+r+Math.sin(t*.54)*.104,-.13-.055*x+Math.cos(t*.71)*.048,'YXZ');
     if(rig.shell.visible)placePortable(rig.shell,'deck',scale,at,atY,aspect,narrow,wallpaper);
     const device=classic?.group.visible?classic.group:record?.group.visible?record.group:rig.shell;
+    if(interior&&instrument!=='classic')interior(device,r);
     device.updateMatrixWorld(true);
-    lead(instrument,device);
+    lead(instrument,device,interior);
     const turn=instrument==='vinyl',skinny=instrument==='classic';
     const size=device.scale.x*(1-.61*Math.abs(Math.sin(r)));
     for(const m of [shadow,dark]){
@@ -314,31 +348,48 @@ export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSid
       m.scale.set(size*(skinny?.802:turn?1.45:1.12),device.scale.x*(turn?1.076:1.07),1);
       m.material.opacity=m===shadow?.75:.94;
     }
-    main.position.set(-2.9+x*3,3.85-y*4,4);
+    main.intensity=interior?(document.body.dataset.lit==='off'&&!narrow?.27:1.19):1.74;rim.intensity=interior?1.99:2.59;
+    if(interior)main.position.set(-3.8,4.32,5.3);
+    else main.position.set(-2.9+x*3,3.85-y*4,4);
     rig.knob.rotation.y=progress*5;
     if(playing&&!still)spin+=dt*2.45;
     rig.spools[0].rotation.z=-spin;rig.spools[1].rotation.z=-spin*.85+.2;
     const time=new Date(),pad=n=>String(n).padStart(2,'0');
-    if(rig.shell.visible)rig.update(track||('SIDE A  •  '+pad(time.getHours())+':'+pad(time.getMinutes())),playing,
+    if(rig.shell.visible)rig.update(track||(pad(time.getHours())+':'+pad(time.getMinutes())),playing,
       track?progress:(time.getMinutes()+time.getSeconds()/60)/60);
+    }
     try{
-      renderer.clear();renderer.render(back,camera);
-      if(visible)renderer.render(view,camera);
-      canvas.dataset.rendered=visible?instrument:'wall';
+      renderer.clear();
+      if(showDesk){
+        if(!interior)renderer.render(back,camera);
+        if(visible)renderer.render(view,camera);
+      }
+      if(visible)station?.draw(renderer,{dt,time:t,still,aspect,width,height,x,y});
+      const rendered=visible?instrument:'wall';
+      if(canvas.dataset.rendered!==rendered)canvas.dataset.rendered=rendered;
     }catch{dispose();failed();return;}
     // Stay aligned with the monitor clock. A fresh timeout every frame
     // loses a refresh on fast panels. Sleep through long stationary gaps.
-    if(still||!visible)return;
+    if(still||!visible){resetClock();return;}
+    // A settled cabinet needs no background render loop. One low-frequency
+    // refresh keeps the hardware clock accurate. Movement wakes immediately.
+    if(station&&document.body.dataset.space==='alcove'&&!playing&&!touching&&!drag&&!station.kinetic&&now-touch>3900){
+      resetClock();resting=true;timer=setTimeout(schedule,1000);return;
+    }
     const moving=touching||drag||now-touch<1250;
-    const cadence=moving?Infinity:playing&&instrument!=='classic'?60:now-touch<4500?30:15;
-    const period=1000/Math.min(wallpaper?frameRate:Infinity,cadence);
-    due=period?Math.max(now-period*.65,Math.min(now+1,due||now))+period:0;
-    if(period>35)timer=setTimeout(schedule,Math.max(0,due-performance.now()-15));
+    const cadence=wallpaper?frameRate:moving?Infinity:playing&&instrument!=='classic'?60:now-touch<4500?30:15;
+    if(wallpaper)sample(now,wallTime,cadence);
+    last=now;
+    // Preserve a fractional deadline across callbacks. Reset the phase
+    // after a stall, rather than missing the following refresh too.
+    const period=1000/cadence;
+    due=period?(due&&now-due<period?due:now)+period:0;
+    if(period>35)timer=setTimeout(schedule,Math.max(0,due-performance.now()-14));
     else schedule();
   }
   function dispose(){
     if(signal.aborted)return;
-    events.abort();size.disconnect();clearTimeout(timer);cancelAnimationFrame(frame);
+    events.abort();station?.dispose();size.disconnect();clearTimeout(timer);cancelAnimationFrame(frame);
     renderRoom?.dispose?.();releaseLighting?.();releases(view);releases(back);renderer.dispose();renderer.forceContextLoss();
   }
   const size=new ResizeObserver(wake);size.observe(canvas);
@@ -348,13 +399,14 @@ export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSid
     const b=canvas.getBoundingClientRect();
     u=T.MathUtils.clamp((e.clientX-b.left)*2/b.width-1,-1,1);
     v=T.MathUtils.clamp((e.clientY-b.top)*2/b.height-1,-1,1);
+    if(station?.full)return;
     if(touching)classic.move(wheelAt(e,true),e.pointerId);
     else if(drag&&drag.pointer===e.pointerId)turns=drag.start+(e.clientX-drag.x)*.012;
     if(instrument==='classic')canvas.style.cursor=touching?'grabbing':wheelAt(e)?'pointer':'grab';
-    if(visible&&(!wallpaper||touching))wake();
+    if(visible&&(!wallpaper||touching||station&&document.body.dataset.space==='alcove'))wake();
   };
   canvas.addEventListener('pointerdown',e=>{
-    if(!e.isPrimary||e.button!==0||!visible||paused)return;
+    if(!e.isPrimary||e.button!==0||!visible||paused||station?.active)return;
     const point=wheelAt(e);
     if(point){
       touching=true;classic.start(point,e.pointerId);
@@ -362,18 +414,19 @@ export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSid
       if(instrument==='vinyl')record?.cue();
       wake();return;
     }else drag={x:e.clientX,start:turns,pointer:e.pointerId};
-    canvas.setPointerCapture(e.pointerId);wake();
+    if(e.isTrusted)canvas.setPointerCapture(e.pointerId);wake();
   },{signal});
   canvas.addEventListener('pointerup',e=>{
     if(!touching)return;
     const point=wheelAt(e);
     touching=false;classic.end(point,e.pointerId);
   },{signal});
-  canvas.addEventListener('lostpointercapture',()=>{
+  const cancelDrag=()=>{
     if(touching){touching=false;classic.cancel();}
     if(!drag)return;drag=null;
     turns=Math.round(turns/Math.PI)*Math.PI;onSide(Math.cos(turns)<0);wake();
-  },{signal});
+  };
+  for(const name of ['lostpointercapture','pointercancel'])canvas.addEventListener(name,cancelDrag,{signal});
   let scroll=0;
   canvas.addEventListener('wheel',e=>{
     if(!wheelAt(e)||Math.abs(e.deltaY)<1)return;
@@ -383,14 +436,14 @@ export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSid
   },{signal,passive:false});
   window.addEventListener('pointermove',movement,{signal,passive:true});
   canvas.addEventListener('webglcontextlost',()=>{dispose();failed();},{signal});
-  document.addEventListener('visibilitychange',wake,{signal});
+  document.addEventListener('visibilitychange',()=>{resetClock();wake();},{signal});
   motion.addEventListener('change',wake,{signal});
   background(room);
   return {
     dispose,background,
     instrument(key){
       if(!['deck','classic','vinyl','room'].includes(key))return;
-      if(key==='vinyl'&&!record)record=recordPlayer(view);
+      if(key==='vinyl'&&!record){record=recordPlayer(view);record.sleeve(albumArt);}
       if(key==='classic'&&!classic)classic=classicPlayer(view,{wallpaper,action:playerAction,announce,wake});
       if(instrument!==key){
         if(touching)classic?.cancel();
@@ -406,15 +459,25 @@ export function mount(canvas,{wallpaper=false,room='reading',failed=()=>{},onSid
       if(typeof which==='number')classic.turn(which);else classic.click(which);
       return true;
     },
-    fps(value){frameRate=Math.min(60,Math.max(1,Number(value)||60));},
+    metrics(){return {rate:0,...latest,resting,limit:frameRate,device:instrument};},
+    fps(value){
+      const target=Math.min(120,Math.max(1,Number(value)||60));
+      if(frameRate===target)return;
+      frameRate=target;resetClock();wake();
+    },
     still(value){staticFrame=value;wake();},
     flip(){
       if(instrument==='vinyl')record?.cue();
       else {turns+=Math.PI;onSide(Math.cos(turns)<0);}
       wake();
     },
-    sleeve(image,title){albumArt=image;rig.sleeve(image,title);canvas.dataset.art=String(!!image);wake();},
-    busy(flag){paused=flag;if(flag){clearTimeout(timer);cancelAnimationFrame(frame);frame=0;}else wake();},
+    sleeve(image,title){albumArt=image;rig.sleeve(image,title);renderRoom.sleeve?.(image);record?.sleeve(image);canvas.dataset.art=String(!!image);wake();},
+    busy(flag){
+      if(paused===!!flag)return;
+      paused=!!flag;resetClock();
+      if(paused){clearTimeout(timer);cancelAnimationFrame(frame);frame=0;cancelDrag();}
+      else wake();
+    },
     page(name){
       screen=name;visible=['desk','music'].includes(screen);wake();
     },

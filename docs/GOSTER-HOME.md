@@ -6,9 +6,9 @@ The paired installation adds three entries to Windows Start.
 
 | Entry | What it does |
 | --- | --- |
-| **Goster Home** | Applies the offline, full-screen Wallpaper Engine project to the two displays. It stays behind desktop icons and open windows. |
+| **Goster Home** | Applies the installed wallpaper behind Windows icons on each display. |
 | **Goster Home Desk** | Opens the interactive player, games and movie shelves in an app window. |
-| **Goster Home Restore** | Restores the previous wallpaper on displays still using this installation. |
+| **Goster Home Restore** | Turns off the native wallpaper and brings back the original dock and wallpaper when replaced. |
 
 On a PC without the paired installation, **Goster Home** opens the desk. You can always visit [the desk](http://127.0.0.1:8080/#desktop) or select **… → Goster Home** on the PC. The full-screen button puts the clock, music player, movie library and games in one window. **Mini dock** opens a small floating window in a compatible browser. It stays above other apps until you close the dock, leave Goster Home or open a film. The dock uses [Chrome's Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture).
 
@@ -66,15 +66,27 @@ Open **… → Choose a look → Rooms**. Choose a single scene or **Match rooms
 
 ### Jacket sources
 
-The shelf first checks for an imported full jacket in this browser. Next it looks for a matching PC edition from the optional, fixed film pack. A custom layout uses the actual title art if a full wrap is unavailable. For games, a wide library image and a logo can supply the reverse and spine. A custom reverse is labelled accordingly. If the original artwork is missing, the title remains readable. Film editions can vary by language or region.
+The shelf first checks for an imported full jacket in this browser. Next it looks for a matching PC edition from the optional, fixed film pack. When a full wrap is unavailable, the actual poster stays on the front. The spine shows the title and the back uses plain catalog information, or an installed game’s real wide art and logo. Unavailable art leaves a readable title. The disc is unprinted. Film editions can vary by language or region.
 
 Choose the artwork label while looking at a case to import a JPEG, PNG or WebP with the back on the left, spine centred and front on the right. **Use original artwork** clears that title’s local override. Files are re-encoded into the browser’s IndexedDB. The app never sends these personal imports to the server, the wallpaper or Git.
 
 ## Two-screen wallpaper
 
+**Native Windows mode** uses the GosterMovies background host. It starts after sign-in and can run entirely without Wallpaper Engine. Each monitor gets a separate [WebView2 surface](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/working-with-local-content) behind Explorer. The view is local, with no new network listener, saved credentials or global input hooks. Explorer retains its icons, taskbar, Start menu and context menu.
+
+- **Alcove** looks straight through the monitor into a walnut cabinet. Move over the projector, controller or radio and select it to open Movies, Games or Music. The lamp dims the wide cabinet. **Table** keeps the overhead look.
+- **Select a case** by clicking, dragging the row or using the index. The other free screen can show your highlighted case. Choose **Movie details**, **Game options** or **Open Music** to continue in the PC app. Selecting a game never launches it automatically. A reverse is offered only with actual artwork. Covers use the local poster index and verified game images. No covers, notes or history are packaged.
+- **Sliders at the top right** open per-display choices, including six rooms, player type, clock, font, calendar, motion and opt-in current music. The click wheel turns by dragging around the ring. On the portrait calendar, select the month to return to today.
+- **Add-ons** controls shortcut visibility, labels, equipment or cases, the left dock, app switcher, and the All apps section of Start on supported Windows builds. The last three apply to the current Windows account. Pinned items stay intact.
+- **Top edge of the left portrait screen** reveals local RocketDock icons. Leave the area to hide it. A dot indicates a missing or unsupported shortcut. Shortcuts that depend on custom arguments or docklets are skipped for launching. Keep the original program folder and icon settings. **Bottom centre of the primary screen** shows the optional switcher for running windows. The regular taskbar remains available.
+- Smooth motion follows each monitor up to 120 fps. The cabinet slows to one update per second after movement settles. Covered screens pause separately. A detected game, fullscreen window or active PC movie pauses both. The reported rates count WebGL submissions. Physical refresh and panel response are separate.
+- The background host starts only an opted-in renderer and rebuilds the desktop locally after code changes. It retries after disconnects, display changes or Explorer restarts. Windows media can be unavailable if the current user's session manager is unresponsive. The desktop player can still open audio files.
+
+### Portable Wallpaper Engine option
+
 Use Wallpaper Engine in separate-display mode. The default is **Classic** and a clock on a wide display, **Vinyl** and a calendar on a tall one. Choose a layout manually in Wallpaper Engine to override the orientation. Select the month title to return to today. The room and next-player controls on the wallpaper work independently per display. The wallpaper respects the host’s pause and frame-rate signals. **Show media** defaults off. If enabled, [Wallpaper Engine media events](https://docs.wallpaperengine.io/en/web/audio/media.html) can display title and progress when available.
 
-The [web wallpaper environment](https://docs.wallpaperengine.io/en/web/first/environment.html) restricts external windows and programs. Open **Goster Home Desk** to play files, launch games or use YouTube Music. The wallpaper is self-contained and works without the movie host. Only a fixed file list, verified room materials, generated previews and the Three.js licence are packaged. It has no access to game lists, personal images, movie history or pairing information.
+In this portable version, the [web wallpaper environment](https://docs.wallpaperengine.io/en/web/first/environment.html) restricts external windows and programs. Open **Goster Home Desk** to play files, launch games or use YouTube Music. The wallpaper is self-contained and works without the movie host. Only a fixed file list, verified room materials, generated previews and the Three.js licence are packaged. It has no access to game lists, personal images, movie history or pairing information.
 
 The installer checks the signed Windows host, separate display mode and two connected screens. It uses the [Wallpaper Engine controls](https://help.wallpaperengine.io/en/functionality/cli.html) to change only Monitor0 and Monitor1. It saves the previous selections under `.private/home-wallpaper.json` before changing either screen, checks each result and attempts rollback on failure. Restore skips displays you have since changed manually. Keep the original projects available. The app does not modify the engine configuration file directly or publish anything to Steam.
 
@@ -91,7 +103,21 @@ npm run build:wallpaper
 
 Use signed Node and local Chrome. The Windows helper builds on demand with the installed .NET Framework compiler and Windows metadata. The optional `-StartAtSignIn` switch installs the per-user movie host shortcut. The standalone wallpaper build above only prepares files.
 
-Optional PC materials and the paired installation use these commands. Run from a Windows checkout with Wallpaper Engine in the standard Steam folder, a separate wallpaper per screen and the current selections saved.
+For native mode, install the current [Microsoft WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) and enable the existing GosterMovies sign-in shortcut. From a Windows x64 installation use the following commands. The prop and surface packs are verified by digest. Only the native build loads the prop models.
+
+```powershell
+npm run home:materials
+npm run home:objects
+npm run home:native
+./tools/install-shortcuts.ps1 -Wallpaper -StartAtSignIn
+npm run home:status
+```
+
+If replacing an existing managed two-screen Goster Home Wallpaper Engine installation and RocketDock, use `npm run home:native -- --replace` at installation. It checks ownership, saves the two known per-user startup choices privately, verifies both surfaces and dock, and only then closes the old dock, stops the old wallpaper through its CLI and removes those duplicate startup entries. It leaves projects, icons, configuration and the Windows shell in place. `npm run home:restore` reverses the switch and restores the original Start preference. `npm run home:apply` reactivates the installed mode. The install and restore tools are local commands and never exposed through the website.
+
+The signed Microsoft SDK and local builds go under `.runtime`. Desktop preferences and restore information stay in `.private` and the local WebView profile. Props come from [Poly Haven](https://polyhaven.com/license) under CC0. The fixed filenames, source paths and hashes are in `tools/home-objects.json`. A local verified source directory can replace the download with `node tools/cache-props.mjs --from <folder>`.
+
+For the optional portable installation, use these commands instead. Run from a Windows checkout with Wallpaper Engine in the standard Steam folder, a separate wallpaper per screen and the current selections saved.
 
 ```powershell
 npm run home:materials
@@ -102,9 +128,11 @@ npm run home:apply
 npm run home:status
 ```
 
-`home:materials` prepares checked [Poly Haven](https://polyhaven.com/license) walnut and plaster surfaces and six warm exterior views. `home:sleeves` requests the fixed public film editions in `tools/cache-sleeves.mjs` from [Cover Century](https://www.covercentury.com/). Both packs are optional and local. Neither builder queries a personal library. Existing files are preserved. Skip either command to use procedural materials or custom jackets instead. `npm run home:restore` reverses the paired selection.
+`home:materials` prepares checked [Poly Haven](https://polyhaven.com/license) walnut and plaster surfaces and six warm exterior views. `home:sleeves` requests the fixed public film editions in `tools/cache-sleeves.mjs` from [Cover Century](https://www.covercentury.com/). Both packs are optional and local. Neither builder queries a personal library. Existing files are preserved. Skip either command to use built-in surfaces or title labels instead. `npm run home:restore` reverses the paired selection.
 
 ### Regression checks
+
+- `node --test test/wallpaper*.test.mjs` checks frame geometry, options, selection handoff, launch restrictions, pause, installation and recovery using temporary fixtures.
 
 - `npm run test:desktop` exercises a fake library, controller, media player, local game list, explicit launch action, click wheel, jacket import, local audio using silent WAVs and floating dock with isolated Chrome profiles.
 - `npm run test:media-transport` only targets a unique, silent, synthetic Chrome session through Windows. It checks album artwork, pause, play and track controls.

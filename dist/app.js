@@ -1406,7 +1406,21 @@
   }
 
   function openLinkedTitle() {
-    if (!linkedTitle || !byId.has(linkedTitle)) return;
+    if (!linkedTitle) return;
+    // A desktop link may point at stock outside the personal archive.
+    // Reuse the catalogue preview. Browsing never saves a title.
+    if (!byId.has(linkedTitle) && !preview(linkedTitle) && ExtraCatalog && /^imdb-tt\d{7,10}$/.test(linkedTitle)) {
+      const stock = window.GosterComedy?.movies.find(m => m.id === linkedTitle)
+        || window.GosterStoreStock?.movies.find(m => m.id === linkedTitle);
+      const russian = window.GosterRU?.find(m => 'imdb-' + m.imdbId === linkedTitle);
+      try {
+        if (stock) rentalCard(stock);
+        else if (russian) rentalPreviews.set(linkedTitle, ExtraCatalog.validate({
+          ...russian, poster: 'https://images.metahub.space/poster/small/' + russian.imdbId + '/img',
+        }));
+      } catch { return; }
+    }
+    if (!byId.has(linkedTitle) && !preview(linkedTitle)) return;
     const id = linkedTitle;
     linkedTitle = null;
     openFilm(id);

@@ -125,6 +125,7 @@ export async function scanGames({steam,epic}={}) {
         const id=file.slice(12,-4);
         const row=steamEntry(await readSmall(join(dir,file)),id);
         if(!row||!await directory(join(dir,'common',row.folder)))continue;
+        row.install=join(dir,'common',row.folder);
         row.art=await gameArt(steam,id);
         rows.set(row.id,row);
       } catch { /* Ignore an interrupted update or a game currently moving. */ }
@@ -134,7 +135,9 @@ export async function scanGames({steam,epic}={}) {
     try{
       const meta=JSON.parse((await readSmall(join(epic,file),4*1024**2)).replace(/^\uFEFF/,''));
       const row=epicEntry(meta);
-      if(row&&drive(meta.InstallLocation)&&await directory(meta.InstallLocation))rows.set(row.id,row);
+      if(row&&drive(meta.InstallLocation)&&await directory(meta.InstallLocation)){
+        row.install=meta.InstallLocation;rows.set(row.id,row);
+      }
     }catch{}
   }
   return [...rows.values()];
@@ -338,6 +341,12 @@ export function windowsHome(privatePath,{scan=scanGames,send,run=launch,now=Date
   }
   return {
     command, get busy(){return choosing;},
+    // Internal only. The foreground matcher gets paths over its private
+    // pipe, never in the public game list or wallpaper responses.
+    gameLocations:()=>({
+      folders:[...games.values()].map(g=>g.install).filter(Boolean),
+      linked:linked.map(g=>g.file),
+    }),
     close(){bridge?.close();last=undefined;},
     art:async (id,part)=>{
       const art=idRE.test(id)?games.get(id)?.art:null;

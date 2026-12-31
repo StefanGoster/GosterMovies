@@ -1,0 +1,257 @@
+// Shell placement and read-only visibility tests. Never alter Explorer's
+// styles, icons, input routing, display settings or desktop image.
+using System;
+using System.IO;
+using System.Linq;
+using System.Drawing;
+using System.Text;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Accessibility;
+
+internal static class ShellLayer {
+    [DllImport("user32.dll")] internal static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string type,string name);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string type,string name);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h,uint code,IntPtr w,IntPtr l,uint flags,uint limit,out IntPtr result);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Enumerate c,IntPtr arg);
+    delegate bool Enumerate(IntPtr h,IntPtr arg);
+    [DllImport("user32.dll")] internal static extern IntPtr GetParent(IntPtr h);
+    [DllImport("user32.dll")] internal static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] internal static extern bool SetLayeredWindowAttributes(IntPtr h,uint key,byte alpha,uint flags);
+    [DllImport("user32.dll")] internal static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int l,uint flags);
+    [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr h,int mode);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Bounds r);
+    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h,ref Point pos);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int index);
+    [DllImport("user32.dll",EntryPoint="GetClassLongPtrW")] static extern IntPtr GetClassLongPtr(IntPtr h,int index);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,int request);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr w,int command);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    static readonly int ownProcess=System.Diagnostics.Process.GetCurrentProcess().Id;
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder buf, int n);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="EnumDisplaySettingsW")]
+    static extern bool DisplayMode(string device,int mode,IntPtr info);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point pt);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access,bool inherit,int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process,int flags,StringBuilder name,ref int length);
+    [DllImport("oleacc.dll")] static extern int AccessibleObjectFromPoint(Point p,[MarshalAs(UnmanagedType.Interface)] out IAccessible item,[MarshalAs(UnmanagedType.Struct)] out object child);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int attribute,out int value,int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int attribute,out Bounds value,int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Bounds {
+        public int x,y,right,bottom;
+        public Rectangle rect { get { return Rectangle.FromLTRB(x,y,right,bottom); } }
+    }
+    static IntPtr desktop,icons,view,root;
+    static string[] folders=new string[0],linked=new string[0];
+    static IntPtr lastForeground;
+    static bool wasGame;
+    internal static IntPtr Desktop { get {return desktop;} }
+    internal static Rectangle Window(IntPtr w){
+        Bounds r;
+        return GetWindowRect(w,out r)?r.rect:Rectangle.Empty;
+    }
+    static string Class(IntPtr h){
+        var buffer=new StringBuilder(128);
+        GetClassName(h,buffer,buffer.Capacity);return buffer.ToString();
+    }
+    internal static bool Find(){
+        root=FindWindow("Progman",null);
+        if(root==IntPtr.Zero)return false;
+        desktop=FindWindowEx(root,IntPtr.Zero,"WorkerW",null);
+        if(desktop==IntPtr.Zero){
+            IntPtr ignored;
+            // Request the separate desktop layer. The shell may not
+            // provide one while Explorer is starting or being restarted.
+            SendMessageTimeout(root,0x052c,new IntPtr(13),new IntPtr(1),2,1800,out ignored);
+            desktop=FindWindowEx(root,IntPtr.Zero,"WorkerW",null);
+        }
+        view=FindWindowEx(root,IntPtr.Zero,"SHELLDLL_DefView",null);
+        if(desktop==IntPtr.Zero||view==IntPtr.Zero){
+            desktop=IntPtr.Zero;
+            // Windows builds with two sibling WorkerW windows.
+            EnumWindows(delegate(IntPtr h,IntPtr arg){
+                IntPtr v=FindWindowEx(h,IntPtr.Zero,"SHELLDLL_DefView",null);
+                if(v==IntPtr.Zero)return true;
+                IntPtr layer=FindWindowEx(IntPtr.Zero,h,"WorkerW",null);
+                if(layer==IntPtr.Zero)return true;
+                desktop=layer;view=v;return false;
+            },IntPtr.Zero);
+        }
+        if(desktop==IntPtr.Zero||view==IntPtr.Zero)return false;
+        icons=FindWindowEx(view,IntPtr.Zero,"SysListView32",null);
+        int a,b;
+        GetWindowThreadProcessId(root,out a);GetWindowThreadProcessId(desktop,out b);
+        return a!=0 && a==b && Window(desktop).Contains(SystemInformation.VirtualScreen);
+    }
+    internal static int Hertz(Screen screen){
+        IntPtr d=Marshal.AllocHGlobal(220);
+        try{
+            Marshal.WriteInt16(d,68,220);Marshal.WriteInt16(d,70,0);
+            if(DisplayMode(screen.DeviceName,-1,d)){
+                int n=Marshal.ReadInt32(d,184);
+                if(n>1)return Math.Min(120,n==119||n==59?n+1:n);
+            }
+            return 60;
+        } finally {Marshal.FreeHGlobal(d);}
+    }
+    internal static Point Local(Point p){
+        if(!ScreenToClient(desktop,ref p))throw new InvalidOperationException("Desktop unavailable");
+        return p;
+    }
+    internal static bool Cursor(out Point p){return GetCursorPos(out p);}
+    // Read the primary button only over Explorer's own desktop. No input
+    // hooks, keyboard capture or mouse events from other programs.
+    internal static bool Down(){return GetAsyncKeyState(SystemInformation.MouseButtonsSwapped?2:1)<0;}
+    internal static bool OnDesktop(Point p){
+        IntPtr w=WindowFromPoint(p);
+        return w!=IntPtr.Zero&&(w==icons||w==view||w==desktop||w==root);
+    }
+    internal static bool EmptyPoint(Point p){
+        IntPtr h=WindowFromPoint(p);
+        if(h==IntPtr.Zero)return false;
+        if(h==view||h==root||h==desktop)return true;
+        if(h!=icons)return false;
+        // The existing Explorer list remains the actual mouse target.
+        // Query a role, never an item's text, path or selection state.
+        IAccessible a=null;object child;
+        try{
+            if(AccessibleObjectFromPoint(p,out a,out child)!=0||a==null)return false;
+            int role=Convert.ToInt32(a.get_accRole(child));
+            return (role==0x21||role==0x0a||role==0x10)&&Convert.ToInt32(child)==0;
+        } catch{return false;}
+        finally {if(a!=null&&Marshal.IsComObject(a))Marshal.ReleaseComObject(a);}
+    }
+    internal static void Games(string[] roots,string[] paths){
+        folders=(roots??new string[0]).Where(s=>s!=null&&s.Length>3).Select(s=>s.TrimEnd('\\')+"\\").ToArray();
+        linked=paths??new string[0];lastForeground=IntPtr.Zero;wasGame=false;
+    }
+    static bool Game(IntPtr w){
+        if(w==lastForeground)return wasGame;
+        lastForeground=w;wasGame=false;
+        int pid;GetWindowThreadProcessId(w,out pid);
+        if(pid<=0)return false;
+        IntPtr process=OpenProcess(0x1000,false,pid);
+        if(process==IntPtr.Zero)return false;
+        try{
+            int n=32768;var b=new StringBuilder(n);
+            if(!QueryFullProcessImageName(process,0,b,ref n))return false;
+            string exe=b.ToString();
+            wasGame=linked.Contains(exe,StringComparer.OrdinalIgnoreCase)||
+                folders.Any(path=>exe.StartsWith(path,StringComparison.OrdinalIgnoreCase));
+            return wasGame;
+        } finally {CloseHandle(process);}
+    }
+    static bool Surface(IntPtr w,out Rectangle area){
+        area=Rectangle.Empty;
+        if(w==IntPtr.Zero||w==root||w==desktop||!IsWindowVisible(w)||IsIconic(w))return false;
+        int hidden;
+        if(DwmGetWindowAttribute(w,14,out hidden,4)==0&&hidden!=0)return false;
+        switch(Class(w)){
+            case "Progman": case "WorkerW": case "Shell_TrayWnd":
+            case "Shell_SecondaryTrayWnd": case "MultitaskingViewFrame":
+            case "Windows.UI.Core.CoreWindow":return false;
+        }
+        Bounds r;
+        area=DwmGetWindowAttribute(w,9,out r,16)==0?r.rect:Window(w);
+        return area.Width>0&&area.Height>0;
+    }
+    // A manual edge gesture is the only thing that populates the switcher.
+    // Take the icons from the windows. Window titles never leave their apps.
+    internal static List<IntPtr> TaskWindows(){
+        var output=new List<IntPtr>();
+        EnumWindows(delegate(IntPtr h,IntPtr arg){
+            int style=GetWindowLong(h,-20);
+            if(!IsWindowVisible(h)||(style&0x08000080)!=0||
+               (GetWindow(h,4)!=IntPtr.Zero&&(style&0x40000)==0))return true;
+            int cloaked;
+            if(DwmGetWindowAttribute(h,14,out cloaked,4)==0&&cloaked!=0)return true;
+            switch(Class(h)){
+                case "WorkerW":case "Progman":case "Shell_TrayWnd":case "Shell_SecondaryTrayWnd":
+                case "Windows.UI.Core.CoreWindow":case "MultitaskingViewFrame":return true;
+            }
+            int pid;GetWindowThreadProcessId(h,out pid);
+            if(pid>0&&pid!=ownProcess)output.Add(h);
+            return output.Count<16;
+        },IntPtr.Zero);
+        return output;
+    }
+    internal static int Owner(IntPtr h){int pid;GetWindowThreadProcessId(h,out pid);return pid;}
+    internal static Bitmap WindowIcon(IntPtr h){
+        try{
+            IntPtr ico;
+            if(SendMessageTimeout(h,0x7f,new IntPtr(1),IntPtr.Zero,2,20,out ico)==IntPtr.Zero||ico==IntPtr.Zero)
+                ico=GetClassLongPtr(h,-14);
+            if(ico==IntPtr.Zero)ico=GetClassLongPtr(h,-34);
+            if(ico==IntPtr.Zero)return null;
+            using(var icon=(Icon)Icon.FromHandle(ico).Clone())return icon.ToBitmap();
+        }catch{return null;}
+    }
+    internal static void Switch(IntPtr h,int pid){
+        if(!IsWindow(h)||pid<=0||pid!=Owner(h)||!IsWindowVisible(h))return;
+        if(IsIconic(h))ShowWindowAsync(h,9);
+        SetForegroundWindow(h);
+    }
+    // With auto-hide, a maximized window fills Screen.Bounds. It still
+    // has a normal caption and resize frame. Keep both edge controls alive
+    // and put only that display to sleep. Games always take precedence.
+    internal static bool Fullscreen(Rectangle area,Rectangle bounds,bool zoomed,int style){
+        const int caption=0x00C00000;
+        return area.Contains(bounds)&&!(zoomed&&(style&caption)==caption);
+    }
+    internal static string Activity(Screen[] screens,bool[] covered){
+        Array.Clear(covered,0,covered.Length);
+        var front=GetForegroundWindow();Rectangle rect;
+        if(Surface(front,out rect)){
+            if(Game(front))return "game";
+            rect.Inflate(2,2);
+            int style=GetWindowLong(front,-16);
+            bool zoomed=IsZoomed(front);
+            if(screens.Any(s=>Fullscreen(rect,s.Bounds,zoomed,style)))return "fullscreen";
+        }
+        // A maximized editor on one screen should leave the other alive.
+        EnumWindows(delegate(IntPtr w,IntPtr arg){
+            Rectangle span;
+            if(!Surface(w,out span))return true;
+            span.Inflate(2,2);
+            for(int i=0;i<screens.Length;i++)if(span.Contains(screens[i].WorkingArea))covered[i]=true;
+            return !covered.All(x=>x);
+        },IntPtr.Zero);
+        return "";
+    }
+}
+
+internal sealed class WallpaperWindow : NativeWindow, IDisposable {
+    public readonly Screen Screen;
+    public WallpaperWindow(Screen screen,int index){
+        Screen=screen;
+        var box=screen.Bounds;
+        var p=ShellLayer.Local(box.Location);
+        var config=new CreateParams {
+            Caption="Goster desktop surface "+index,Parent=ShellLayer.Desktop,
+            Style=0x46000000, // CHILD, CLIPCHILDREN, CLIPSIBLINGS
+            ExStyle=0x08280080, // NOACTIVATE, NOREDIRECTIONBITMAP, LAYERED, TOOLWINDOW
+            X=p.X,Y=p.Y,Width=box.Width,Height=box.Height
+        };
+        CreateHandle(config);
+        if(!ShellLayer.SetLayeredWindowAttributes(Handle,0,255,2))throw new InvalidOperationException("Layer unavailable");
+    }
+    public void Reveal(){
+        ShellLayer.SetWindowPos(Handle,IntPtr.Zero,0,0,0,0,0x0053);
+    }
+    public bool Attached { get {return ShellLayer.IsWindow(Handle)&&
+        ShellLayer.GetParent(Handle)==ShellLayer.Desktop&&ShellLayer.Window(Handle)==Screen.Bounds;} }
+    public void Dispose(){if(Handle!=IntPtr.Zero)DestroyHandle();}
+}

@@ -3,108 +3,247 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <title>Goster Home</title>
 <style>
-  :root {--ice:#ffd49d;background:#1a110a;color:#fff;color-scheme:dark;font:500 min(1.44vw,2.64vh)/1.16 "Segoe UI Variable Text","Segoe UI",sans-serif;letter-spacing:-.02em}
-  * {margin:0;box-sizing:border-box}
-  [hidden] {display:none!important}
-  body {user-select:none;overflow:hidden;width:100vw;height:100vh}
-  canvas,body::before {position:absolute;inset:0;width:100%;height:100%}
-  canvas {touch-action:none}
-  body::before {content:"";z-index:1;pointer-events:none;background:linear-gradient(90deg,#100804b3 18%,transparent 70%),linear-gradient(0deg,#120902a6,transparent 32%)}
-  body.fallback {background:#24170f url(still.jpg) 50% 50%/cover}
-  .fallback canvas {display:none}
-  main {position:absolute;z-index:2;left:17vw;top:49%;width:37vw;transform:translateY(-50%);text-shadow:0 .15em 1.6em #0005}
-  button {border:0;background:none;padding:0;color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit;cursor:pointer}
-  button:focus-visible {outline:2px solid var(--ice);outline-offset:5px}
-  header,nav,#status {display:flex;align-items:center}
-  header {color:var(--ice);letter-spacing:.22em;font:600 .68rem Consolas,monospace;gap:1em;margin-bottom:3.5em}
-  header svg {width:2.15em;height:2.15em}
-  header span {font-size:.93em;letter-spacing:.16em;font-weight:500;border:1px solid #ffffff57;border-radius:.34em;padding:.19em .51em}
-  #date {font-size:1.46em;letter-spacing:-.036em}
-  #clock {white-space:nowrap}
-  time {display:inline-block;font:590 min(10.9vw,19.4vh)/1.03 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.076em;
-    padding:.02em .08em .1em 0;margin-left:-.051em;color:transparent;background:linear-gradient(#fff 51%,var(--ice));background-clip:text;-webkit-background-clip:text;text-shadow:none}
-  #ampm {color:var(--ice);letter-spacing:.08em;vertical-align:.82em}
-  #media {overflow:hidden;width:92%;padding-left:1.07em;border-left:.125em solid var(--ice);margin-top:1em}
-  #media b,#media span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #media b {font-size:1.32em;font-weight:600;letter-spacing:-.036em}
-  #media span {font-size:.88em;color:#fffd;margin-top:.36em}
-  #line {margin-top:.93em;height:3px;background:#fff3}
-  #line i {background:var(--ice);display:block;height:100%;transform-origin:left}
-  nav {margin-top:1.3em;gap:.62em;font-size:.77em;color:#ffffffe0;min-height:2.2em}
-  nav button {display:flex;align-items:center;gap:.57em;min-height:2.3em}
-  nav svg {width:1.24em;height:1.24em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-  #room {color:var(--ice);border-right:1px solid #fff4;padding-right:.85em}
-  #room i {width:.52em;height:.52em;background:currentColor;box-shadow:0 0 .8em currentColor;border-radius:50%}
-  #mode {letter-spacing:.01em;color:#ffffffaa}
-  #mode:hover,nav button:hover {color:white}
-  #touch {position:absolute;z-index:1;top:19%;right:12%;width:31%;height:59%;outline:0}
-  #calendar {margin-top:1rem;width:min(28vw,54vh);font-variant-numeric:tabular-nums}
-  #status {gap:.19rem}
-  #status button {min-width:2.1em;min-height:2em;text-align:center;font-weight:400;font-size:1.16em;color:var(--ice)}
-  #prev,#next {border-radius:50%;box-shadow:inset 0 0 0 1px #fff2}
-  #status button:hover {background:#ffffff13}
-  #status #month {font-weight:590;font-size:1.72em;letter-spacing:-.05em;color:white;text-align:left;margin-right:auto}
-  #month small {font-size:.76em;font-weight:420;color:var(--ice);margin-left:.36em}
-  #days {display:grid;grid-template-columns:repeat(7,1fr);margin-top:1.06em;text-align:center;align-items:center;justify-items:center}
-  #days span {width:2.12em;line-height:2.12;font-size:.95em;border-radius:50%}
-  #days .name {color:var(--ice);font-size:.68em;letter-spacing:.1em;font-weight:680;margin-bottom:.54em}
-  #days [aria-current] {background:var(--ice);color:#231808;text-shadow:none;font-weight:750;box-shadow:0 0 1.5em #ffba5e44}
-  body[data-side=vinyl] header {margin-bottom:1.5em}
-  body[data-side=room] main,body[data-side=room] #touch,body[data-side=room]::before {display:none}
-  @media(max-aspect-ratio:1/1) {
-    :root {font-size:min(3.54vw,2.12vh)}
-    main {left:12%;top:73%;width:78%}
-    time {font-size:19vw}
-    #touch {top:11%;left:11%;width:78%;height:42%}
-    body::before {background:linear-gradient(0deg,#150e08fc 12%,#22140aeb 35%,#150c0496 45%,transparent 56%)}
-    body[data-side=vinyl] header {position:fixed;top:5.6vh;left:50%;transform:translateX(-50%);width:max-content;
-      color:#fff3d8;border-radius:99px;padding:.52em 1.35em;margin:0;background:#261406bc;
-      box-shadow:0 2px 12px #351c0b33,inset 0 1px 0 #fff2;backdrop-filter:blur(16px)}
-    body[data-side=vinyl] main {top:56%;transform:none;left:14%;width:72%}
-    #calendar {width:100%;margin:0}
-    #days {margin-top:.68em}
-    #days span {font-size:.98em;line-height:min(2.02em,3.65vh);width:min(2.02em,3.65vh)}
-    #media {font-size:.82rem;margin-top:.9em}
-    nav {margin-top:1em}
-    body[data-side=vinyl] nav {justify-content:center}
-    body[data-side=vinyl]:has(#media:not([hidden])) #days span {line-height:min(1.85em,3.14vh);width:min(1.85em,3.14vh)}
-  }
-  @media(min-aspect-ratio:3/4) and (max-aspect-ratio:1/1) {
-    body[data-side=vinyl] main {top:54%;left:21%;width:58%}
-  }
-  @media(min-aspect-ratio:1/1) and (max-aspect-ratio:6/5) {
-    main {left:10vw}
-  }
+:root{--ice:#ffcf96;--paper:#fff4df;--ink:#2a1d13;--font:"Cambria",Georgia,serif;--weight:400;--kern:-.062em;
+  background:#20130d;color:var(--paper);color-scheme:dark;font:500 min(1.3vw,2.32vh)/1.18 "Segoe UI Variable Text","Segoe UI",sans-serif;letter-spacing:-.018em}
+*{margin:0;box-sizing:border-box}
+[hidden]{display:none!important}
+body{user-select:none;overflow:hidden;width:100vw;height:100vh}
+canvas,#shade{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#shade{pointer-events:none;background:linear-gradient(90deg,#160c0669,transparent 64%),linear-gradient(0deg,#1408023d,transparent 24%)}
+body.fallback{background:#24170f url(still.jpg) 50% 50%/cover}
+.fallback canvas{display:none}
+main{position:absolute;left:16.1%;top:47.5%;width:37%;transform:translateY(-50%);text-shadow:0 .15em 1.5em #0e070674}
+body.linked main{top:34.8%}
+button{border:0;background:none;padding:0;color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit;cursor:pointer;touch-action:none}
+button:disabled{opacity:.27;cursor:default}
+button:focus-visible{outline:2px solid var(--ice);outline-offset:5px}
+button svg{width:1.3em;height:1.3em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+button>*{pointer-events:none}
+#date{font-size:1.21em;letter-spacing:.008em;margin:0 0 .36em .12em;color:var(--ice);font-weight:500}
+#clock{white-space:nowrap}
+#format{display:inline-flex;align-items:baseline;color:var(--paper)}
+time{font-family:var(--font);font-weight:var(--weight);font-size:min(11.2vw,19.6vh);line-height:.95;letter-spacing:var(--kern);font-variant-numeric:lining-nums tabular-nums;
+  margin-left:-.047em;text-shadow:0 .03em .12em #150a0436;transition:color .24s}
+#format:is(:hover,[data-hot]) time{color:#fff}
+#ampm{font-weight:600;letter-spacing:.075em;margin-left:.84em;font-size:1.04em;color:var(--ice)}
+#seconds{font-family:var(--font);color:var(--ice);font-size:2.92em;margin-left:.2em;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+#media{overflow:hidden;width:85%;padding-left:.92em;border-left:1.5px solid var(--ice);margin-top:1.19em}
+#media b,#media span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#media b{font-size:1.16em;font-weight:570}
+#media span{font-size:.81em;color:#fff9e5d4;margin-top:.28em}
+#line{margin-top:.69em;height:2px;background:#fff3}
+#line i{background:var(--ice);display:block;height:100%;transform-origin:left}
+#touch{position:absolute;top:14%;right:10%;width:34%;height:65%;outline:0}
+#calendar{width:min(27vw,52vh);font-variant-numeric:tabular-nums}
+#status{display:flex;align-items:center;gap:.26rem}
+#status button{min-width:2em;min-height:2em;text-align:center;font-weight:400;font-size:1.13em;color:var(--ice)}
+#status button svg{width:.95em;height:.95em;vertical-align:middle}
+#prev,#next{border-radius:50%;box-shadow:inset 0 0 0 1px #fff4}
+#status button:is(:hover,[data-hot]){background:#ffffff20}
+#status #month{font-family:var(--font);font-weight:var(--weight);font-size:2.04em;letter-spacing:-.042em;color:var(--paper);text-align:left;margin-right:auto;min-height:1.36em}
+#month small{font:500 .51em "Segoe UI";color:var(--ice);margin-left:.56em;letter-spacing:-.01em}
+#days{display:grid;grid-template-columns:repeat(7,1fr);margin-top:.92em;text-align:center;align-items:center;justify-items:center}
+#days span{width:2.02em;line-height:2.02;font-size:.91em;border-radius:50%}
+#days .name{color:var(--ice);font-size:.62em;letter-spacing:.1em;font-weight:690;margin-bottom:.4em}
+#days [aria-current]{background:var(--ice);color:var(--ink);text-shadow:none;font-weight:700;box-shadow:0 .26em 1.12em #30180062}
+body.linked[data-side=vinyl] main{top:30%}
+body[data-side=room] main,body[data-side=room] #touch,body[data-side=room] #shade{display:none}
+#portals{display:flex;position:absolute;left:10.5%;top:56.6%;gap:1.46vw;align-items:flex-end}
+#portals button{display:flex;align-items:center;flex-direction:column;justify-content:end;position:relative;
+  min-width:11.9vw;height:min(22.2vh,15vw);font-size:.91rem;letter-spacing:.008em;text-shadow:0 .06em .46em #110805,0 .04em .14em #150d05a6;
+  color:#fff0dbe6;transition:color .23s}
+#portals button>i{position:absolute;inset:0 0 18%}
+#portals button>span{transition:transform .21s,opacity .24s}
+body[data-captions="hover"] #portals button:not(:is(:hover,[data-hot]))>span{opacity:0}
+#portals button:is(:hover,[data-hot]){color:white}
+#portals button:is(:hover,[data-hot]) span{transform:translateY(-.14em)}
+#portals button:after{content:"";position:absolute;bottom:-.42em;width:1.2em;height:1px;transform:scaleX(0);background:var(--ice);transition:transform .22s}
+#portals button:is(:hover,[data-hot]):after{transform:scaleX(1)}
+#portals[data-empty] button{height:2.8em;border-radius:2em;background:#20150ba1}
+#portals[data-empty] i{display:none}
+.circle{display:grid;place-items:center;border-radius:50%;width:2.5em;height:2.5em;box-shadow:inset 0 0 0 1px #ffeecc40;background:#1a100a57;transition:background .2s,color .2s}
+.circle:is(:hover,[data-hot]),.circle[aria-expanded=true]{background:var(--paper);color:var(--ink)}
+#gear{position:absolute;right:3.1vw;top:5%;opacity:.68;font-size:.96em;z-index:8}
+#gear:is(:hover,[data-hot]){opacity:1}
+#settings{position:absolute;z-index:9;right:2.75vw;top:4.3vh;width:min(32vw,60vh);font-size:min(1.1vw,2.1vh);max-height:88vh;overflow:auto;
+  padding:1.45em 1.52em;border-radius:1.55em;box-shadow:0 .86em 4.3em #0b030796,inset 0 0 0 1px #ffedd02b;background:linear-gradient(140deg,#3c2c22fa,#1f160ffc);color:var(--paper)}
+#settings header,#settings .row{display:flex;justify-content:space-between;align-items:center;gap:.4em}
+#settings header{font-size:1.34em;font-weight:590;margin-bottom:.75em}
+#settings header small{font-size:.58em;font-weight:450;color:#ffe9c8b3;margin-left:auto}
+#settings header .circle{font-size:.64em;margin-left:.5em}
+#settings header>button:not(.circle){padding:.36em .43em .38em 0;color:#eddbc183;font-size:.8em}
+#settings header>button[aria-pressed=true]{color:var(--paper)}
+#settings header>button:not(.circle):is(:hover,[data-hot]){background:none;color:var(--ice)}
+#settings #addons .row button[aria-pressed=true]{color:#fff2d8;background:#a25628a1}
+#settings #addons .row button:disabled{color:#ffe7d26b;cursor:default}
+#addons small{font-weight:450;opacity:.62}
+#settings .row{min-height:2.91em;border-top:1px solid #ffc98624;font-size:1em}
+#settings .row button{color:var(--ice);font-weight:550;padding:.47em .75em;background:#fff0de0b;border-radius:.84em}
+#settings button:is(:hover,[data-hot]),#settings .row button:is(:hover,[data-hot]){color:var(--ink);background:var(--ice)}
+#settings footer{display:flex;gap:1em;justify-content:space-between;margin-top:.7em}
+#settings footer button{border-radius:.8em;padding:.62em 1em;background:#fff2e611;font-size:.86em}
+#settings footer button:last-child{margin-left:auto;color:var(--ink);background:var(--paper)}
+#settings footer button:last-child:is(:hover,[data-hot]){background:var(--ice)}
+#swatches{display:flex;gap:.68em;margin-bottom:.75em;align-items:center;justify-content:space-between}
+#swatches button{border-radius:50%;width:2.39em;height:2.39em;box-shadow:inset 0 0 0 1px #ffffff4f}
+#swatches button:is(:hover,[data-hot],[aria-pressed=true]){outline:2px solid var(--paper);outline-offset:3px}
+#statusNote{position:absolute;bottom:6.6%;left:50%;background:#20180eee;border-radius:1.53em;padding:.65em 1.36em;
+  z-index:11;max-width:83vw;transform:translateX(-50%);text-align:center;font-size:.94em}
+body.inside :is(main,#gear,#touch,#shade,#portals),body.peer :is(main,#touch,#shade,#portals),
+body.returning :is(main,#gear,#touch,#shade,#portals,#lamp){visibility:hidden;pointer-events:none}
+#browser{position:absolute;inset:0;pointer-events:none;z-index:3;color:#fff3e2}
+#browser button,#browser [data-interactive]{pointer-events:auto}
+#top{position:absolute;top:6.7%;width:84%;left:8%;display:flex;align-items:center;justify-content:space-between}
+#back{display:flex;align-items:center;gap:.44em;border-radius:1.8em;padding:.72em 1.15em;background:#24170f94;border:1px solid #fff3;letter-spacing:.014em;font-size:.88em}
+#back:is(:hover,[data-hot]){background:#58412c}
+#top nav{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:.46em}
+#top nav button{padding:.43em .94em;border-radius:99px;color:#fff4ddd1;font-size:.91em}
+#top nav button[aria-pressed=true]{background:#ffefd424;color:var(--paper)}
+#top nav button:is(:hover,[data-hot]){color:var(--ice)}
+#count{font-size:.92em;font-variant-numeric:tabular-nums;color:#ffebceb5;letter-spacing:.055em}
+#left,#right{position:absolute;top:44%;font-size:1.13em}
+#left{left:6.4%}#right{right:6.4%}
+#info{position:absolute;display:flex;flex-direction:column;align-items:center;text-align:center;width:86%;bottom:9.2%;left:7%;
+  text-shadow:0 1px 1em #10080591}
+#title{font-family:var(--font);font-weight:var(--weight);font-size:2.14em;letter-spacing:-.039em;line-height:1.14;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#facts{font-size:.87em;color:var(--ice);letter-spacing:.036em;margin:.35em 0 1.26em}
+#actions{display:flex;align-items:center;justify-content:center;gap:.74em}
+#open,#turn{padding:.82em 1.63em;font-size:.93em;font-weight:650;letter-spacing:.005em;border-radius:9em;min-width:9.4em}
+#open{color:#2a190f;background:var(--paper)}
+#turn{background:#24170f82;box-shadow:inset 0 0 0 1px #ffffff5c}
+#open:is(:hover,[data-hot]),#turn:is(:hover,[data-hot]){color:var(--ink);background:var(--ice)}
+#seek{position:absolute;left:25%;bottom:2.4%;height:2.47em;width:50%;cursor:ew-resize;display:flex;align-items:center;justify-content:center;touch-action:none}
+#seek:before{content:"";width:100%;height:2px;background:#ffedcf52}
+#seek i{position:absolute;width:1.82em;height:.34em;transform:translateX(-50%);background:var(--paper);border-radius:1em;pointer-events:none}
+#seek:is(:hover,[data-hot]) i{background:var(--ice);height:.52em}
+#seek span{position:absolute;bottom:85%;transform:translateX(-50%);background:#1a100af2;padding:.46em .83em;border-radius:.65em;font-size:.82em;pointer-events:none}
+body.peer #top nav,body.peer #count{display:none}
+@media(max-aspect-ratio:1/1){
+ :root{font-size:min(3.19vw,1.87vh)}
+ main,body.linked main{left:13%;top:68%;width:74%}
+ time{font-size:20.3vw}#date{font-size:1.12em}
+ #touch{top:9%;left:10%;width:80%;height:41%}
+ #gear{right:6.5%;top:5%}
+ #shade{background:linear-gradient(0deg,#150b0633 12%,#1b0e077d 32%,transparent 52%)}
+ body[data-side=vinyl] main,body.linked[data-side=vinyl] main{top:54.6%;transform:none;left:14%;width:72%}
+ body:not(.linked)[data-side=vinyl] main{top:57.3%}
+ #calendar{width:100%;margin:0}
+ #days{margin-top:.51em}
+ #days span{font-size:.98em;line-height:min(1.84em,2.97vh);width:min(1.84em,2.97vh)}
+ #media{font-size:.82rem;margin-top:.9em}
+ body.linked[data-side=vinyl] #media{position:absolute;bottom:calc(100% + .7em);left:0}
+ body.linked[data-side=vinyl] #media b{font-size:1.02em}
+ body.linked[data-side=vinyl] #media :is(span,#line){display:none}
+ #portals{left:10%;top:81%;width:80%;justify-content:space-evenly;gap:0}
+ #portals button{height:12.3vh;width:22vw;font-size:.89em}
+ #portals button>i{inset:0 0 24%}
+ #settings{top:6%;right:6%;width:88%;font-size:min(3.26vw,2.08vh)}
+ #settings .row{min-height:3.36em}
+ #top{top:6.65%;left:7%;width:86%}
+ #top nav{top:151%}#info{bottom:14.6%;width:88%;left:6%}
+ #title{font-size:1.94em;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+ #left,#right{top:43.5%;font-size:1em}#left{left:3%}#right{right:3%}
+ #seek{width:70%;left:15%;bottom:7%}
+}
+@media(min-aspect-ratio:1/1) and (max-aspect-ratio:6/5){
+ main{left:10vw}#portals{left:9vw}#portals button{min-width:10.42vw}
+}
+body[data-space=alcove] #shade{
+ background:linear-gradient(0deg,#08020041,transparent 8%,transparent 90%,#180a022f),
+  radial-gradient(ellipse at 54% 47%,transparent 55%,#1006001c 79%,#11080166 100%)}
+body[data-space=alcove] #portals{left:11%;top:62.5%;width:51.45%;gap:0;justify-content:space-between}
+body[data-space=alcove] #portals button{width:32.3%;height:32vh}
+body[data-space=alcove] #portals button>i{inset:7% 11% 18%}
+body[data-space=alcove] main{left:28.35%;width:22%;top:38.9%;text-shadow:0 .16em .9em #110700}
+body[data-space=alcove] time{font-size:min(7.54vw,14.34vh)}
+body[data-space=alcove] #date{font-size:min(1.135vw,2.05vh)}
+body[data-space=alcove] #touch{top:19%;right:10%;height:65%;width:27%}
+body[data-space=alcove] #gear{right:2.42%;top:4.25%}
+#lamp{position:absolute;top:19%;left:14.35%;width:10.8%;height:14%;border-radius:50%}
+body:not([data-space=alcove]) #lamp,body:is(.inside,.peer) #lamp{display:none}
+body[data-space=alcove] main{pointer-events:none}
+body[data-space=alcove] main button{pointer-events:auto}
+body[data-space=alcove] #calendar{width:100%;font-size:.827em}
+body[data-space=alcove] #ampm{font-size:.812em}
+@media(max-aspect-ratio:1/1){
+ #lamp{display:none}
+ body[data-space=alcove] #gear{right:5%;top:4%}
+ body[data-space=alcove] main,body[data-space=alcove][data-side=vinyl] main{
+   top:63.7%;left:20.9%;width:58.2%;transform:translateY(-50%)}
+ body[data-space=alcove] #date{font-size:1em}
+ body[data-space=alcove] time{font-size:18vw}
+ body[data-space=alcove] #calendar{font-size:.837rem}
+ body[data-space=alcove] #days span{font-size:1em;line-height:1.66em;width:1.66em}
+ body[data-space=alcove] #portals{left:8%;top:75.1%;width:84%;gap:0}
+ body[data-space=alcove] #portals button{height:18vh;width:33.333%}
+ body[data-space=alcove] #touch{top:11%;left:14%;height:36%;width:72%}
+}
 </style>
 </head>
 <body>
 <canvas id="deck" aria-hidden="true"></canvas>
+<div id="shade"></div>
+<button id="lamp" aria-label="Toggle the pendant light" aria-pressed="true"></button>
 <button id="touch" aria-label="Turn the cassette over"></button>
 <main>
-  <header>
-    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" aria-hidden="true">
-      <path d="M39 14a18 18 0 1 0 3 10h-9M16 22v4m6-10v16m6-13v10"/>
-    </svg>
-    GOSTER HOME <span id="side">SIDE A</span>
-  </header>
-  <section id="clock"><div id="date"></div><button id="format" aria-label="Change time format"><time id="time"></time><span id="ampm"></span></button></section>
+  <section id="clock"><div id="date"></div><button id="format" aria-label="Change time format"><time id="time"></time><span id="seconds" hidden></span><span id="ampm"></span></button></section>
   <section id="calendar" hidden>
     <div id="status">
       <button id="month" aria-label="Return to current month"></button>
-      <button id="prev" aria-label="Previous month">‹</button>
-      <button id="next" aria-label="Next month">›</button>
+      <button id="prev" aria-label="Previous month"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+      <button id="next" aria-label="Next month"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
     </div>
     <div id="days"></div>
   </section>
   <section id="media" hidden><b id="track"></b><span id="artist"></span><div id="line" hidden><i></i></div></section>
-  <nav>
-    <button id="room" aria-label="Change room"><i></i><span>Kowloon</span><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
-    <button id="mode" aria-label="Change player"></button>
-  </nav>
 </main>
+<nav id="portals" hidden aria-label="Browse">
+  <button data-jump="movies"><i></i><span>Movies</span></button>
+  <button data-jump="games"><i></i><span>Games</span></button>
+  <button data-jump="music"><i></i><span>Music</span></button>
+</nav>
+<button id="gear" class="circle" aria-label="Appearance" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/><path fill="currentColor" stroke="none" d="M7 2h3v6H7zM14 9h3v6h-3zM8 16h3v6H8z"/></svg></button>
+<section id="settings" hidden aria-label="Display settings">
+  <header><button id="looks" aria-pressed="true">Appearance</button><button id="extras" aria-pressed="false" hidden>Add-ons</button><small id="screenName"></small><button id="done" class="circle" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+  <div id="appearance">
+  <div id="swatches"></div>
+  <div class="row" id="spaceRow" hidden>View<button id="space"></button></div>
+  <div class="row">Room<button id="room"><span></span></button></div>
+  <div class="row">Player<button id="mode"></button></div>
+  <div class="row">Typeface<button id="font"></button></div>
+  <div class="row">Motion<button id="speed"></button></div>
+  <div class="row">Clock<button id="clockStyle"></button></div>
+  <div class="row">Calendar<button id="calendarToggle"></button></div>
+  <div class="row">Current music<button id="song"></button></div>
+  </div>
+  <div id="addons" hidden>
+    <div class="row" id="browseSetting">Library shortcuts<button id="shortcuts"></button></div>
+    <div class="row">Objects<button id="models"></button></div>
+    <div class="row">Labels<button id="captions"></button></div>
+    <div class="row">Left dock <small>Top edge</small><button data-option="dock"></button></div>
+    <div class="row">App switcher <small>Bottom edge</small><button data-option="bar"></button></div>
+    <div class="row">All apps in Start<button data-option="all"></button></div>
+    <small role="status" id="note"></small>
+  </div>
+  <footer><button id="reset">Reset this screen</button><button id="save">Done</button></footer>
+</section>
+<section id="browser" hidden aria-label="Library">
+  <header id="top">
+    <button id="back"><svg viewBox="0 0 24 24"><path d="M19 12H5m7 7-7-7 7-7"/></svg><span>Back</span></button>
+    <nav><button data-library="movies">Movies</button><button data-library="games">Games</button><button data-library="music">Music</button></nav>
+    <span id="count"></span>
+  </header>
+  <button id="left" class="circle" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+  <button id="right" class="circle" aria-label="Next"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+  <div id="info"><h1 id="title"></h1><div id="facts"></div>
+    <div id="actions"><button id="open">Details</button><button id="turn" hidden>Turn over</button></div>
+  </div>
+  <div id="seek" data-interactive role="slider" aria-label="Browse by position" tabindex="0" aria-valuemin="1"><i></i><span hidden></span></div>
+</section>
+<div id="statusNote" role="status" hidden></div>
 <script src="scenes.js"></script>
 <script src="wallpaper.js"></script>
 </body>

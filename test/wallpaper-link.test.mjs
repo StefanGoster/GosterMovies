@@ -1,0 +1,164 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {PassThrough} from 'node:stream';
+import {EventEmitter} from 'node:events';
+import {setTimeout as wait} from 'node:timers/promises';
+import {desktopContent,deskAddress,wallpaperDesk} from '../server/wallpaper.mjs';
+import {settingsAt,writeSettings,addonSettings} from '../tools/home-options.mjs';
+import {ready,activate} from '../tools/home-native.mjs';
+import {casePosition,caseTravel,railSelection} from '../tools/wallpaper/placement.js';
+import {playerPose,objectPose,joinery,project,floor,ceiling} from '../tools/wallpaper/recess.js';
+
+const key='1e'.repeat(32);
+const title='imdb-tt1000200';
+const bytes=Buffer.alloc(64,1);
+const image={type:'image/jpeg',bytes};
+const game={id:key,title:'A game',store:'Sample',portrait:true,cover:'pc-art/'+key,install:'private'};
+const film={id:title,title:'A film',year:2001,type:'movie',imdbId:'tt1000200',note:'private'};
+const settings={version:1,dock:true,bar:true,enabled:true};
+async function temp(t){
+  const dir=await mkdtemp(join(tmpdir(),'screen-fixture-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  return dir;
+}
+function host(opts={}){
+  let time=12000;
+  const opens=[];
+  const content=desktopContent({
+    films:[film,{...film,id:'duplicate'},{...film,id:'bad/path'},{...film,id:'offline',imdbId:'tt1234567'}],
+    home:{command:async()=>({games:[game,{...game,id:'invalid'},{...game,id:'0'.repeat(64),cover:null}]}),
+      art:async id=>id===key?image:null, gameLocations:()=>({folders:['private']})},
+    offline:{hasCover:n=>n===film.imdbId,cover:()=>image},db:{catalog:()=>[]},
+    now:()=>time,open:async(...args)=>opens.push(args),updates:{},...opts,
+  });
+  return {content,opens,tick:ms=>time+=ms,ask:(data,i=0)=>content.action(i,data)};
+}
+test('wallpaper exposes only identities with available art, never executable paths or history',async()=>{
+  const {ask,content,opens,tick}=host();
+  const result=await ask({op:'list'});
+  assert.deepEqual(result.movies,[{id:title,title:film.title,year:'2001',kind:'Movie'}]);
+  assert.deepEqual(result.games,[{id:key,title:game.title,kind:'Sample',wide:false}]);
+  assert.doesNotMatch(JSON.stringify(result),/private/);
+  assert.match((await ask({op:'art',section:'movies',id:title})).image,/^data:image\/jpeg/);
+  assert.match((await ask({op:'reverse',section:'games',id:key})).image,/^data:image\/jpeg/);
+  for(const data of [{op:'read'},{op:'list',file:'file'},{op:'launch',id:key},{op:'art',section:'games',id:'8'.repeat(64)},
+    {op:'open',section:'movies',id:'..'},{op:'open',section:'games',id:key,path:'edit'},
+    {op:'open',section:'music',id:'https://other.invalid/'},{op:'purge'},{op:'write'},{op:'change',name:'dock',value:false}]){
+    await assert.rejects(ask(data));
+  }
+  await assert.rejects(ask({op:'list'},4));
+  await ask({op:'open',section:'movies',id:title});
+  await assert.rejects(ask({op:'open',section:'movies',id:title}));
+  tick(2300);await ask({op:'open',section:'games',id:key});
+  tick(2300);await ask({op:'open',section:'music'});
+  assert.deepEqual(opens,[['movies',title],['games',key],['music',undefined]]);
+  assert.equal(deskAddress('movies',title),'http://127.0.0.1:8080/#title='+title);
+  assert.equal(deskAddress('games',key),'http://127.0.0.1:8080/#desktop/games/'+key);
+  assert.throws(()=>deskAddress('games','a; calc'));
+  content.close();await assert.rejects(ask({op:'list'}));
+});
+test('the paired monitor receives one selection, clears on exit and expires stale highlights',async()=>{
+  const {content,tick,ask}=host();
+  await ask({op:'list'});
+  const sample={op:'status',section:'movies',id:title,stats:{rate:119.91,mode:'awake',samples:4,machine:'private',description:'private'}};
+  await ask(sample);
+  assert.deepEqual(content.snapshot(0),{rate:119.9,mode:'awake',samples:4,age:0});
+  assert.deepEqual((await ask({op:'status'},1)).peer,{section:'movies',id:title});
+  tick(3601);assert.equal((await ask({op:'status'},1)).peer,null);
+  await ask(sample);await ask({op:'status'});assert.equal((await ask({op:'status'},1)).peer,null);
+});
+test('a temporary media outage backs off without inventing a track or asking for playback',async()=>{
+  let calls=0;
+  const {ask,tick}=host({home:{command:async input=>{
+    calls++;assert.deepEqual(input,{action:'sessions'});throw Error('offline');
+  }}});
+  for(let n=0;n<6;n++){tick(2800);assert.deepEqual(await ask({op:'media'}),{available:false});}
+  assert.equal(calls,1);tick(45500);await ask({op:'media'});assert.equal(calls,2);
+});
+test('add-ons persist locally, validate each option and expose no OS or installer commands',async t=>{
+  const dir=await temp(t),calls=[];
+  const options=addonSettings(dir,async op=>{calls.push(op);return {available:true,all:op==='show'};});
+  await assert.rejects(options({op:'options'}));
+  await writeSettings(dir,settings);
+  assert.deepEqual(await options({op:'options'}),{dock:true,bar:true,all:false});
+  for(const bad of [{name:'undo',value:false},{name:'dock',value:'false'},{name:'bar',value:true,file:'a'}]){
+    await assert.rejects(options({op:'change',...bad}));
+  }
+  await options({op:'change',name:'bar',value:false});
+  assert.deepEqual(await settingsAt(dir),{...settings,bar:false});
+  await wait(205);await options({op:'change',name:'all',value:true});
+  assert.deepEqual(calls,['status','status','show']);
+  await writeFile(join(dir,'home-native.json'),'{"version":33,"enabled":true}');
+  await assert.rejects(writeSettings(dir,settings));
+});
+test('replacement requires both surfaces, a complete dock and an owned pair before any change',async t=>{
+  const directory=await temp(t),calls=[];
+  const legacy={we:true,rocket:true};
+  const system=async op=>{calls.push(op);return legacy;};
+  const ok={state:'running',build:'id',dock:{enabled:true,count:2,icons:2},screens:[{attached:true,hz:120},{attached:true,hz:60}]};
+  assert.ok(ready(ok,'id',legacy));
+  for(const bad of [{screens:ok.screens.slice(1)},{dock:null},{build:'old'},{dock:{...ok.dock,icons:1}},{state:'starting'}])
+    assert.equal(ready({...ok,...bad},'id',legacy),false);
+  const args={directory,replace:true,system,build:'id'};
+  await assert.rejects(activate({...args,confirm:async()=>{throw Error('other selection');}}));
+  assert.deepEqual(calls,['check']);assert.equal(await settingsAt(directory),null);
+  calls.length=0;
+  await assert.rejects(activate({...args,confirm:async()=>{},check:async()=>{throw Error('no dock');}}));
+  assert.deepEqual(calls,['check','preserve']);assert.equal((await settingsAt(directory)).enabled,false);
+  calls.length=0;
+  await assert.rejects(activate({...args,confirm:async()=>{},system:async op=>{
+    const a=await system(op);if(op==='swap')throw Error('changed entry');return a;
+  },check:async fn=>{assert.ok(fn(ok));return ok;}}));
+  assert.deepEqual(calls,['check','preserve','swap','undo']);
+  assert.equal((await settingsAt(directory)).enabled,false);
+});
+test('renderer lifecycle is opt-in and tracks real movie activity without exposing media state',async t=>{
+  const directory=await temp(t),commands=[],child=new EventEmitter();
+  child.stdout=new PassThrough();child.stdin=new PassThrough();child.exitCode=null;
+  child.stdin.on('data',chunk=>commands.push(JSON.parse(chunk.toString('utf8'))));
+  const player={active:{paused:false,preparing:false}};
+  const supervisor=wallpaperDesk({directory,player,build:async()=>({id:'s',dir:directory,exe:'fixture'}),launch:()=>child});
+  t.after(()=>{child.exitCode=0;supervisor.close();});
+  await writeSettings(directory,settings);supervisor.start();
+  for(let i=0;i<80&&!commands.length;i++)await wait(20);
+  assert.equal(commands[0].mode,'desktop');assert.equal(commands[0].bar,true);
+  assert.deepEqual(commands[1],{cmd:'activity',activity:'movie'});
+  child.stdout.write('{"kind":"attached","screens":[{"attached":true,"hz":120}]}\n');
+  await wait(20);assert.equal(supervisor.report().state,'running');
+  player.active.paused=true;
+  for(let i=0;i<60&&commands.length<3;i++)await wait(30);
+  assert.deepEqual(commands[2],{cmd:'activity',activity:''});
+  supervisor.close();assert.deepEqual(commands.at(-1),{cmd:'stop'});assert.equal(supervisor.report().state,'off');
+});
+test('the opening, loaded player and front shelf stay in bounds across both monitor shapes',()=>{
+  for(const aspect of [9/16,.75,1.25,4/3,16/9,21/9]){
+    const {width,plane}=joinery(aspect);
+    assert.ok(project(width,plane)<aspect);
+    for(const type of ['classic','deck','vinyl'])for(const h of [0,.5,1]){
+      const p=playerPose(type,aspect,0,h);
+      assert.ok(p.y+p.half<ceiling&&p.base>floor);
+      assert.ok(p.x+p.width/2<width);
+      assert.ok(Math.abs(project(p.x+p.width/2,p.z))<aspect);
+    }
+    for(let i=0;i<=2;i++){
+      const p=objectPose(i,aspect);
+      assert.ok(p.base===floor&&Math.abs(p.x)+p.width*.5<width);
+      assert.ok(objectPose(i,aspect,1).z>p.z);
+    }
+    assert.equal(railSelection(-1,20),0);assert.equal(railSelection(77,20),19);
+    const first=casePosition(0,aspect);
+    assert.ok(Math.hypot(first.width+.02*first.height,first.depth)<casePosition(1,aspect).x);
+    for(let n=0;n<=200;n++){
+      const c=caseTravel(0,aspect,n/200,true);
+      const right=caseTravel(1,aspect,n/200,false),left=caseTravel(-1,aspect,n/200,false);
+      const edge=(Math.hypot(.714,.084)+Math.abs(Math.sin(c.bank))*.51)*first.height;
+      assert.ok(left.x+edge<c.x&&c.x+edge<right.x);
+      const toe=c.y-first.height*(.505+.36*Math.abs(Math.sin(c.bank))+.042*Math.abs(Math.sin(c.lean)));
+      const depth=c.z-first.height*(.042+.36*Math.abs(Math.sin(c.angle))+.505*Math.abs(Math.sin(c.lean)));
+      assert.ok(toe>=first.y-first.height/2-.0001||depth>.896,'clear the shelf edge before setting the case down');
+    }
+  }
+});

@@ -18,14 +18,6 @@ function label(){
     c.strokeStyle=white;c.lineWidth=4;
     c.beginPath();c.arc(0,0,336-i*12,-.65,3.8);c.stroke();
   }
-  c.textAlign='center';c.fillStyle=white;
-  c.font='900 104px "Segoe UI",sans-serif';
-  c.fillText('GOSTER',0,-132);
-  c.fillStyle=ink;c.font='bold 27px Consolas,monospace';
-  c.fillText('R E C O R D S',0,-85);
-  c.fillText('33 ⅓',-240,13);c.fillText('STEREO',240,13);
-  c.font='900 86px "Segoe UI",sans-serif';c.fillText('B',0,174);
-  c.font='bold 23px Consolas,monospace';c.fillText('GH    /    002',0,222);
   for(const radius of [372,365,63]){
     c.strokeStyle=ink;c.lineWidth=3;
     c.beginPath();c.arc(0,0,radius,0,tau);c.stroke();
@@ -51,16 +43,19 @@ function lacquer(){
         float a=atan(local.y,local.x);
         float wobble=.07*sin(3.*(a+rotation)+r*30.);
         float t=a+.78+lean+wobble;
-        float groove=sin(r*720.+.8*sin(a+rotation));
-        float lead=step(.95,r)+1.-step(.388,r);
-        float cuts=step(.984,fract(7.*r+.25));
+        // Analytically reduce groove contrast below the pixel footprint.
+        // Binary rings used to shimmer on a rotating or tilted platter.
+        float pixel=max(fwidth(r),.0001);
+        float groove=sin(r*720.+.8*sin(a+rotation))*(1.-smoothstep(2.2,4.2,pixel*720.));
+        float lead=smoothstep(.95-pixel,.95+pixel,r)+1.-smoothstep(.388-pixel,.388+pixel,r);
+        float cuts=1.-smoothstep(.0004,.0017+pixel,abs(fract(7.*r+.75)-.5)/7.);
         float glint=pow(abs(cos(t)),16.)*.64+pow(abs(cos(t+.26)),46.)*.29;
         float warm=pow(abs(sin(t-.4)),24.)*.32;
         float band=.76+.18*groove-.52*cuts+.08*sin(104.*r);
         vec3 color=vec3(.007,.006,.006)+band*(vec3(.294,.219,.157)*glint+vec3(.217,.12,.065)*warm);
         color+=vec3(.026,.021,.018)*band*(.65+.3*sin(39.*r));
         color*=1.-.56*lead;
-        if(abs(r-.989)<.002||abs(r-.354)<.002)color+=.12;
+        color+=.12*(1.-smoothstep(.001,.002+pixel,min(abs(r-.989),abs(r-.354))));
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,
@@ -104,11 +99,6 @@ export function recordPlayer(view){
     cylinder(group,.107,.044,i?black:aluminium,x,-1.847,-.1);
     ring(group,.094,.006,i?aluminium:titanium,x,-1.847,-.073);
   }
-  const stamp=sheet(412,192);
-  stamp.fillStyle='#fff9dc';stamp.textAlign='left';
-  stamp.font='900 64px Arial';stamp.fillText('GOSTER',18,82);
-  stamp.font='28px Arial';stamp.fillText('DIRECT DRIVE   /   33 ⅓',23,134);
-  part(group,new T.PlaneGeometry(.767,.324),new T.MeshBasicMaterial({map:texture(stamp.canvas),transparent:true}),1.78,-1.843,-.243);
   const pilot=flat('#ff9a49');cylinder(group,.039,.025,pilot,-1.995,-1.63,-.237);
   const platter=part(group,null,null,-.12,0,0);
   cylinder(platter,1.98,.22,black,0,0,-.152);
@@ -153,7 +143,21 @@ export function recordPlayer(view){
   needle.rotation.x=-Math.PI/2;
   const tone={angle:tonearm.rest,raise:1,travelling:false};
   let spin=0,velocity=0,kick=0;
-  return {group,cue(){kick=1;},tick({aspect,dt,still,x,y,playing,progress,time,wallpaper,height,at,narrow}){
+  const plain=paper.material.map.image;
+  return {group,sleeve(art){
+    const map=paper.material.map;
+    if(!art)map.image=plain;
+    else {
+      const c=sheet(768,768);
+      c.drawImage(plain,0,0);
+      const w=art.naturalWidth||art.width,h=art.naturalHeight||art.height;
+      const scale=715/Math.min(w,h);
+      c.save();c.beginPath();c.arc(384,384,355,0,tau);c.clip();
+      c.drawImage(art,384-w*scale/2,384-h*scale/2,w*scale,h*scale);c.restore();
+      map.image=c.canvas;
+    }
+    map.needsUpdate=true;
+  },cue(){kick=1;},tick({aspect,dt,still,x,y,playing,progress,time,wallpaper,height,at,narrow}){
     group.rotation.set(.035+.042*y,-.055+.064*x,-.064,'YXZ');
     placePortable(group,'vinyl',narrow?.636:wallpaper?.953:.822,at,height,aspect,narrow,wallpaper);
     pilot.color.set(playing?'#6affc1':'#ff8749');

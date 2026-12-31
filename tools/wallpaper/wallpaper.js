@@ -1,15 +1,53 @@
-// Wallpaper Engine provides optional, read-only media events. No account,
-// saved state, browser session, loopback server, game or network access.
-(() => {
+// Display preferences stay on this computer. Cover images, track names
+// and library data live in memory only.
+(()=>{
   'use strict';
   const byId=id=>document.getElementById(id);
-  const rooms={kowloon:'#ffc890',north:'#dae6ac',reading:'#ffcf96',cirrus:'#ffddb3',dossier:'#fff2b0',punchline:'#ffdc9c'};
-  const names={kowloon:'Kowloon',north:'Northern Lights',reading:'After Hours',cirrus:'Cloud Nine',dossier:'Case Files',punchline:'Laugh Track'};
+  const link=window.wallDesk;
+  const rooms={reading:'After Hours',kowloon:'Kowloon',dossier:'Case Files',north:'Northern Lights',cirrus:'Cloud Nine',punchline:'Laugh Track'};
+  const colors={reading:'#ffd59b',kowloon:'#ffc290',dossier:'#ffdfa0',north:'#dde5b6',cirrus:'#ffdfba',punchline:'#ffd099'};
+  const finishes={reading:'#925c36',kowloon:'#823722',dossier:'#8d7c46',north:'#65704b',cirrus:'#d9ac7a',punchline:'#d5652e'};
+  const fonts={
+    Cambria:['Cambria,Georgia,serif',400,'-.062em'],
+    'Segoe Display':['"Segoe UI Variable Display","Segoe UI",sans-serif',520,'-.074em'],
+    'Palatino':['"Palatino Linotype",serif',400,'-.07em'],
+    'Bahnschrift':['Bahnschrift,sans-serif',450,'-.05em'],
+    'Consolas':['Consolas,monospace',400,'-.087em'],
+    'Georgia':['Georgia,serif',400,'-.065em'],
+    'Segoe Light':['"Segoe UI Light","Segoe UI",sans-serif',300,'-.054em'],
+    'Constantia':['Constantia,serif',400,'-.051em'],
+  };
+  const names={classic:'Classic',deck:'Tape deck',vinyl:'Turntable',room:'Room only',auto:'Automatic'};
   const orientation=matchMedia('(max-aspect-ratio:1/1)');
   const media=window.wallpaperMediaIntegration||{PLAYBACK_PLAYING:1,PLAYBACK_STOPPED:0};
-  let layout='auto',calendar=true,offset=0,dayKey='',shown='';
-  let scene,room='reading',still=false,paused=false,limit=60,showClock=true,clock24=false,showMedia=false;
+  const defaults={layout:'auto',calendar:true,clock:true,clock24:false,seconds:false,lamp:true,
+    showmedia:false,speed:link?'smooth':'engine',room:'reading',font:'Cambria',shortcuts:true,models:true,captions:false,alcove:true};
+  let config={...defaults},scene,station,shown='',offset=0,dayKey='',hostRate=60,display=120;
+  let hostSleep='',hidden=false,video=false,sleeping=false,ticker,heartbeat,poller,forceStatic=false;
   let supports=true,title='',artist='',playing=false,stopped=false,position=0,duration=0,readAt=0;
+  let lastTrack='',art='',activeImage=null,revision=0,mediaBusy=false,pulsing=false,mediaDelay=0;
+  const key=()=>'desk-options-'+(orientation.matches?'portrait':'wide')+'-v2';
+  const choices=link?['smooth','60','30','still']:['engine','smooth','60','30','still'];
+  const cycle=(list,current)=>list[(list.indexOf(current)+1)%list.length];
+  const clockModes=['12-hour','24-hour','12-hour + seconds','24-hour + seconds','Off'];
+  const free=()=>!sleeping&&!document.hidden;
+  function load(){
+    if(!link)return;
+    config={...defaults};
+    try{
+      const saved=JSON.parse(localStorage.getItem(key()));
+      for(const k of Object.keys(config))if(typeof saved?.[k]===typeof config[k])config[k]=saved[k];
+      if(!Object.hasOwn(rooms,config.room))config.room=defaults.room;
+      if(!Object.hasOwn(names,config.layout))config.layout='auto';
+      if(!Object.hasOwn(fonts,config.font))config.font=defaults.font;
+      if(!choices.includes(config.speed))config.speed='smooth';
+    }catch{}
+  }
+  function change(patch){
+    Object.assign(config,patch);
+    if(link)try{localStorage.setItem(key(),JSON.stringify(config));}catch{}
+    refresh();
+  }
   function month(t){
     const key=[t.getFullYear(),t.getMonth(),t.getDate(),offset].join('-');
     if(dayKey===key)return;
@@ -30,103 +68,273 @@
       days.append(b);
     }
   }
+  function updateText(id,value){
+    const el=byId(id);if(el.textContent!==value)el.textContent=value;
+  }
   function time(){
     const t=new Date(),hour=t.getHours(),pad=n=>String(n).padStart(2,'0');
-    const value=(clock24?pad(hour):(hour%12||12))+':'+pad(t.getMinutes());
-    byId('clock').hidden=!showClock||!['deck','classic'].includes(shown);
-    byId('calendar').hidden=!calendar||shown!=='vinyl';
-    if(!byId('calendar').hidden)month(t);
-    byId('ampm').textContent=clock24?'':hour>=12?'PM':'AM';
-    if(byId('time').textContent!==value){
-      byId('time').textContent=value;
-      byId('date').textContent=t.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
-    }
+    const value=(config.clock24?pad(hour):(hour%12||12))+':'+pad(t.getMinutes());
+    const calendar=config.calendar&&shown==='vinyl';
+    byId('clock').hidden=!config.clock||calendar;
+    byId('calendar').hidden=!calendar;
+    if(calendar)month(t);
+    byId('seconds').hidden=!config.seconds;
+    updateText('ampm',config.clock24?'':hour>=12?'PM':'AM');
+    if(config.seconds)updateText('seconds',pad(t.getSeconds()));
+    updateText('time',value);
+    updateText('date',t.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}));
   }
   const current=()=>Math.max(0,position+(playing?(performance.now()-readAt)/1000:0));
   function present(){
-    if(paused)return;
+    if(!free())return;
     time();
-    const on=Boolean(shown!=='room'&&showMedia&&supports&&!stopped&&title);
+    const on=!!(config.showmedia&&supports&&!video&&!stopped&&title);
     byId('media').hidden=!on;
-    if(byId('track').textContent!==(on?title:''))byId('track').textContent=on?title:'';
-    if(byId('artist').textContent!==(on?artist:''))byId('artist').textContent=on?artist:'';
-    byId('artist').hidden=!artist;
-    byId('line').hidden=!duration;
+    updateText('track',on?title:'');updateText('artist',on?artist:'');
+    byId('artist').hidden=!artist;byId('line').hidden=!duration;
     const ratio=on&&duration?Math.min(1,current()/duration):0;
     byId('line').firstElementChild.style.transform='scaleX('+ratio+')';
-    // The motor can turn without displaying anyone's track name.
-    scene?.sync(on?title:'',supports&&!stopped&&playing,ratio,on?artist:'',on?duration:0);
+    scene?.sync(on?title:'',!!(playing&&!stopped&&supports&&!video),ratio,on?artist:'',on?duration:0);
+    station?.media(on?title:'',on?artist:'',on?activeImage:null);
   }
-  function refresh(){
-    shown=layout==='auto'?(orientation.matches?'vinyl':'classic'):layout;
-    document.body.dataset.side=shown;
-    byId('side').textContent=shown==='vinyl'?'SIDE B':shown==='classic'?'CLASSIC':'SIDE A';
-    byId('touch').hidden=shown==='classic'||document.body.classList.contains('fallback');
-    byId('touch').setAttribute('aria-label',shown==='vinyl'?'Spin the record':'Turn the cassette over');
-    byId('mode').textContent=shown==='classic'?'Tape deck':shown==='deck'?'Turntable':'Classic';
-    byId('room').querySelector('span').textContent=names[room];
-    document.documentElement.style.setProperty('--ice',rooms[room]);
-    scene?.instrument(shown);
-    scene?.busy(paused);scene?.still(still);scene?.fps(limit);
-    if(scene&&byId('deck').dataset.room!==room)scene.background(room);
+  function artwork(data){
+    const source=config.showmedia&&typeof data==='string'&&data.length<=5600000&&
+      /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/]+=*$/i.test(data)?data:'';
+    if(art===source)return;
+    art=source;activeImage=null;scene?.sleeve(null,'');
+    const ticket=++revision;
+    if(!art)return;
+    const img=new Image();
+    img.onload=()=>{
+      if(ticket!==revision||!img.naturalWidth||img.naturalWidth*img.naturalHeight>14400000)return;
+      activeImage=img;scene?.sleeve(img,title);present();
+    };
+    img.src=source;
+  }
+  async function listen(){
+    if(!link||!free()||!config.showmedia||mediaBusy||Date.now()<mediaDelay)return;
+    mediaBusy=true;
+    try{
+      const info=await link.request({op:'media',id:lastTrack});
+      if(!config.showmedia)return;
+      const track=info.track;
+      if(!info.available)mediaDelay=Date.now()+36000;
+      supports=!!info.available;stopped=!track;playing=!!track?.playing;
+      title=track?.title||'';artist=track?.artist||'';
+      position=track?.seconds||0;duration=track?.duration||0;readAt=performance.now();
+      if(track?.id!==lastTrack){lastTrack=track?.id||'';artwork(info.image);}
+      present();
+    }catch{mediaDelay=Date.now()+8000;}
+    finally{mediaBusy=false;}
+  }
+  function rate(){
+    if(config.speed==='engine')return Math.min(120,hostRate);
+    return Math.min(display,Number(config.speed)||120);
+  }
+  const still=()=>forceStatic||config.speed==='still';
+  function state(){return hostSleep||(hidden?'hidden':video&&playing?'movie':still()?'static':'awake');}
+  async function pulse(){
+    if(!link||!scene||pulsing)return;
+    const mode=state();
+    pulsing=true;
+    try{
+      const selection=station?.selected();
+      const stats={...scene.metrics(),mode,view:station?.view||'desk',art:station?.textures||0,objects:station?.objects||0};
+      if(sleeping||still()||stats.resting){
+        stats.rate=stats.frames=stats.cpu=stats.late=stats.p95=stats.max=0;
+        if(!sleeping&&!still()){stats.mode='resting';stats.rate=1;}
+      }
+      const r=await link.request({op:'status',stats,...(!sleeping&&selection||{})});
+      if(free())station?.peer(r.peer);
+    }catch{}finally{pulsing=false;}
+  }
+  function schedule(){
+    clearInterval(ticker);clearInterval(heartbeat);clearInterval(poller);
+    sleeping=!!(hostSleep||hidden||video&&playing);
+    scene?.busy(sleeping);
+    pulse();
+    if(sleeping)return;
+    ticker=setInterval(present,1000);
+    if(link){
+      heartbeat=setInterval(pulse,920);
+      if(config.showmedia){listen();poller=setInterval(listen,2500);}
+    }
     present();
   }
-  orientation.addEventListener('change',refresh);
-  byId('touch').onclick=()=>scene?.flip();
-  byId('mode').onclick=()=>{layout=shown==='classic'?'deck':shown==='deck'?'vinyl':'classic';refresh();};
-  byId('format').onclick=()=>{clock24=!clock24;time();};
-  byId('room').onclick=()=>{
-    const list=Object.keys(rooms);
-    room=list[(list.indexOf(room)+1)%list.length];refresh();
+  function style(){
+    const [face,weight,kern]=fonts[config.font];
+    const root=document.documentElement.style;
+    root.setProperty('--font',face);root.setProperty('--weight',weight);
+    root.setProperty('--kern',kern);root.setProperty('--ice',colors[config.room]);
+    for(const el of byId('swatches').children)el.setAttribute('aria-pressed',el.dataset.room===config.room);
+    byId('room').querySelector('span').textContent=rooms[config.room];
+    updateText('mode',names[config.layout]+(config.layout==='auto'?' · '+names[shown]:''));
+    byId('spaceRow').hidden=!link||!window.gosterObjects;
+    updateText('space',config.alcove?'Alcove':'Table');
+    document.body.dataset.space=link&&window.gosterObjects&&config.alcove&&shown!=='room'?'alcove':'table';
+    document.body.dataset.lit=config.lamp?'on':'off';
+    byId('lamp').setAttribute('aria-pressed',String(config.lamp));
+    updateText('font',config.font);
+    updateText('speed',config.speed==='smooth'?'Smooth · '+rate()+' fps':config.speed==='still'?'Still':
+      config.speed==='engine'?'Wallpaper Engine':config.speed+' fps');
+    updateText('clockStyle',clockModes[config.clock?+config.clock24+2*+config.seconds:4]);
+    updateText('calendarToggle',config.calendar?'On with vinyl':'Off');
+    updateText('song',config.showmedia?'Show when playing':'Hidden');
+    updateText('shortcuts',config.shortcuts?'On':'Off');
+    updateText('models',config.models?'Equipment':'Cases');
+    updateText('captions',config.captions?'Always':'On hover');
+    document.body.dataset.objects=config.models?'models':'cases';
+    document.body.dataset.captions=config.captions?'always':'hover';
+    byId('extras').hidden=!link;
+    byId('models').disabled=byId('captions').disabled=!config.shortcuts;
+    updateText('screenName',orientation.matches?'Portrait':'Wide');
+    byId('browseSetting').hidden=!link;
+  }
+  function refresh(){
+    shown=config.layout==='auto'?(orientation.matches?'vinyl':'classic'):config.layout;
+    document.body.dataset.side=shown;
+    document.body.classList.toggle('linked',!!link&&config.shortcuts);
+    byId('portals').hidden=!link||!config.shortcuts;
+    byId('touch').hidden=['classic','room'].includes(shown)||document.body.classList.contains('fallback');
+    byId('touch').setAttribute('aria-label',shown==='vinyl'?'Spin the record':'Turn the cassette over');
+    style();
+    scene?.instrument(shown);
+    if(scene&&byId('deck').dataset.room!==config.room)scene.background(config.room);
+    scene?.still(still());scene?.fps(rate());
+    if(!config.showmedia){artwork('');lastTrack='';}
+    station?.layout();
+    schedule();
+  }
+  let editing=0;
+  const options=[...document.querySelectorAll('#addons [data-option]')];
+  async function updateOptions(request){
+    if(!link)return;
+    const current=++editing;
+    updateText('note','');
+    for(const b of options){b.disabled=true;if(!b.textContent)b.textContent='…';}
+    try{
+      const values=await link.request(request);
+      if(current!==editing)return;
+      for(const b of options){
+        const value=values?.[b.dataset.option];
+        b.disabled=typeof value!=='boolean';
+        b.setAttribute('aria-pressed',value===true);
+        b.textContent=b.disabled?'Unavailable':value?'On':'Off';
+      }
+    }catch{
+      if(current!==editing)return;
+      for(const b of options)b.disabled=b.textContent!=='On'&&b.textContent!=='Off';
+      updateText('note','Couldn’t update. Reopen Add-ons to try again.');
+    }
+  }
+  for(const b of options)b.onclick=()=>updateOptions({op:'change',name:b.dataset.option,value:b.getAttribute('aria-pressed')!=='true'});
+  function page(extra){
+    byId('appearance').hidden=extra;byId('addons').hidden=!extra;
+    byId('looks').setAttribute('aria-pressed',!extra);byId('extras').setAttribute('aria-pressed',extra);
+    byId('reset').hidden=extra;
+    if(extra)updateOptions({op:'options'});
+  }
+  byId('extras').onclick=()=>page(true);
+  byId('looks').onclick=()=>page(false);
+  const settings=(visible,extra=false)=>{
+    if(visible)page(extra);
+    byId('settings').hidden=!visible;
+    byId('gear').setAttribute('aria-expanded',String(visible));
+    if(visible){station?.back();byId('gear').hidden=true;}
+    else byId('gear').hidden=false;
   };
+  for(const [name,color] of Object.entries(finishes)){
+    const b=document.createElement('button');b.dataset.room=name;
+    b.style.background=color;b.title=rooms[name];b.setAttribute('aria-label',rooms[name]);
+    b.onclick=()=>change({room:name});byId('swatches').append(b);
+  }
+  byId('gear').onclick=()=>settings(true);
+  byId('done').onclick=byId('save').onclick=()=>settings(false);
+  byId('reset').onclick=()=>change(defaults);
+  byId('touch').onclick=()=>scene?.flip();
+  byId('mode').onclick=()=>change({layout:cycle(['classic','deck','vinyl','room','auto'],config.layout==='auto'?shown:config.layout)});
+  byId('format').onclick=()=>change({clock24:!config.clock24});
+  byId('font').onclick=()=>change({font:cycle(Object.keys(fonts),config.font)});
+  byId('speed').onclick=()=>{forceStatic=false;change({speed:cycle(choices,config.speed)});};
+  byId('clockStyle').onclick=()=>{
+    const i=(clockModes.indexOf(byId('clockStyle').textContent)+1)%5;
+    change({clock:i!==4,clock24:!!(i%2),seconds:i>1&&i<4});
+  };
+  byId('song').onclick=()=>change({showmedia:!config.showmedia});
+  byId('shortcuts').onclick=()=>change({shortcuts:!config.shortcuts});
+  byId('models').onclick=()=>change({models:!config.models});
+  byId('lamp').onclick=()=>change({lamp:!config.lamp});
+  byId('space').onclick=()=>change({alcove:!config.alcove,...(shown==='room'?{layout:'auto'}:{})});
+  byId('captions').onclick=()=>change({captions:!config.captions});
+  byId('calendarToggle').onclick=()=>change({calendar:!config.calendar});
+  byId('room').onclick=()=>change({room:cycle(Object.keys(rooms),config.room)});
   byId('prev').onclick=()=>{offset=Math.max(-120,offset-1);time();};
   byId('next').onclick=()=>{offset=Math.min(120,offset+1);time();};
   byId('month').onclick=()=>{offset=0;time();};
+  orientation.addEventListener('change',()=>{load();refresh();});
+  document.addEventListener('visibilitychange',()=>{hidden=document.hidden;schedule();});
+  document.addEventListener('pointerdown',e=>{
+    if(!byId('settings').hidden&&!e.target.closest('#settings,#gear'))settings(false);
+  },true);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){settings(false);station?.back();}
+  });
   window.wallpaperPropertyListener={
     applyUserProperties(p){
-      const key=p.room?.value;
-      if(Object.hasOwn(rooms,key))room=key;
-      if(['auto','deck','classic','vinyl','room'].includes(p.layout?.value))layout=p.layout.value;
-      if(p.calendar)calendar=p.calendar.value===true;
-      if(p.motion)still=p.motion.value===false;
-      if(p.clock)showClock=p.clock.value===true;
-      if(p.clock24)clock24=p.clock24.value===true;
-      if(p.showmedia)showMedia=p.showmedia.value===true;
+      if(Object.hasOwn(rooms,p.room?.value))config.room=p.room.value;
+      if(Object.hasOwn(names,p.layout?.value))config.layout=p.layout.value;
+      if(Object.hasOwn(fonts,p.font?.value))config.font=p.font.value;
+      for(const key of ['calendar','clock','clock24','seconds','showmedia'])if(p[key])config[key]=p[key].value===true;
+      if(p.motion)forceStatic=p.motion.value===false;
+      if(choices.includes(p.speed?.value))config.speed=p.speed.value;
       refresh();
     },
-    applyGeneralProperties(p){if(p.fps){limit=p.fps;scene?.fps(limit);}},
-    setPaused(value){paused=Boolean(value);scene?.busy(paused);if(!paused)present();},
+    applyGeneralProperties(p){hostRate=Math.max(1,Number(p.fps)||60);scene?.fps(rate());},
+    setPaused(v){hostSleep=v?'paused':'';schedule();},
   };
   window.wallpaperRegisterMediaStatusListener?.(e=>{
     supports=!!e.enabled;
-    if(!supports){title=artist='';playing=false;duration=position=0;}
-    present();
+    if(!supports){video=false;title=artist='';playing=false;duration=position=0;artwork('');}
+    schedule();
   });
   window.wallpaperRegisterMediaPropertiesListener?.(e=>{
     if(!supports)return;
-    if(e.title!==title){duration=position=0;readAt=performance.now();}
-    title=String(e.title||'').slice(0,240);artist=String(e.artist||'').slice(0,180);present();
+    if(e.title!==title){duration=position=0;readAt=performance.now();artwork('');}
+    video=e.contentType==='video';title=String(e.title||'').slice(0,240);artist=String(e.artist||'').slice(0,180);
+    schedule();
   });
+  window.wallpaperRegisterMediaThumbnailListener?.(e=>{if(supports&&!video)artwork(e.thumbnail);});
   window.wallpaperRegisterMediaPlaybackListener?.(e=>{
     if(!supports)return;
     position=current();readAt=performance.now();
     playing=e.state===media.PLAYBACK_PLAYING;stopped=e.state===media.PLAYBACK_STOPPED;
-    if(stopped){title=artist='';duration=position=0;}
-    present();
+    if(stopped){title=artist='';duration=position=0;artwork('');}
+    schedule();
   });
   window.wallpaperRegisterMediaTimelineListener?.(e=>{
     if(!supports)return;
     position=Math.max(0,Number(e.position)||0);duration=Math.max(0,Number(e.duration)||0);
     readAt=performance.now();present();
   });
-  const failed=()=>{document.body.classList.add('fallback');byId('touch').hidden=true;};
   function playerAction(action,key){
-    if(action==='room'&&Object.hasOwn(rooms,key))room=key;
-    if(action==='instrument')layout=key;
-    refresh();
+    if(action==='room'&&Object.hasOwn(rooms,key))change({room:key});
+    else if(action==='instrument')change({layout:key});
+    else if(action==='library')station?.enter('music');
+    else if(['movies','games'].includes(action))station?.enter(action);
   }
-  window.gosterScene.then(({mount})=>{
-    scene=mount(byId('deck'),{room,wallpaper:true,playerAction,failed});refresh();
+  const failed=()=>{document.body.classList.add('fallback');byId('touch').hidden=true;link?.failed();};
+  load();refresh();
+  link?.on('screen',info=>{display=info.hz||60;refresh();});
+  link?.on('settings',()=>settings(true,true));
+  link?.on('quiet',value=>{hostSleep=value;schedule();});
+  window.gosterScene.then(({mount,libraryStation})=>{
+    if(link)station=libraryStation(link,pulse);
+    scene=mount(byId('deck'),{room:config.room,wallpaper:true,playerAction,failed,station});
+    if(activeImage)scene.sleeve(activeImage,title);
+    refresh();
+    if(link){
+      const signal=()=>{if(byId('deck').dataset.rendered)link.ready();else requestAnimationFrame(signal);};
+      requestAnimationFrame(signal);
+    }
   }).catch(failed);
-  setInterval(present,1000);refresh();
 })();

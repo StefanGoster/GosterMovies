@@ -1,0 +1,251 @@
+// Local wallpaper supervisor. There is no network endpoint, cookie, public
+// token, raw command, file path or writable library operation in the view.
+import {createInterface} from 'node:readline';
+import {spawn} from 'node:child_process';
+import {settingsAt,addonSettings} from '../tools/home-options.mjs';
+import {existsSync} from 'node:fs';
+import {join} from 'node:path';
+import {screenBuild} from '../tools/build-screen.mjs';
+import {movies} from './library.mjs';
+import {sleeve} from './sleeves.mjs';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const require=createRequire(import.meta.url);
+const identities=require('./ids.json');
+const ru={window:{}};
+runInNewContext(readFileSync(new URL('../dist/ru-data.js',import.meta.url),'utf8'),ru);
+const stock=[...movies,...require('../dist/comedy.js').movies,...require('../dist/store-stock.js').movies,
+  ...ru.window.GosterRU.map(m=>({...m,id:'imdb-'+m.imdbId}))];
+const posterId=m=>identities[m.id]||m.imdbId||m.id;
+const runtime=fileURLToPath(new URL('../.runtime/',import.meta.url));
+
+const filmPattern=/^[a-z0-9][a-z0-9-]{0,119}$/i;
+const gamePattern=/^[a-f0-9]{64}$/;
+const allowed=(s,v)=>typeof v==='string'&&s.test(v);
+const keys=(obj,fields)=>Object.keys(obj).every(k=>fields.includes(k));
+const category=n=>n==='movies'||n==='games';
+const choice=(n,id)=>category(n)&&allowed(n==='movies'?filmPattern:gamePattern,id);
+export function deskAddress(section,id){
+  if(section==='music'&&!id)return 'http://127.0.0.1:8080/#desktop/music';
+  if(!choice(section,id))throw Error('Unknown selection');
+  return 'http://127.0.0.1:8080/#'+(section==='movies'?'title=':'desktop/games/')+id;
+}
+async function openDesk(section,id){
+  const url=deskAddress(section,id);
+  const app=[
+    join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),
+    join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe'),
+  ].find(path=>existsSync(path));
+  if(!app)throw Error('No local app');
+  const child=spawn(app,['--start-maximized','--app='+url],{detached:true,stdio:'ignore'});
+  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});
+  child.unref();
+}
+
+function stats(s){
+  if(!s||!Number.isFinite(s.rate))return;
+  const result={};
+  for(const k of ['rate','p95','max','width','height','limit','frames','calls','late','cpu','art','samples','objects']){
+    if(Number.isFinite(s[k]))result[k]=Math.min(20000,Math.max(0,Math.round(s[k]*10)/10));
+  }
+  if(['awake','paused','movie','game','static','hidden','fullscreen','resting'].includes(s.mode))result.mode=s.mode;
+  if(['desk','movies','games','peer','music'].includes(s.view))result.view=s.view;
+  if(['classic','vinyl','deck','room'].includes(s.device))result.device=s.device;
+  return result;
+}
+
+const unavailable=()=>{throw Error('Unavailable on the desktop');};
+const safeArt=art=>art?.bytes?.length>48&&art.bytes.length<=8*1024*1024&&
+  ['image/jpeg','image/png','image/webp'].includes(art.type);
+export function desktopContent({home,offline,db,updates,films=stock,open=openDesk,now=Date.now,gamesChanged=()=>{},preferences}){
+  let scan,inventory,scanAt=-Infinity,spotlight,lastOpen=-Infinity,closed=false;
+  const metrics=new Map();
+  async function list(){
+    if(inventory&&now()-scanAt<120000)return inventory;
+    if(!scan)scan=(async()=>{
+      const {games}=await home.command({action:'games'}).catch(()=>({games:[]}));
+      const catalog=new Map(),posters=new Map(),seen=new Set();
+      for(const m of [...films,...db.catalog()]){
+        const number=posterId(m);
+        if(!allowed(filmPattern,m.id)||!m.title||seen.has(number)||!offline.hasCover(number))continue;
+        seen.add(number);posters.set(m.id,number);
+        catalog.set(m.id,{id:m.id,title:m.title.slice(0,160),year:String(m.year||'').slice(0,4),
+          kind:m.type==='series'?'Series':'Movie'});
+      }
+      const entries={movies:catalog,posters,games:new Map(games.filter(g=>g.cover&&g.title&&allowed(gamePattern,g.id))
+        .map(g=>[g.id,{id:g.id,title:g.title,kind:g.store,wide:!g.portrait}]))};
+      if(!closed)gamesChanged(home.gameLocations());
+      inventory=entries;scanAt=now();return entries;
+    })().finally(()=>{scan=null;});
+    return scan;
+  }
+  let media,lastPoll=-Infinity,poll;
+  async function mediaInfo(){
+    if(media&&now()-lastPoll<(media.available?1800:45000))return media;
+    if(!poll)poll=(async()=>{
+      const info=await home.command({action:'sessions'}).catch(()=>({available:false}));
+      lastPoll=now();
+      const item=info.sessions?.find(s=>s.playing)||info.sessions?.[0];
+      if(!item)return media={available:!!info.available};
+      const same=media?.track?.id===item.id;
+      const image=same?media.image:(await home.command({action:'sleeve',id:item.id}).catch(()=>null))?.image;
+      return media={available:true,track:item,image:image||''};
+    })().finally(()=>{poll=null;});
+    return poll;
+  }
+  async function action(i,data){
+    if(closed||!Number.isInteger(i)||i<0||i>=4||!data||typeof data!=='object'||Array.isArray(data))return unavailable();
+    const {op,section,id}=data;
+    if((op==='options'||op==='change')&&preferences)return preferences(data);
+    if(op==='list'&&keys(data,['op'])){
+      const entries=await list();
+      return {movies:[...entries.movies.values()],games:[...entries.games.values()]};
+    }
+    if(op==='media'&&keys(data,['op','id'])){
+      const nowPlaying=await mediaInfo();
+      if(data.id&&data.id===nowPlaying.track?.id)return {available:true,track:nowPlaying.track};
+      return nowPlaying;
+    }
+    if(op==='status'&&keys(data,['op','section','id','stats'])){
+      const sample=stats(data.stats);
+      if(sample)metrics.set(i,{...sample,at:now()});
+      if(choice(section,id)&&inventory?.[section].has(id)){
+        spotlight={i,section,id,time:now()};
+      }else if(spotlight?.i===i)spotlight=null;
+      if(spotlight&&now()-spotlight.time>3500)spotlight=null;
+      return {peer:spotlight&&spotlight.i!==i?{section:spotlight.section,id:spotlight.id}:null};
+    }
+    if(!keys(data,['op','section','id']))return unavailable();
+    const exists=choice(section,id)&&inventory?.[section].has(id);
+    if(op==='reverse'&&exists){
+      if(section==='games'){
+        const art=await home.art(id,'reverse');
+        if(!safeArt(art))return {};
+        return {image:'data:'+art.type+';base64,'+art.bytes.toString('base64')};
+      }
+      const key=inventory.posters.get(id);
+      const wrap=await sleeve(runtime,key);
+      return wrap?{image:'data:image/jpeg;base64,'+wrap.toString('base64'),wrap:true}:{};
+    }
+    if(op==='art'&&exists){
+      const art=section==='movies'?offline.cover(inventory.posters.get(id)):await home.art(id);
+      if(!safeArt(art))return unavailable();
+      return {image:'data:'+art.type+';base64,'+art.bytes.toString('base64')};
+    }
+    if(op==='open'&&(exists||(section==='music'&&id===undefined))){
+      if(now()-lastOpen<2200||updates.switching||closed)return unavailable();
+      lastOpen=now();await open(section,id);
+      return {ok:true};
+    }
+    return unavailable();
+  }
+  return {action,close(){closed=true;metrics.clear();},snapshot(i){
+    if(!metrics.has(i))return {};
+    const {at,...sample}=metrics.get(i);return {...sample,age:Math.round((now()-at)/1000)};
+  }};
+}
+
+// Start only from a locally installed, opted-in PC host. Requests between
+// C# and Node use inherited pipes. No persistent per-title data is written.
+export function wallpaperDesk(options){
+  const {directory,player,build=screenBuild,launch=spawn}=options;
+  const preferences=options.preferences||addonSettings(directory);
+  let worker,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
+  let attempt=0,resume=0,state='off',prior;
+  function send(proc,packet){
+    if(!proc||proc!==worker||proc.stdin.destroyed||!proc.stdin.writable)return false;
+    return proc.stdin.write(JSON.stringify(packet)+'\n');
+  }
+  function stop(){
+    clearTimeout(startup);clearInterval(busy);
+    if(worker){
+      const child=worker;
+      worker=null;content?.close();content=null;
+      child.stdin.end('{"cmd":"stop"}\n');
+      setTimeout(()=>{if(child.exitCode===null&&!child.killed)child.kill();},3500).unref();
+    }
+    state='off';layout=[];dock=undefined;prior=undefined;
+  }
+  function trouble(error){
+    detail=/^[\w-]{1,96}$/.test(error)?error:'initialization';
+    stop();state='retry';
+    resume=Date.now()+Math.min(60000,1400*2**Math.min(6,attempt++));
+  }
+  async function begin(settings){
+    state='starting';detail='';
+    const result=await build();
+    if(closing)return;
+    buildId=result.id;
+    const child=launch(result.exe,[],{cwd:result.dir,windowsHide:true,stdio:['pipe','pipe','ignore']});
+    worker=child;
+    const lost=()=>{if(worker===child&&!closing)trouble(detail||'renderer-exit');};
+    child.once('exit',lost);child.once('error',lost);
+    child.stdin.on('error',lost);child.stdout.on('error',lost);
+    startup=setTimeout(()=>{if(worker===child)trouble('timeout');},45000).unref();
+    const client=content=desktopContent({...options,preferences,gamesChanged:info=>send(child,{cmd:'games',...info})});
+    let pending=0;
+    createInterface({input:child.stdout}).on('line',async line=>{
+      if(child!==worker||closing||line.length>6000)return;
+      let msg;
+      try{msg=JSON.parse(line);}catch{return;}
+      if(msg.kind==='error'){trouble(msg.code);return;}
+      if(msg.kind==='attached'&&Array.isArray(msg.screens)){
+        if(!msg.screens.length||msg.screens.some(s=>!s.attached))return trouble('placement');
+        clearTimeout(startup);state='running';layout=msg.screens;dock=msg.dock;attempt=0;return;
+      }
+      if(msg.kind==='settings'){
+        const data=msg.name?{op:'change',name:msg.name,value:msg.value}:{op:'options'};
+        const values=await preferences(data).catch(()=>null);
+        if(!msg.name&&values)send(child,{cmd:'menu',dock:values.dock,bar:values.bar,all:values.all});
+        if(msg.name&&values)reconcile();
+        return;
+      }
+      if(msg.kind!=='request'||!Number.isInteger(msg.i)||typeof msg.json!=='string'||pending>=24)return;
+      const i=msg.i;
+      let seq,data;
+      try{({seq,data}=JSON.parse(msg.json));}catch{return;}
+      if(!Number.isSafeInteger(seq))return;
+      pending++;
+      try{
+        const result=await client.action(i,data);
+        if(data?.op==='change')reconcile();
+        send(child,{cmd:'send',i,json:JSON.stringify({seq,result})});
+      }catch{send(child,{cmd:'send',i,json:JSON.stringify({seq,error:true})});}
+      finally{pending--;}
+    });
+    send(child,{cmd:'init',profile:join(runtime,'screen-profile'),mode:'desktop',dock:settings.dock===true,bar:settings.bar===true});
+    function activity(){
+      const s=player.active;
+      const activity=s&&!s.preparing&&!s.paused?'movie':'';
+      if(activity!==prior){prior=activity;send(child,{cmd:'activity',activity});}
+    }
+    busy=setInterval(activity,600).unref();activity();
+  }
+  async function reconcile(){
+    if(working||closing)return;
+    working=true;
+    try{
+      const settings=await settingsAt(directory);
+      if(closing)return;
+      if(settings?.version!==1||settings.enabled!==true){active=null;resume=attempt=0;stop();return;}
+      if(worker&&active?.dock!==settings.dock){
+        send(worker,{cmd:'dock',flag:settings.dock===true});
+        if(dock)dock.enabled=settings.dock===true;
+      }
+      if(worker&&active?.bar!==settings.bar)send(worker,{cmd:'bar',flag:settings.bar===true});
+      active=settings;
+      if(!worker&&Date.now()>=resume)await begin(settings);
+    }catch{if(!closing)trouble('build');}
+    finally{working=false;}
+  }
+  return {
+    start(){
+      if(watch||closing)return;
+      watch=setInterval(reconcile,2500).unref();reconcile();
+    },
+    report(){return {state,build:buildId,detail,dock,bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i)}))};},
+    close(){closing=true;clearInterval(watch);stop();},
+  };
+}
