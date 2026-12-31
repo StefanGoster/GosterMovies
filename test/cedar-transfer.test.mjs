@@ -11,8 +11,14 @@ function build() {
       poses.set(id,{x,y,z,heading,pace,drive,door,context});return true;
     }
   })}};
-  for(const name of ['returns','story','river'])
-    vm.runInNewContext(readFileSync(new URL('../dist/cedar-'+name+'.js',import.meta.url),'utf8'),{window});
+  // A visit loads all three scripts into the same page. Keep its global
+  // objects together, and create a fresh page for the next simulation.
+  const page=vm.createContext(vm.constants.DONT_CONTEXTIFY);
+  page.window=window;
+  for(const name of ['returns','story','river']){
+    const filename='cedar-'+name+'.js';
+    vm.runInContext(readFileSync(new URL('../dist/'+filename,import.meta.url),'utf8'),page,{filename});
+  }
   const scene=new THREE.Scene();
   scene.fog=new THREE.FogExp2(0,.01);
 
