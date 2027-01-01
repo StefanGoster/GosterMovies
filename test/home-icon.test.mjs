@@ -2,6 +2,23 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {homeIcon,sizes} from '../tools/home-icon.mjs';
 
+// Two landmarks and a patch of background on a 16-pixel grid. Check
+// actual Windows bitmap pixels, including the smallest notification icon.
+const landmarks={
+  vista:[[10,4],[10,10],[10,8]],  // sun, reflection and a dark ridge
+  library:[[4,7],[10,7],[5,7]],   // upright and leaning cases, and their gap
+  restore:[[4,5],[11,8],[8,8]],   // arrowhead and arc around the open center
+};
+function checkDetails(kind,ico,at,size){
+  const [first,second,base]=landmarks[kind].map(([x,y])=>{
+    const column=Math.floor((x+.5)*size/16),row=Math.floor((y+.5)*size/16);
+    const p=at+40+4*((size-1-row)*size+column); // bottom-up BGRA
+    assert.equal(ico[p+3],255);
+    return .2126*ico[p+2]+.7152*ico[p+1]+.0722*ico[p];
+  });
+  assert.ok(Math.min(first,second)-base>90,kind+' lost contrast at '+size+'px');
+}
+
 for(const kind of ['vista','library','restore'])test(kind+' has independent Windows icon frames at all desktop scales',()=>{
   const ico=homeIcon(kind);
   assert.equal(ico.readUInt32LE(),65536);
@@ -18,6 +35,7 @@ for(const kind of ['vista','library','restore'])test(kind+' has independent Wind
       assert.equal(ico[at+43],0);
       assert.equal(ico[at+43+4*(size/2+size*size/2)],255);
       assert.equal(n,40+4*size*(size+Math.ceil(size/32)));
+      checkDetails(kind,ico,at,size);
     }else{
       assert.equal(ico.readBigUInt64BE(at),0x89504e470d0a1a0an);
       assert.equal(ico.readUInt32BE(at+16),size);
