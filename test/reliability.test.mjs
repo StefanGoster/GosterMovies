@@ -450,8 +450,13 @@ test('Scoped next-episode prefetch yields to a low buffer, opt-out and Stop whil
     await until(async () => (await api('cache')).preparation?.bytes > 0);
   };
   const retained = async () => {
-    await until(async () => !(await api('cache')).preparation);
-    const copy = (await api('cache')).items.find((item) => item.episode === 3);
+    // A low-buffer heartbeat clears the preparation before the last cache
+    // write settles. Check both conditions in the same status snapshot.
+    const copy = await until(async () => {
+      const { preparation, items } = await api('cache');
+      const item = items.find((row) => row.episode === 3);
+      return !preparation && item && !item.pinned ? item : null;
+    });
     assert.ok(copy.bytes > 0 && !copy.pinned && !copy.complete);
     return copy;
   };
