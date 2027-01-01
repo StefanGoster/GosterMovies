@@ -1,18 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 import * as THREE from 'three';
+import {shopWindow} from './cedar-shop-window.mjs';
 
-// All shop scripts share one browser global. A separate contextified
-// global per file can crash V8 during repeated cross-realm geometry builds.
-const window = vm.createContext(vm.constants.DONT_CONTEXTIFY);
-window.window = window;
-for (const name of ['coffee','workshops','dining','tenants']) {
-  const path = new URL('../dist/cedar-' + name + '.js', import.meta.url);
-  vm.runInContext(readFileSync(path, 'utf8'), window, {filename:name+'.js'});
-}
-
+const window = shopWindow('coffee');
 function build(light = false) {
   const scene = new THREE.Scene(), scores = [], cues = [];
   const fixture = {

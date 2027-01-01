@@ -1,12 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import vm from 'node:vm';
 import * as THREE from 'three';
+import {shopWindow} from './cedar-shop-window.mjs';
 
-const window={};
-for(const name of ['returns','story','workshops','dining','tenants','river'])
-  vm.runInNewContext(readFileSync(new URL('../dist/cedar-'+name+'.js',import.meta.url),'utf8'),{window});
+const window = shopWindow('returns','story','river');
 const {journey,bounds,create}=window.GosterCedarRiver;
 
 test('the Volvo clears both curbs, the detour sign and the espresso deck on approach and departure',()=>{

@@ -1,13 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import {shopWindow} from './cedar-shop-window.mjs';
 
-const window={};
-for (const f of ['river','dining','workshops','tenants','market','props']) {
-  vm.runInNewContext(readFileSync(new URL('../dist/cedar-'+f+'.js',import.meta.url),'utf8'),{window});
-}
+const window = shopWindow('market','props','river');
 const {centre,names,build}=window.GosterTenants;
 const fixture=()=>build({THREE,scene:new THREE.Scene(),own:x=>x,texture:()=>new THREE.Texture(),
   materials:{},riverHour:{value:2},sun:{value:0},light:true});

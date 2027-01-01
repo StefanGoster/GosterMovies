@@ -1,15 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 import * as THREE from 'three';
+import {shopWindow} from './cedar-shop-window.mjs';
 
-const window = {};
-for (const part of ['dining', 'workshops', 'tenants', 'coffee']) {
-  const source = readFileSync(new URL('../dist/cedar-' + part + '.js', import.meta.url), 'utf8');
-  vm.runInNewContext(source, { window });
-}
-
+const window = shopWindow('coffee');
 const empty = () => {};
 const fixtures = {
   THREE, own: value => value, texture: () => new THREE.Texture(),
