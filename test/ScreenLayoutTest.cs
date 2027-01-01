@@ -53,6 +53,14 @@ internal static class ScreenLayoutTest {
             items[4].PerformClick();tray.Paused(pause);Assert(!pause&&items[4].Text=="Pause wallpaper");
             Assert(!quit&&items[6].Text=="Exit Goster Home");items[6].PerformClick();Assert(quit);
         }
+        bool restore=false;
+        using(var unified=new HomeTray(s=>page=s,false,delegate{},delegate{},"00000000",s=>page=s,()=>restore=true)){
+            var actions=unified.Commands.Items;
+            var shelf=(System.Windows.Forms.ToolStripMenuItem)actions[0];
+            var expected=new[]{"desk","movies","games","music"};
+            for(int i=0;i<expected.Length;i++){shelf.DropDownItems[i].PerformClick();Assert(page==expected[i]);}
+            Assert(!restore);actions[actions.Count-2].PerformClick();Assert(restore);
+        }
         using(var single=new HomeTray(s=>page=s,false,delegate{},delegate{})){
             Assert(single.Commands.Items.Count==6);
             single.Commands.Items[1].PerformClick();Assert(page=="apps");
@@ -73,9 +81,9 @@ internal static class ScreenLayoutTest {
         Assert(ride.Action(0,"pace")&&ride.Slow);
         ride.Update(4600,modes);Assert(Math.Abs(ride.Time-stop-.32)<1e-6);
         Assert(!ride.Action(0,"next,-1")&&!ride.Action(0,"next,300000"));
-        Assert(ride.Action(0,"next,18000")&&!ride.Slow);
+        Assert(ride.Action(0,"next,18000")&&!ride.Slow&&ride.Skip==18);
         Assert(!ride.Action(0,"next,18000")&&Math.Abs(ride.Phase-ride.Time-18)<1e-6);
-        Assert(ride.Action(0,"start,24000")&&ride.Phase==24);
+        Assert(ride.Action(0,"start,24000")&&ride.Phase==24&&ride.Skip==0);
         modes[0]="movie";ride.Update(4800,modes);Assert(!ride.Moving);
         Assert(ride.Action(0,"still")&&ride.Riding(0));
         modes[0]="";Assert(!ride.Update(4900,modes)&&!ride.Moving);

@@ -46,6 +46,25 @@ internal static class PanelTest {
     [STAThread] static int Main(string[] args){
         Application.EnableVisualStyles();
         if(args.Length==1&&args[0]=="--supervised")return Supervised();
+        if(args.Length==2&&args[0]=="--library")return HomeLibrary.RunTests(args[1]);
+        using(var control=new Control()){
+            control.CreateControl();string wake=@"Local\GosterHome.Test."+Guid.NewGuid().ToString("N");
+            bool called=false;
+            using(var signal=new HomeActivation(control,()=>called=true,wake)){
+                Assert(HomeActivation.Show(wake),"Could not notify existing app");
+                for(int i=0;i<150&&!called;i++){Application.DoEvents();System.Threading.Thread.Sleep(8);}
+                Assert(called,"Activation missed");
+            }
+            Assert(!HomeActivation.Show(wake),"Activation leaked");
+        }
+        string selected="";
+        using(var sheet=new HomePanel(Screen.PrimaryScreen,_=>{},()=>"{}",()=>{},name=>selected=name)){
+            var h=sheet.Handle;
+            sheet.MessageFromSettings("library:../../untrusted");Application.DoEvents();
+            Assert(selected==""&&!sheet.IsDisposed,"Bad desktop request");
+            sheet.MessageFromSettings("library:games");Application.DoEvents();
+            Assert(selected=="games"&&sheet.IsDisposed,"Settings did not release to foreground");
+        }
         int requests=0,forwarded=0;
         foreach(bool minimized in new[]{true,false})
         foreach(string command in new[]{"close","system","done"})

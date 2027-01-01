@@ -98,7 +98,7 @@ export function travel({get,release,wake,stage,available,initial,world=false}){
     }
   }
   const ready=Promise.resolve(load(stops[0]));
-  return {ready,sample(time,settings,renderer,tripTime){
+  return {ready,sample(time,settings,renderer,tripTime,approach=0){
     if(settings.route!==line||settings.dwell!==interval){
       const sameRoute=line===settings.route;
       if(!sameRoute)missing.clear();
@@ -148,13 +148,18 @@ export function travel({get,release,wake,stage,available,initial,world=false}){
         trim([last,key]);
       }
     }
-    const phase=synced&&key===last?position-(stops.length>1?sector*duration:0)
+    // A skip schedules the tunnel for four seconds from now. Advance the
+    // preloader and tunnel on that clock but preserve the departing boat,
+    // relief and landmarks until the covered switch. A late-joining screen
+    // uses the identical displacement from the native clock packet.
+    const pending=gate<0&&left<=5&&approach>0&&approach<duration?approach:0;
+    const phase=synced&&key===last?position-pending-(stops.length>1?sector*duration:0)
       +(key==='teton'&&duration<144&&stops.length>1?72:0):time-panoramaStart;
     const local=(phase%144+144)%144;
     // A through journey moves in one direction until the tunnel. A
     // single view follows a wide bend with equal position and velocity
     // at the loop seam. The same world offset feeds both cameras.
-    const ride=stops.length>1?.5-left/duration:.5*Math.sin(local*Math.PI/72);
+    const ride=stops.length>1?.5-(left+pending)/duration:.5*Math.sin(local*Math.PI/72);
     return {place:locations.indexOf(last),key:last,ride,next,left,duration,local,range:cache.get(last)?.texture,gate,unavailable:missing.has(key)||missed};
   },dispose(){
     closed=true;trim([]);

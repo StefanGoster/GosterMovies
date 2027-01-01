@@ -4,7 +4,7 @@ Open **GosterMovies** from Windows Start or visit [the PC host](http://127.0.0.1
 
 ## Goster Home
 
-On a paired installation, **Goster Home Wallpaper** (sunset) in Start runs one wallpaper on both displays. **Goster Home Library** (three cases) or [the desk](http://127.0.0.1:8080/#desktop) opens the separate music, movie and game controls. **Goster Home Restore** (green arrow) restores the prior setup. Choose **Done** to hide Settings or **Exit wallpaper** to stop the wallpaper for this sign-in. See [Goster Home in Windows](GOSTER-HOME.md#goster-home-in-windows) for taskbar behavior, launchers and local controls.
+On a paired installation, open **Goster Home** in Start. The sunset icon opens Settings for both displays. Use **Library** in Settings or the tray to browse movies, games or music in one window. **Done** closes Settings. **Exit Goster Home** stops the desktop for this sign-in. Use **Restore Windows desktop…** in the tray to undo the switch. The [browser desk](http://127.0.0.1:8080/#desktop) and existing GosterMovies address remain available. See [Goster Home in Windows](GOSTER-HOME.md#goster-home-in-windows).
 
 ## Daily picks
 

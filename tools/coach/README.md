@@ -29,6 +29,9 @@ function Build-CoachLayer($shot, $size, $samples, $light) {
 }
 Build-CoachLayer window 3840 96 both
 Build-CoachLayer window 3840 96 reverse
+Build-CoachLayer table 3840 44 both
+Build-CoachLayer table 3840 44 reverse
+node tools/coach/camera.mjs scratch/coach-assets $art
 Build-CoachLayer linen 2560 96 both
 Build-CoachLayer linen 2560 96 reverse
 Build-CoachLayer seat 2592 80 both
@@ -41,6 +44,7 @@ node tools/coach/cards.mjs
 node tools/build-screen.mjs
 node --test test/journey.test.mjs test/coach*.test.mjs
 node test/coach-route-pc.mjs
+node test/train-motion-pc.mjs
 node test/desktop-settings-pc.mjs
 npm run test:picker
 ```
@@ -69,6 +73,12 @@ The train follows an invented route. The camera, timing, landmark scale, light, 
 | [Reine](https://www.visitnorway.com/places-to-go/northern-norway/the-lofoten-islands/) | Norway. Aurora over the Lofoten Islands and lit fishing cabins on timber posts. |
 
 The foreground repeats after 144 seconds. The 12-stop quick tour repeats after 288 seconds. Route mode changes places in the middle of a short tunnel. The original Teton terrain and Giza geometry remain available. Only the current and next photographic landscapes stay loaded. The next image loads up to 28 seconds ahead, or 16 seconds on the quick tour. Uploading a few rows at a time keeps a whole 4K image off the critical path of a single frame. If a landscape is missing or arrives after the tunnel, the previous scenery stays visible until another covered transition. Single view omits the tunnel. A sleeping display holds its animation clock.
+
+## The table
+
+The three cropped plates are at the same 3840 × 2160 framing as the original car. Each holds the lower 2520 × 540 region starting at x = 1200. The live pass uses [Camera 01](https://polyhaven.com/a/Camera_01) with its verified geometry and nine material maps, a turned porcelain cup, a separate saucer and a flexible ticket. The camera and plate share the same lens and table height. The shadow projection updates as the objects move. The rest of the interior uses its existing light bakes.
+
+The four files travel together in the private graphics cache. The portrait screen loads none of them. The landscape uses the original tabletop if the set is absent or cannot be decoded. Reduced motion keeps the objects at rest and the controls usable. The camera captures only the landscape layer at the instant of the click.
 
 ## Light and depth
 

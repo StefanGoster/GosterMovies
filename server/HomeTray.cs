@@ -6,12 +6,12 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Goster Home Wallpaper")]
+[assembly: AssemblyTitle("Goster Home")]
 [assembly: AssemblyProduct("Goster Home")]
 [assembly: AssemblyDescription("Observation car and listening shelf")]
 
 internal sealed class HomeTray : IDisposable {
-    internal const string Title="Goster Home Wallpaper";
+    internal const string Title="Goster Home";
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
     static extern int SetCurrentProcessExplicitAppUserModelID(string name);
 
@@ -37,16 +37,25 @@ internal sealed class HomeTray : IDisposable {
         menu.Items.Add(item);
         return item;
     }
-    internal HomeTray(Action<string> open,bool hasSeat,Action pause,Action exit,string version=""){
+    internal HomeTray(Action<string> open,bool hasSeat,Action pause,Action exit,string version="",Action<string> library=null,Action restore=null){
         caption=Title+(version==""?"":" \u00b7 "+version);
         icon=Artwork(32);
         menu=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=false,Padding=new Padding(4)};
+        if(library!=null){
+            var shelf=Entry("Library",delegate{});
+            foreach(var name in new[]{"Desk","Movies","Games","Music"}){
+                string section=name.ToLowerInvariant();
+                shelf.DropDownItems.Add(name,null,delegate{if(!disposed)library(section);});
+            }
+            menu.Items.Add(new ToolStripSeparator());
+        }
         Entry("Settings",delegate{open("wide");});
         if(hasSeat)Entry("Left display",delegate{open("seat");});
         Entry("Add-ons",delegate{open("apps");});
         menu.Items.Add(new ToolStripSeparator());
         animation=Entry("Pause wallpaper",pause);
         menu.Items.Add(new ToolStripSeparator());
+        if(restore!=null)Entry("Restore Windows desktop...",restore);
         Entry("Exit Goster Home",exit);
         notify=new NotifyIcon{Icon=icon,Text=caption,ContextMenuStrip=menu};
         notify.MouseClick+=delegate(object sender,MouseEventArgs e){

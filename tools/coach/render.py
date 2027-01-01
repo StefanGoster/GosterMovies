@@ -17,7 +17,7 @@ from mathutils import Vector
 
 parser = argparse.ArgumentParser()
 parser.add_argument('vault', type=Path)
-parser.add_argument('shot', choices=['window', 'seat', 'grove', 'linen', 'salon', 'ledge'])
+parser.add_argument('shot', choices=['window', 'table', 'seat', 'grove', 'linen', 'salon', 'ledge'])
 parser.add_argument('--samples', type=int, default=20)
 parser.add_argument('--size', type=int, default=1280)
 parser.add_argument('--light', choices=['sun', 'shade', 'both', 'reverse'], default='sun')
@@ -59,7 +59,7 @@ sc.render.resolution_percentage = 100
 sc.view_settings.view_transform = 'AgX'
 sc.view_settings.look = 'AgX - Medium High Contrast'
 sc.view_settings.exposure = -.2
-wide = args.shot in ('window', 'linen', 'salon')
+wide = args.shot in ('window', 'table', 'linen', 'salon')
 sc.render.resolution_x, sc.render.resolution_y = (args.size, args.size*9//16) if wide else (args.size*9//16, args.size)
 random.seed(173)
 bpy.ops.object.camera_add()
@@ -450,6 +450,7 @@ def carriage():
     box('Table apron', (.258, -.331, zt-.054), (.905, .51, .012), bronze, .005)
     # The metal base sits on timber. Using the notebook's maximum height
     # here left a visible air gap below the rangefinder's actual feet.
+    props = set(sc.objects)
     model('Camera_01', (.447, -.323, zt), -1.03, drop=['strap'])
     bpy.context.view_layer.update()
     camera = sc.objects['Camera_01 origin']
@@ -465,6 +466,14 @@ def carriage():
     assert all(.30 < p.x < .596 and -.47 < p.y < -.172 for p in base)
     cup(.187, -.246, zt)
     ticket(-.012, -.346, zt)
+    if args.shot == 'table':
+        # Same camera, seed, and illumination as the full fallback.
+        # The small lower crop holds only the empty tabletop and wood.
+        for item in set(sc.objects)-props:
+            item.hide_render = True
+        sc.render.use_border = sc.render.use_crop_to_border = True
+        sc.render.border_min_x, sc.render.border_max_x = .3125, .96875
+        sc.render.border_min_y, sc.render.border_max_y = 0, .25
     # The free-hanging textile is drawn separately over the open reveal.
     sc.world = bpy.data.worlds.new('Exterior')
     sc.world.color = (.75, .64, .54)

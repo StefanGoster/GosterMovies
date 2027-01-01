@@ -27,7 +27,8 @@ public static class HomeShortcut {
     }
     [DllImport("ole32.dll")]static extern int PropVariantClear(ref PropVariant value);
     public static bool Wallpaper(string path,bool assign){
-        if(!String.Equals(Path.GetFileName(path),"Goster Home Wallpaper.lnk",StringComparison.OrdinalIgnoreCase)
+        if((!String.Equals(Path.GetFileName(path),"Goster Home Wallpaper.lnk",StringComparison.OrdinalIgnoreCase)
+           &&!String.Equals(Path.GetFileName(path),"Goster Home.lnk",StringComparison.OrdinalIgnoreCase))
             ||(File.GetAttributes(path)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)
             throw new InvalidOperationException("Expected a regular wallpaper shortcut.");
         object link=new ShellLink();

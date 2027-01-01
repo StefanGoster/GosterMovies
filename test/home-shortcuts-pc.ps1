@@ -26,30 +26,40 @@ try {
     }
     $desk = '"' + (Join-Path $temp 'tools\launch.mjs') + '" --app --desktop'
     $wall = '"' + (Join-Path $temp 'tools\home-wallpaper.mjs') + '" '
-    New-FixtureLink 'Goster Home' ($wall + 'apply')
+    $primary = Join-Path $programs 'Goster Home.lnk'
+    $iconFile = Join-Path $runtime 'GosterHomeVista.ico'
+    & $node --input-type=module -e "import {homeIcon} from './tools/home-icon.mjs';import {writeFileSync} from 'node:fs';writeFileSync(process.argv[1],homeIcon());" $iconFile
+    if ($LASTEXITCODE -ne 0) { throw 'Missing shortcut icon.' }
+    New-FixtureLink 'Goster Home' 'other'
     New-FixtureLink 'Goster Home Desk' $desk
+    New-FixtureLink 'Goster Home Library' $desk
     New-FixtureLink 'Goster Home Restore' ($wall + 'restore')
-    New-FixtureLink 'Goster Home Wallpaper' 'other'
+    New-FixtureLink 'Goster Home Wallpaper' ($wall + 'apply')
     $collision = $false
     try { Invoke-LinkTest } catch { if ($_.Exception.Message -notlike 'An unrelated shortcut*') { throw }; $collision = $true }
-    if (-not $collision -or (Test-Path (Join-Path $programs 'Goster Home Library.lnk'))) { throw 'Expected a safe preflight failure' }
-    Rename-Item -LiteralPath $wallpaper -NewName 'Unrelated.lnk'
+    if (-not $collision -or -not (Test-Path -LiteralPath $wallpaper)) { throw 'Expected a safe preflight failure' }
+    Rename-Item -LiteralPath $primary -NewName 'Unrelated.lnk'
     Invoke-LinkTest
     $names = @(Get-ChildItem -LiteralPath $programs -Filter 'Goster Home*.lnk')
-    if ($names.Count -ne 3 -or -not [HomeShortcut]::Wallpaper($wallpaper,$false)) { throw 'Expected exactly three distinct shortcuts' }
-    $icons = @($names | ForEach-Object { $shell.CreateShortcut($_.FullName).IconLocation } | Sort-Object -Unique)
-    if ($icons.Count -ne 3) { throw 'Each shortcut should have its own icon' }
-    $before = @($names | Get-FileHash | Select-Object -ExpandProperty Hash)
+    if ($names.Count -ne 1 -or $names[0].FullName -ne $primary -or -not [HomeShortcut]::Wallpaper($primary,$false)) { throw 'Expected one desktop shortcut' }
+    $entry = $shell.CreateShortcut($primary)
+    if ($entry.Arguments -or $entry.TargetPath -ne (Join-Path $runtime 'GosterHome.exe') -or $entry.IconLocation -ne "$iconFile,0") { throw 'Invalid application' }
+    $backup = @(Get-ChildItem -LiteralPath $runtime -Directory -Filter 'prior-links-*')
+    if ($backup.Count -ne 1 -or @(Get-ChildItem -LiteralPath $backup[0].FullName -File -Filter '*.lnk').Count -ne 4) { throw 'Missing originals' }
+    $before = Get-FileHash -LiteralPath $primary,$entry.TargetPath|Select-Object -ExpandProperty Hash
     Invoke-LinkTest
-    $after = @($names | Get-FileHash | Select-Object -ExpandProperty Hash)
-    if ((Compare-Object $before $after) -or @(Get-ChildItem -LiteralPath $runtime -Directory).Count -ne 1) { throw 'Repeated install rewrote shortcuts' }
+    $after = Get-FileHash -LiteralPath $primary,$entry.TargetPath|Select-Object -ExpandProperty Hash
+    if ((Compare-Object $before $after) -or @(Get-ChildItem -LiteralPath $runtime -Directory -Filter 'prior-links-*').Count -ne 1) { throw 'Repeated install rewrote shortcuts' }
     $other = $shell.CreateShortcut((Join-Path $programs 'Unrelated.lnk'))
     if ($other.Arguments -ne 'other') { throw 'Unexpected shortcut change' }
+    New-FixtureLink 'Goster Home Restore' 'custom'
+    Invoke-LinkTest
+    if ($shell.CreateShortcut((Join-Path $programs 'Goster Home Restore.lnk')).Arguments -ne 'custom') { throw 'Unrelated legacy link changed' }
     $independent = Join-Path $temp 'Library only'
     New-Item -Path $independent -ItemType Directory | Out-Null
     Install-GosterHomeLinks -Programs $independent -Root $temp -Node $node -Registered $false -Native $false | Out-Null
     if (@(Get-ChildItem -LiteralPath $independent -Filter '*.lnk').Count -ne 1) { throw 'Unexpected wallpaper link' }
-    'Windows shortcut migration, application ID, icon separation, collision protection, backup and repeat install passed.'
+    'Windows shortcut migration, application ID, one entry with tray identity, collision protection, backup and repeat install passed.'
 } finally {
     $path = (Resolve-Path -LiteralPath $folder.FullName).Path
     if ($path -eq $temp -and (Split-Path -Leaf $path) -eq $name -and (Split-Path -Parent $path) -eq $base.TrimEnd('\')) {

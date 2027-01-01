@@ -97,8 +97,15 @@ void main(){
     float wave=noise(p+flow*1.6);
     float cut=noise(p*3.+flow*4.+vec2(1.5,wave)*2.);
     float chop=noise(p*11.-flow*3.);
-    float n=(wave-.5)*.8+(cut-.5)*.66+(chop-.5)*.35;
-    vec3 normal=normalize(vec3((cut+wave-1.)*.09,1.,.16*n));
+    // Long swells survive the mip filter at a grazing angle. Combine
+    // their slope with shorter ripples projected at the same rail speed.
+    // Each x frequency advances a whole number of texture widths per lap.
+    vec2 undertow=vec2(cos(turn*4.),sin(turn*4.));
+    float swell=noise(p*vec2(.25,.073)+flow*.82)-.5;
+    float crosswind=noise(p*vec2(.5,.181)-undertow*1.57+vec2(0.,swell))-.5;
+    float n=(wave-.5)*.68+(cut-.5)*.54+(chop-.5)*.26+crosswind*.52+swell*.39;
+    float roll=smoothstep(.008,.132,-ray.y);
+    vec3 normal=normalize(vec3((cut+wave-1.)*.078+swell*.041,1.,.147*n));
     vec3 ref=reflect(ray,normal);
     float spec=dot(ref,normalize(sunDir));
     float shine=exp(-max(0.,1.-spec)*2600.);
@@ -113,7 +120,7 @@ void main(){
     }
     vec3 base=mix(deep,warm,horiz*.95);
     color=base+vec3(.277,.223,.194)*n+vec3(.401,.278,.145)*column*(.39+wave*.51)*(place==11.?0.:1.);
-    float ripple=n*.057*(1.-horiz*.632);
+    float ripple=n*.061*(1.-horiz*.632);
     // Reflect the sight line, then reproject with the same camera tilt.
     // A linear flip in screen coordinates bent the distant shoreline.
     vec3 r=vec3(ray.x,-ray.y,ray.z);
@@ -131,15 +138,20 @@ void main(){
     vec3 glint=muted+(1.-ridge.a)*reflectedSky;
     float reflectivity=(1.-smoothstep(.063,.416,-ray.y))*(place==1.?.868:.923);
     color=mix(color,glint,reflectivity);
-    vec4 islands=texture2D(shore,vec2(nearUV.x+.011*n/aperture.x,1.-nearUV.y+ripple*.57));
+    // The relief is rendered by a second camera below the water. Its
+    // edges are premultiplied, including the transparent sky behind a
+    // ridge. Filter both parts of the reflected view with one soft lobe.
     float rippleLight=smoothstep(.021,.316,-ray.y);
-    vec2 offset=vec2(.0068*n,.0037*chop)*rippleLight;
-    vec2 specular=vec2(nearUV.x+.011*n/aperture.x,1.-nearUV.y+ripple*.57);
-    islands=mix(islands,.52*texture2D(shore,specular+offset)+.48*texture2D(shore,specular-offset),rippleLight*.72);
-    // Angle-dependent reflection. Close to the track the water shows
-    // more of its body colour, even below a high rock face.
-    float fresnel=1.-.436*smoothstep(.037,.273,-ray.y);
-    color=mix(color,islands.rgb*(.759+.153*n-.179*rippleLight)+color*.182,islands.a*.817*fresnel);
+    vec2 slope=vec2((.026*n+.014*swell)/aperture.x,ripple*1.06+.009*crosswind);
+    vec2 specular=vec2(nearUV.x,1.-nearUV.y)+slope*(.18+.82*roll);
+    vec2 offset=vec2((.002+.006*abs(swell))/aperture.x,.006+.016*rippleLight)*(.1+.9*roll);
+    vec2 second=offset*vec2(-2.6,.52);
+    vec4 islands=.28*texture2D(shore,specular)+
+      .22*(texture2D(shore,specular+offset)+texture2D(shore,specular-offset))+
+      .14*(texture2D(shore,specular+second)+texture2D(shore,specular-second));
+    float fresnel=(.85-.42*smoothstep(.037,.326,-ray.y));
+    vec3 reflectedLand=islands.rgb*(.84+.126*n-.081*rippleLight)+islands.a*vec3(.085,.077,.062)*n;
+    color=color*(1.-islands.a*fresnel)+reflectedLand*fresnel;
     float visible=(1.-.893*ridge.a)*(1.-islands.a)*(place==11.?0.:1.);
     color+=vec3(1.,.808,.462)*(shine*2.23+ring*.493)*visible;
     if(place>0.){

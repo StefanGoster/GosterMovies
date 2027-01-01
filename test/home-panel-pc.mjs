@@ -18,14 +18,15 @@ try{
   assert.ok(/^[0-9a-f]{64}$/.test(first.session)&&first.session===second.session,'The Windows sign-in reader is unstable.');
   const bundle=await screenBuild();
   const core='Microsoft.Web.WebView2.Core.dll';
-  await copyFile(join(bundle.dir,core),join(folder,core));
+  for(const file of [core,'WebView2Loader.dll'])await copyFile(join(bundle.dir,file),join(folder,file));
   const app=join(folder,'CheckPanel.exe');
   await run(join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
     ['/nologo','/target:exe','/platform:x64','/out:'+app,'/reference:'+join(folder,core),
       ...['System.Windows.Forms','System.Drawing','Accessibility'].map(item=>'/reference:'+item+'.dll'),
-      ...['server/ScreenWindows.cs','server/HomeTray.cs','server/HomePanel.cs','test/PanelTest.cs']
+      ...['server/ScreenWindows.cs','server/HomeTray.cs','server/HomePanel.cs','server/HomeActivation.cs','server/HomeLibrary.cs','test/LibraryTest.cs','test/PanelTest.cs']
         .map(item=>resolve(item))],options);
   console.log((await run(app,[],options)).stdout.trim());
+  console.log((await run(app,['--library',join(folder,'library-profile')],{...options,timeout:41000})).stdout.trim());
   await writeSettings(folder,{version:1,enabled:true,launchId:'fixture'});
   const children=[];
   async function check(visit){
@@ -54,4 +55,4 @@ try{
   await check('host restart');
   console.log('The same host survived three closed Settings windows and stayed off after explicit Exit and restart.');
 }catch(e){console.error(e.stdout||'',e.stderr||'');throw e;}
-finally{await rm(folder,{recursive:true,force:true,maxRetries:3});}
+finally{await rm(folder,{recursive:true,force:true,maxRetries:8});}

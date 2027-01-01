@@ -93,6 +93,13 @@ test('art builds reject unrelated inputs and preserve legacy packs without extra
   const allowed=coachFiles(path);
   assert.equal(allowed.length,10);
   assert.ok(allowed.includes('woodland.bin')&&!allowed.includes('unrelated.png'));
+  await writeFile(join(dir,'camera.bin'),Buffer.alloc(128));
+  await writeFile(join(dir,'table-sun.png'),tile);
+  assert.deepEqual(coachFiles(path),allowed,'an incomplete optical set uses the original plate');
+  await writeFile(join(dir,'table-shade.png'),tile);
+  await writeFile(join(dir,'table-reverse.png'),tile);
+  assert.throws(()=>coachFiles(path),/camera/);
+  await rm(join(dir,'camera.bin'));
   await writeFile(join(dir,'dualsense.glb'),Buffer.alloc(6244172));
   assert.throws(()=>coachFiles(path),/controller/);
   await rm(join(dir,'dualsense.glb'));

@@ -949,13 +949,16 @@
   for(const b of hub.querySelectorAll('[data-control]'))b.onclick=()=>control(b.dataset.control);
   async function launch(){
     const target=location.hash;
-    const match=/^#desktop(?:\/(music|games\/([a-f0-9]{64})))?$/.exec(target);
+    const match=/^#desktop(?:\/(music|movies|games(?:\/([a-f0-9]{64}))?))?$/.exec(target);
     if(!match)return;
     // Resolve the local game's ID against a fresh scan. The URL never
     // accepts a command or a path, and only Play in the dialog can run it.
-    if(!hub.open)open();
-    if(!hub.open||!match[1])return;
-    if(match[1]==='music')return show('music');
+    if(document.querySelector('dialog[open]:not(#gosterHome)'))return;
+    const active=hub.open;
+    if(!active)open();
+    if(!hub.open)return;
+    if(!match[1]){if(active)show('desk');return;}
+    if(!match[2])return show(match[1]);
     show('games',false);
     const batch=version;
     await discover();

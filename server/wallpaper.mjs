@@ -294,7 +294,12 @@ export function wallpaperDesk(options){
     child.once('exit',lost);child.once('error',lost);
     child.stdin.on('error',lost);child.stdout.on('error',lost);
     startup=setTimeout(()=>{if(worker===child)trouble('timeout');},45000).unref();
-    const client=content=desktopContent({...options,preferences,gamesChanged:info=>send(child,{cmd:'games',...info})});
+    // A validated selection targets the existing foreground WebView.
+    // The child independently checks the section and catalogue id.
+    const open=options.open||((section,id)=>{
+      if(state!=='running'||send(child,{cmd:'library',page:section,id})===null)throw Error('Library unavailable');
+    });
+    const client=content=desktopContent({...options,open,preferences,gamesChanged:info=>send(child,{cmd:'games',...info})});
     const gallery=surfaces=backgrounds({directory,send:message=>send(child,message)});
     let pending=0;
     createInterface({input:child.stdout}).on('line',async line=>{

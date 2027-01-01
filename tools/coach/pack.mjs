@@ -1,5 +1,6 @@
 // Only these fixed image files can enter the optional, private scene bundle.
 import {join} from 'node:path';
+import {verifyCamera} from './camera.mjs';
 import {verifyController} from './controller.mjs';
 import {validatePng} from './raster.mjs';
 import {locations} from '../wallpaper/journey.js';
@@ -45,6 +46,7 @@ export function coachFiles(cache,target){
   const sky=['skies','window-reverse','linen-reverse'].map(k=>k+'.png');
   const legacy=['fuji','matterhorn','giza','picchu','amalfi'].map(k=>k+'.png');
   const cards=['train','seat',...locations.map(k=>'stop-'+k),'view-window','view-shelf','view-table','view-room'].map(n=>n+'.jpg');
+  const table=['camera.bin','table-sun.png','table-shade.png','table-reverse.png'];
   const optional=['basalt.png','salon-sun.png','woodland.bin','dualsense.glb'];
   const present=n=>existsSync(join(folder,n));
   const world=locations.filter(k=>k!=='teton'&&k!=='giza').flatMap(k=>['vista-'+k+'.bin','vista-'+k+'.png']);
@@ -59,7 +61,8 @@ export function coachFiles(cache,target){
     }
   }
   const names=[...art,...optional.filter(present),...(route.length&&sky.every(present)?[...sky,...route]:[]),
-    ...(ledge.every(present)?ledge:[]),...(layers.every(present)?layers:[]),...cards.filter(present)];
+    ...(ledge.every(present)?ledge:[]),...(layers.every(present)?layers:[]),...cards.filter(present),
+    ...(table.every(present)?table:[])];
   const out=target&&join(target,'coach');
   if(out){
     if(!existsSync(out))mkdirSync(out);
@@ -70,6 +73,7 @@ export function coachFiles(cache,target){
     if(!stat.isFile()||stat.size>35000000||stat.size<66)throw Error('Bad light bake');
     const b=readFileSync(src);
     if(n==='dualsense.glb')verifyController(b);
+    else if(n==='camera.bin')verifyCamera(b);
     else if(n==='woodland.bin'){
       unpack(b.buffer.slice(b.byteOffset,b.byteOffset+b.length));
     }else if(n.startsWith('vista-')&&n.endsWith('.bin')){
@@ -78,7 +82,11 @@ export function coachFiles(cache,target){
       if(b.length!==1024*1280*3)throw Error('Bad elevation data');
     }else if(n.endsWith('.jpg')){
       if(b.length>1400000||b[0]!==255||b[1]!==216||b[2]!==255)throw Error('Bad thumbnail');
-    }else validatePng(b);
+    }else{
+      validatePng(b);
+      if(n.startsWith('table-')&&(b.readUInt32BE(16)!==2520||b.readUInt32BE(20)!==540))
+        throw Error('Unexpected tabletop crop');
+    }
     if(out){
       const path=join(out,n);
       if(existsSync(path)&&!lstatSync(path).isFile())throw Error('Unexpected coach file');

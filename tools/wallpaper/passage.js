@@ -6,6 +6,7 @@ import {period,coastline,field,layer} from './coast.js';
 import {trainTime,tableControls} from './window-controls.js';
 import {coachData,bitmap} from './coach-data.js';
 import {travel,openRelief} from './journey.js';
+import {tableScene,loadKit} from './table-objects.js';
 import {linen} from './linen.js';
 import {timepiece} from './timepiece.js';
 
@@ -14,6 +15,9 @@ uniform sampler2D directLight,indirectLight,grain,occlusion;
 uniform float clock,turn;
 varying vec2 vUv;
 uniform float heat;
+uniform sampler2D cleanFloor,cleanShade;
+uniform vec2 brew;
+uniform bool liveTable;
 float curl(vec2 p){return texture2D(grain,p/256.).r-.5;}
 float steam(vec2 p){
   float y=p.y;
@@ -37,15 +41,21 @@ float steam(vec2 p){
 }
 void main(){
   vec4 sun=texture2D(directLight,vUv);
-  bool overCup=abs(vUv.x-.58145)<.087&&vUv.y>.20288&&vUv.y<.439;
+  bool overCup=abs(vUv.x-brew.x)<.087&&vUv.y>brew.y&&vUv.y<brew.y+.236;
   if(sun.a<.001&&!overCup)discard;
   vec3 lightState=texture2D(occlusion,vUv).rgb;
   float d=lightState.r;
   float light=d*(.885+.087*sin(turn*8.+vUv.x*2.)+.032*sin(turn*17.));
   vec4 cabin=mix(texture2D(indirectLight,vUv),sun,light);
+  if(liveTable&&vUv.x>.3125&&vUv.x<.96875&&vUv.y<.25){
+    vec2 q=(vUv-vec2(.3125,0.))*vec2(1./.65625,4.);
+    vec4 clearTable=mix(texture2D(cleanShade,q),texture2D(cleanFloor,q),light);
+    float edge=min(min(q.x,1.-q.x),1.-q.y);
+    cabin=mix(cabin,clearTable,smoothstep(0.,.017,edge));
+  }
   cabin.rgb=pow(cabin.rgb,vec3(1.076,1.047,1.03));
   if(overCup){
-    float w=steam((vUv-vec2(.58145,.20288))*vec2(2.89,4.235))*(.54+.46*d);
+    float w=steam((vUv-brew)*vec2(2.89,4.235))*(.54+.46*d);
     float a=cabin.a*(1.-w)+w;
     cabin.rgb=(cabin.rgb*cabin.a*(1.-w)+vec3(1.,.933,.826)*w)/max(.0001,a);
     cabin.a=a;
@@ -180,7 +190,7 @@ export function passage(wake,portrait,ledge=false){
   const loads=new AbortController();
   const base=ledge?'ledge':portrait?'seat':'window',inside=portrait&&!ledge;
   const date=ledge?cutDate():null;
-  let view,cloth,table,readyToDraw=false,closed=false;
+  let view,cloth,table,gear,kit,readyToDraw=false,closed=false;
   const clock=inside?null:trainTime(window.wallDesk,wake,!portrait),heat={value:0};
   const directLight={value:null};
   const release=t=>{t?.dispose?.();t?.image?.close?.();};
@@ -215,7 +225,16 @@ export function passage(wake,portrait,ledge=false){
     if(ledge)names.push('ledge-reverse');
     else if(full)names.push('window-reverse','linen-reverse');
   }
-  const ready=Promise.all([trip?.ready,...names.map(async n=>{
+  const parts=['table-sun','table-shade','table-reverse'];
+  // On an earlier installation keep the complete still life and its
+  // original controls. Never mix a partial crop with the new geometry.
+  const figures=!portrait&&window.gosterFiles?.['camera.bin']&&parts.every(n=>window.gosterFiles[n+'.png']);
+  if(figures)names.push(...parts);
+  const lens=figures&&loadKit(loads.signal).then(data=>{
+    if(closed){data.maps.forEach(release);return;}
+    kit=data;
+  }).catch(()=>{});
+  const ready=Promise.all([trip?.ready,lens,...names.map(async n=>{
     if(n==='woodland'){
       try{
         textures.woodland=await coachData('woodland.bin',undefined,loads.signal);
@@ -226,7 +245,7 @@ export function passage(wake,portrait,ledge=false){
       textures.teton=await coachData('teton.bin',undefined,loads.signal);return;
     }
     try{textures[n]=await picture(n);}
-    catch(e){if(n!=='faces'&&n!=='basalt'&&n!=='salon-sun'&&n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
+    catch(e){if(!parts.includes(n)&&n!=='faces'&&n!=='basalt'&&n!=='salon-sun'&&n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
   })]).then(()=>{
     if(closed)return;
     if(inside)view=seat(scene,grain,time,turn,textures);
@@ -234,12 +253,16 @@ export function passage(wake,portrait,ledge=false){
       view=coastline({scene,sky:textures.horizon,skies:textures.skies,salon:textures['salon-sun'],basalt:textures.basalt,faces:textures.faces,trees:textures['grove-sun'],
         grain,time,turn,terrain:textures.teton,woodland:textures.woodland,left:ledge});
       if(!portrait&&window.wallDesk?.primary)table=tableControls(wake,clock);
+      if(kit&&parts.every(n=>textures[n])){
+        gear=tableScene(kit,view.lightMap);kit=null;settings.table='live';
+      }
       delete textures.woodland;
       if(textures['linen-sun']&&textures['linen-shade'])cloth=linen(scene,textures,turn,view.lightMap);
       delete textures.teton;
       directLight.value=textures[base+'-sun'];
       layer(scene,{directLight,indirectLight:{value:textures[base+'-shade']},
         grain:{value:grain},occlusion:{value:view.lightMap},clock:time,turn,heat,
+        ...(gear?.uniforms||{liveTable:{value:false},cleanFloor:{value:null},cleanShade:{value:null},brew:{value:new T.Vector2(.58145,.20288)}}),
         inscription:{value:date?.stamp||null}},ledge?writingDesk:cabin,true);
     }
     readyToDraw=true;wake();
@@ -250,8 +273,9 @@ export function passage(wake,portrait,ledge=false){
     time.value=(stamp?.time??inputs.time)%period;
     turn.value=time.value*(Math.PI*2/period);
     if(cloth)cloth.visible=settings.curtain!=='off';
+    let moved=false;
     if(trip){
-      const stop=trip.sample(stamp.time,settings,renderer,stamp.position);
+      const stop=trip.sample(stamp.time,settings,renderer,stamp.position,stamp.approach);
       clock.remember(stop.key);
       date?.update(settings.clock!=='off');
       heat.value=table?.update(view,renderer,stop)||0;
@@ -262,19 +286,24 @@ export function passage(wake,portrait,ledge=false){
       directLight.value=reverse&&textures[base+'-reverse']||textures[base+'-sun'];
       if(cloth)cloth.material.uniforms.sunlight.value=reverse&&textures['linen-reverse']||textures['linen-sun'];
       view.tick(renderer,inputs,stop);
+      if(gear)moved=gear.update(table?.motion,textures[reverse?'table-reverse':'table-sun'],
+        textures['table-shade'],reverse,time.value,inputs.still);
       // The first sun reversal used to upload two large light bakes at
       // the tunnel midpoint. Either lighting direction can come first.
       if(full&&!lightReady){
-        for(const name of [base+'-sun',base+'-reverse','linen-sun','linen-reverse']){
+        for(const name of [base+'-sun',base+'-reverse','linen-sun','linen-reverse',...parts]){
           if(textures[name])renderer.initTexture(textures[name]);
         }
         lightReady=true;
       }
     }else view.tick(renderer,inputs);
     renderer.render(scene,view.camera);
+    gear?.draw(renderer,moved);
     return true;
   },dispose(){
     closed=true;loads.abort();
+    kit?.maps.forEach(release);gear?.dispose();
+    if(gear)delete settings.table;
     date?.stamp.dispose();table?.dispose();clock?.dispose();trip?.dispose();grain.dispose();view?.dispose();
     for(const t of Object.values(textures))release(t);
     scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});

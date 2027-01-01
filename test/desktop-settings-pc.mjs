@@ -125,6 +125,12 @@ try{
       },id);
     };
     await wide.waitForFunction(()=>events.includes('rail:on')&&events.some(e=>e.startsWith('area:')&&e.split(';').length===3));
+    if(bootstrap.includes('"camera.bin"')){
+      await wide.waitForSelector('body[data-table="live"]');
+      assert.equal(await seat.evaluate(()=>document.body.dataset.table),undefined);
+      assert.ok(await seat.evaluate(()=>!performance.getEntriesByType('resource')
+        .some(r=>/\/coach\/(camera\.bin|table-)/.test(r.name))),'The portrait screen should not load the tabletop');
+    }
     const areas=await wide.evaluate(()=>{
       const actual=events.filter(e=>e.startsWith('area:')).at(-1).slice(5);
       const expected=['takeTime','boarding','camera'].map(id=>{
@@ -200,6 +206,17 @@ try{
       return d.route==='picchu,fuji,amalfi'&&d.dwell==='72'&&d.wires==='off'&&d.curtain==='off'&&d.weather==='off';
     });
     await capture(panel,'route');
+    await hit('set-play-one');await hit('set-stop-teton');
+    await panel.reload();
+    await panel.evaluate(()=>host({type:'init',page:'wide',version:'0123abcd',seat:{width:1080,height:1920,hz:60},wide:{width:3840,height:2160,hz:120}}));
+    await panel.waitForSelector('#set-play-tour');
+    await hit('set-play-tour');
+    await wide.waitForFunction(()=>document.body.dataset.route==='picchu,fuji,amalfi');
+    await hit('set-all-stops');await hit('set-saved-route');
+    await wide.waitForFunction(()=>document.body.dataset.route==='picchu,fuji,amalfi');
+    await hit('set-new-route');assert.equal(await panel.locator('.journey .stop[aria-pressed=true],.gallery:not(.journey) .stop[aria-pressed=true]').count(),1);
+    await hit('set-saved-route');
+    await wide.waitForFunction(()=>document.body.dataset.route==='picchu,fuji,amalfi');
     await hit('set-all-stops');await hit('set-speed-120');
     await wide.waitForFunction(()=>document.body.dataset.route.split(',').length===window.gosterOptions.itinerary.length&&document.body.dataset.stop==='teton');
     await wide.reload();await wide.evaluate(()=>host({type:'screen',hz:120,panel:true}));
@@ -344,7 +361,11 @@ try{
     await panel.setViewportSize({width,height});
     for(const id of ['wide','apps','seat']){await hit(id);await checkFit();}
   }
-  assert.equal(await panel.title(),'Goster Home Wallpaper');
+  assert.equal(await panel.title(),'Goster Home Settings');
+  await hit('library');await panel.keyboard.press('ArrowDown');
+  assert.equal(await panel.evaluate(()=>document.activeElement.dataset.page),'movies');
+  await panel.keyboard.press('Escape');
+  assert.equal(await panel.locator('#libraryList').isVisible(),false);
   assert.equal(await panel.locator('#version').innerText(),'Build 0123abcd');
   await hit('done');
   await panel.keyboard.press('Escape');

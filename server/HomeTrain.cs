@@ -9,11 +9,14 @@ using System.Drawing.Imaging;
 internal sealed class HomeTrain {
     readonly bool[] rides,still;
     long latest=-1;
-    double position,offset,lastSkip=-10;
+    double position,offset,skip,lastSkip=-10;
     bool running,slow;
     internal HomeTrain(int count){rides=new bool[count];still=new bool[count];}
     internal double Time {get{return position;}}
     internal double Phase {get{return position+offset;}}
+    // A ticket advances the timetable. Keep the previous landscape's
+    // distance on both displays until the incoming tunnel covers it.
+    internal double Skip {get{return position-lastSkip<=5?skip:0;}}
     internal bool Moving {get{return running;}}
     internal bool Slow {get{return slow;}}
     internal bool Riding(int i){return i>=0&&i<rides.Length&&rides[i];}
@@ -41,16 +44,16 @@ internal sealed class HomeTrain {
         int n;
         if(data.Length!=2||!Int32.TryParse(data[1],NumberStyles.None,CultureInfo.InvariantCulture,out n))return false;
         if(data[0]=="next"&&n<=288000&&position-lastSkip>6.9){
-            offset+=n*.001;
+            skip=n*.001;offset+=skip;
             lastSkip=position;
             slow=false;
         }else if(data[0]=="start"&&n<=3456000){
-            offset=n*.001-position;lastSkip=-10;
+            offset=n*.001-position;skip=0;lastSkip=-10;
         }else return false;
         return true;
     }
     internal object Packet(){
-        return new{type="rail",time=position,shift=offset,active=running,slow=slow,
+        return new{type="rail",time=position,shift=offset,skip=Skip,skippedAt=lastSkip,active=running,slow=slow,
             sent=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()};
     }
 }

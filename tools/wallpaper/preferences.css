@@ -125,3 +125,15 @@ footer svg{width:22px;color:var(--gold)}
 .credits summary{cursor:pointer;width:max-content;padding:6px 0}
 .credits h2{font-size:17px;margin:18px 0 3px;color:var(--paper)}
 .credits p{white-space:pre-line;overflow-wrap:anywhere;user-select:text}
+.library{position:relative}
+#library{gap:8px}
+#library[aria-expanded=true]{background:#453a2c;color:var(--gold)}
+#libraryList{position:absolute;top:calc(100% + 9px);left:0;z-index:10;padding:6px;border-radius:15px;
+ min-width:178px;background:#302b25;border:1px solid #fce5c824;box-shadow:0 16px 36px #0008}
+#libraryList button{width:100%;background:transparent;justify-content:start}
+#libraryList button:hover,#libraryList button:focus-visible{background:#ffffff12}
+.stop[aria-current="location"] .number{outline:2px solid #ffe5b8;outline-offset:3px}
+@media(max-width:1030px){header,header .actions{gap:6px}header button,#done{padding-inline:10px}header nav svg{display:none}}
+@media(max-width:890px){#library svg{display:none}.legend{flex-wrap:wrap}.legend .actions{gap:7px;flex-wrap:wrap}}
+@media(max-width:790px){header{padding-inline:12px}header button,#done{font-size:15px;padding-inline:7px}header nav{gap:1px}}
+@media(max-width:690px){header{flex-wrap:wrap}}

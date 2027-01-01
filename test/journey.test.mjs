@@ -163,6 +163,35 @@ test('the two windows share local travel after a pause or a late join',async()=>
   wide.view.dispose();small.view.dispose();
 });
 
+test('a ticket keeps the departing relief and every landmark on the uncut path, including a late join',async()=>{
+  for(const length of [24,72,144,288]){
+    const prefs={route:'fuji,amalfi',dwell:String(length)};
+    const wide=fixture(prefs.route,undefined,prefs.dwell);
+    const seat=fixture(prefs.route,undefined,prefs.dwell);
+    await Promise.all([wide.view.ready,seat.view.ready]);
+    let publish;
+    const clock=trainTime({rail(){},on(name,fn){publish=fn;}},()=>{},false);
+    const t=length*.25,skip=length-8-t,renderer={initTexture(){}};
+    const natural=wide.view.sample(t,prefs,renderer,t);
+    for(const elapsed of [0,1/120,1/60,.58,1.99,3.88]){
+      const time=t+elapsed;
+      publish({time,shift:skip,active:false,skip,skippedAt:t,sent:Date.now()});
+      const stamp=clock.sample({time,still:false},prefs);
+      const a=wide.view.sample(time,prefs,renderer,stamp.position,stamp.approach);
+      const b=seat.view.sample(time,prefs,renderer,stamp.position,stamp.approach);
+      assert.ok(Math.abs(a.ride-natural.ride-elapsed/length)<1e-9);
+      assert.ok(Math.abs(a.local-natural.local-elapsed)<1e-9);
+      assert.ok(Math.abs(a.gate+4-elapsed)<1e-9);
+      assert.equal(a.local,b.local);assert.equal(a.ride,b.ride);
+      await setImmediate();
+    }
+    const under=wide.view.sample(t+4,prefs,renderer,t+4+skip,skip);
+    assert.equal(under.key,'amalfi');assert.equal(under.gate,0);
+    assert.equal(under.local,140);assert.equal(under.ride,-.5);
+    wide.view.dispose();seat.view.dispose();clock.dispose();
+  }
+});
+
 test('a ticket jump never leaks into a new itinerary even without clock acknowledgments',()=>{
   const commands=[],link={on(){},rail:s=>commands.push(s)},ride=trainTime(link,()=>{},true);
   const settings={route:'teton,fuji',dwell:'144'};
@@ -170,9 +199,9 @@ test('a ticket jump never leaks into a new itinerary even without clock acknowle
   assert.equal(sample(11).time,11);ride.toggle();
   assert.equal(sample(13).time,11.64);
   assert.equal(ride.advance({left:120,gate:24}),true);
-  assert.equal(sample(14).position,128.64);
+  assert.equal(sample(14).position,128.64);assert.equal(sample(14).approach,116);
   settings.route='fuji,giza';
-  assert.equal(sample(15).position,0);assert.equal(sample(17).position,2);
+  assert.equal(sample(15).position,0);assert.equal(sample(17).position,2);assert.equal(sample(17).approach,0);
   ride.dispose();
   assert.deepEqual(commands,['on','pace','next,116000','off']);
 });

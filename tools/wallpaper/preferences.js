@@ -108,6 +108,10 @@
     const value=stopped[s.mode]||(+s.fps>0?Math.round(s.fps)+' fps':'');
     r.textContent=d.width+' × '+d.height+'   ·   '+d.hz+' Hz'+(value?'   ·   '+value:'');
     if(zone&&cfg.passage&&options.wide!==false&&Object.hasOwn(places,s.stop)&&cfg.route.split(',').includes(s.stop)){
+      for(const stop of body.querySelectorAll('.stop[id^="set-stop-"]')){
+        if(!s.error&&stop.id==='set-stop-'+s.stop)stop.setAttribute('aria-current','location');
+        else stop.removeAttribute('aria-current');
+      }
       zone.textContent=s.error?'This stop is unavailable. Continuing with the last view.':
         (combine?'Passing '+places[s.stop][0]+'   ·   ':'')+(combine?cfg.route.split(',').length+' stops in a loop':'One continuous view');
     }
@@ -158,12 +162,25 @@
       ],combine?'tour':'one',mode=>{
         if((mode==='tour')===combine)return;
         combine=mode==='tour';
-        if(combine){redraw();help('Choose another stop to add it to your route. Select it again to remove it.');}
+        if(combine&&cfg.savedRoute){
+          edit({route:cfg.savedRoute});
+          help('Your route is back. Numbers show the order of the stops.');
+        }else if(combine){redraw();help('Choose another stop to add it to your route. Select it again to remove it.');}
         else edit({route:stops.includes(stats.wide?.stop)?stats.wide.stop:stops[0]});
       }));
       actions.append(button('All '+prefs.itinerary.length,'Travel through every landscape, then return to the first.',()=>{
         combine=true;edit({route:prefs.defaults.route});
       },'all-stops'));
+    }
+    if(combine&&caps.trip&&cfg.savedRoute){
+      const saved=cfg.savedRoute!==cfg.route;
+      const name=saved?'My route':'New route';
+      const tip=saved?'Bring back your last custom route in its original order.':
+        'Start at the current stop. Choosing a second stop saves a new route.';
+      actions.append(button(name,tip,()=>{
+        if(saved)edit({route:cfg.savedRoute});
+        else edit({route:stops.includes(stats.wide?.stop)?stats.wide.stop:stops[0]});
+      },saved?'saved-route':'new-route'));
     }
     const gal=el('div',caps.world?'gallery journey':'gallery');
     for(const id of caps.trip?prefs.itinerary:['teton']){
@@ -331,6 +348,17 @@
     body.scrollTop=0;redraw();help();
   }
   for(const id of tabs)$(id).onclick=()=>go(id);
+  const menu=$('libraryList');
+  function libraryMenu(show){
+    menu.hidden=!show;$('library').setAttribute('aria-expanded',String(show));
+    if(show)menu.querySelector('button').focus();
+  }
+  $('library').onclick=()=>libraryMenu(menu.hidden);
+  for(const link of menu.querySelectorAll('button[data-page]'))link.onclick=()=>{
+    libraryMenu(false);host.postMessage('library:'+link.dataset.page);
+  };
+  document.addEventListener('pointerdown',event=>{if(!event.target.closest('.library'))libraryMenu(false);});
+  document.addEventListener('focusin',event=>{if(!event.target.closest('.library'))libraryMenu(false);});
   $('done').onclick=()=>host.postMessage('close');
   $('exit').onclick=()=>host.postMessage('exit');
   $('reset').onclick=()=>{
@@ -341,7 +369,15 @@
       lastReset=0;$('reset').textContent='Reset display';combine=!!caps.trip;edit(prefs.defaults);
     }
   };
-  document.addEventListener('keydown',e=>{if(e.key==='Escape')host.postMessage('close');});
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){
+      if(menu.hidden)host.postMessage('close');
+      else{libraryMenu(false);$('library').focus();}
+    }else if(!menu.hidden&&['ArrowUp','ArrowDown'].includes(e.key)){
+      e.preventDefault();const entries=Array.from(menu.querySelectorAll('button'));
+      entries[(entries.indexOf(document.activeElement)+(e.key==='ArrowUp'?-1:1)+entries.length)%entries.length].focus();
+    }
+  });
   function explain(e){
     const tip=e.target.closest('[data-help]');
     if(tip)help(tip.dataset.help);
@@ -350,13 +386,14 @@
   document.addEventListener('focusin',explain);
   window.addEventListener('storage',e=>{if(tab&&tab!=='apps'&&prefs.key(tab==='seat')===e.key)go(tab);});
   host.addEventListener('message',async({data})=>{
+    if(data?.type==='libraryUnavailable')return help('The library could not open. Check the PC host and try again.',true);
     if(data?.seq)return issued.get(data.seq)?.(data);
     if(data?.type!=='init')return;
-    info=data;$('seat').hidden=!info.seat;
+    info=data;libraryMenu(false);$('seat').hidden=!info.seat;
     if(/^[0-9a-f]{8}$/.test(info.version)){
       $('version').hidden=false;
       $('version').textContent='Build '+info.version;
-      $('version').dataset.help='This is the version of Goster Home Wallpaper running on both displays.';
+      $('version').dataset.help='This is the version of Goster Home running on both displays.';
     }
     go(data.page);
     try{options=await request({op:'options'});}catch{help('Add-ons are unavailable. Display settings still work.',true);}

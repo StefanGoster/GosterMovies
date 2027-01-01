@@ -17,10 +17,12 @@ internal sealed class HomePanel : Form {
     bool finished,loaded,opening,exiting;
     int generation;
     readonly Action exit;
+    readonly Action<string> library;
     readonly Icon artwork;
     readonly Action<string> send;
     readonly Func<string> init;
-    public HomePanel(Screen monitor,Action<string> message,Func<string> boot,Action onExit){
+    public HomePanel(Screen monitor,Action<string> message,Func<string> boot,Action onExit,Action<string> onLibrary=null){
+        library=onLibrary;
         send=message;init=boot;exit=onExit;
         var area=monitor.WorkingArea;
         scale=Math.Min(2.25,Math.Max(1,Math.Min(area.Height/1140.0,area.Width/1610.0)));
@@ -45,6 +47,7 @@ internal sealed class HomePanel : Form {
         if(finished||exiting)return;
         exiting=true;exit();
     }
+    internal void CancelExit(){if(!finished)exiting=false;}
     internal void Dismiss(){
         if(finished||exiting)return;
         if(IsHandleCreated)Close();else Dispose();
@@ -53,6 +56,14 @@ internal sealed class HomePanel : Form {
         if(finished||exiting||data==null||data.Length>260)return;
         if(data=="close"){Dismiss();return;}
         if(data=="exit"){RequestExit();return;}
+        if(library!=null&&(data=="library:desk"||data=="library:movies"||data=="library:games"||data=="library:music")){
+            var page=data.Substring(8);
+            BeginInvoke((Action)(()=>{
+                if(finished||exiting)return;
+                Dismiss();library(page);
+            }));
+            return;
+        }
         send(data);
     }
     public bool HasButton {get{return ShowInTaskbar&&IsHandleCreated&&ShellLayer.IsWindowVisible(Handle);}}

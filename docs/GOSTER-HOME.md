@@ -2,23 +2,20 @@
 
 ## Choose a starting point
 
-Open **Goster Home Wallpaper** for the desktop. The three Windows Start entries have different jobs.
+Open **Goster Home** in Windows Start. The sunset icon opens Settings and starts the desktop if it was off. Selecting it again brings up the same Settings window. Choose **Library → Desk**, **Movies**, **Games** or **Music** in Settings or from the tray. Those sections share one library window. If a film or edit dialog is open, finish it before switching sections.
 
-| Start entry | Icon | Use it to |
-| --- | --- | --- |
-| **Goster Home Wallpaper** | Amber sunset | Run one wallpaper across the main and portrait displays, with the top dock. |
-| **Goster Home Library** | Three cases | Browse music, movies and games in a separate app window. Previously called **Goster Home Desk**. |
-| **Goster Home Restore** | Green return arrow | Turn off Goster Home and bring back the previous wallpaper and dock. Use this only to undo the setup. |
+Native mode runs directly on Windows. It shares the existing local GosterMovies service for media, history and sign-in startup. It uses WebView2 to render the displays and library. You can leave Wallpaper Engine closed. The older portable option is separate.
 
 **GosterMovies** in Start and [the usual address](http://127.0.0.1:8080/) still open the film library. Select **… → Goster Home Library** on the PC or [open the desk directly](http://127.0.0.1:8080/#desktop). A PC without the wallpaper installation has only the Library shortcut. The full-screen button puts the player and shelves in one window. **Mini dock** opens **Goster Home Mini Player** using [Chrome's Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture). Close it to return to the same library.
 
 ### Goster Home in Windows
 
-Click the sunset in the Windows notification area to open **Goster Home Settings**. Windows may put it under the up arrow. Right-click for **Left display**, **Add-ons**, pause or exit. The build appears in the footer and tray tooltip. Only an open Settings window needs a taskbar button. At sign-in the wallpaper starts in the tray.
+Click the sunset in the Windows notification area to open **Goster Home Settings**. Windows may put it under the up arrow. Right-click for **Library**, **Left display**, **Add-ons**, pause, restore or exit. The build appears in the footer and tray tooltip. Settings and Library have taskbar buttons while open. At sign-in the wallpaper starts in the tray.
 
 - **Done**, **Escape**, **×**, **Alt+F4** and **Close window** on the Settings taskbar button close that window and release its browser view. Both displays and the dock keep running. The regular minimize button keeps the window on the taskbar.
-- **Exit Goster Home** in Settings or the tray stops the wallpaper, player controls and dock. You can keep watching a film. Closing a Library window has no effect on the wallpaper.
-- Open **Goster Home Wallpaper** again to resume. Otherwise the wallpaper stays closed through a host restart or update until your next Windows sign-in, assuming normal automatic startup is enabled.
+- **Exit Goster Home** in Settings or the tray stops the wallpaper, player controls and dock. A movie playing in the browser can continue. If the native library is open during playback, Exit asks before closing it. Closing the library alone leaves the wallpaper running.
+- Open **Goster Home** again to resume. Otherwise the wallpaper stays closed through a host restart or update until your next Windows sign-in, assuming normal automatic startup is enabled.
+- **Restore Windows desktop…** in the tray asks before restoring your previous desktop and dock. Choose **Exit Goster Home** for a temporary stop.
 - On the PC, `npm run home:exit` requests the same stop during startup, playback or a failed retry. `npm run home:status` reports the desktop state. `npm run home:apply` explicitly starts it. Exit preserves startup and the previous configuration.
 
 Only one native renderer can own the desktop in each Windows session. Recovery waits until the previous process ends. Repeated failures slow retries to once a minute. After a healthy minute the next failure gets a quick retry. The local exit marker is a digest of the current sign-in and the last explicit launch. When Windows session lookup or storage fails, the current host still respects Exit and reports `exit-host-only`. The native renderer rejects preview and probe commands. Run visual checks in a headless browser.
@@ -94,11 +91,11 @@ Open the **sliders** at the top right of the portrait wallpaper, choose **Settin
 
 #### Main display
 
-- Hover over a table object to see its action. Click the **coffee** for slow travel and again for normal speed. The **ticket** brings the next tunnel closer and resumes full speed. In a single view the ticket opens Settings.
-- Click the **camera** for a dated instant print. This is a fresh 2560 × 1440 render of the view, with the table, wires and rail removed. It has no access to the desktop. **Save photo** writes one new JPEG under **Pictures → Goster Home**. An unsaved print disappears after a short pause. Click **×** to put it away now.
+- Hover over a table object to see its action. Click the **coffee** for slow travel and again for normal speed. The **ticket** rolls up, brings the next tunnel closer and resumes full speed. The landscape keeps moving from the same position until it goes dark. In a single view the ticket opens Settings.
+- Click the **camera** for a dated instant print. With the tabletop pack the camera rises and turns, but the exposure captures the view at the moment you clicked. This is a fresh 2560 × 1440 render of the view, with the table, wires and rail removed. It has no access to the desktop. **Save photo** writes one new JPEG under **Pictures → Goster Home**. An unsaved print disappears after a short pause. Click **×** to put it away now.
 
 - **Single view** keeps one place in sight without tunnels. Choose a landscape to switch.
-- **Route** numbers the stops in travel order. Click to remove a stop or add it to the end. The last stop stays selected. For a custom order, start in Single view, choose the first place, switch to Route and add the rest.
+- **Route** numbers the stops in travel order. Click a stop to remove it or select a new one to append it. **Single view** takes a detour. Go back to **Route** to resume the saved order. **My route** restores a custom trip after **All 12**. **New route** starts at the current location. Choose a second stop to replace the saved trip.
 - **All 12** restores the full route. It starts in Wyoming, then visits Mount Fuji, Giza, Machu Picchu, the Amalfi Coast, the Matterhorn, Lake Bled, Milford Sound, Göreme, Monument Valley, Hạ Long Bay and Reine. The original six-stop preset expands once with the new artwork. An individual selection or a custom order is preserved. See [landscapes, sources and artistic choices](../tools/coach/README.md#route-and-references).
 - **Time per stop** sets 24, 72, 144 or 288 seconds between changes. At 24 seconds a complete trip takes 4 minutes 48 seconds. The next view loads during the approach and changes inside the tunnel. If it arrives late, the train carries on with the last good scenery and can retry on the next lap.
 - **Landscape credits** lists the sources for both windows. A saved photo includes the main view’s credit even when the train has moved on before you click Save.
@@ -190,7 +187,7 @@ npm run home:native
 npm run home:status
 ```
 
-For an existing installation, `./tools/install-shortcuts.ps1 -HomeOnly` refreshes only the Goster Home shortcuts. It verifies ownership, saves prior links under the local runtime folder and renames the old entries in place. It leaves your pins and startup entries alone. If a pin retains the old name, pin the matching new Start entry.
+For an existing installation, `./tools/install-shortcuts.ps1 -HomeOnly` refreshes only the Goster Home shortcuts. On a paired setup it verifies ownership and backs up matching older links under the local runtime folder before consolidating them. A different target, working directory or argument list is left alone. It leaves your pins and startup entries alone. If a pin retains the old name, pin the matching new Start entry.
 
 If replacing an existing managed two-screen Goster Home Wallpaper Engine installation and RocketDock, use `npm run home:native -- --replace` at installation. It checks ownership, saves the two known per-user startup choices privately, verifies both surfaces and dock, and only then closes the old dock, stops the old wallpaper through its CLI and removes those duplicate startup entries. It leaves projects, icons, configuration and the Windows shell in place. `npm run home:restore` reverses the switch and restores the original Start preference. `npm run home:apply` reactivates the installed mode. The install and restore tools are local commands and never exposed through the website.
 
@@ -212,7 +209,8 @@ npm run home:status
 ### Regression checks
 
 - `npm run test:picker` checks the native message path, wheel, cancellation, favorites and apply logic in an isolated Chrome profile. With the lighting pack it also tests taps on the LCD, both targets, filters, failure recovery, the shelf and the wide view.
-- `node test/home-panel-pc.mjs` sends ordinary and system close messages to hidden Windows forms. It verifies that an explicit Exit remains in effect across a host restart.
+- `node test/train-motion-pc.mjs` compares the view before a ticket press, its next frame and the full loop seam for both displays at each stop. `node --test test/table-motion.test.mjs` checks physical clearance, paper length, reduced motion and the idle loop.
+- `node test/home-panel-pc.mjs` sends ordinary and system close messages to hidden Windows forms. It also checks library activation, repeat routes, dialog protection, startup cancellation and fullscreen restore in an isolated WebView. It verifies that an explicit Exit remains in effect across a host restart.
 - `node test/screen-layout-pc.mjs` checks edge placement, one-pixel occlusion, click races, automatic rearming, the Windows taskbar gap and the seekable stream with synthetic bytes.
 - `node --test test/journey.test.mjs` checks the four timings, missing or late images, cleanup, display isolation and the narrow settings interface.
 - `node test/desktop-settings-pc.mjs` runs the paired WebGL screens with a separate settings window, blank storage, synthetic music controls and no network. Install the optional pack to test all twelve stops, both train displays and artwork recovery.

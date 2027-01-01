@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Goster Home Wallpaper</title>
+<title>Goster Home Settings</title>
 <link rel="stylesheet" href="preferences.css">
 </head>
 <body>
@@ -18,7 +18,18 @@
       <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M17.5 3v7M14 6.5h7"/></svg>Add-ons</button>
   </nav>
   <div class="actions">
-    <button id="exit" data-help="Stop the wallpaper and dock until you open Goster Home Wallpaper or sign in again. Movies keep playing.">Exit Goster Home</button>
+    <div class="library">
+      <button id="library" aria-controls="libraryList" aria-expanded="false" data-help="Open a section of your library. Goster Home reuses the same window.">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="4" height="16" rx="1"/><rect x="8" y="4" width="4" height="16" rx="1"/><path d="M14 5l4-1 4 15-4 1z"/></svg>Library
+      </button>
+      <div id="libraryList" hidden>
+        <button data-page="desk" data-help="Open the desk with your shelves, games and player.">Desk</button>
+        <button data-page="movies" data-help="Browse your films and series in the library.">Movies</button>
+        <button data-page="games" data-help="See your installed games. Choose a game and press Play to launch it.">Games</button>
+        <button data-page="music" data-help="Use your listening room, existing Windows player and playlists.">Music</button>
+      </div>
+    </div>
+    <button id="exit" data-help="Stop the wallpaper and dock until you open Goster Home or sign in again. This closes its library window too.">Exit Goster Home</button>
     <button id="done" data-help="Close Settings and keep the wallpaper running. Open it again from the tray icon.">Done</button>
   </div>
 </header>

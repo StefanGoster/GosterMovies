@@ -24,7 +24,7 @@
   const defaults={layout:'auto',calendar:true,clock:true,clock24:false,seconds:false,lamp:true,
     showmedia:false,speed:'smooth',room:'reading',font:'Segoe Display',shortcuts:true,models:true,
     captions:false,alcove:true,passage:true,windowShelf:false,black:false,idle:true,curtain:true,wires:true,weather:true,
-    expanded:world,route:itinerary.join(','),dwell:'144'};
+    expanded:world,route:itinerary.join(','),savedRoute:'',dwell:'144'};
   const key=portrait=>'desk-options-'+(portrait?'portrait':'wide')+'-v2';
   function normalize(saved){
     const p={...defaults};
@@ -39,6 +39,11 @@
     p.expanded=world;
     const route=p.route.length<=110?p.route.split(',').filter(x=>itinerary.includes(x)):[];
     p.route=route.length?[...new Set(route)].join(','):defaults.route;
+    // A custom itinerary survives a detour to a single view or All stops.
+    // Keep only identifiers in this build. Paths and unknown IDs are dropped.
+    const selected=p.route!==defaults.route&&p.route.includes(',')?p.route:p.savedRoute;
+    const savedStops=selected.length<=110?[...new Set(selected.split(',').filter(x=>itinerary.includes(x)))]:[];
+    p.savedRoute=savedStops.length>1&&savedStops.join(',')!==defaults.route?savedStops.join(','):'';
     return p;
   }
   function read(portrait){

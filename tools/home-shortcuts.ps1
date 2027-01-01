@@ -15,6 +15,11 @@ function Install-GosterHomeLinks {
     $wall = '"' + (Join-Path $Root 'tools\home-wallpaper.mjs') + '" '
     $shell = New-Object -ComObject WScript.Shell
     if ($Native -and -not ('HomeShortcut' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'HomeShortcut.cs') }
+    if ($Native -and $Registered) {
+        . (Join-Path $PSScriptRoot 'home-entry.ps1')
+        Install-GosterHomeEntry -Folder $folder -Root $Root -Node $Node -Launch $launch -Wall $wall -Shell $shell
+        return
+    }
     $plan = @(
         @{Name='Library'; Arguments=$launch; Icon='Library'; Tip='Browse movies, music and games in a window.'}
         if ($Registered) {

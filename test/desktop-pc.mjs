@@ -363,6 +363,24 @@ try{
   assert.match(await fallback.title(),/^GosterMovies/);
   assert.equal(await fallback.locator('link[rel="icon"]').getAttribute('href'),'brand-mark.svg');
   assert.deepEqual(errors,[]);
+  const change=async key=>{
+    await fallback.evaluate(key=>{location.hash=key;},key);
+    await fallback.waitForSelector('#gosterHome[open][data-page='+key.split('/')[1]+']');
+  };
+  await change('desktop/movies');await change('desktop/music');await change('desktop/games');
+  // Desktop links share one document. Going back from a title must
+  // preserve the previous shelf. Repeat the very same native request.
+  await fallback.evaluate(id=>{location.hash='title='+id;},chosen.id);
+  for(let attempt=0;attempt<2;attempt++){
+    if(attempt)await fallback.evaluate(()=>window.dispatchEvent(new HashChangeEvent('hashchange')));
+    await fallback.waitForSelector('#filmDialog[open]');
+    assert.ok((await fallback.locator('#filmTitle').textContent()).trim());
+    await fallback.keyboard.press('Escape');
+    await fallback.waitForSelector('#filmDialog',{state:'hidden'});
+    await fallback.waitForSelector('#gosterHome[open][data-page=games]');
+  }
+  assert.ok(await fallback.evaluate(()=>window.gmSynced));
+  assert.deepEqual(errors,[]);
   await fallback.close();
   console.log('Desktop keyboard and no-WebGL mode passed');
   online=false;

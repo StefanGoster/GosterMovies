@@ -24,6 +24,8 @@ internal sealed class HomeScreen : ApplicationContext {
     HomeDock dock,taskbar;
     CoreWebView2Environment environment;
     HomePanel panel;
+    HomeLibrary library;
+    HomeActivation activation;
     HomeTray tray;
     HomeTrain train;
     bool printing;
@@ -109,6 +111,7 @@ internal sealed class HomeScreen : ApplicationContext {
             if(c.cmd=="panel"&&c.i==panelNumber&&panel!=null){
                 panel.Post(c.json);return;
             }
+            if(c.cmd=="library"&&revealed){OpenLibrary(c.page,c.id);return;}
             if(c.cmd=="games"){ShellLayer.Games(c.folders,c.linked);return;}
             if(c.cmd=="activity"){owner=c.activity=="movie"?"movie":"";nextCheck=-1;return;}
             if(c.cmd=="pause"){if(c.flag!=forcePause)Pause();return;}
@@ -142,6 +145,12 @@ internal sealed class HomeScreen : ApplicationContext {
     }
     void RequestExit(){
         if(closing||exitRequested||!revealed)return;
+        if(library!=null&&!library.IsDisposed&&owner=="movie"&&
+            MessageBox.Show("Close the library and exit Goster Home during playback?","Goster Home",
+                MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
+            if(panel!=null)panel.CancelExit();
+            return;
+        }
         // Let the supervisor close us. An orderly user exit is distinct
         // from a display change or failure that needs automatic recovery.
         exitRequested=true;
@@ -157,7 +166,7 @@ internal sealed class HomeScreen : ApplicationContext {
         Func<int,object> mode=i=>new {hz=hz[i],width=screens[i].Bounds.Width,height=screens[i].Bounds.Height};
         Func<string> init=()=>serializer.Serialize(new{type="init",page=section,version=version,wide=mode(0),seat=left<0?null:mode(left)});
         var created=new HomePanel(screens[0],
-            data=>Send(new{kind="panel",i=panelNumber,json=data}),init,RequestExit);
+            data=>Send(new{kind="panel",i=panelNumber,json=data}),init,RequestExit,slot=>OpenLibrary(slot,null));
         panelNumber++;
         created.VisibleChanged+=delegate{
             if(panel==created&&!closing)Send(new{kind="settingsWindow",button=created.HasButton});
@@ -169,11 +178,45 @@ internal sealed class HomeScreen : ApplicationContext {
         };
         return panel=created;
     }
+    async void OpenLibrary(string page,string id){
+        if(closing||exitRequested||environment==null||HomeLibrary.Route(page,id)==null)return;
+        HomeLibrary opened=null;
+        try{
+            if(library==null||library.IsDisposed){
+                var created=new HomeLibrary(screens[0]);
+                created.Disposed+=delegate{if(library==created)library=null;};
+                library=created;
+            }
+            opened=library;
+            await opened.Open(environment,page,id);
+        }catch{
+            if(closing||opened!=library)return;
+            if(opened!=null)opened.Dispose();
+            OpenPanel("wide");
+            if(panel!=null)panel.Post("{\"type\":\"libraryUnavailable\"}");
+        }
+    }
+    void RestoreWindows(){
+        if(closing||exitRequested)return;
+        if(library!=null&&!library.IsDisposed&&owner=="movie"){
+            library.FocusWindow();
+            MessageBox.Show(library,"Stop playback before restoring the Windows desktop.","Goster Home");return;
+        }
+        try{
+            string runtime=Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')).Parent.FullName;
+            string launcher=Path.Combine(runtime,"GosterHome.exe");
+            if(Path.GetFileName(runtime)!=".runtime"||!File.Exists(launcher))throw new IOException();
+            Process.Start(new ProcessStartInfo(launcher,"--restore"){UseShellExecute=false,WorkingDirectory=runtime});
+        }catch{
+            MessageBox.Show("Repair the Start shortcut to restore your previous desktop.","Goster Home");
+        }
+    }
     void RegisterControls(){
         if(closing)return;
+        try{activation=new HomeActivation(dispatch,delegate{OpenPanel("wide");});}catch{}
         try{
             tray=new HomeTray(OpenPanel,screens.Any(s=>s.Bounds.Height>s.Bounds.Width&&s.Bounds.Left<screens[0].Bounds.Left),
-                Pause,RequestExit,version);
+                Pause,RequestExit,version,slot=>OpenLibrary(slot,null),RestoreWindows);
             tray.Register();
         }catch{if(tray!=null)tray.Dispose();tray=null;}
     }
@@ -426,6 +469,8 @@ internal sealed class HomeScreen : ApplicationContext {
         if(closing)return;
         closing=true;code=result;timer.Stop();
         if(controls!=null)foreach(var entry in controls)if(entry!=null)entry.Dispose();
+        if(activation!=null)activation.Dispose();
+        if(library!=null)library.Dispose();
         if(tray!=null)tray.Dispose();
         if(panel!=null)panel.Dispose();
         if(dock!=null)dock.Dispose();
