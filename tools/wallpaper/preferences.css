@@ -17,7 +17,7 @@ button:enabled:active{transform:scale(.978)}
 button:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 svg{fill:none;stroke:currentColor;stroke-width:1.67;stroke-linecap:round;stroke-linejoin:round;width:23px;height:23px;flex:none}
 nav{gap:5px}
-nav button,#reset{background:transparent;color:var(--muted);gap:8px}
+nav button,#reset,#exit{background:transparent;color:var(--muted);gap:8px}
 nav button[aria-pressed=true]{color:var(--paper);background:#ffffff12}
 nav button[aria-pressed=true] svg{color:var(--gold)}
 #done,.accent,.switch[aria-pressed=true]{background:var(--gold);color:#391f0d}
@@ -91,6 +91,7 @@ select option{background-color:#2b2621;color:var(--paper)}
 .gesture.all:after{width:24px;height:23px;left:40px;top:30px;background:repeating-linear-gradient(to bottom,#efcaa9 0 3px,#312920 3px 7px)}
 footer{padding-block:12px;min-height:72px;border-top:1px solid var(--line);background:#201e1be0;gap:14px}
 footer svg{width:22px;color:var(--gold)}
+#version{white-space:nowrap;color:var(--muted);font:13px/1.2 "Cascadia Mono",Consolas,monospace}
 #help{font-size:16px;color:#ebded0;flex:1}
 #help[data-error]{color:#ffb197}
 #reset{font-size:15px;padding:10px}
@@ -114,6 +115,8 @@ footer svg{width:22px;color:var(--gold)}
  .stop{height:clamp(118px,17vh,132px)}
 }
 @media(max-width:815px){
+ header,header .actions{gap:6px}header button,#done{padding-inline:9px}
+ header nav svg{display:none}
  .legend,.row{flex-wrap:wrap}.legend .actions{flex-wrap:wrap}.gallery{grid-template-columns:repeat(2,1fr)}
  .row>.label{min-width:135px}.columns{grid-template-columns:1fr;gap:0}.columns .row:not(:first-child){border-top:1px solid var(--line)}
 }

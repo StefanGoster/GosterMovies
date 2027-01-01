@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {homeIcon,sizes} from '../tools/home-icon.mjs';
 
-test('the tray and taskbar use individually legible sizes at standard and scaled Windows DPI',()=>{
-  const ico=homeIcon();
+for(const kind of ['vista','library','restore'])test(kind+' has independent Windows icon frames at all desktop scales',()=>{
+  const ico=homeIcon(kind);
   assert.equal(ico.readUInt32LE(),65536);
   assert.equal(ico.readUInt16LE(4),sizes.length);
   let at=6+16*sizes.length;
@@ -25,5 +25,14 @@ test('the tray and taskbar use individually legible sizes at standard and scaled
     at+=n;
   }
   assert.equal(at,ico.length);
-  assert.deepEqual(ico,homeIcon());
+  assert.deepEqual(ico,homeIcon(kind));
+});
+test('Wallpaper, Library and Restore remain distinct at taskbar scale',()=>{
+  const small=['vista','library','restore'].map(kind=>{
+    const data=homeIcon(kind);
+    assert.equal(data[6],16);
+    return data.subarray(data.readUInt32LE(18),data.readUInt32LE(34)).toString('base64');
+  });
+  assert.equal(new Set(small).size,3);
+  assert.throws(()=>homeIcon('other'));
 });

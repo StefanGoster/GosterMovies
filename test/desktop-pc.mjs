@@ -63,6 +63,9 @@ async function launch(tv,webgl,legacy=true){
   },{tv,webgl,legacy});
   await page.goto(host.origin+'/#desktop');
   await page.waitForFunction(()=>window.gmSynced&&document.getElementById('gosterHome')?.open&&document.getElementById('hArcade')?.textContent);
+  assert.equal(await page.title(),'Goster Home Library');
+  assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'),'library-mark.svg');
+  assert.ok(await page.locator('.h-wordmark img').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));
   await page.waitForSelector(webgl?'#hDeck[data-rendered='+(legacy?'deck':'classic')+']':'#gosterHome.no-deck');
   return page;
 }
@@ -356,6 +359,8 @@ try{
   await fallback.keyboard.press('ArrowRight');await tile(fallback);
   await fallback.click('#hClose');await fallback.waitForSelector('#gosterHome',{state:'hidden'});
   assert.equal(await fallback.evaluate(()=>location.hash),'');
+  assert.match(await fallback.title(),/^GosterMovies/);
+  assert.equal(await fallback.locator('link[rel="icon"]').getAttribute('href'),'brand-mark.svg');
   assert.deepEqual(errors,[]);
   await fallback.close();
   console.log('Desktop keyboard and no-WebGL mode passed');

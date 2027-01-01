@@ -28,14 +28,14 @@ internal sealed class HomeScreen : ApplicationContext {
     HomeTrain train;
     bool printing;
     long lastPrint=-5000;
-    string section="wide";
+    string section="wide",version="";
     int panelNumber;
     bool showBar,hideMissing;
     bool[] ready,covered;
     string[] modes;
     int[] hz;
     IDisposable lease;
-    bool started,closing,enabled,revealed,forcePause;
+    bool started,closing,enabled,revealed,forcePause,exitRequested;
     string quiet="",owner="",profile;
     Point last;
     int lastScreen=-1,held=-1;
@@ -43,7 +43,7 @@ internal sealed class HomeScreen : ApplicationContext {
     long nextCheck=-1,checkLayout=-1,steady;
     int code=0;
     public class Command {
-        public string cmd,json,mode,profile,activity,id,token,page;
+        public string cmd,json,mode,profile,activity,id,token,page,version;
         public HomeBackground.Part[] parts;
         public object plan;
         public int i;
@@ -101,6 +101,7 @@ internal sealed class HomeScreen : ApplicationContext {
                 lease=DesktopLease.Acquire();
                 if(lease==null){Fail("already-running");return;}
                 started=true;
+                if(c.version!=null&&System.Text.RegularExpressions.Regex.IsMatch(c.version,"^[a-f0-9]{8}$"))version=c.version;
                 profile=c.profile;enabled=c.dock;showBar=c.bar;hideMissing=c.hideMissing;
                 await Start();return;
             }
@@ -140,9 +141,10 @@ internal sealed class HomeScreen : ApplicationContext {
         menu.Show(Cursor.Position);
     }
     void RequestExit(){
-        if(closing||!revealed)return;
+        if(closing||exitRequested||!revealed)return;
         // Let the supervisor close us. An orderly user exit is distinct
         // from a display change or failure that needs automatic recovery.
+        exitRequested=true;
         Send(new{kind="exit"});
     }
     void Pause(){
@@ -153,9 +155,9 @@ internal sealed class HomeScreen : ApplicationContext {
         if(panel!=null&&!panel.IsDisposed)return panel;
         var left=Array.FindIndex(screens,s=>s.Bounds.Height>s.Bounds.Width&&s.Bounds.Left<screens[0].Bounds.Left);
         Func<int,object> mode=i=>new {hz=hz[i],width=screens[i].Bounds.Width,height=screens[i].Bounds.Height};
-        Func<string> init=()=>serializer.Serialize(new{type="init",page=section,wide=mode(0),seat=left<0?null:mode(left)});
+        Func<string> init=()=>serializer.Serialize(new{type="init",page=section,version=version,wide=mode(0),seat=left<0?null:mode(left)});
         var created=new HomePanel(screens[0],
-            data=>Send(new{kind="panel",i=panelNumber,json=data}),init);
+            data=>Send(new{kind="panel",i=panelNumber,json=data}),init,delegate{OpenPanel(section);},RequestExit);
         panelNumber++;
         created.FormClosed+=delegate{if(panel==created)panel=null;};
         created.ViewReleased+=delegate{if(panel==created)panelNumber++;};
@@ -165,26 +167,26 @@ internal sealed class HomeScreen : ApplicationContext {
         if(closing)return;
         try{
             tray=new HomeTray(OpenPanel,screens.Any(s=>s.Bounds.Height>s.Bounds.Width&&s.Bounds.Left<screens[0].Bounds.Left),
-                Pause,RequestExit);
+                Pause,RequestExit,version);
             tray.Register();
         }catch{if(tray!=null)tray.Dispose();tray=null;}
-        try{Settings().Register(delegate{OpenPanel(section);},RequestExit);}
+        try{Settings().Register();}
         catch{
             if(panel!=null)panel.Dispose();
             panel=null;
         }
     }
     async void OpenPanel(string page){
-        if(closing||environment==null)return;
+        if(closing||exitRequested||environment==null)return;
         section=page=="apps"||page=="seat"?page:"wide";
         HomePanel created=null;
         try{
             created=Settings();
             await created.Start(environment);
         }catch{
-            if(created!=null)created.Dispose();
-            if(panel==created)panel=null;
-            if(!closing)Send(new{kind="settings"});
+            if(closing||exitRequested||panel!=created)return;
+            if(created!=null)created.Dismiss();
+            Send(new{kind="settings"});
         }
     }
     object DockState(){
@@ -353,7 +355,7 @@ internal sealed class HomeScreen : ApplicationContext {
         }).ToArray(),dock=DockState()});
     }
     void Tick(){
-        if(closing||!revealed)return;
+        if(closing||exitRequested||!revealed)return;
         long t=clock.ElapsedMilliseconds;
         if(t>=nextCheck){
             nextCheck=t+455;

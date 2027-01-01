@@ -8,7 +8,7 @@ import {mkdir,readFile,writeFile,unlink,lstat} from 'node:fs/promises';
 import {setTimeout as wait} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {screenBuild} from './build-screen.mjs';
-import {settingsAt,writeSettings,systemOption} from './home-options.mjs';
+import {settingsAt,writeSettings,systemOption,exitMarker} from './home-options.mjs';
 
 const run=promisify(execFile);
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -31,12 +31,12 @@ export function ready(report,build,legacy){
   if((legacy?.rocket||legacy?.rocketRun)&&!(report.dock?.enabled&&report.dock.count>0&&report.dock.icons===report.dock.count))return false;
   return true;
 }
-async function observe(test,timeout){
+async function observe(test,timeout,exiting=false){
   const until=Date.now()+timeout;
   do{
     const report=await screenReport();
     if(test(report))return report;
-    if(report.state==='retry'&&!['display-change','already-running'].includes(report.detail))throw Error('The wallpaper needs attention ('+report.detail+').');
+    if(!exiting&&report.state==='retry'&&!['display-change','already-running'].includes(report.detail))throw Error('The wallpaper needs attention ('+report.detail+').');
     await wait(550);
   }while(Date.now()<until);
   throw Error('The display handover could not be verified.');
@@ -45,6 +45,7 @@ export async function activate({directory=dir,before,replace,build,system=system
   let legacy,attempted=false;
   const want={version:1,enabled:true,bar:false,dock:true,...before,replaced:replace};
   want.enabled=true;
+  want.launchId=randomUUID();
   if(replace){
     const status=await system('check');
     if(status.we||status.weRun)await confirm();
@@ -77,9 +78,22 @@ export async function reopen(directory,before,build,check=observe){
   await writeSettings(directory,{...before,launchId:randomUUID()});
   return check(r=>ready(r,build),50000);
 }
+export async function exitWallpaper(settings,{status=screenReport,session=exitMarker,check=observe}={}){
+  const stopped=r=>!r.stopping&&!r.screens.length&&(r.state==='exited'||!settings?.enabled&&r.state==='off');
+  const current=await status();
+  if(stopped(current))return current;
+  if(!settings?.enabled)throw Error('The desktop is not enabled.');
+  const marker=await session();
+  marker.record(settings);
+  return check(stopped,14000,true);
+}
 export async function nativeCommand(op,{replace=false,confirm}={}){
-  if(process.platform!=='win32'||!['install','apply','restore','status'].includes(op))throw Error('Use install, apply, restore or status on Windows.');
+  if(process.platform!=='win32'||!['install','apply','exit','restore','status'].includes(op))throw Error('Use install, apply, exit, restore or status on Windows.');
   const before=await settingsAt(dir);
+  if(op==='exit'){
+    await exitWallpaper(before);
+    console.log('Goster Home Wallpaper is closed. Sign-in settings are unchanged.');return;
+  }
   if(op==='status'){
     console.log(JSON.stringify({enabled:!!before?.enabled,wall:await screenReport().catch(()=>null),
       start:await systemOption('status').catch(()=>null)},null,2));
@@ -97,9 +111,11 @@ export async function nativeCommand(op,{replace=false,confirm}={}){
   const build=await screenBuild({online:op==='install'});
   await run(process.execPath,['tools/launch.mjs','--no-browser'],{cwd:root,windowsHide:true,timeout:22000});
   const current=await screenReport();
-  if(op==='apply'&&before?.enabled&&current.state==='exited'){
-    const result=await reopen(dir,before,build.id);
-    console.log('Resumed Goster Home on '+result.screens.length+' display(s).');return;
+  // An already enabled desktop only needs to wake up. Re-running the
+  // installation here could interfere with startup, Exit or another dock.
+  if(op==='apply'&&before?.enabled){
+    const result=ready(current,build.id)?current:await reopen(dir,before,build.id);
+    console.log('Goster Home Wallpaper on '+result.screens.length+' display(s).');return;
   }
   if(before?.enabled&&ready(current,build.id)&&(!replace||before.replaced)){
     console.log('Running Windows desktop build '+build.id);return;

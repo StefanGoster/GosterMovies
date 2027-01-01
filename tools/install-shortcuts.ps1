@@ -14,10 +14,12 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 $entry = Join-Path $PSScriptRoot 'launch.mjs'
 if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { throw 'Missing application launcher.' }
 $icon = Join-Path $bin 'GosterMovies.ico'
-$homeIcon = Join-Path $bin 'GosterHomeVista.ico'
+. (Join-Path $PSScriptRoot 'home-shortcuts.ps1')
 $wallEntry = Join-Path $PSScriptRoot 'home-wallpaper.mjs'
-$registered = (Test-Path -LiteralPath (Join-Path $root '.private\home-native.json') -PathType Leaf) -or
-    (Test-Path -LiteralPath (Join-Path $root '.private\home-wallpaper.json') -PathType Leaf)
+$preferences = Join-Path $root '.private'
+$native = Test-Path -LiteralPath (Join-Path $preferences 'home-native.json') -PathType Leaf
+$registered = $native -or
+    (Test-Path -LiteralPath (Join-Path $preferences 'home-wallpaper.json') -PathType Leaf)
 if ($Wallpaper -and -not $registered) { throw 'Install the desktop or portable wallpaper first.' }
 if ($registered -and -not (Test-Path -LiteralPath $wallEntry -PathType Leaf)) { throw 'Missing wallpaper launcher.' }
 if (-not $HomeOnly -and -not (Test-Path -LiteralPath $icon -PathType Leaf)) {
@@ -31,15 +33,14 @@ function Install-GosterMoviesLink([string]$Folder,[string]$Name,[string]$Mode,[s
     $path = Join-Path $Folder ($Name + '.lnk')
     $shortcut = $shell.CreateShortcut($path)
     $arguments = '"' + $ScriptPath + '" ' + $Mode
-    $desktopLink = $Name -eq 'Goster Home' -and $shortcut.Arguments -eq ('"' + $entry + '" --app --desktop')
     $ours = ($shortcut.TargetPath -eq $legacy -and $Name -like 'GosterMovies*') -or
-        ($shortcut.TargetPath -eq $node -and ($shortcut.Arguments -eq $arguments -or $desktopLink))
+        ($shortcut.TargetPath -eq $node -and $shortcut.Arguments -eq $arguments)
     if ((Test-Path -LiteralPath $path) -and -not $ours) {
         throw "An unrelated shortcut already uses $path"
     }
     $shortcut.TargetPath = $node
     $shortcut.WorkingDirectory = $root
-    $shortcut.IconLocation = if ($Name -like 'Goster Home*') { "$homeIcon,0" } else { "$icon,0" }
+    $shortcut.IconLocation = "$icon,0"
     $shortcut.Description = $Name
     $shortcut.Arguments = $arguments
     $shortcut.WindowStyle = 7
@@ -52,13 +53,7 @@ function Install-GosterMoviesLink([string]$Folder,[string]$Name,[string]$Mode,[s
 }
 $programs = [Environment]::GetFolderPath('Programs')
 if (-not $HomeOnly) { Install-GosterMoviesLink $programs 'GosterMovies' '--app' }
-if ($registered) {
-    Install-GosterMoviesLink $programs 'Goster Home Desk' '--app --desktop'
-    Install-GosterMoviesLink $programs 'Goster Home Restore' 'restore' $wallEntry
-    Install-GosterMoviesLink $programs 'Goster Home' 'apply' $wallEntry
-} else {
-    Install-GosterMoviesLink $programs 'Goster Home' '--app --desktop'
-}
+Install-GosterHomeLinks -Programs $programs -Root $root -Node $node -Registered $registered -Native $native
 if ($StartAtSignIn -and -not $HomeOnly) {
     Install-GosterMoviesLink ([Environment]::GetFolderPath('Startup')) 'GosterMovies background host' '--no-browser'
 }

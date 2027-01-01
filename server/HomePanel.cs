@@ -14,19 +14,19 @@ internal sealed class HomePanel : Form {
     CoreWebView2Controller controller;
     readonly double scale;
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
-    bool finished,loaded,opening,parked;
+    bool finished,loaded,opening,parked,exiting;
     int generation;
     public event Action ViewReleased;
-    Action restore,exit;
+    readonly Action restore,exit;
     readonly Icon artwork;
     readonly Action<string> send;
     readonly Func<string> init;
-    public HomePanel(Screen monitor,Action<string> message,Func<string> boot){
-        send=message;init=boot;
+    public HomePanel(Screen monitor,Action<string> message,Func<string> boot,Action onOpen,Action onExit){
+        send=message;init=boot;restore=onOpen;exit=onExit;
         var area=monitor.WorkingArea;
         scale=Math.Min(2.25,Math.Max(1,Math.Min(area.Height/1140.0,area.Width/1610.0)));
         AutoScaleMode=AutoScaleMode.None;
-        Text="Goster Home";
+        Text=HomeTray.Title;
         StartPosition=FormStartPosition.Manual;
         BackColor=Color.FromArgb(28,26,23);
         artwork=HomeTray.Artwork(48);
@@ -36,37 +36,59 @@ internal sealed class HomePanel : Form {
         int h=Math.Min((int)Math.Round(878*scale),(int)(area.Height*.93));
         Bounds=new Rectangle(area.Left+(area.Width-w)/2,area.Top+(area.Height-h)/2,w,h);
         Resize+=delegate{
-            if(!finished&&restore!=null){
+            if(!finished&&!exiting){
                 if(WindowState==FormWindowState.Minimized)parked=true;
                 else if(parked){
                     parked=false;
-                    BeginInvoke((Action)(()=>{if(!finished&&!parked)restore();}));
+                    int ticket=generation;
+                    BeginInvoke((Action)(()=>{
+                        if(!finished&&!exiting&&!parked&&ticket==generation&&WindowState!=FormWindowState.Minimized)
+                            restore();
+                    }));
                 }
             }
             Fit();
         };
         Move+=delegate{if(controller!=null)controller.NotifyParentWindowPositionChanged();};
-        FormClosing+=delegate(object sender,FormClosingEventArgs e){
-            if(finished||exit==null||e.CloseReason!=CloseReason.UserClosing)return;
-            e.Cancel=true;
-            if(WindowState==FormWindowState.Minimized){exit();return;}
-            // The in-page Done button and window close return to the taskbar.
-            WindowState=FormWindowState.Minimized;
-            ReleaseView();
-        };
         FormClosed+=delegate{Release();};
         Disposed+=delegate{Release();};
     }
+    // Explorer can send WM_CLOSE directly to the minimized taskbar owner.
+    // WinForms does not always classify that message as UserClosing. Leave
+    // actual disposal to the supervisor and let Windows end-session through.
+    protected override void WndProc(ref Message m){
+        const int WM_CLOSE=0x0010;
+        if(m.Msg==WM_CLOSE&&!finished&&exit!=null){
+            RequestExit();m.Result=IntPtr.Zero;return;
+        }
+        base.WndProc(ref m);
+    }
+    void RequestExit(){
+        if(finished||exiting)return;
+        exiting=true;exit();
+    }
+    internal void Dismiss(){
+        if(finished||exiting)return;
+        parked=true;
+        WindowState=FormWindowState.Minimized;
+        ReleaseView();
+    }
+    internal void MessageFromSettings(string data){
+        if(finished||exiting||data==null||data.Length>260)return;
+        if(data=="close"){Dismiss();return;}
+        if(data=="exit"){RequestExit();return;}
+        send(data);
+    }
     public bool HasButton {get{return ShowInTaskbar&&IsHandleCreated&&ShellLayer.IsWindowVisible(Handle);}}
     public bool Minimized {get{return HasButton&&IsIconic(Handle);}}
-    public void Register(Action onOpen,Action onExit){
+    public void Register(){
         if(finished)return;
         WindowState=FormWindowState.Minimized;
         var hwnd=Handle;
         // The launcher may have specified SW_HIDE for the first show.
         ShellLayer.ShowWindow(hwnd,7);
         if(!ShellLayer.IsWindowVisible(hwnd)||!IsIconic(hwnd))ShellLayer.ShowWindow(hwnd,7);
-        parked=true;restore=onOpen;exit=onExit;
+        parked=true;
     }
     void Fit(){
         if(controller==null||finished)return;
@@ -87,7 +109,7 @@ internal sealed class HomePanel : Form {
         if(artwork!=null)artwork.Dispose();
     }
     public void SelectPanel(){
-        if(finished)return;
+        if(finished||exiting)return;
         parked=false;
         if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
         Show();Activate();
@@ -97,7 +119,7 @@ internal sealed class HomePanel : Form {
         if(!finished&&loaded&&controller!=null&&json!=null)controller.CoreWebView2.PostWebMessageAsJson(json);
     }
     public async Task Start(CoreWebView2Environment env){
-        if(finished)return;
+        if(finished||exiting)return;
         if(loaded||opening){
             SelectPanel();
             if(loaded)Post(init());
@@ -108,8 +130,10 @@ internal sealed class HomePanel : Form {
         var handle=Handle;
         try{int dark=1;DwmSetWindowAttribute(handle,20,ref dark,4);}catch{}
         SelectPanel();
-        var ctrl=await env.CreateCoreWebView2ControllerAsync(handle);
-        if(finished||number!=generation){ctrl.Close();return;}
+        CoreWebView2Controller ctrl;
+        try{ctrl=await env.CreateCoreWebView2ControllerAsync(handle);}
+        catch{if(finished||exiting||number!=generation)return;throw;}
+        if(finished||exiting||number!=generation){ctrl.Close();return;}
         controller=ctrl;
         ctrl.DefaultBackgroundColor=BackColor;
         ctrl.ShouldDetectMonitorScaleChanges=false;
@@ -136,10 +160,10 @@ internal sealed class HomePanel : Form {
         web.NewWindowRequested+=(s,e)=>{e.Handled=true;};
         web.PermissionRequested+=(s,e)=>{e.State=CoreWebView2PermissionState.Deny;};
         web.DownloadStarting+=(s,e)=>{e.Cancel=true;e.Handled=true;};
-        web.ProcessFailed+=(s,e)=>{if(!finished&&number==generation)Close();};
+        web.ProcessFailed+=(s,e)=>{if(!finished&&number==generation)Dismiss();};
         web.NavigationCompleted+=(s,e)=>{
             if(finished||number!=generation)return;
-            if(!e.IsSuccess){Close();return;}
+            if(!e.IsSuccess){Dismiss();return;}
             loaded=true;opening=false;
             Post(init());
         };
@@ -147,9 +171,7 @@ internal sealed class HomePanel : Form {
             if(e.Source!=Site||finished||number!=generation||!loaded)return;
             string data;
             try{data=e.TryGetWebMessageAsString();}catch{return;}
-            if(data=="close"){Close();return;}
-            if(data==null||data.Length>260)return;
-            send(data);
+            MessageFromSettings(data);
         };
         web.Navigate(Site);
     }

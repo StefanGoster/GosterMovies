@@ -2,25 +2,26 @@
 
 ## Choose a starting point
 
-The paired installation adds three entries to Windows Start.
+Open **Goster Home Wallpaper** for the desktop. The three Windows Start entries have different jobs.
 
-| Entry | What it does |
-| --- | --- |
-| **Goster Home** | Applies the installed wallpaper behind Windows icons on each display. |
-| **Goster Home Desk** | Opens the interactive player, games and movie shelves in an app window. |
-| **Goster Home Restore** | Turns off the native wallpaper and brings back the original dock and wallpaper when replaced. |
+| Start entry | Icon | Use it to |
+| --- | --- | --- |
+| **Goster Home Wallpaper** | Amber sunset | Run one wallpaper across the main and portrait displays, with the top dock. |
+| **Goster Home Library** | Three cases | Browse music, movies and games in a separate app window. Previously called **Goster Home Desk**. |
+| **Goster Home Restore** | Green return arrow | Turn off Goster Home and bring back the previous wallpaper and dock. Use this only to undo the setup. |
 
-On a PC without the paired installation, **Goster Home** opens the desk. You can always visit [the desk](http://127.0.0.1:8080/#desktop) or select **… → Goster Home** on the PC. The full-screen button puts the clock, music player, movie library and games in one window. **Mini dock** opens a small floating window in a compatible browser. It stays above other apps until you close the dock, leave Goster Home or open a film. The dock uses [Chrome's Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture).
-
-**GosterMovies** in Start and [the usual address](http://127.0.0.1:8080/) still open the film library directly. The film library and desk use the same host. Explorer, the taskbar and existing sign-in settings stay in place.
+**GosterMovies** in Start and [the usual address](http://127.0.0.1:8080/) still open the film library. Select **… → Goster Home Library** on the PC or [open the desk directly](http://127.0.0.1:8080/#desktop). A PC without the wallpaper installation has only the Library shortcut. The full-screen button puts the player and shelves in one window. **Mini dock** opens **Goster Home Mini Player** using [Chrome's Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture). Close it to return to the same library.
 
 ### Goster Home in Windows
 
-The amber window on the Windows taskbar opens Settings on the main display. Done, Escape and the close button return it to the taskbar. The controls use a browser view only when opened.
+The sunset in the taskbar and the matching notification icon control the **same wallpaper**. Click either for Settings on the main display. The build appears in the footer and tray tooltip. Right-click the tray icon for **Left display**, **Add-ons**, pause or exit. Windows may put that icon under the up arrow.
 
-Click the matching icon in the notification area to open Settings. Windows may place it under the up arrow. Right-click it for the left display, add-ons, **Pause wallpaper**, or **Exit Goster Home**. Exit closes the wallpaper, player controls and top dock. The movie host remains available. The desktop stays off for the rest of this host session until you select **Goster Home** in Start. A fresh host at sign-in starts the desktop again.
+- **Done** or **Escape** hides Settings and frees its browser view. The wallpaper keeps running.
+- **×**, **Alt+F4**, **Close window** on the wallpaper taskbar button and **Exit wallpaper** stop the wallpaper, player controls and dock. You can keep watching a film. Closing a Library window has no effect on the wallpaper.
+- Open **Goster Home Wallpaper** again to resume. Otherwise the wallpaper stays closed through a host restart or update until your next Windows sign-in, assuming normal automatic startup is enabled.
+- On the PC, `npm run home:exit` requests the same stop during startup, playback or a failed retry. `npm run home:status` reports the desktop state. `npm run home:apply` explicitly starts it. Exit preserves startup and the previous configuration.
 
-Only one native wallpaper can own the desktop in each Windows session, including during an upgrade. The taskbar button and notification icon belong to that same process. Run visual checks in a headless browser. The native renderer rejects preview and probe commands before touching the desktop. On a failure the supervisor waits for the previous process to end. Repeated failures slow the retries down to once a minute. After a healthy minute the next failure gets a quick retry. During maintenance, if the host reported `exited`, pass `GOSTER_HOME_START_CLOSED=1` only to the replacement host to preserve Exit. Opening Goster Home from Start still resumes it.
+Only one native renderer can own the desktop in each Windows session. Recovery waits until the previous process ends. Repeated failures slow retries to once a minute. After a healthy minute the next failure gets a quick retry. The local exit marker is a digest of the current sign-in and the last explicit launch. When Windows session lookup or storage fails, the current host still respects Exit and reports `exit-host-only`. The native renderer rejects preview and probe commands. Run visual checks in a headless browser.
 
 The native Windows taskbar stays in charge. The extra switcher is optional. In **Add-ons**, **Hide unavailable shortcuts** skips broken links in the imported dock without modifying its original settings. If installed separately, TranslucentTB controls the Windows taskbar finish. Its tray menu can return the taskbar to the system style.
 
@@ -157,7 +158,7 @@ On a machine where the separate renderer has crashed, use the native picker abov
 
 Use Wallpaper Engine in separate-display mode. The default is **Classic** and a clock on a wide display, **Vinyl** and a calendar on a tall one. Choose a layout manually in Wallpaper Engine to override the orientation. Select the month title to return to today. The room and next-player controls on the wallpaper work independently per display. The wallpaper respects the host’s pause and frame-rate signals. **Show media** defaults off. If enabled, [Wallpaper Engine media events](https://docs.wallpaperengine.io/en/web/audio/media.html) can display title and progress when available.
 
-In this portable version, the [web wallpaper environment](https://docs.wallpaperengine.io/en/web/first/environment.html) restricts external windows and programs. Open **Goster Home Desk** to play files, launch games or use YouTube Music. The wallpaper is self-contained and works without the movie host. Only a fixed file list, verified room materials, generated previews and the Three.js licence are packaged. It has no access to game lists, personal images, movie history or pairing information.
+In this portable version, the [web wallpaper environment](https://docs.wallpaperengine.io/en/web/first/environment.html) restricts external windows and programs. Open **Goster Home Library** to play files, launch games or use YouTube Music. The wallpaper is self-contained and works without the movie host. Only a fixed file list, verified room materials, generated previews and the Three.js licence are packaged. It has no access to game lists, personal images, movie history or pairing information.
 
 The installer checks the signed Windows host, separate display mode and two connected screens. It uses the [Wallpaper Engine controls](https://help.wallpaperengine.io/en/functionality/cli.html) to change only Monitor0 and Monitor1. It saves the previous selections under `.private/home-wallpaper.json` before changing either screen, checks each result and attempts rollback on failure. Restore skips displays you have since changed manually. Keep the original projects available. The app does not modify the engine configuration file directly or publish anything to Steam.
 
@@ -185,6 +186,8 @@ npm run home:native
 ./tools/install-shortcuts.ps1 -Wallpaper -StartAtSignIn
 npm run home:status
 ```
+
+For an existing installation, `./tools/install-shortcuts.ps1 -HomeOnly` refreshes only the Goster Home shortcuts. It verifies ownership, saves prior links under the local runtime folder and renames the old entries in place. It leaves your pins and startup entries alone. If a pin retains the old name, pin the matching new Start entry.
 
 If replacing an existing managed two-screen Goster Home Wallpaper Engine installation and RocketDock, use `npm run home:native -- --replace` at installation. It checks ownership, saves the two known per-user startup choices privately, verifies both surfaces and dock, and only then closes the old dock, stops the old wallpaper through its CLI and removes those duplicate startup entries. It leaves projects, icons, configuration and the Windows shell in place. `npm run home:restore` reverses the switch and restores the original Start preference. `npm run home:apply` reactivates the installed mode. The install and restore tools are local commands and never exposed through the website.
 

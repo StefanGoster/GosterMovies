@@ -3,6 +3,7 @@ import {promisify} from 'node:util';
 import {createHash,randomUUID} from 'node:crypto';
 import {readFile,writeFile,lstat,mkdir,rename} from 'node:fs/promises';
 import {join} from 'node:path';
+import {lstatSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const run=promisify(execFile);
@@ -31,11 +32,38 @@ async function compile(){
   return out;
 }
 export async function systemOption(op){
-  if(!['status','hide','show','reset','check','preserve','swap','undo'].includes(op))throw Error('Invalid option');
+  if(!['status','hide','show','reset','check','preserve','swap','undo','session'].includes(op))throw Error('Invalid option');
   building??=compile().finally(()=>{building=null;});
   const exe=await building;
   const {stdout}=await run(exe,[op],{windowsHide:true,timeout:23000});
   return JSON.parse(stdout);
+}
+// Local-only session latch. It can stop the renderer during startup or
+// backoff without a network command, a renderer window or a settings edit.
+// A different sign-in or explicit Wallpaper shortcut invalidates the digest.
+export async function exitMarker(folder=directory,system=systemOption){
+  const {session}=await system('session');
+  if(!/^[0-9a-f]{64}$/.test(session)||!lstatSync(folder).isDirectory())throw Error('Windows session unavailable.');
+  const file=join(folder,'wallpaper.exit');
+  const value=settings=>digest(session+' '+(settings?.launchId||''));
+  function read(){
+    const status=lstatSync(file,{throwIfNoEntry:false});
+    if(!status)return '';
+    if(!status.isFile()||status.size!==64)throw Error('Unknown desktop session file. Nothing changed.');
+    const result=readFileSync(file,'utf8');
+    if(!/^[0-9a-f]{64}$/.test(result))throw Error('Unknown desktop session file. Nothing changed.');
+    return result;
+  }
+  return {
+    closed(settings){return read()===value(settings);},
+    record(settings){
+      const key=value(settings);
+      if(read()===key)return;
+      const tmp=join(folder,'exit-'+randomUUID()+'.tmp');
+      writeFileSync(tmp,key,{flag:'wx',mode:0o600,flush:true});
+      try{renameSync(tmp,file);}catch(e){unlinkSync(tmp);throw e;}
+    },
+  };
 }
 export async function settingsAt(dir){
   const path=join(dir,file);

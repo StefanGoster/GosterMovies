@@ -76,7 +76,7 @@ try{
     });
     await page.setViewportSize({width,height});
     await page.goto(origin+(panel?'/preferences.html':'/index.html'));
-    if(panel)await page.evaluate(()=>host({type:'init',page:'wide',seat:{width:1080,height:1920,hz:60},wide:{width:3840,height:2160,hz:120}}));
+    if(panel)await page.evaluate(()=>host({type:'init',page:'wide',version:'0123abcd',seat:{width:1080,height:1920,hz:60},wide:{width:3840,height:2160,hz:120}}));
     else{
       await page.evaluate(()=>host({type:'screen',panel:true,number:innerHeight>innerWidth?1:0,hz:innerHeight>innerWidth?60:120}));
       await page.waitForFunction(()=>events.includes('ready')||events.includes('failed'));
@@ -290,7 +290,16 @@ try{
     await panel.setViewportSize({width,height});
     for(const id of ['wide','apps','seat']){await hit(id);await checkFit();}
   }
-  await panel.keyboard.press('Escape');await panel.waitForFunction(()=>events.includes('close'));
+  assert.equal(await panel.title(),'Goster Home Wallpaper');
+  assert.equal(await panel.locator('#version').innerText(),'Build 0123abcd');
+  await hit('done');
+  await panel.keyboard.press('Escape');
+  await panel.waitForFunction(()=>events.filter(e=>e==='close').length===2);
+  assert.equal(await panel.evaluate(()=>events.includes('exit')),false);
+  await panel.locator('#exit').hover();
+  assert.match(await panel.locator('#help').innerText(),/sign in again/);
+  await hit('exit');
+  await panel.waitForFunction(()=>events.filter(e=>e==='exit').length===1);
   assert.equal(await seat.evaluate(()=>events.includes('open')||events.includes('failed')),false);
   assert.equal(await wide.evaluate(()=>events.includes('failed')),false);
   assert.deepEqual(errors,[]);assert.deepEqual(other,[]);

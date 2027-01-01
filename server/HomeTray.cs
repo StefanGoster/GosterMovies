@@ -1,5 +1,4 @@
-// One tray icon per desktop, owned by the renderer UI thread. Only the
-// native menu can send the lifecycle command to the supervisor.
+// One tray icon and one taskbar button belong to the same wallpaper.
 using System;
 using System.Drawing;
 using System.IO;
@@ -7,11 +6,12 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Goster Home")]
+[assembly: AssemblyTitle("Goster Home Wallpaper")]
 [assembly: AssemblyProduct("Goster Home")]
 [assembly: AssemblyDescription("Observation car and listening shelf")]
 
 internal sealed class HomeTray : IDisposable {
+    internal const string Title="Goster Home Wallpaper";
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
     static extern int SetCurrentProcessExplicitAppUserModelID(string name);
 
@@ -20,6 +20,7 @@ internal sealed class HomeTray : IDisposable {
     readonly NotifyIcon notify;
     readonly ToolStripMenuItem animation;
     bool disposed;
+    readonly string caption;
 
     internal static void Identify(){
         try{SetCurrentProcessExplicitAppUserModelID("StefanGoster.GosterHome");}catch{}
@@ -36,7 +37,8 @@ internal sealed class HomeTray : IDisposable {
         menu.Items.Add(item);
         return item;
     }
-    internal HomeTray(Action<string> open,bool hasSeat,Action pause,Action exit){
+    internal HomeTray(Action<string> open,bool hasSeat,Action pause,Action exit,string version=""){
+        caption=Title+(version==""?"":" \u00b7 "+version);
         icon=Artwork(32);
         menu=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=false,Padding=new Padding(4)};
         Entry("Settings",delegate{open("wide");});
@@ -45,8 +47,8 @@ internal sealed class HomeTray : IDisposable {
         menu.Items.Add(new ToolStripSeparator());
         animation=Entry("Pause wallpaper",pause);
         menu.Items.Add(new ToolStripSeparator());
-        Entry("Exit Goster Home",exit);
-        notify=new NotifyIcon{Icon=icon,Text="Goster Home",ContextMenuStrip=menu};
+        Entry("Exit wallpaper",exit);
+        notify=new NotifyIcon{Icon=icon,Text=caption,ContextMenuStrip=menu};
         notify.MouseClick+=delegate(object sender,MouseEventArgs e){
             if(!disposed&&e.Button==MouseButtons.Left)open("wide");
         };
@@ -57,7 +59,7 @@ internal sealed class HomeTray : IDisposable {
     internal void Paused(bool paused){
         if(disposed)return;
         animation.Text=paused?"Resume wallpaper":"Pause wallpaper";
-        notify.Text=paused?"Goster Home (paused)":"Goster Home";
+        notify.Text=paused?caption+" (paused)":caption;
     }
     public void Dispose(){
         if(disposed)return;

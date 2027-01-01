@@ -1,6 +1,7 @@
 import { identity, privateDevices, proxyPort } from './tailscale.mjs';
 import { homeHTTPS } from './home-https.mjs';
 import { wallpaperDesk } from './wallpaper.mjs';
+import { exitMarker } from '../tools/home-options.mjs';
 import { cacheLocation } from './cache.mjs';
 import { createUpdater } from './updates.mjs';
 import http from 'node:http';
@@ -151,6 +152,7 @@ const allowed = new Set([
   'player-motion.js',
   'release-scene.js',
   'brand-home.svg',
+  'library-mark.svg',
   'brand-goster.svg',
   'brand-gostbusters.svg',
   'brand-vibe.svg',
@@ -224,8 +226,11 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     });
   } catch { /* Left as it is on disk. The page reports the notebook as unavailable. */ }
   const wall = home && (local || testing?.wallpaper)
-    ? wallpaperDesk({ directory, home, offline, db, player, updates, ...testing?.wallpaper })
+    ? wallpaperDesk({ directory, home, offline, db, player, updates, session: local ? exitMarker : null, ...testing?.wallpaper })
     : null;
+  // This maintenance flag belongs to this host only. A subsequent in-app
+  // update must honor the latest user choice even after a manual reopen.
+  if (local) delete process.env.GOSTER_HOME_START_CLOSED;
   let devices, tail;
   const servers = [];
   async function listen(tls, proxy = false) {

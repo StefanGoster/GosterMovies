@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Goster Home Library">
+  <defs>
+    <linearGradient id="case" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#b6623d"/><stop offset=".46" stop-color="#732c20"/><stop offset="1" stop-color="#2d0f13"/>
+    </linearGradient>
+    <linearGradient id="linen"><stop stop-color="#f4bc76"/><stop offset=".23" stop-color="#fff4c9"/><stop offset=".78" stop-color="#fff0be"/><stop offset="1" stop-color="#d99959"/></linearGradient>
+    <linearGradient id="amber"><stop stop-color="#e77e38"/><stop offset=".3" stop-color="#ffad5e"/><stop offset="1" stop-color="#ea803b"/></linearGradient>
+  </defs>
+  <rect x="7" y="7" width="242" height="242" rx="34" stroke="#e7b27a" stroke-width="4" fill="url(#case)"/>
+  <path d="M48 49h38v152H48zm53 17h33v135h-33zm47 2 36-8 32 134-36 8z" fill="#250d0e" opacity=".38"/>
+  <rect x="44" y="46" width="38" height="152" rx="6" fill="url(#linen)"/>
+  <rect x="97" y="63" width="33" height="135" rx="6" fill="url(#amber)"/>
+  <path d="M44 68h38M44 172h38M97 169h33" stroke="#8c4627" stroke-width="7"/>
+  <g transform="translate(144 65) rotate(-13.3)">
+    <rect width="37" height="138" rx="6" fill="url(#linen)"/>
+    <path d="M0 22h37M0 112h37" stroke="#8c4627" stroke-width="7"/>
+  </g>
+</svg>

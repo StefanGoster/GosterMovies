@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Display settings</title>
+<title>Goster Home Wallpaper</title>
 <link rel="stylesheet" href="preferences.css">
 </head>
 <body>
@@ -17,12 +17,16 @@
     <button id="apps" data-help="Manage the top dock, the app switcher and Windows Start.">
       <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M17.5 3v7M14 6.5h7"/></svg>Add-ons</button>
   </nav>
-  <button id="done" data-help="Changes are saved on this PC as you make them. Escape closes this window too.">Done</button>
+  <div class="actions">
+    <button id="exit" data-help="Stop the wallpaper and dock until you open Goster Home Wallpaper or sign in again. Movies keep playing.">Exit wallpaper</button>
+    <button id="done" data-help="Keep the wallpaper running and hide Settings. Escape does the same thing.">Done</button>
+  </div>
 </header>
 <main id="body" tabindex="-1"></main>
 <footer>
   <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg>
   <p id="help" role="status">Point at any setting to see what it does.</p>
+  <span id="version" hidden></span>
   <button id="reset" data-help="Restore this display’s controls. Your library, saved wallpapers and the other monitor stay as they are.">Reset display</button>
 </footer>
 <script src="preferences.js"></script>

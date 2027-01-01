@@ -4,7 +4,7 @@ Open **GosterMovies** from Windows Start or visit [the PC host](http://127.0.0.1
 
 ## Goster Home
 
-On a paired installation, **Goster Home** in Start selects the two live wallpapers. **Goster Home Desk** or [the desk](http://127.0.0.1:8080/#desktop) opens the interactive music, movie and game controls. **Goster Home Restore** brings back the prior wallpapers. On a desk-only installation the original **Goster Home** shortcut still opens the desk. See [Goster Home and the cinema rooms](GOSTER-HOME.md) for the click wheel, local audio, YouTube Music, cover scans, game options, controller guide and reversible Wallpaper Engine setup.
+On a paired installation, **Goster Home Wallpaper** (sunset) in Start runs one wallpaper on both displays. **Goster Home Library** (three cases) or [the desk](http://127.0.0.1:8080/#desktop) opens the separate music, movie and game controls. **Goster Home Restore** (green arrow) restores the prior setup. Choose **Done** to hide Settings or **Exit wallpaper** to stop the wallpaper for this sign-in. See [Goster Home in Windows](GOSTER-HOME.md#goster-home-in-windows) for taskbar behavior, launchers and local controls.
 
 ## Daily picks
 

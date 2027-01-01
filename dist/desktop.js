@@ -29,16 +29,16 @@
   const icon=name=>'<svg aria-hidden="true" viewBox="0 0 24 24">'+(paths[name]?'<path d="'+paths[name]+'"/>':'<use href="#i-'+name+'"/>')+'</svg>';
   const node=(tag,cls='',text='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n;};
   const button=(text,fn,cls='')=>{const b=node('button',cls,text);b.type='button';b.onclick=fn;return b;};
-  const desk=button('Goster Home',open,'menu-action');
+  const desk=button('Goster Home Library',open,'menu-action');
   desk.id='openGosterHome';desk.setAttribute('aria-haspopup','dialog');
-  desk.innerHTML='<svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span>Goster Home</span>';
+  desk.innerHTML='<svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span>Goster Home Library</span>';
   $('tvFullscreen').after(desk);
   const hub=node('dialog');
-  hub.id='gosterHome';hub.setAttribute('aria-label','Goster Home');
+  hub.id='gosterHome';hub.setAttribute('aria-label','Goster Home Library');
   const musicUrl='https://music.youtube.com/';
   const link=(suffix,label,id)=>'<a id="'+id+'" href="'+musicUrl+suffix+'" target="_blank" rel="noopener noreferrer">'+label+icon('out')+'</a>';
   hub.innerHTML='<canvas aria-hidden="true" id="hDeck"></canvas><div class="h-haze"></div>'+
-    '<div class="h-top" data-line><div class="h-wordmark"><img src="brand-home.svg" alt=""><b>Goster</b> Home</div>'+
+    '<div class="h-top" data-line><div class="h-wordmark"><img src="library-mark.svg" alt=""><b>Library</b></div>'+
     '<button id="hRoom" title="Change room">'+icon('weather')+'<span></span></button>'+
     '<button id="hMini" aria-pressed="false" aria-label="Mini dock" title="Keep a small dock above other windows">'+icon('mini')+'<span>Mini dock</span></button>'+
     '<button id="hExpand" aria-label="Enter full screen">'+icon('expand')+'</button>'+
@@ -269,7 +269,7 @@
       if(!hub.open||v!==version){win.close();return;}
       mini=win;
       const doc=win.document;
-      doc.title='Goster Home';
+      doc.title='Goster Home Mini Player';
       doc.documentElement.lang=document.documentElement.lang||'en';
       // This blank browser surface cannot always fetch authenticated static
       // files. Reuse the already loaded first-party rules with no extra URL.
@@ -284,7 +284,7 @@
         '<div id="mTransport"><button data-transport="previous" aria-label="Previous track" title="Previous track">'+icon('previous')+'</button>'+
         '<button id="mToggle" data-transport="toggle"></button>'+
         '<button data-transport="next" aria-label="Next track" title="Next track">'+icon('next')+'</button></div>'+
-        link('','Listen','mListen')+'<nav aria-label="Return to Goster Home">'+
+        link('','Listen','mListen')+'<nav aria-label="Return to Goster Home Library">'+
         ['desk','movies','games'].map(k=>'<button data-jump="'+k+'" title="'+pages[k]+'" aria-label="'+pages[k]+'">'+icon(k)+'</button>').join('')+
         '</nav></main><div id="mLine"></div>';
       for(const b of doc.querySelectorAll('[data-transport]'))b.onclick=()=>control(b.dataset.transport);
@@ -301,7 +301,7 @@
       $('hMini').setAttribute('aria-pressed','true');
       time();update();
     }catch{
-      closeDock();say('Open Goster Home in a separate Chrome window to use the mini dock.');
+      closeDock();say('Open Goster Home Library in a separate Chrome window to use the mini dock.');
     }
   };
   // File objects, the queue and their titles live only as long as this desk.
@@ -840,8 +840,8 @@
     if(hub.open||document.querySelector('dialog[open]'))return;
     misses=0;
     const revision=++version;
-    document.title='Goster Home';
-    document.querySelector('link[rel="icon"]').href='brand-home.svg';
+    document.title='Goster Home Library';
+    document.querySelector('link[rel="icon"]').href='library-mark.svg';
     $('toolsMenu').open=false;
     hub.classList.remove('no-deck');
     const next=node('canvas');next.id='hDeck';next.setAttribute('aria-hidden','true');$('hDeck').replaceWith(next);

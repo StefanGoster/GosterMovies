@@ -6,6 +6,8 @@ using System.Linq;
 using System.Diagnostics;
 using System.Text;
 using System.Web.Script.Serialization;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Microsoft.Win32;
 
 internal static class HomeSettings {
@@ -27,6 +29,30 @@ internal static class HomeSettings {
         Require(Directory.Exists(Private)&&(File.GetAttributes(Private)&FileAttributes.ReparsePoint)==0);
         using(var f=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))
         using(var w=new StreamWriter(f,new UTF8Encoding(false)))w.Write(Json.Serialize(values));
+    }
+    // WTSSessionInfo for the calling Windows session. A sign-out ends an
+    // Exit even when Windows reuses the numeric session ID at next logon.
+    // Only an opaque digest leaves this helper. Do not read the name fields.
+    [DllImport("Wtsapi32.dll",ExactSpelling=true)]
+    static extern bool WTSQuerySessionInformationW(IntPtr server,int session,int field,out IntPtr data,out int size);
+    [DllImport("Wtsapi32.dll")]
+    static extern void WTSFreeMemory(IntPtr data);
+    static object SignIn(){
+        IntPtr data;int size;
+        const int WTSSessionInfo=24;
+        Require(WTSQuerySessionInformationW(IntPtr.Zero,-1,WTSSessionInfo,out data,out size));
+        try{
+            // x64 WTSINFOW ends in five LARGE_INTEGER time fields, the
+            // last two are LogonTime and CurrentTime in FILETIME units.
+            Require(size==216);
+            int id=Marshal.ReadInt32(data,4);
+            long logon=Marshal.ReadInt64(data,size-16);
+            Require(id==Process.GetCurrentProcess().SessionId&&logon>0&&logon<=Marshal.ReadInt64(data,size-8));
+            using(var hash=SHA256.Create()){
+                byte[] raw=BitConverter.GetBytes(id).Concat(BitConverter.GetBytes(logon)).ToArray();
+                return new{session=BitConverter.ToString(hash.ComputeHash(raw)).Replace("-","").ToLowerInvariant()};
+            }
+        }finally{WTSFreeMemory(data);}
     }
     static bool SupportsStart(){
         using(var k=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")){
@@ -123,6 +149,7 @@ internal static class HomeSettings {
             Require(args.Length==1);string op=args[0];
             object result;
             switch(op){
+                case "session":result=SignIn();break;
                 case "status":case "hide":case "show":case "reset":result=MenuOption(op);break;
                 case "check":case "preserve":case "swap":case "undo":result=Legacy(op);break;
                 default:return 2;

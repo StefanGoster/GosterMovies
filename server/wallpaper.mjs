@@ -199,14 +199,20 @@ export function wallpaperDesk(options){
   let surfaces,released=Promise.resolve();
   let worker,retiring,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
   let attempt=0,resume=0,state='off',prior,identity,attachedAt;
-  // This latch lives with the host. Exit leaves startup, RocketDock and
-  // the user's original desktop configuration untouched.
-  let dismissed=false,launchId;
+  // Always honor Exit in memory, even if Windows session lookup or disk
+  // access fails. Only the installed local host has a cross-restart latch.
+  let dismissed=false,launchId,marker;
+  function alreadyClosed(settings){
+    try{return !!marker?.closed(settings);}catch{return false;}
+  }
   // A maintenance restart can inherit the prior Exit without touching
   // preferences or turning off normal startup at the next Windows sign-in.
   let inheritExit=options.startClosed??(process.env.GOSTER_HOME_START_CLOSED==='1');
-  function leaveClosed(settings){
-    launchId=settings?.launchId;dismissed=true;resume=attempt=0;
+  function leaveClosed(settings,record=false){
+    launchId=settings?.launchId;dismissed=true;resume=attempt=0;detail='';
+    if(record&&options.session){
+      try{marker.record(settings);}catch{detail='exit-host-only';}
+    }
     stop();state='exited';
   }
   function send(proc,packet){
@@ -249,6 +255,7 @@ export function wallpaperDesk(options){
     await released;
     const result=await build();
     if(closing)return;
+    if(alreadyClosed(settings)){leaveClosed(settings);return;}
     buildId=result.id;
     const child=launch(result.exe,[],{cwd:result.dir,windowsHide:true,stdio:['pipe','pipe','ignore']});
     worker=child;
@@ -265,7 +272,7 @@ export function wallpaperDesk(options){
       try{msg=JSON.parse(line);}catch{return;}
       if(msg?.kind==='exit'){
         if(state==='running'&&Object.keys(msg).length===1){
-          leaveClosed(active);
+          leaveClosed(active,true);
         }
         return;
       }
@@ -326,7 +333,10 @@ export function wallpaperDesk(options){
       }catch{send(child,{cmd:'send',i,json:JSON.stringify({seq,error:true})});}
       finally{pending--;}
     });
-    send(child,{cmd:'init',profile:join(runtime,'screen-profile'),mode:'desktop',hideMissing:settings.hideMissing===true,dock:settings.dock===true,bar:settings.bar===true});
+    const commit=options.updates?.installed;
+    send(child,{cmd:'init',profile:join(runtime,'screen-profile'),mode:'desktop',
+      version:/^[a-f0-9]{40}$/.test(commit)?commit.slice(0,8):'',hideMissing:settings.hideMissing===true,
+      dock:settings.dock===true,bar:settings.bar===true});
     function activity(){
       const s=player.active;
       const activity=s&&!s.preparing&&!s.paused?'movie':'';
@@ -341,8 +351,14 @@ export function wallpaperDesk(options){
       const settings=await settingsAt(directory);
       if(closing)return;
       if(settings?.version!==1||settings.enabled!==true){inheritExit=dismissed=false;active=null;resume=attempt=0;stop();return;}
-      if(inheritExit){inheritExit=false;active=settings;leaveClosed(active);return;}
+      if(marker===undefined&&options.session){
+        try{marker=await options.session();}catch{marker=null;}
+        if(closing)return;
+      }
+      if(inheritExit){inheritExit=false;active=settings;leaveClosed(active,true);return;}
       if(dismissed&&settings.launchId===launchId)return;
+      if(alreadyClosed(settings)){active=settings;leaveClosed(active);return;}
+      if(settings.launchId!==active?.launchId)resume=attempt=0;
       dismissed=false;
       if(worker&&active?.dock!==settings.dock){
         send(worker,{cmd:'dock',flag:settings.dock===true});
@@ -360,7 +376,7 @@ export function wallpaperDesk(options){
       if(watch||closing)return;
       watch=setInterval(reconcile,2500).unref();reconcile();
     },
-    report(){return {state,build:buildId,detail,dock,identity,bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i),background:surfaces?.report(i)}))};},
+    report(){return {state,stopping:!!retiring,build:buildId,detail,dock,identity,bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i),background:surfaces?.report(i)}))};},
     close(){closing=true;clearInterval(watch);stop();return released;},
   };
 }

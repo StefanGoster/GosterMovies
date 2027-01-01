@@ -332,6 +332,7 @@
   }
   for(const id of tabs)$(id).onclick=()=>go(id);
   $('done').onclick=()=>host.postMessage('close');
+  $('exit').onclick=()=>host.postMessage('exit');
   $('reset').onclick=()=>{
     if(!lastReset||Date.now()-lastReset>4000){
       lastReset=Date.now();$('reset').textContent='Click to reset';
@@ -351,7 +352,13 @@
   host.addEventListener('message',async({data})=>{
     if(data?.seq)return issued.get(data.seq)?.(data);
     if(data?.type!=='init')return;
-    info=data;$('seat').hidden=!info.seat;go(data.page);
+    info=data;$('seat').hidden=!info.seat;
+    if(/^[0-9a-f]{8}$/.test(info.version)){
+      $('version').hidden=false;
+      $('version').textContent='Build '+info.version;
+      $('version').dataset.help='This is the version of Goster Home Wallpaper running on both displays.';
+    }
+    go(data.page);
     try{options=await request({op:'options'});}catch{help('Add-ons are unavailable. Display settings still work.',true);}
     starting=false;redraw();
   });
