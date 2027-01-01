@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 
 const directory=mkdtempSync(join(tmpdir(),'gm-desktop-'));
 const calls=[],errors=[];
-let sleeveData,online=true;
+let sleeveData,online=true,extra=[],deferCover=false;
 const games=Array.from({length:53},(_,i)=>({title:'Game '+i,id:String(i).padStart(64,'0'),portrait:true,
   store:i%2?'Epic':'Steam',cover:i%8===2?null:'/set-cirrus.webp',reverse:'/set-reading.webp',logo:'/set-north.webp'}));
 const track={id:'e'.repeat(64),title:'Test signal',artist:'Test only',duration:280,seconds:142,playing:true,
@@ -18,9 +18,10 @@ const track={id:'e'.repeat(64),title:'Test signal',artist:'Test only',duration:2
 const desktop={async command(body){
   calls.push(body);
   const {action,id}=body;
-  if(action==='sessions')return {available:online,sessions:online?[track]:[]};
+  if(action==='sessions')return {available:online,sessions:online?[...extra,track]:[]};
   if(action==='games')return {games};
-  if(action==='sleeve'&&id===track.id)return {image:sleeveData};
+  if(action==='sleeve'&&extra.some(s=>s.id===id))return {image:''};
+  if(action==='sleeve'&&id===track.id)return {image:deferCover?'':sleeveData};
   if(action==='launch'){assert.equal(id,games[0].id);return {requested:true};}
   assert.equal(id,track.id);
   if(action==='toggle')track.playing=!track.playing;
@@ -376,10 +377,26 @@ try{
       return r.width>0&&r.top>0&&r.right<innerWidth&&r.bottom<innerHeight;
     }));
   }
-  online=true;
+  online=true;deferCover=true;
+  track.playing=true;
+  extra=[{...track,id:'a'.repeat(64),player:'YouTube Music',title:'Other player',playing:false}];
   await retry.click('#hRetry');await retry.waitForSelector('#hTransport');
   assert.equal(await retry.isVisible('#hRetry'),false);
+  const label=title=>retry.waitForFunction(t=>document.querySelector('#hTrack').textContent===t,title);
+  await label(track.title);
+  assert.equal(await retry.locator('#hSleeve').getAttribute('src'),null);
+  deferCover=false;await retry.waitForSelector('#hDeck[data-art=true]');
+  const focus=()=>retry.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  track.playing=false;extra[0].playing=true;await focus();await label('Other player');
+  await retry.click('#hSource');await label(track.title);await focus();
+  await retry.waitForTimeout(450);await label(track.title);
+  online=false;await focus();await retry.waitForSelector('#hRetry');
+  assert.equal(await retry.locator('#hTrack').textContent(),track.title);
+  assert.equal(await retry.locator('#htoggle').isDisabled(),true);
+  extra=[];track.playing=true;online=true;
+  await retry.click('#hRetry');await retry.waitForSelector('#htoggle:enabled');await label(track.title);
   await retry.close();
+  console.log('Active player selection, explicit choice, recovery and late cover passed');
   console.log('Offline music launch link, portrait controls and media session retry passed');
   }
   if(!process.argv.includes('--listening')&&!process.argv.includes('--local-audio')){

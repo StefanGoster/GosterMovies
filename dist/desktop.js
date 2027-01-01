@@ -125,9 +125,9 @@
       q('#hProgress i').style.transform='scaleX('+amount+')';
       $('hPosition').textContent=stamp(seconds);$('hDuration').textContent=stamp(duration);
     }
-    deck?.sync(player?.title||'',playing,amount,player?.artist||'',duration);
+    deck?.sync(player?.title||'',playing,amount,player?.artist||'',duration,player?.syncing?'syncing':'');
   }
-  let artId='',sleeve=null,backSide=false;
+  let artId='',sleeve=null,backSide=false,artEpoch=0,artRetry=0,artMisses=0,artPending=false;
   let instrument=read('instrument','classic'),tuning=false;
   if(!['classic','deck','vinyl'].includes(instrument))instrument='classic';
   function flipLabel(){
@@ -173,8 +173,11 @@
   const renderSleeve=()=>deck?.sleeve(sleeve,player?.title||'');
   async function loadSleeve(){
     const id=player?.id||'';
-    if(id===artId)return;
-    artId=id;
+    const same=id===artId;
+    if(same&&(!id||sleeve||artPending||performance.now()<artRetry))return;
+    if(!same){artMisses=0;artRetry=0;}
+    const epoch=++artEpoch;
+    artId=id;artPending=false;
     const image=$('hSleeve');
     sleeve=null;
     image.hidden=true;
@@ -183,7 +186,8 @@
     renderSleeve();
     if(!id||player.local)return;
     const v=version;
-    const current=()=>artId===id&&version===v&&hub.open;
+    artPending=true;
+    const current=()=>artEpoch===epoch&&artId===id&&version===v&&hub.open;
     try{
       const data=await call('sleeve',id);
       if(!current()||!data.image?.startsWith('data:image/jpeg;base64,'))return;
@@ -194,19 +198,30 @@
       flipLabel();
       renderSleeve();time();
     }catch{/* A player can withdraw its thumbnail without stopping playback. */}
+    finally{
+      if(current()){
+        artPending=false;
+        if(!sleeve)artRetry=performance.now()+[1700,5000,15000,45000][Math.min(3,artMisses++)];
+      }
+    }
   }
   function transport(supported=true){
     const prev=player;
-    player=tracks.find(s=>s.id===choice)||tracks.find(s=>s.player===prev?.player&&s.playing)||
-      tracks.find(s=>s.player==='YouTube Music')||tracks.find(s=>s.playing)||tracks[0];
-    choice=player?.id;
+    // Only the Player button pins a session. An automatic choice should
+    // always yield to playback in another app when the old one pauses.
+    const pinned=tracks.find(s=>s.id===choice);
+    if(!pinned)choice=undefined;
+    const playingNow=tracks.filter(s=>s.playing);
+    const pool=playingNow.length?playingNow:tracks;
+    player=pinned||pool.find(s=>s.id===prev?.id)||pool.find(s=>s.player===prev?.player)||
+      pool.find(s=>s.player==='YouTube Music')||pool[0];
     const playing=player?.playing;
     $('hTrack').textContent=player?.title||'YouTube Music';
     $('hTrack').title=player?.title||'';
     $('hArtist').textContent=player?[player.artist,player.album].filter(Boolean).join('  ·  ')||player.player:
       supported?'Start YouTube Music or drop audio files here.':'Open a track from this PC while Windows reconnects.';
     $('hLive').dataset.playing=String(!!playing);
-    q('#hLive span').textContent=player?(playing?'Now playing':'Paused')+'   /   '+player.player:
+    q('#hLive span').textContent=player?.syncing?'Reconnecting…':player?(playing?'Now playing':'Paused')+'   /   '+player.player:
       supported?'Listen on this PC':'Waiting for Windows';
     const retrying=document.activeElement===$('hRetry');
     $('hRetry').hidden=!!supported;
@@ -224,7 +239,8 @@
     }
     if(page==='desk'||page==='music')$('hListen').hidden=page==='desk'&&!!player;
     if(retrying&&supported)focus(player?.toggle?$('htoggle'):player?nav(page):$('hListen'));
-    loadSleeve();seenAt=performance.now();time();
+    if(!player?.syncing)loadSleeve();
+    seenAt=performance.now();time();
   }
   // A floating dock is only created by a user gesture. It has no independent
   // session and cannot outlive this dialog or directly launch a game.
@@ -367,7 +383,20 @@
   }
   // Poll only while this surface is visible. Do not write listening history to disk.
   function active(){return hub.open&&(!document.hidden||docked())&&!$('playerDialog').open&&!$('filmDialog').open&&!$('cabinet')?.open;}
-  let misses=0;
+  let misses=0,confirmedAt=-Infinity;
+  function sessionResult({available=false,sessions=[]}={}){
+    const now=performance.now();
+    misses=available?0:Math.min(5,misses+1);
+    if(available&&sessions.length){
+      tracks=sessions;confirmedAt=now;
+    }else if(player&&!player.local&&now-confirmedAt<8000){
+      // Keep the last readout through a transient Windows or browser gap.
+      // Never send a button press to a disappeared or unconfirmed session.
+      const seconds=player.seconds+(player.playing?(now-seenAt)/1000:0);
+      tracks=[{...player,seconds,playing:false,syncing:true,toggle:false,previous:false,next:false}];
+    }else tracks=[];
+    transport(available&&!tracks[0]?.syncing);
+  }
   async function update(){
     clearTimeout(sessionTimer);
     if(!active())return;
@@ -376,15 +405,17 @@
     try{
       const data=await call('sessions');
       if(request!==serial||!active())return;
-      misses=data.available?0:Math.min(4,misses+1);
-      tracks=data.sessions;transport(data.available);
+      sessionResult(data);
     }catch(e){
       if(request!==serial||!active())return;
-      misses=Math.min(4,misses+1);tracks=[];transport(false);if(e.status===401)report(e);
+      sessionResult();if(e.status===401)report(e);
     }finally{
       // A stalled Windows session broker should not keep starting helpers
       // or compete with the shelf. Focus and Retry still ask immediately.
-      if(request===serial&&active())sessionTimer=setTimeout(update,misses?[0,6000,12000,24000,45000][misses]:player?.playing?3700:4800);
+      if(request===serial&&active()){
+        const delay=player?.syncing?1800:misses?[0,1800,4000,9000,18000,45000][misses]:player?.playing?2600:3400;
+        sessionTimer=setTimeout(update,delay);
+      }
     }
   }
   async function control(op){
@@ -838,7 +869,7 @@
   }
   async function open(){
     if(hub.open||document.querySelector('dialog[open]'))return;
-    misses=0;
+    misses=0;confirmedAt=-Infinity;
     const revision=++version;
     document.title='Goster Home Library';
     document.querySelector('link[rel="icon"]').href='library-mark.svg';

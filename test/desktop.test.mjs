@@ -166,7 +166,8 @@ test('a damaged game list is retained and a second Windows picker is blocked',as
 test('transport uses only reported buttons on the same Windows session and retries stale metadata',async t=>{
   const dir=temp(t),calls=[];
   let time=5000,live=true;
-  const windows={available:true,sessions:[{...track,title:'A\nB',executable:'sensitive.exe',source:'private'}, {title:'bad id'}]};
+  const windows={available:true,sessions:[{...track,title:'A\nB',executable:'sensitive.exe',source:'private'}, {title:'bad id'},null,
+    {...track,title:' \r\n\u202e  '},{...track,title:{}}]};
   const home=windowsHome(dir,{now:()=>time,send:async (action,id)=>{
     calls.push([action,id]);
     return action==='sessions'?windows:{ok:live};

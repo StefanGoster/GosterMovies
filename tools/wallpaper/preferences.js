@@ -267,7 +267,7 @@
       }
       const pair=el('div','columns pair');body.append(pair);
       for(const [label,id,tip] of [
-        ['Current music','showmedia','Show track info from Windows. Use the cassette buttons or the Classic’s Now Playing controls with compatible apps.'],
+        ['Current music','showmedia','Show music from Windows. Classic opens Now Playing when music starts. Menu takes you back, and Play brings the track back.'],
         ['Idle motion','idle','Allow small movements while you are away from the controls. Playback and clock hands keep working.']
       ])row(label,toggle(label,id,tip),tip,'',pair);
       if(view!=='seat'){

@@ -224,11 +224,11 @@ export function mediaBridge({build=buildMedia,idleMs=14000,timeoutMs=6500}={}){
 }
 export function publicSessions(data){
   if(!data?.available||!Array.isArray(data.sessions))return {available:false,sessions:[]};
-  const sessions=data.sessions.filter(s=>idRE.test(s.id)&&s.title).slice(0,12).map(s=>({
+  const sessions=data.sessions.filter(s=>s&&typeof s.id==='string'&&idRE.test(s.id)&&typeof s.title==='string').map(s=>({
     id:s.id,title:label(s.title),artist:label(s.artist),player:label(s.player),album:label(s.album),
     seconds:Number.isFinite(s.seconds)?s.seconds:0,duration:Number.isFinite(s.duration)?s.duration:0,
     playing:s.playing===true,toggle:s.toggle===true,previous:s.previous===true,next:s.next===true,
-  }));
+  })).filter(s=>s.title).slice(0,12);
   return {available:true,sessions};
 }
 async function fingerprint(file){

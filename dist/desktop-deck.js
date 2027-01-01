@@ -301,7 +301,7 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
   const dark=panel(view,4.6,5.62,contactShadow(1,1,.064,.062),0,0,jacketTop+.016);
   let gripTime=-1000,frame=0,timer=0,elapsed=0,touch=0,last=0,x=0,y=0,u=0,v=0,r=0,spin=0,drag;
   let width=0,height=0,screen='desk',back,renderRoom,paused=false,turns=0;
-  let track='',playing=false,progress=0,visible=true,staticFrame=false,frameRate=60,due=0;
+  let track='',musicState='',trackId='',playing=false,progress=0,visible=true,staticFrame=false,frameRate=60,due=0;
   // Count completed WebGL submissions, not just callbacks. Only numbers
   // from the last sample are retained. The main app does no sampling.
   const spans=new Float32Array(480);
@@ -405,7 +405,7 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       classic.group.visible=instrument==='classic';
       if(classic.group.visible)classic.tick({camera,canvas,still,x,y,dt,time:t,
         scale:narrow?(wallpaper?Math.min(.672,aspect*1.067):Math.min(.568,aspect*1.286)):Math.min(wallpaper?1.079:.916,aspect*.701),
-        at,narrow,height:atY,turns:r,track:{title:track,artist,duration,playing,progress,poster:station?.coverFor},art:albumArt,room,interior});
+        at,narrow,height:atY,turns:r,track:{title:track,id:trackId,artist,duration,playing,progress,status:musicState,poster:station?.coverFor},art:albumArt,room,interior});
     }
     if(record){
       record.group.visible=instrument==='vinyl';
@@ -468,6 +468,7 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       if(visible&&(!ride||narrow))station?.draw(renderer,{dt,time:t,still,aspect,width,height,x,y});
       const rendered=visible?instrument:'wall';
       if(canvas.dataset.rendered!==rendered)canvas.dataset.rendered=rendered;
+      if(wallpaper&&canvas.dataset.music!==musicState)canvas.dataset.music=musicState;
       if(wallpaper&&canvas.dataset.hold==='video')canvas.dispatchEvent(new Event('desk-drawn'));
     }catch{dispose();failed();return;}
     // Stay aligned with the monitor clock. A fresh timeout every frame
@@ -625,8 +626,9 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
     page(name){
       screen=name;visible=['desk','music'].includes(screen);wake();
     },
-    sync(label,active,amount,by='',seconds=0){
-      const changed=track!==label||playing!==active||by!==artist||seconds!==duration;
+    sync(label,active,amount,by='',seconds=0,status='',id=''){
+      const changed=track!==label||playing!==active||by!==artist||seconds!==duration||status!==musicState||id!==trackId;
+      trackId=id;musicState=status;
       artist=by;duration=seconds;
       track=label;playing=active;progress=amount;
       if(visible&&changed)wake();

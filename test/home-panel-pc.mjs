@@ -46,12 +46,12 @@ try{
       assert.equal(desk.report().state,'exited');
       assert.equal(desk.report().stopping,false);
       assert.equal(desk.report().detail,'');
-      assert.equal(children.length,1,'A hidden taskbar close relaunched its owner during '+visit);
+      assert.equal(children.length,1,'The Settings cycle relaunched its owner during '+visit);
       assert.equal(children[0].exitCode,0);
     }finally{await desk.close();}
   }
-  await check('close');
+  await check('explicit exit');
   await check('host restart');
-  console.log('One hidden Windows owner exited cleanly through the supervisor and stayed closed after restart.');
+  console.log('The same host survived three closed Settings windows and stayed off after explicit Exit and restart.');
 }catch(e){console.error(e.stdout||'',e.stderr||'');throw e;}
 finally{await rm(folder,{recursive:true,force:true,maxRetries:3});}

@@ -115,8 +115,66 @@ test('a temporary media outage backs off without inventing a track or asking for
   const {ask,tick}=host({home:{command:async input=>{
     calls++;assert.deepEqual(input,{action:'sessions'});throw Error('offline');
   }}});
-  for(let n=0;n<6;n++){tick(2800);assert.deepEqual(await ask({op:'media'}),{available:false});}
-  assert.equal(calls,1);tick(45500);await ask({op:'media'});assert.equal(calls,2);
+  const read=()=>ask({op:'media'});
+  assert.deepEqual(await read(),{available:false});
+  for(const duration of [1500,3500,8000,18000,45000]){
+    const before=calls;
+    tick(duration-1);assert.deepEqual(await read(),{available:false});assert.equal(calls,before);
+    tick(1);await read();assert.equal(calls,before+1);
+  }
+  tick(1150);await ask({op:'media',refresh:true});assert.equal(calls,7);
+  await ask({op:'media',refresh:true});assert.equal(calls,7);
+  await assert.rejects(ask({op:'media',refresh:'unsafe'}));
+});
+test('one missed session recovers at the next poll, even if its thumbnail has not arrived',async()=>{
+  const current={id:key,playing:true,title:'Sample',toggle:true};
+  let failed=false,covers=0,replies=0,finish;
+  const {ask,tick}=host({home:{command:async ({action})=>{
+    if(action==='sessions'){
+      replies++;
+      if(failed)throw Error('offline');
+      return {available:true,sessions:[current]};
+    }
+    assert.equal(action,'sleeve');
+    if(++covers===1)return new Promise(ok=>{finish=ok;});
+    return {image:covers===2?'':'new'};
+  }}});
+  const read=screen=>ask({op:'media',id:key,needsArt:true},screen);
+  const [first,second]=await Promise.all([read(0),read(1)]);
+  assert.deepEqual(first,{available:true,track:current});
+  assert.deepEqual(first,second);assert.equal(covers,1);assert.equal(replies,1);
+  failed=true;tick(2000);
+  assert.deepEqual(await read(0),{available:false});
+  await assert.rejects(ask({op:'transport',key:'toggle',id:key},0));
+  failed=false;tick(2000);
+  assert.deepEqual(await read(0),first);
+  finish({image:'discard'});await wait(0);
+  assert.equal((await read(0)).image,undefined);
+  tick(2000);await read(0);await wait(0);
+  assert.equal((await read(1)).image,'new');
+  assert.equal((await ask({op:'media',id:key})).image,undefined);
+  assert.equal(covers,3);
+});
+test('active playback wins, ties stay stable and stale covers and buttons cannot cross tracks',async()=>{
+  const a={id:key,title:'A',playing:true,toggle:true};
+  const b={...a,id:'b'.repeat(64),title:'B'};
+  let queue=[a,b],finish;
+  const {ask,tick}=host({home:{command:async ({action,id})=>{
+    if(action==='sessions')return {available:true,sessions:queue};
+    assert.equal(action,'sleeve');
+    if(id===key)return new Promise(ok=>{finish=ok;});
+    return {image:'B'};
+  }}});
+  const read=()=>ask({op:'media',needsArt:true});
+  assert.equal((await read()).track.title,'A');
+  queue=[b,a];tick(2000);assert.equal((await read()).track.title,'A');
+  queue=[{...a,playing:false},b];tick(2000);
+  assert.equal((await read()).track.title,'B');
+  finish({image:'A'});await wait(0);
+  assert.equal((await read()).image,'B');
+  await assert.rejects(ask({op:'transport',key:'toggle',id:key}));
+  queue=[];tick(2000);assert.deepEqual(await read(),{available:true});
+  await assert.rejects(ask({op:'transport',key:'toggle',id:b.id}));
 });
 test('add-ons persist locally, validate each option and expose no OS or installer commands',async t=>{
   const dir=await temp(t),calls=[];
@@ -232,6 +290,13 @@ test('Exit stays off until explicitly reopened, leaving host, uploads and add-on
   attach();
   await until(()=>supervisor.report().state==='running');
   assert.deepEqual(supervisor.report().identity,{tray:true,button:true,startedMinimized:true});
+  for(const button of [false,true,false]){
+    children.at(-1).stdout.write(JSON.stringify({kind:'settingsWindow',button})+'\n');
+    await wait(20);
+    assert.equal(supervisor.report().identity.button,button);
+    assert.equal(supervisor.report().state,'running');
+    assert.equal(children.length,1);
+  }
   // Untrusted web payloads and malformed packets must never become lifecycle events.
   original.stdout.write('{"kind":"exit","url":"extra"}\n');
   original.stdout.write(JSON.stringify({kind:'request',i:0,json:JSON.stringify({seq:1,data:{op:'exit'}})})+'\n');

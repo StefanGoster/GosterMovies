@@ -58,6 +58,15 @@ try{
         const ctx=sleeve.getContext('2d');
         ctx.fillStyle='#ff00eb';ctx.fillRect(0,0,512,512);
         result={available:true,image:sleeve.toDataURL(),track:{title:'Studio test',artist:'Fixture',id:'e'.repeat(64),playing:false,seconds:12,duration:181}};
+        if(window.mediaTest){
+          const {state,image=false}=window.mediaTest;
+          if(state==='empty'||state==='offline')result={available:state==='empty'};
+          else{
+            if(!image||(!data.needsArt&&data.id===result.track.id))delete result.image;
+            result.track.playing=state==='playing';
+            result.track.title='Late evening train';
+          }
+        }
       }
       if(data.op==='transport'){events.push('button-'+data.key);result={ok:true};}
       send({seq,result:structuredClone(result)});
@@ -262,6 +271,51 @@ try{
     await seat.waitForSelector('#portals');await seat.waitForSelector('#clock',{state:'hidden'});
     await seat.waitForSelector('#trainTools',{state:'hidden'});
     await checkFit();await capture(seat,'window');
+    // No title overlay on the train. Read the actual player and interact
+    // with the projected click wheel, including momentum after selection.
+    const music=state=>seat.waitForFunction(s=>document.querySelector('#deck').dataset.music===s,state);
+    const lcd=page=>seat.waitForSelector('#deck[data-classic='+page+']');
+    const press=async (dx,dy)=>{
+      const [x,y,r]=(await seat.locator('#deck').getAttribute('data-wheel')).split(',').map(Number);
+      await seat.mouse.click(x+r*dx,y+r*dy);
+    };
+    const simulate=(state,image=false)=>seat.evaluate(({state,image})=>window.mediaTest={state,image},{state,image});
+    await simulate('playing');await hit('set-showmedia');
+    await music('playing');await lcd('now');
+    assert.notEqual(await seat.locator('#deck').getAttribute('data-art'),'true');
+    const [wx,wy]=(await seat.locator('#deck').getAttribute('data-wheel')).split(',').map(Number);
+    await seat.mouse.move(wx,wy);await seat.mouse.wheel(0,120);await seat.waitForTimeout(190);
+    assert.equal(await seat.locator('#deck').getAttribute('data-classic'),'now');
+    await capture(seat,'now-title');
+    await simulate('playing',true);await seat.waitForSelector('#deck[data-art=true]');
+    await capture(seat,'now-cover');
+    const count=()=>seat.evaluate(()=>events.filter(e=>e==='transport').length);
+    const before=await count();
+    await simulate('offline');await music('syncing');
+    assert.equal(await seat.locator('#track').textContent(),'Late evening train');
+    await press(.72,0);await seat.waitForTimeout(180);
+    assert.equal(await count(),before);
+    await simulate('playing',true);await press(0,0);await music('playing');
+    assert.equal(await count(),before);
+    await press(.72,0);await seat.waitForFunction(n=>events.filter(e=>e==='transport').length===n,before+1);
+    await press(0,-.72);await lcd('home');
+    await seat.waitForTimeout(2200);await lcd('home');
+    await press(0,.72);await lcd('now');
+    await seat.evaluate(()=>host({type:'quiet',value:'covered'}));
+    const reads=()=>seat.evaluate(()=>events.filter(e=>e==='media').length);
+    const asleep=await reads();await seat.waitForTimeout(2250);assert.equal(await reads(),asleep);
+    await simulate('empty');await seat.evaluate(()=>host({type:'quiet',value:''}));
+    await music('empty');assert.equal(await seat.locator('#track').textContent(),'');
+    await press(-.72,0);await lcd('now');assert.equal(await count(),before+1);
+    await hit('set-showmedia');await music('off');
+    await simulate('playing',true);await press(0,0);await music('playing');await lcd('now');
+    await hit('set-view-seat');await expectDisplay('classic','passage');await lcd('now');
+    await capture(seat,'now-seat');
+    await hit('set-view-window');await expectDisplay('classic','alcove');await lcd('now');
+    await hit('set-showmedia');await music('off');
+    assert.equal(await seat.locator('#track').textContent(),'');
+    await seat.waitForSelector('#deck[data-art=false]');await press(0,-.72);await lcd('home');
+    console.log('Both train players passed delayed covers, momentum, missed sessions, wake, expiry, controls and opt-in.');
     await hit('set-clock-off');
     await seat.waitForFunction(()=>document.body.dataset.inscription==='');
     await hit('set-clock-24');

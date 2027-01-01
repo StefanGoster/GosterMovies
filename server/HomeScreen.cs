@@ -157,10 +157,16 @@ internal sealed class HomeScreen : ApplicationContext {
         Func<int,object> mode=i=>new {hz=hz[i],width=screens[i].Bounds.Width,height=screens[i].Bounds.Height};
         Func<string> init=()=>serializer.Serialize(new{type="init",page=section,version=version,wide=mode(0),seat=left<0?null:mode(left)});
         var created=new HomePanel(screens[0],
-            data=>Send(new{kind="panel",i=panelNumber,json=data}),init,delegate{OpenPanel(section);},RequestExit);
+            data=>Send(new{kind="panel",i=panelNumber,json=data}),init,RequestExit);
         panelNumber++;
-        created.FormClosed+=delegate{if(panel==created)panel=null;};
-        created.ViewReleased+=delegate{if(panel==created)panelNumber++;};
+        created.VisibleChanged+=delegate{
+            if(panel==created&&!closing)Send(new{kind="settingsWindow",button=created.HasButton});
+        };
+        created.Disposed+=delegate{
+            if(panel!=created)return;
+            panel=null;panelNumber++;
+            if(!closing)Send(new{kind="settingsWindow",button=false});
+        };
         return panel=created;
     }
     void RegisterControls(){
@@ -170,11 +176,6 @@ internal sealed class HomeScreen : ApplicationContext {
                 Pause,RequestExit,version);
             tray.Register();
         }catch{if(tray!=null)tray.Dispose();tray=null;}
-        try{Settings().Register();}
-        catch{
-            if(panel!=null)panel.Dispose();
-            panel=null;
-        }
     }
     async void OpenPanel(string page){
         if(closing||exitRequested||environment==null)return;

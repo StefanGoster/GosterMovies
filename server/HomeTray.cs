@@ -1,4 +1,4 @@
-// One tray icon and one taskbar button belong to the same wallpaper.
+// The tray remains available when the Settings window is closed.
 using System;
 using System.Drawing;
 using System.IO;
@@ -47,7 +47,7 @@ internal sealed class HomeTray : IDisposable {
         menu.Items.Add(new ToolStripSeparator());
         animation=Entry("Pause wallpaper",pause);
         menu.Items.Add(new ToolStripSeparator());
-        Entry("Exit wallpaper",exit);
+        Entry("Exit Goster Home",exit);
         notify=new NotifyIcon{Icon=icon,Text=caption,ContextMenuStrip=menu};
         notify.MouseClick+=delegate(object sender,MouseEventArgs e){
             if(!disposed&&e.Button==MouseButtons.Left)open("wide");

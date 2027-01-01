@@ -51,7 +51,7 @@ internal static class ScreenLayoutTest {
             items[2].PerformClick();Assert(page=="apps");
             items[4].PerformClick();tray.Paused(pause);Assert(pause&&items[4].Text=="Resume wallpaper");
             items[4].PerformClick();tray.Paused(pause);Assert(!pause&&items[4].Text=="Pause wallpaper");
-            Assert(!quit&&items[6].Text=="Exit wallpaper");items[6].PerformClick();Assert(quit);
+            Assert(!quit&&items[6].Text=="Exit Goster Home");items[6].PerformClick();Assert(quit);
         }
         using(var single=new HomeTray(s=>page=s,false,delegate{},delegate{})){
             Assert(single.Commands.Items.Count==6);

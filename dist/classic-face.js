@@ -36,7 +36,8 @@ function reflect(c,image,x,y,w){
 export function classicFace({wallpaper,action,announce,wake}){
   const c=sheet(960,720);c.scale(3,3);
   let page='home',row=0,origin=0,track={},room='reading',cover,printed='',finish='silver',badge='';
-  let until=0,slide=0;
+  let until=0,slide=0,menuUntil=0;
+  const browsing=()=>{menuUntil=performance.now()+25000;};
   const picker=wallpaper?window.gosterPicker?.(wake):null;
   const preview=key=>roomPhoto(key,()=>{printed='';wake();});
   function list(){
@@ -60,14 +61,21 @@ export function classicFace({wallpaper,action,announce,wake}){
     if(page==='home')origin=row;
     page=key;row=key==='rooms'?keys.indexOf(room):key==='finish'?+(finish==='black'):0;
     slide=0;speak();
+    if(picker&&page==='now')action('refreshMedia');
   }
   function back(){
     if(page==='home')return false;
+    if(picker)browsing();
     if(page==='papers')picker?.close();
     printed='';
     page='home';row=origin;slide=0;speak();return true;
   }
   function turn(delta){
+    if(picker){
+      browsing();
+      // Momentum after a click should never dismiss the transport page.
+      if(page==='now')return;
+    }
     if(page==='papers'){picker.turn(delta);return;}
     if(page==='now'&&!wallpaper&&action('seek',delta))return;
     const rows=list();
@@ -78,13 +86,16 @@ export function classicFace({wallpaper,action,announce,wake}){
     speak();
   }
   function tap(key){
+    if(picker)browsing();
     if(key==='menu'){
       if(!back()){if(picker){row=0;speak();}else enter('now');}
       return;
     }
     if(page==='papers'){picker.tap(key);return;}
-    if(wallpaper&&picker&&page==='now'&&track.title&&['play','previous','next','center'].includes(key)){
-      action(key==='center'||key==='play'?'toggle':key);return;
+    if(picker&&page==='now'&&['play','previous','next','center'].includes(key)){
+      if(track.status==='off'){if(key==='center')action('enableMedia');return;}
+      if(!track.title||track.status==='syncing'){action('refreshMedia');return;}
+      action(key==='center'||key==='play'?'toggle':key,track.id);return;
     }
     if(key==='play'){
       if(wallpaper){if(page==='now')back();else enter('now');}
@@ -231,11 +242,33 @@ export function classicFace({wallpaper,action,announce,wake}){
   }
   function nowPlaying(){
     c.fillStyle=gradient(27,213,'#fff','#f6f6f6','#dfdfe2');c.fillRect(0,27,320,213);
-    if(cover)reflect(c,cover,12,55,119);
-    else text(clock(new Date()),70,115,35,600,'#382d24','center',110);
-    text(track.title||'No track',143,88,18,700,'#101015','left',167);
-    text(track.artist||'',143,113,16,500,'#292930','left',167);
-    text(track.title?(track.playing?'Playing':'Paused'):wallpaper?'Media display':'Windows audio',143,137,14,500,'#685643','left',167);
+    if(!track.title){
+      const [heading,hint]=({
+        off:['Current music is off','Press Center to turn it on'],
+        checking:['Checking Windows…','Waiting for your player'],
+        offline:['Player unavailable','Press Center to retry'],
+        empty:['Nothing playing','Start music, then press Center']
+      })[track.status]||['Nothing playing','Start a track on this PC'];
+      text(heading,160,117,23,700,'#25221e','center',302);
+      text(hint,160,148,16,500,'#66574b','center',302);
+      return;
+    }
+    const x=cover?144:17,width=306-x,size=cover?18:23;
+    if(cover)reflect(c,cover,12,53,119);
+    c.font='700 '+size+'px "Segoe UI Variable Display","Segoe UI",Arial,sans-serif';
+    const letters=Array.from(track.title);
+    let split=letters.length;
+    if(c.measureText(track.title).width>width){
+      while(split>1&&c.measureText(letters.slice(0,split).join('')).width>width)split--;
+      const space=letters.lastIndexOf(' ',split);
+      if(space>split*.48)split=space;
+    }
+    const other=letters.slice(split).join('').trim();
+    text(letters.slice(0,split).join(''),x,other?74:87,size,700,'#101015','left',width);
+    if(other)text(other,x,74+size+4,size,700,'#101015','left',width);
+    text(track.artist,x,other?128:117,cover?16:18,500,'#292930','left',width);
+    text(track.status==='syncing'?'Reconnecting…':track.playing?'Playing':'Paused',x,156,15,600,'#805231','left',width);
+    if(!track.duration)return;
     c.fillStyle='#efe9e0';c.fillRect(0,188,320,52);
     c.fillStyle=gradient(192,12,'#77797b','#c8c4bc','#fafbfe');c.fillRect(12,192,296,12);
     c.fillStyle=gradient(192,12,'#e89331','#b94e1c','#ecac6e');c.fillRect(12,192,296*(track.progress||0),12);
@@ -244,6 +277,9 @@ export function classicFace({wallpaper,action,announce,wake}){
     text(track.duration?'−'+timer(track.duration-sec):'—',308,223,14,600,'#47464e','right');
   }
   function paint(t,still,dt){
+    // On the native train layouts the hardware display is the only track
+    // label. Return to it when idle, never while navigating a submenu.
+    if(picker&&page==='home'&&track.playing&&track.title&&t>=menuUntil)enter('now');
     if(page==='papers')return picker.draw(c,t,dt,still);
     if(picker&&page==='home'){
       const key=list()[row]?.[0];
@@ -253,7 +289,7 @@ export function classicFace({wallpaper,action,announce,wake}){
     }
     const d=new Date(),seconds=Math.floor((track.progress||0)*(track.duration||0));
     if(t>=until&&badge)badge='';
-    const stamp=[page,row,room,finish,track.title,track.artist,track.playing,Math.round(296*track.progress),seconds,
+    const stamp=[page,row,room,finish,track.status,track.title,track.artist,track.playing,Math.round(296*track.progress),seconds,
       wallpaper&&window.wallDesk?.connected,document.body.dataset.ledge,document.body.dataset.clock,clock(d),cover?.naturalWidth,slide.toFixed(2),badge].join('|');
     if(stamp===printed&&!slide)return false;
     printed=stamp;c.fillStyle='#faf7f2';c.fillRect(0,0,320,240);

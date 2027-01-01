@@ -79,34 +79,46 @@ internal static class HomeMedia
             try {
                 var meta = Wait(session.TryGetMediaPropertiesAsync());
                 var playback = session.GetPlaybackInfo();
-                var line = session.GetTimelineProperties();
                 if (meta == null || playback == null || String.IsNullOrWhiteSpace(meta.Title)) continue;
                 var id = Key(String.Join("\n", session.SourceAppUserModelId, slot.ToString(), meta.Title, meta.Artist));
-                var buttons = playback.Controls;
                 var playing = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-                var seconds = line == null ? 0 : line.Position.TotalSeconds;
-                var duration = line == null ? 0 : line.EndTime.TotalSeconds;
-                if (playing && seconds >= 0 && duration > 0 && line.LastUpdatedTime.Year > 2000)
-                    seconds += Math.Max(0, (DateTimeOffset.Now - line.LastUpdatedTime).TotalSeconds) * (playback.PlaybackRate ?? 1);
+                if (args.Length == 2 && args[1] == id && args[0] == "sleeve") return Sleeve(meta);
+                bool toggle = false, pause = false, play = false, next = false, previous = false;
+                try {
+                    var buttons = playback.Controls;
+                    toggle = buttons.IsPlayPauseToggleEnabled;
+                    pause = buttons.IsPauseEnabled;
+                    play = buttons.IsPlayEnabled;
+                    next = buttons.IsNextEnabled;
+                    previous = buttons.IsPreviousEnabled;
+                } catch (Exception) { /* Read-only players still have a title. */ }
                 if (args.Length == 2 && args[1] == id) {
-                    if (args[0] == "sleeve") return Sleeve(meta);
                     bool ok = false;
                     switch(args[0]) {
-                        case "toggle": if (buttons.IsPlayPauseToggleEnabled) ok = Wait(session.TryTogglePlayPauseAsync());
-                                       else if (playing && buttons.IsPauseEnabled) ok = Wait(session.TryPauseAsync());
-                                       else if (!playing && buttons.IsPlayEnabled) ok = Wait(session.TryPlayAsync());
+                        case "toggle": if (toggle) ok = Wait(session.TryTogglePlayPauseAsync());
+                                       else if (playing && pause) ok = Wait(session.TryPauseAsync());
+                                       else if (!playing && play) ok = Wait(session.TryPlayAsync());
                                        break;
-                        case "next": if (buttons.IsNextEnabled) ok = Wait(session.TrySkipNextAsync()); break;
-                        case "previous": if (buttons.IsPreviousEnabled) ok = Wait(session.TrySkipPreviousAsync()); break;
+                        case "next": if (next) ok = Wait(session.TrySkipNextAsync()); break;
+                        case "previous": if (previous) ok = Wait(session.TrySkipPreviousAsync()); break;
                     }
                     return new { ok };
                 }
+                double seconds = 0, duration = 0;
+                try {
+                    var line = session.GetTimelineProperties();
+                    if (line != null) {
+                        seconds = line.Position.TotalSeconds;
+                        duration = Math.Max(0, line.EndTime.TotalSeconds);
+                        if (playing && seconds >= 0 && duration > 0 && line.LastUpdatedTime.Year > 2000)
+                            seconds += Math.Max(0, (DateTimeOffset.Now - line.LastUpdatedTime).TotalSeconds) * (playback.PlaybackRate ?? 1);
+                    }
+                } catch (Exception) { /* Live streams can have no readable timeline. */ }
                 output.Add(new {
                     id, player = PlayerName(session.SourceAppUserModelId),
                     title = meta.Title, artist = meta.Artist, album = meta.AlbumTitle,
                     playing, seconds = Math.Max(0, Math.Min(seconds, duration)), duration,
-                    toggle = buttons.IsPlayPauseToggleEnabled || (playing ? buttons.IsPauseEnabled : buttons.IsPlayEnabled),
-                    previous = buttons.IsPreviousEnabled, next = buttons.IsNextEnabled
+                    toggle = toggle || (playing ? pause : play), previous, next
                 });
             } catch (Exception) { /* A closing session does not hide other players. */ }
         }

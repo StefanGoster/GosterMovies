@@ -14,10 +14,10 @@ Open **Goster Home Wallpaper** for the desktop. The three Windows Start entries 
 
 ### Goster Home in Windows
 
-The sunset in the taskbar and the matching notification icon control the **same wallpaper**. Click either for Settings on the main display. The build appears in the footer and tray tooltip. Right-click the tray icon for **Left display**, **Add-ons**, pause or exit. Windows may put that icon under the up arrow.
+Click the sunset in the Windows notification area to open **Goster Home Settings**. Windows may put it under the up arrow. Right-click for **Left display**, **Add-ons**, pause or exit. The build appears in the footer and tray tooltip. Only an open Settings window needs a taskbar button. At sign-in the wallpaper starts in the tray.
 
-- **Done** or **Escape** hides Settings and frees its browser view. The wallpaper keeps running.
-- **×**, **Alt+F4**, **Close window** on the wallpaper taskbar button and **Exit wallpaper** stop the wallpaper, player controls and dock. You can keep watching a film. Closing a Library window has no effect on the wallpaper.
+- **Done**, **Escape**, **×**, **Alt+F4** and **Close window** on the Settings taskbar button close that window and release its browser view. Both displays and the dock keep running. The regular minimize button keeps the window on the taskbar.
+- **Exit Goster Home** in Settings or the tray stops the wallpaper, player controls and dock. You can keep watching a film. Closing a Library window has no effect on the wallpaper.
 - Open **Goster Home Wallpaper** again to resume. Otherwise the wallpaper stays closed through a host restart or update until your next Windows sign-in, assuming normal automatic startup is enabled.
 - On the PC, `npm run home:exit` requests the same stop during startup, playback or a failed retry. `npm run home:status` reports the desktop state. `npm run home:apply` explicitly starts it. Exit preserves startup and the previous configuration.
 
@@ -39,8 +39,9 @@ The timeline seeks within the current track. From **Now Playing** on Classic, ea
 
 1. Open **Music → YouTube Music**, then start a song in your normal browser. The [YouTube Music web app](https://support.google.com/youtubemusic/answer/9231765?co=GENIE.Platform%3DDesktop&hl=en) also works as a launch point.
 2. Return to Goster Home. Pick **Player 1 of 2** if more than one player is present. YouTube Music can appear as Chrome or Edge. A browser may offer only its latest tab.
-3. Goster Home follows the selected [Windows media session](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager). Controls, metadata, duration and artwork depend on what that player publishes. Flip the stereo to see the sleeve if Windows provides one. The mini dock shows the same session.
-4. To save a playlist, choose **Music → Playlists**, enter a name, paste the link and pin it. You can also copy a selection of playlist links from the Library and paste in the link field. Review the recognized names, skip any you don't want, then confirm. A bulk paste requires the browser to include named links. Plain text works for a single playlist URL or ID.
+3. When another app starts playing, the Library leaves a paused player behind. Use **Player** to choose a specific session while it is available.
+4. Goster Home follows the selected [Windows media session](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager). Controls, metadata, duration and artwork depend on what that player publishes. Flip the stereo to see the sleeve if Windows provides one. The mini dock shows the same session.
+5. To save a playlist, choose **Music → Playlists**, enter a name, paste the link and pin it. You can also copy a selection of playlist links from the Library and paste in the link field. Review the recognized names, skip any you don't want, then confirm. A bulk paste requires the browser to include named links. Plain text works for a single playlist URL or ID.
 
 **Retry** requests a fresh list if Windows stops responding. The desk backs off between attempts. If Windows cannot supply a session, use the YouTube Music link or play a local file. No external account sign-in is performed by the desk.
 
@@ -115,7 +116,9 @@ Open the **sliders** at the top right of the portrait wallpaper, choose **Settin
 
 **Window shelf** uses the main display’s route, speed of travel and weather. The main display’s **Time per stop** controls both windows. The two panels draw different portions of the view, each at its own refresh rate. If one is covered, the other keeps moving. If both are covered they rest. **Clock → Off** hides the title-bar time and engraving. Open Settings from the small round control on the bottom right of this shelf, the top dock or the Windows icon.
 
-On Shelf and Table, choose Classic, Cassette or Turntable. Set the room, player finish, calendar, clock style, shortcut appearance and idle motion where applicable. **Current music** is off by default. Turn it on to see the current Windows media session. In Cassette view, the four front buttons request previous, play, next and pause. Classic has controls in **Now Playing**. The host rechecks the visible session and the buttons the player supports. It ignores stale requests and never starts a music app in the background.
+On Shelf and Table, choose Classic, Cassette or Turntable. Set the room, player finish, calendar, clock style, shortcut appearance and idle motion where applicable. **Current music** is off by default. Turn it on to see the current Windows media session. In Cassette view, the four front buttons request previous, play, next and pause. From the Classic menu, press **Play** to see **Now Playing**. When Current music is off, pressing Center on that page turns it on for this display. The idle menu shows the active track automatically. Press **Menu** to browse without interruption.
+
+The track title can appear before the cover. A brief loss of Windows updates holds the last confirmed reading for up to eight seconds. During that time the display says **Reconnecting** and buttons only check for a fresh reading. Once the player returns, use Center or Play for play/pause and the side buttons to skip. Scrolling keeps Now Playing open. The Library’s local file player still supports wheel seeking. The host rechecks the visible session and the buttons the player supports. It ignores stale requests and never starts a music app in the background.
 
 | Gesture | Result |
 | --- | --- |
@@ -209,9 +212,10 @@ npm run home:status
 ### Regression checks
 
 - `npm run test:picker` checks the native message path, wheel, cancellation, favorites and apply logic in an isolated Chrome profile. With the lighting pack it also tests taps on the LCD, both targets, filters, failure recovery, the shelf and the wide view.
+- `node test/home-panel-pc.mjs` sends ordinary and system close messages to hidden Windows forms. It verifies that an explicit Exit remains in effect across a host restart.
 - `node test/screen-layout-pc.mjs` checks edge placement, one-pixel occlusion, click races, automatic rearming, the Windows taskbar gap and the seekable stream with synthetic bytes.
 - `node --test test/journey.test.mjs` checks the four timings, missing or late images, cleanup, display isolation and the narrow settings interface.
-- `node test/desktop-settings-pc.mjs` runs the paired WebGL screens with a separate settings window, blank storage, synthetic music controls and no network. Install the optional pack to test the six choices and view previews.
+- `node test/desktop-settings-pc.mjs` runs the paired WebGL screens with a separate settings window, blank storage, synthetic music controls and no network. Install the optional pack to test all twelve stops, both train displays and artwork recovery.
 - `node --test test/backgrounds.test.mjs test/wallpaper*.test.mjs` checks frame geometry, options, selection handoff, launch restrictions, pause, installation and recovery using temporary fixtures.
 
 - `npm run test:desktop` exercises a fake library, controller, media player, local game list, explicit launch action, click wheel, jacket import, local audio using silent WAVs and floating dock with isolated Chrome profiles.

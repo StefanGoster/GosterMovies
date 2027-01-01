@@ -82,20 +82,45 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
     })().finally(()=>{scan=null;});
     return scan;
   }
-  let media,lastPoll=-Infinity,poll,controlling=false,transportUntil=-Infinity;
+  let media,lastPoll=-Infinity,poll,failures=0,cover,controlling=false,transportUntil=-Infinity;
   const displayed=new Map();
-  async function mediaInfo(){
-    if(media&&now()-lastPoll<(media.available?1800:45000))return media;
+  // Prefer the same playing session across Windows enumeration changes. A
+  // paused player must yield as soon as another player actually starts.
+  function choose(sessions=[]){
+    const previous=media?.track;
+    const active=sessions.filter(s=>s.playing);
+    const candidates=active.length?active:sessions;
+    return candidates.find(s=>s.id===previous?.id)||
+      candidates.find(s=>s.player&&s.player===previous?.player)||candidates[0];
+  }
+  async function mediaInfo(refresh){
+    const delay=refresh?1100:[1400,1500,3500,8000,18000,45000][failures];
+    if(media&&now()-lastPoll<delay)return media;
     if(!poll)poll=(async()=>{
       const info=await home.command({action:'sessions'}).catch(()=>({available:false}));
       lastPoll=now();
-      const item=info.sessions?.find(s=>s.playing)||info.sessions?.[0];
-      if(!item)return media={available:!!info.available};
-      const same=media?.track?.id===item.id;
-      const image=same?media.image:(await home.command({action:'sleeve',id:item.id}).catch(()=>null))?.image;
-      return media={available:true,track:item,image:image||''};
+      failures=info.available?0:Math.min(5,failures+1);
+      const item=info.available&&choose(info.sessions);
+      if(!item){
+        cover=null;
+        return media={available:!!info.available};
+      }
+      if(item.id!==cover?.id)cover={id:item.id,attempt:0,retry:0,image:''};
+      return media={available:true,track:item};
     })().finally(()=>{poll=null;});
     return poll;
+  }
+  // Thumbnail providers often lag behind the title. Never make the first
+  // title wait for one, or allow late artwork to cross a track change.
+  function requestCover(entry){
+    if(!entry||entry.image||entry.pending||entry.retry>now()||closed)return;
+    entry.pending=true;
+    home.command({action:'sleeve',id:entry.id}).then(result=>{
+      if(!closed&&entry===cover)entry.image=result?.image||'';
+    }).catch(()=>{}).finally(()=>{
+      entry.retry=now()+[1800,5000,15000,45000][Math.min(3,entry.attempt++)];
+      entry.pending=false;
+    });
   }
   async function action(i,data){
     if(closed||!Number.isInteger(i)||i<0||i>=4||!data||typeof data!=='object'||Array.isArray(data))return unavailable();
@@ -105,11 +130,17 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
       const entries=await list();
       return {movies:[...entries.movies.values()],games:[...entries.games.values()]};
     }
-    if(op==='media'&&keys(data,['op','id'])){
-      const nowPlaying=await mediaInfo();
+    if(op==='media'&&keys(data,['op','id','refresh','needsArt'])&&
+      (data.refresh===undefined||typeof data.refresh==='boolean')&&
+      (data.needsArt===undefined||typeof data.needsArt==='boolean')){
+      const nowPlaying=await mediaInfo(data.refresh);
+      if(closed)return unavailable();
       if(nowPlaying.track)displayed.set(i,{id:nowPlaying.track.id,at:now()});
       else displayed.delete(i);
-      if(data.id&&data.id===nowPlaying.track?.id)return {available:true,track:nowPlaying.track};
+      if(nowPlaying.track&&cover?.id===nowPlaying.track.id&&(data.needsArt||data.id!==cover.id)){
+        if(cover.image)return {...nowPlaying,image:cover.image};
+        requestCover(cover);
+      }
       return nowPlaying;
     }
     if(op==='transport'&&keys(data,['op','id','key'])){
@@ -119,7 +150,7 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
       controlling=true;
       try{
         const {sessions}=await home.command({action:'sessions'});
-        const active=sessions?.find(t=>t.playing)||sessions?.[0];
+        const active=choose(sessions);
         const button=['play','pause'].includes(data.key)?'toggle':data.key;
         if(closed||active?.id!==id||!active[button])return unavailable();
         if(data.key==='play'&&active.playing||data.key==='pause'&&!active.playing)return {ok:true};
@@ -164,7 +195,7 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
     }
     return unavailable();
   }
-  return {action,close(){closed=true;metrics.clear();displayed.clear();},snapshot(i){
+  return {action,close(){closed=true;cover=media=null;metrics.clear();displayed.clear();},snapshot(i){
     if(!metrics.has(i))return {};
     const {at,...sample}=metrics.get(i);return {...sample,age:Math.round((now()-at)/1000)};
   }};
@@ -280,6 +311,9 @@ export function wallpaperDesk(options){
       if(msg.kind==='error'){trouble(msg.code);return;}
       if(msg.kind==='decode'){gallery.decoded(msg.i,msg.id,msg.ok===true,msg.token);return;}
       if(msg.kind==='dock'&&state==='running'){dock=msg.dock;return;}
+      if(msg.kind==='settingsWindow'&&identity&&state==='running'){
+        identity.button=msg.button===true;return;
+      }
       if(msg.kind==='attached'&&Array.isArray(msg.screens)){
         if(!msg.screens.length||msg.screens.some(s=>!s.attached))return trouble('placement');
         clearTimeout(startup);
