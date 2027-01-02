@@ -54,6 +54,30 @@ export function speechParts(value){
   if(text)parts.push(text);
   return parts;
 }
+// Timings are approximate, derived from the actual local PCM. Give
+// stressed syllables more room and let real silence pause the reveal.
+export function phraseTiming(text,parts,index,energy){
+  const words=Array.from(text.matchAll(/\S+/gu));
+  if(!words.length||!energy.length)return [];
+  const total=parts.map(s=>s.trim().split(/\s+/u).length);
+  const first=total.slice(0,index).reduce((n,a)=>n+a,0);
+  const phrase=words.slice(first,index===parts.length-1?words.length:first+total[index]);
+  const weights=phrase.map(m=>Math.max(2,Math.sqrt(m[0].length)*2)+(/[.!?,…]$/.test(m[0])?1.4:0));
+  const sum=weights.reduce((a,b)=>a+b,0);
+  const clock=[];let ticks=0,count=0;
+  for(const e of energy){
+    ticks+=e<.02?.004:.52+Math.min(.7,e*1.3);
+    clock.push(ticks);
+  }
+  let k=0;
+  return phrase.map((match,i)=>{
+    const at=ticks*count/sum;
+    while(k+1<clock.length&&clock[k]<at)k++;
+    if(!i)while(k+1<Math.min(clock.length,7)&&energy[k]<.022)k++;
+    count+=weights[i];
+    return [Math.max(0,40*k-38),match.index+match[0].length];
+  });
+}
 export const spokenLine=value=>speechParts(value)[0]||'';
 export const voicePath=(install,text)=>join(install.cache,digest('ryan-1\n'+spokenLine(text))+'.pcm');
 export async function recorded(install,text){

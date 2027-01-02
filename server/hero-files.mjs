@@ -30,7 +30,7 @@ export function saveFile(path,data,once=false){
 export function saveJSON(path,data,once=false){
   saveFile(path,JSON.stringify(data,null,2)+'\n',once);
 }
-const types={cap:'cap.pack',hood:'hood.pack',engine:'llama-completion.exe',
+const types={cap:'cap.pack',hood:'hood.pack',board:'aperture.pack',rides:'rides.pack',engine:'llama-completion.exe',
   whisper:'sherpa-onnx-offline.exe',python:'python.exe',wheel:'.whl',filter:'ffmpeg.exe',
   gemma:'.gguf',muse:'.gguf',encoder:'.onnx',decoder:'.onnx',tokens:'.txt',voice:'.safetensors'};
 
@@ -86,6 +86,25 @@ export function installation(root=heroRoot()){
       if(digest(bytes)!==known.get(look).sha)throw Error('Verify this look');
       const data=JSON.parse(bytes);
       if(data.version!==1||data.look!==look)throw Error('Unknown character format');
+      // The film board is provisioned separately. Outfits still work if
+      // that optional pack is absent, incomplete or needs re-verification.
+      delete data.board;
+      if(available('board')&&known.get('board').size<=2*1024*1024){
+        try{
+          const raw=await readFile(await file('board'));
+          if(digest(raw)===known.get('board').sha){
+            const board=JSON.parse(raw);
+            if(board?.version===1&&board?.parts?.length===5)data.board=board;
+            if(data.board&&available('rides')&&known.get('rides').size<=1024*1024){
+              const shots=await readFile(await file('rides'));
+              if(digest(shots)===known.get('rides').sha){
+                const takes=JSON.parse(shots);
+                if(takes?.version===1)data.board.clips=takes.clips;
+              }
+            }
+          }
+        }catch{}
+      }
       return data;
     }};
 }

@@ -69,8 +69,8 @@ body[data-captions="hover"] #portals button:not(:is(:hover,[data-hot]))>span{opa
 #portals[data-empty] i{display:none}
 .circle{display:grid;place-items:center;border-radius:50%;width:2.5em;height:2.5em;box-shadow:inset 0 0 0 1px #ffeecc40;background:#1a100a57;transition:background .2s,color .2s}
 .circle:is(:hover,[data-hot]),.circle[aria-expanded=true]{background:var(--paper);color:var(--ink)}
-#gear{position:absolute;right:3.1vw;top:5%;opacity:.29;font-size:.9em;z-index:8;transition:opacity .2s,background .2s}
-#gear:is(:hover,[data-hot]){opacity:1}
+:is(#gear,#work){position:absolute;right:3.1vw;top:5%;opacity:.29;font-size:.9em;z-index:8;transition:opacity .2s,background .2s}
+:is(#gear,#work):is(:hover,[data-hot]){opacity:1}
 #settings{position:absolute;z-index:9;right:2.75vw;top:4.3vh;width:min(32vw,60vh);font-size:min(1.1vw,2.1vh);max-height:88vh;overflow:auto;
   padding:1.45em 1.52em;border-radius:1.55em;box-shadow:0 .86em 4.3em #0b030796,inset 0 0 0 1px #ffedd02b;background:linear-gradient(140deg,#3c2c22fa,#1f160ffc);color:var(--paper)}
 #settings header,#settings .row{display:flex;justify-content:space-between;align-items:center;gap:.4em}
@@ -95,8 +95,8 @@ body[data-captions="hover"] #portals button:not(:is(:hover,[data-hot]))>span{opa
 #swatches button:is(:hover,[data-hot],[aria-pressed=true]){outline:2px solid var(--paper);outline-offset:3px}
 #statusNote{position:absolute;bottom:6.6%;left:50%;background:#20180eee;border-radius:1.53em;padding:.65em 1.36em;
   z-index:11;max-width:83vw;transform:translateX(-50%);text-align:center;font-size:.94em}
-body.inside :is(main,#gear,#touch,#shade,#portals),body.peer :is(main,#touch,#shade,#portals),
-body.returning :is(main,#gear,#touch,#shade,#portals,#lamp){visibility:hidden;pointer-events:none}
+body.inside :is(main,:is(#gear,#work),#touch,#shade,#portals),body.peer :is(main,#touch,#shade,#portals),
+body.returning :is(main,:is(#gear,#work),#touch,#shade,#portals,#lamp){visibility:hidden;pointer-events:none}
 #browser{position:absolute;inset:0;pointer-events:none;z-index:3;color:#fff3e2}
 #browser button,#browser [data-interactive]{pointer-events:auto}
 #top{position:absolute;top:6.7%;width:84%;left:8%;display:flex;align-items:center;justify-content:space-between}
@@ -129,7 +129,7 @@ body.peer #top nav,body.peer #count{display:none}
  main,body.linked main{left:13%;top:68%;width:74%}
  time{font-size:20.3vw}#date{font-size:1.12em}
  #touch{top:9%;left:10%;width:80%;height:41%}
- #gear{right:6.5%;top:5%}
+ :is(#gear,#work){right:6.5%;top:5%}
  #shade{background:linear-gradient(0deg,#150b0633 12%,#1b0e077d 32%,transparent 52%)}
  body[data-side=vinyl] main,body.linked[data-side=vinyl] main{top:54.6%;transform:none;left:14%;width:72%}
  body:not(.linked)[data-side=vinyl] main{top:57.3%}
@@ -164,7 +164,7 @@ body[data-space=alcove] main{left:28.35%;width:22%;top:38.9%;text-shadow:0 .16em
 body[data-space=alcove] time{font-size:min(7.54vw,14.34vh)}
 body[data-space=alcove] #date{font-size:min(1.135vw,2.05vh)}
 body[data-space=alcove] #touch{top:19%;right:10%;height:65%;width:27%}
-body[data-space=alcove] #gear{right:2.42%;top:4.25%}
+body[data-space=alcove] :is(#gear,#work){right:2.42%;top:4.25%}
 #lamp{position:absolute;top:19%;left:14.35%;width:10.8%;height:14%;border-radius:50%}
 body:not([data-space=alcove]) #lamp,body:is(.inside,.peer) #lamp{display:none}
 body[data-space=alcove] main{pointer-events:none}
@@ -173,7 +173,7 @@ body[data-space=alcove] #calendar{width:100%;font-size:.827em}
 body[data-space=alcove] #ampm{font-size:.812em}
 @media(max-aspect-ratio:1/1){
  #lamp{display:none}
- body[data-space=alcove] #gear{right:5%;top:4%}
+ body[data-space=alcove] :is(#gear,#work){right:5%;top:4%}
  body[data-space=alcove] main,body[data-space=alcove][data-side=vinyl] main{
    top:63.7%;left:20.9%;width:58.2%;transform:translateY(-50%)}
  body[data-space=alcove] #date{font-size:1em}
@@ -184,20 +184,20 @@ body[data-space=alcove] #ampm{font-size:.812em}
  body[data-space=alcove] #portals button{height:18vh;width:33.333%}
  body[data-space=alcove] #touch{top:11%;left:14%;height:36%;width:72%}
 }
-body[data-video=wide] :is(#deck,main,#touch,#shade,#portals,#lamp,#gear){visibility:hidden;pointer-events:none}
-body[data-video=layer] :is(main,#touch,#shade,#portals,#lamp,#gear){display:none}
+body[data-video=wide] :is(#deck,main,#touch,#shade,#portals,#lamp,:is(#gear,#work)){visibility:hidden;pointer-events:none}
+body[data-video=layer] :is(main,#touch,#shade,#portals,#lamp,:is(#gear,#work)){display:none}
 body[data-space=passage] :is(main,#touch,#shade,#portals,#lamp,#swatches,#calendarToggle){display:none}
 body[data-ledge=yes] :is(main,#shade,#touch,#lamp){display:none}
-body[data-ledge=yes] #gear{right:4.5%;top:auto;bottom:5.42%;opacity:.31;color:#ffdda9;width:2.2em;height:2.2em;
+body[data-ledge=yes] :is(#gear,#work){right:4.5%;top:auto;bottom:5.42%;opacity:.31;color:#ffdda9;width:2.2em;height:2.2em;
  background:#26140275;box-shadow:inset 0 .04em .12em #321100cc,0 1px 1px #ffe3ad8a}
-body[data-ledge=yes] #gear:is(:hover,[data-hot]){background:#ffedcf;color:#392416}
+body[data-ledge=yes] :is(#gear,#work):is(:hover,[data-hot]){background:#ffedcf;color:#392416}
 body[data-ledge=yes] #portals{top:76.2%}
-body[data-ledge=yes] #gear:is(:hover,:focus-visible,[data-hot]){opacity:1}
-body[data-space=passage] #gear{opacity:.235;transition:opacity .19s}
-body[data-space=passage] #gear:is(:hover,:focus-visible,[data-hot]){opacity:.96}
+body[data-ledge=yes] :is(#gear,#work):is(:hover,:focus-visible,[data-hot]){opacity:1}
+body[data-space=passage] :is(#gear,#work){opacity:.235;transition:opacity .19s}
+body[data-space=passage] :is(#gear,#work):is(:hover,:focus-visible,[data-hot]){opacity:.96}
 body[data-space=passage] #appearance .row:has(#room,#font,#mode,#calendarToggle){display:none}
 body[data-space=passage] #addons .row:has(#models,#captions,#shortcuts){display:none}
-body[data-main=yes] :is(#gear,#lamp,#portals),body[data-space=passage][data-side=room] :is(#gear,.row:has(#clockStyle)){display:none}
+body[data-main=yes] :is(:is(#gear,#work),#lamp,#portals),body[data-space=passage][data-side=room] :is(:is(#gear,#work),.row:has(#clockStyle)){display:none}
 /* Aligned to the physical window, table and lens in render.py. The
    exterior remains free of HUD elements until a real object is hovered. */
 #trainTools{position:absolute;inset:0;pointer-events:none;z-index:2;perspective:160vh}
@@ -255,6 +255,24 @@ body[data-table=live] #trainTools .object i{display:none}
   to{opacity:1;transform:rotate(-2.35deg)}}
 @keyframes develop{0%{filter:sepia(1) contrast(.7) brightness(2.5)}to{filter:none}}
 @media(prefers-reduced-motion:reduce){#print,#photo{animation:none}#trainTools .object span{transition:none}}
+@media(max-aspect-ratio:1/1){
+ body[data-space=passage] :is(#gear,#work){top:1.95%;right:4.55%}
+}
+#work{transform:translateX(-123%);overflow:visible;isolation:isolate}
+#work svg{width:1.35em;height:1.35em;overflow:visible;pointer-events:none}
+#work .light{fill:currentColor;opacity:0;transition:opacity .4s}
+body #work:is(:focus-visible,:hover,[data-hot]){opacity:1}
+body[data-space] #work[aria-pressed=true]{color:#ffdda0;opacity:.91;background:radial-gradient(ellipse at 50% 76%,#995014c9,#2d1a0adb 70%);
+ box-shadow:inset 0 0 0 1px #ffcc834d,0 0 .85em #ff941c30}
+body #work[aria-pressed=true] .light{opacity:.42;filter:drop-shadow(0 .02em .15em #ffab40)}
+body #work[aria-pressed=true]:is(:hover,[data-hot]){color:#fff3ce;opacity:1}
+#work::after{content:attr(data-tip);position:absolute;top:50%;right:calc(100% + .56em);transform:translate(.3em,-50%);
+ color:#fff0d9;background:#251b14ef;border:1px solid #f6daae36;border-radius:.97em;box-shadow:0 .25em .7em #180b0455;
+ font:500 .86em/1.28 "Segoe UI Variable Text","Segoe UI",sans-serif;letter-spacing:-.01em;width:max-content;max-width:54vw;
+ text-align:left;padding:.52em .87em;opacity:0;transition:opacity .14s,transform .14s;pointer-events:none}
+#work:is([data-note],:hover,:focus-visible,[data-hot])::after{opacity:1;transform:translate(0,-50%)}
+body[data-space] #work[data-note]{opacity:1}
+#work[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -295,6 +313,7 @@ body[data-table=live] #trainTools .object i{display:none}
   <button data-jump="games"><i></i><span>Games</span></button>
   <button data-jump="music"><i></i><span>Music</span></button>
 </nav>
+<button id="work" class="circle" hidden aria-label="Work mode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.7 5.5 6 11.6 10.5 20M6.4 20h9.2M10.7 5.5l2 1.7M12.7 7.2a4.3 4.3 0 0 1 6.1 0l1.1 1.1-6.1 6.1-1.1-1.1a4.3 4.3 0 0 1 0-6.1ZM15.6 12.9l.3.3a1.5 1.5 0 0 0 2.2-2.2l-.3-.3"/><path class="light" stroke="none" d="m15.3 14.2 4-4 3.4 9.5h-5.2Z"/></svg></button>
 <button id="gear" class="circle" aria-label="Appearance" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/><path fill="currentColor" stroke="none" d="M7 2h3v6H7zM14 9h3v6h-3zM8 16h3v6H8z"/></svg></button>
 <section id="settings" hidden aria-label="Display settings">
   <header><button id="looks" aria-pressed="true">Appearance</button><button id="extras" aria-pressed="false" hidden>Add-ons</button><small id="screenName"></small><button id="done" class="circle" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>

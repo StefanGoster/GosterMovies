@@ -2,6 +2,7 @@
 // has no access to the profile, conversations, microphone or network.
 import * as T from './vendor/three.module.js';
 import {actor} from './hero-rig.js';
+import {loadBoard} from './hero-board.js';
 import {perform} from './hero-action.js';
 
 export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,controls,wake}){
@@ -22,7 +23,27 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
     picture++;talk=[];expires=0;lastHit=0;signature='';
     if(!signal.aborted){controls.setArea();paint();}
   }
-  function changeNote(text,seconds=18){
+  let transcript='',captionTimer;
+  function sayAlong(cue){
+    clearTimeout(captionTimer);
+    if(!transcript||bubble.hidden)return;
+    if(!cue){bubble.textContent=transcript;transcript='';x=-2000;paint();return;}
+    let i=0;
+    function word(){
+      if(signal.aborted||!transcript)return;
+      const ms=Date.now()-cue.start;
+      while(i<cue.words.length&&cue.words[i][0]<=ms)i++;
+      if(i){
+        bubble.textContent=transcript.slice(0,cue.words[i-1][1]);
+        x=-2000;paint();
+      }
+      if(i<cue.words.length)captionTimer=setTimeout(word,Math.max(5,cue.words[i][0]-ms));
+    }
+    word();
+  }
+  function changeNote(text,seconds=18,wait=false){
+    clearTimeout(captionTimer);transcript=wait?text:'';
+    if(wait)text='…';
     bubble.textContent=text||'';
     bubble.hidden=!text;expires=performance.now()+1000*seconds;
     x=-2000;paint();
@@ -36,7 +57,7 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
     const n=++serial;
     loading='';
     if(look===outfit&&guest){
-      if(config.present===false)ask('shown',{look}).catch(()=>{});
+      if(config.present===false)ask('shown',{look,board:!!guest.gear.board}).catch(()=>{});
       return;
     }
     loading=outfit;
@@ -46,12 +67,14 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
       if(data?.version!==1||data.look!==outfit)throw Error('Missing outfit');
       const character=await actor(data,light,sunSide,room);
       if(n!==serial||signal.aborted){character.dispose();return;}
-      const ready=perform(scene,character,data.skate,light,room);
+      const board=await loadBoard(data.board,light,room);
+      if(n!==serial||signal.aborted){board?.dispose();character.dispose();return;}
+      const ready=perform(scene,character,data.skate,light,room,board);
       stop();guest=ready;look=outfit;previous=0;
       document.body.dataset.guest=look;
       button.hidden=false;
       paint();
-      ask('shown',{look}).catch(()=>{});
+      ask('shown',{look,board:!!guest.gear.board}).catch(()=>{});
     }catch{
       if(n===serial&&!signal.aborted)ask('problem',{look:outfit}).catch(()=>{});
     }finally{if(n===serial)loading='';}
@@ -71,7 +94,8 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
     if(event.config)void dress(event.config);
     if(!guest)return;
     if(event.dismiss)changeNote('');
-    if(event.text)changeNote(event.text.slice(0,256),Math.min(48,16+event.text.length*.084));
+    if(event.text)changeNote(event.text.slice(0,256),Math.min(48,16+event.text.length*.084),event.waitForVoice);
+    if(event.caption||event.endCaption)sayAlong(event.caption);
     if(event.cover)sleeve(event.cover).catch(()=>{});
     if(event.pose&&event.pose!=='dvd')guest.do(event.pose);
     if(Array.isArray(event.voice)){spoken=performance.now();talk=event.voice.slice(0,1250);}
@@ -86,7 +110,7 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
   const reset=()=>{x=-2000;paint();};
   window.addEventListener('resize',reset,{signal});
   signal.addEventListener('abort',()=>{
-    ++serial;unhook?.();hide?.();stop();
+    ++serial;clearTimeout(captionTimer);unhook?.();hide?.();stop();
     // A disabled display cannot keep scheduling conversations.
     ask('gone').catch(()=>{});
   },{once:true});

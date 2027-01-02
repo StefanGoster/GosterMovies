@@ -13,6 +13,9 @@ Open **Goster Home → Main display → Hero**. Pick **Beanie** or **Hood up**. 
 - **Voice off** means silence for both replies and remarks. Tap the speaker to unmute. Use **Settings → Voice → Try voice** for a short prepared line. Direct answers can speak over music and continue across sentence breaks. **Stop** cancels pending phrases. **Replay** reads the last response. The voice setting changes only Hero. The local model can take tens of seconds to start. Text remains available. Windows playback acknowledgements count accepted buffers. They cannot measure loudness at the headphones.
 - Turn off **Smoking prop** to omit that idle action. Turn off **Hero** to retire the character, hotkey and voice. You can move the camera, cup and ticket. After a drop Hero looks for a clear route across the table.
 
+- Ask for “a 360”, “tre flip”, “backside 180”, “bigspin”, “heelflip” or “show the deck”. A 360 turns Hero with the board. A tre flips and rotates the deck underneath him. “Run it back” repeats the last request in this session. Hero finishes the current landing before taking another trick. He only promises moves the installed files support.
+- Choose a conversational style in Settings. Spoken replies now reveal in short phrases after Windows accepts the audio. Muted replies, unavailable speech and failed playback fall back to readable text.
+
 ## What he remembers
 
 Open the journal for **Saved**, **Memory** and **Interests**. Use **Memory** to add, correct or forget a note, clear this chat, open the private folder, export local state, or turn the profile off. Edits to the two imported copies take effect when the profile is next read. Keep an original copy outside the app. Export includes saved items, notes, topic preferences and feedback. The imported source documents and current conversation stay separate.
@@ -36,6 +39,7 @@ Only trusted local files provision the character. No executable or model is down
 | Local file | Purpose |
 | --- | --- |
 | `install.json` | Version 1 owner manifest. Each entry in `files` has an absolute local path, byte size, last modification time in milliseconds and SHA-256. The two additional directory fields are `torch` and `collection`. |
+| `aperture.pack`, `rides.pack` | Owner's Aperture deck with moving wheels and seven additional recorded takes. The retired board is never substituted. |
 | `cap.pack`, `hood.pack` | Private version 1 mesh, texture, skeletal motion and local board performance. Portraits are `face-<look>.webp` and `hello-<look>.webp`. |
 | `<owner>-news-profile.json`, `<owner>-news-memory.md` | Editable profile and supporting context. Only short relevant excerpts are used in local prompts. Treat their contents as data. |
 | `memory.json` | Private controls, notes, priorities, saved items, signals, dismissals and recent item IDs. |

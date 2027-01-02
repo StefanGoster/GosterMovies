@@ -1,3 +1,4 @@
+import {moveRequest,moveChoices} from './hero-moves.mjs';
 import {cues} from './hero-lines.mjs';
 import {plain} from './hero-runtime.mjs';
 import {terms,matches} from './hero-memory.mjs';
@@ -62,6 +63,7 @@ export function rankFilms(entries,history,progress,memory,query='',random=Math.r
 }
 const choice=(id,label)=>({id,label});
 export function suggestions(item){
+  if(item?.kind==='move')return moveChoices(item.pose);
   const common=[choice('film','Pick a movie'),choice('story','What’s new?')];
   if(item?.kind==='movie')return [choice('open','Open movie'),choice('reason','Why this one?'),choice('film','Another pick'),choice('funny','A comedy')];
   if(item?.kind==='news')return [choice('reason','Why it matters'),choice('action','Give me a next step'),choice('story','Next story'),choice('surprise','Outside my usual')];
@@ -72,8 +74,10 @@ export function suggestions(item){
   return [...common,choice('fact','Tell me a fact'),choice('trick','Show me a trick')];
 }
 const poseNames={stand:'stand',fish:'fish',hop:'hop',skate:'skate',push:'push',seat:'seat',smoke:'smoke'};
-export function respondTo(text){
+export function respondTo(text,last=''){
   const s=text.trim().toLowerCase();
+  const move=moveRequest(s,last);
+  if(move)return move;
   // Free speech can request a suggestion. It never opens an application,
   // follows a URL, uploads data, changes a preference or "remembers" itself.
   if(/\b(recommend|suggest|pick|choose|find|any|bring|give me|watch)\b/.test(s)&&
@@ -87,7 +91,7 @@ export function respondTo(text){
   }
   if(/^(?:show|give|tell|drop|another|one more|a |any )/.test(s)&&/\b(?:a |another |one more |cool |weird |random )?fact\b/.test(s))return 'fact';
   if(/^(?:show|give|tell|drop|another|one more|a |any )/.test(s)&&/\bquote\b/.test(s))return 'quote';
-  if(/^(?:hey hero[ ,]+)?(?:please |can you |do |show me )?(?:a |some )?(?:kickflip|flip|skate|skateboard|trick)\b/.test(s))return 'skate';
+
   if(/^(?:please |can you |do |go )?(?:a |some )?(?:fish(?:ing)?|catch a fish)\b/.test(s))return 'fish';
   if(/^(?:please |can you |do |go )?(?:a |some )?push[ -]?ups?\b/.test(s))return 'push';
   if(/^(?:can you |go )?smoke a blunt\b/.test(s))return 'smoke';
@@ -101,7 +105,7 @@ export function curator({memory,news,movies,now=Date.now,random=Math.random}){
   function nextCue(kind,pose){
     const recent=new Map(memory.recent().map((id,i)=>[id,i]));
     const available=memory.topics();
-    const options=cues.filter(c=>(!kind||c.kind===kind)&&(!pose||c.pose===pose)&&!memory.blocked(c.id)&&
+    const options=cues.filter(c=>c.kind!=='move'&&(!kind||c.kind===kind)&&(!pose||c.pose===pose)&&!memory.blocked(c.id)&&
       !available.some(t=>t.id===c.topic&&t.score===0));
     const fresh=options.filter(c=>!recent.has(c.id));
     return choose(fresh)||options.sort((a,b)=>recent.get(b.id)-recent.get(a.id))[0];

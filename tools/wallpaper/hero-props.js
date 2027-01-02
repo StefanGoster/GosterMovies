@@ -25,7 +25,7 @@ function pigment(base,illumination,room){
       gl_FragColor=vec4(pow(c,vec3(.4545)),1.);
     }`});
 }
-export function props(scene,light,room){
+export function props(scene,light,room,board){
   const kit=new T.Group(),mats=new Map(),parts=[];
   scene.add(kit);
   function group(parent=kit){
@@ -47,28 +47,7 @@ export function props(scene,light,room){
     o.quaternion.setFromUnitVectors(up,scratch.normalize());
   }
   const iron=0x333134,gold=0xd19747,chalk=0xebdabe;
-  const board=group();
-  // Pressed maple with upturned ends. Keep the trucks parallel to the
-  // deck. The replay contains the board's roll, pitch and yaw together.
-  for(const [h,color] of [[.006,0x7d3429],[.019,0xb38559],[.026,0x171516]]){
-    const s=new RoundedBoxGeometry(.214,.012,.831,6,.005);
-    const p=s.attributes.position;
-    for(let i=0;i<p.count;i++){
-      const z=p.getZ(i),lip=Math.max(0,(Math.abs(z)-.249)/.18);
-      p.setXYZ(i,p.getX(i)*Math.sqrt(Math.max(.01,1-ease(Math.abs(z),.313,.418)**2)),
-        p.getY(i)+lip*.062+.008*Math.pow(p.getX(i)*9.2,2),z);
-    }
-    s.computeVertexNormals();mesh(board,s,color,0,h,0);
-  }
-  for(const z of [-.264,.264]){
-    mesh(board,new RoundedBoxGeometry(.094,.043,.051,2,.012),iron,0,-.018,z);
-    rod(board,V(-.108,-.044,z),V(.108,-.044,z),.012,.012,0xaba190);
-    for(const side of [-1,1]){
-      const x=side*.09;
-      rod(board,V(x-.02,-.044,z),V(x+.02,-.044,z),.031,.031,chalk);
-      rod(board,V(x-.022,-.044,z),V(x+.022,-.044,z),.013,.013,iron);
-    }
-  }
+  if(board)kit.add(board);
   const reel=group();
   rod(reel,V(0,-.13,0),V(0,.115,0),.019,.019,0x9a6334);
   rod(reel,V(0,.113,0),V(0,1.01,0),.012,.005,iron);
@@ -85,9 +64,9 @@ export function props(scene,light,room){
     m.scale.set(.34,.7,1.11);m.rotation.y=x*.078;
   }
   const roll=group(),ash=new T.MeshBasicMaterial({color:0xf75822});
-  rod(roll,V(),V(0,0,.146),.012,.014,0x8b5330);
-  rod(roll,V(0,0,.143),V(0,0,.163),.014,.012,0x4c4341);
-  rod(roll,V(0,0,.152),V(0,0,.159),.014,.013,ash);
+  rod(roll,V(),V(0,0,.146),.0082,.0101,0x8b5330);
+  rod(roll,V(0,0,.143),V(0,0,.163),.0101,.0092,0x4c4341);
+  rod(roll,V(0,0,.152),V(0,0,.159),.0102,.0099,ash);
   const vapor=new T.BufferGeometry(),vaporData=new T.BufferAttribute(new Float32Array(48*3),3);
   vapor.setAttribute('position',vaporData);
   vapor.setAttribute('phase',new T.Float32BufferAttribute(Array.from({length:48},(_,i)=>i/48),1));
@@ -135,9 +114,8 @@ export function props(scene,light,room){
   function ember(grip,mouth,q,drag,exhale,t,s){
     if(s<.01)return;
     roll.visible=smoke.visible=true;
-    roll.position.copy(grip).lerp(mouth,drag);
-    roll.scale.setScalar(scale*s);roll.quaternion.copy(q);
-    roll.rotateY(.28-.17*drag);roll.rotateX(-.15+.29*drag);
+    roll.position.copy(grip);
+    roll.scale.setScalar(scale);roll.quaternion.copy(q);
     ash.color.setRGB(.41+.57*drag,.087+.27*drag,.018);
     a.copy(axis).multiplyScalar(.164*scale).applyQuaternion(roll.quaternion).add(roll.position);
     smokeMat.uniforms.t.value=t*.623;
@@ -157,7 +135,7 @@ export function props(scene,light,room){
       disc.scale.setScalar(scale*size);
     },
     dispose(){
-      kit.removeFromParent();for(const m of parts)m.geometry.dispose();
+      board?.dispose();kit.removeFromParent();for(const m of parts)m.geometry.dispose();
       for(const mat of mats.values())mat.dispose();
       poster.map?.dispose();vapor.dispose();smokeMat.dispose();
     }

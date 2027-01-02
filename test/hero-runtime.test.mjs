@@ -4,7 +4,9 @@ import {mkdtemp,rm,readdir,readFile,writeFile,utimes} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {memoryAt} from '../server/hero-memory.mjs';
-import {prepareVoice,wav,transcribe,spokenLine,speechParts,parseDraft} from '../server/hero-speech.mjs';
+import {respondTo,suggestions} from '../server/hero-curator.mjs';
+import {tricks,onBoard} from '../tools/wallpaper/hero-tricks.js';
+import {phraseTiming,prepareVoice,wav,transcribe,spokenLine,speechParts,parseDraft} from '../server/hero-speech.mjs';
 import {offlineEnv,promptFor,cleanAnswer,askLocal,cleanupInputs} from '../server/hero-runtime.mjs';
 import {heroDesk,nextRemark} from '../server/hero.mjs';
 import {deskDefaults,slide} from '../tools/wallpaper/table-motion.js';
@@ -304,4 +306,74 @@ test('full chat text is read in bounded phrases and subsequent replies cancel qu
   await actor.chat({op:'hush'});
   await during;
   assert.equal(actor.output().sent,n*2+1);
+});
+
+test('casual skate calls, natural voice transcripts and questions take different paths',()=>{
+  for(const [id,terms] of Object.entries({
+    spin:['do a 360','hey hero, hit me with a three sixty bro','spin a three','yo can u do a 360°?','backside 360','do a full spin'],
+    front:['frontside three','FS 360'],tre:['tre flip','throw down a 360 flip','pop a tre','do a three flip','tray flip'],
+    skate:['kick flip','kickflip'],heel:['try a heelflip'],shuv:['do a shuvit','pop shove-it'],shuv3:['pop a 360 shuv it'],
+    half:['backside 180'],fsHalf:['front one eighty'],ollie:['pop an ollie'],bigspin:['big spin'],
+    display:['show me your board','bring the new deck','lemme see the skateboard'],
+    fsFlip:['frontside flip'],gazelle:['gazelle spin'],under:['360 inward heelflip']
+  })){
+    assert.ok(id==='display'||onBoard(id));
+    for(const term of terms)assert.equal(respondTo(term),id,term);
+    const choices=suggestions({kind:'move',pose:id});
+    assert.equal(choices.length,4);assert.equal(new Set(choices.map(x=>x.id)).size,4);
+  }
+  for(const text of ['How do you do a three?','what is a kickflip?','dont do a tre','review my 360 footage',
+    'a 360 camera','kickflip tutorial','why not a tre?','do a 360 for the movie','again','__proto__','tell me a trick story']){
+    assert.equal(respondTo(text),'',text);
+  }
+  assert.equal(respondTo('Do a laser flip'),'unlearned');
+  assert.equal(respondTo('run it back','tre'),'tre');
+  assert.equal(respondTo('other way','spin'),'front');
+  assert.equal(respondTo('again','constructor'),'');
+  assert.equal(onBoard('__proto__'),false);
+  assert.deepEqual(tricks.spin,[-1,0,-1]);assert.deepEqual(tricks.tre,[-1,-1,0]);
+});
+test('asked tricks are immediate, repeatable and never depend on a model guessing the intent',async t=>{
+  let requests=0;
+  const {actor,wallpaper,chats}=await scene(t,{ai:async()=>{requests++;return 'A normal reply.';}});
+  actor.panel({op:'heroChange',name:'speech',value:'off'});
+  await actor.chat({op:'ready'});
+  const ask=value=>actor.chat({op:'reply',id:'type',value});
+  const poses=()=>wallpaper().map(m=>m.pose).filter(Boolean);
+  await ask('bro, do a 360');await ask('run it back');await ask('show the deck');
+  await ask('tray flip');await ask('do a laser flip');
+  assert.deepEqual(poses(),['spin','spin','display','tre']);assert.equal(requests,0);
+  assert.match(chats().at(-1).focus.text,/outside my bag/);
+  assert.ok(!JSON.stringify(wallpaper()).includes('tray flip'));
+  await ask('What makes a tre different?');assert.equal(requests,1);
+  await actor.chat({op:'clear'});await ask('run it back');assert.equal(requests,2);
+  actor.close();
+});
+test('a hidden trick waits for the surface, expires and can never replay twice',async t=>{
+  const {actor,wallpaper,advance}=await scene(t);
+  actor.panel({op:'heroChange',name:'speech',value:'off'});
+  await actor.chat({op:'ready'});
+  const ask=value=>actor.chat({op:'reply',id:'type',value});
+  actor.presence('hidden');await ask('tre');await ask('spin a 360');
+  assert.ok(!wallpaper().some(m=>m.pose));
+  actor.presence('');actor.presence('');actor.presence('hidden');
+  await ask('show the deck');advance(61);actor.presence('');
+  assert.deepEqual(wallpaper().filter(m=>m.pose).map(m=>m.pose),['spin']);
+  actor.close();
+});
+test('typed words wait for native voice acceptance, or show immediately on failure or mute',async t=>{
+  const {actor,log,chats}=await scene(t);
+  await actor.chat({op:'ready'});
+  const ask=async()=>{await actor.chat({op:'reply',id:'type',value:'Why is this useful?'});await new Promise(r=>setImmediate(r));};
+  const last=()=>chats().filter(s=>s.type==='state').at(-1),clip=()=>log.findLast(x=>x.cmd==='speak').i;
+  await ask();
+  assert.deepEqual(last().caption,{key:last().lines.at(-1).key});
+  actor.voiceResult(clip()+7,true);assert.equal(last().caption.words,undefined);
+  actor.voiceResult(clip(),true);assert.ok(last().caption.start>0);
+  assert.equal(last().caption.words.at(-1)[1],last().lines.at(-1).text.length);
+  await ask();actor.voiceResult(clip(),false);assert.equal(last().caption,null);
+  actor.panel({op:'heroChange',name:'speech',value:'off'});await ask();assert.equal(last().caption,null);
+  const parts=['Eyes up.','Then catch.'],times=phraseTiming(parts.join(' '),parts,1,[0,0,0,.44,.7,.3,.9]);
+  assert.ok(times[0][0]>0&&times[1][0]>=times[0][0]);assert.equal(times[1][1],parts.join(' ').length);
+  actor.close();
 });

@@ -1,5 +1,6 @@
 // Cues and sources for short conversations. Only these authored lines are
 // eligible for a pre-rendered local voice take.
+import {moveLines} from './hero-moves.mjs';
 const stories=[
   ['change','quote','“Nothing is so painful to the human mind as a great and sudden change.” Mary Shelley. What if the next shot stays completely still while the sound changes?',
     'Mary Shelley · Frankenstein','https://www.gutenberg.org/files/84/84-h/84-h.htm','creative_technology'],
@@ -39,6 +40,7 @@ const ideas=[
   ['shadow','seat','Watch the shadow of the cup. That tiny shift in light does a lot of the acting for us.']
 ];
 export const cues=Object.freeze([
+  ...moveLines,
   ...stories.map(([id,kind,text,source,url,topic])=>({id,kind,text,source,url,topic,pose:'seat'})),
   ...ideas.map(([id,pose,text])=>({id,pose,text,kind:'thought',topic:['skate','hop'].includes(pose)?'media_and_game_dev':'creative_technology'}))
 ].map(item=>Object.freeze(item)));

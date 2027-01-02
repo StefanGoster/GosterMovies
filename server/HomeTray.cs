@@ -18,7 +18,7 @@ internal sealed class HomeTray : IDisposable {
     readonly ContextMenuStrip menu;
     readonly Icon icon;
     readonly NotifyIcon notify;
-    readonly ToolStripMenuItem animation;
+    readonly ToolStripMenuItem animation,work;
     bool disposed;
     readonly string caption;
 
@@ -37,7 +37,7 @@ internal sealed class HomeTray : IDisposable {
         menu.Items.Add(item);
         return item;
     }
-    internal HomeTray(Action<string> open,bool hasSeat,Action pause,Action exit,string version="",Action<string> library=null,Action restore=null){
+    internal HomeTray(Action<string> open,bool hasSeat,Action pause,Action exit,string version="",Action<string> library=null,Action restore=null,Action workMode=null){
         caption=Title+(version==""?"":" \u00b7 "+version);
         icon=Artwork(32);
         menu=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=false,Padding=new Padding(4)};
@@ -53,6 +53,7 @@ internal sealed class HomeTray : IDisposable {
         if(hasSeat)Entry("Left display",delegate{open("seat");});
         Entry("Windows && dock",delegate{open("apps");});
         menu.Items.Add(new ToolStripSeparator());
+        if(workMode!=null)work=Entry("Work mode   ·   Off",workMode);
         animation=Entry("Pause wallpaper",pause);
         menu.Items.Add(new ToolStripSeparator());
         if(restore!=null)Entry("Restore Windows desktop...",restore);
@@ -65,6 +66,12 @@ internal sealed class HomeTray : IDisposable {
     internal void Register(){if(!disposed)notify.Visible=true;}
     internal ContextMenuStrip Commands{get{return menu;}}
     internal bool Registered{get{return !disposed&&notify.Visible;}}
+    internal void Work(bool on,bool pending,bool failed){
+        if(disposed||work==null)return;
+        work.Enabled=!pending;
+        work.Text=pending?"Work mode   ·   …":failed?"Work mode   ·   Check settings":on?"Work mode   ·   On":"Work mode   ·   Off";
+        work.ToolTipText=on?"Turn off to resume normal screen and sleep timers.":"Keep your displays on until you turn this off or exit.";
+    }
     internal void Paused(bool paused){
         if(disposed)return;
         animation.Text=paused?"Resume wallpaper":"Pause wallpaper";

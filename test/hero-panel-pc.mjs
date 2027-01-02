@@ -53,7 +53,7 @@ export async function checkPanel({portrait,shot=async()=>{}}={}){
         if(constraints.video)throw Error('Unexpected video');
         const ctx=new AudioContext(),track=ctx.createOscillator(),bus=ctx.createMediaStreamDestination();
         track.frequency.value=303;track.connect(bus);track.start();
-        window.fake=bus.stream;
+        window.signal=ctx;window.fake=bus.stream;
         return bus.stream;
       }});
     });
@@ -109,7 +109,8 @@ export async function checkPanel({portrait,shot=async()=>{}}={}){
     // A second press ends recording. The transcribed text must stay in the box.
     await send({type:'toggleMic'});
     await has('Listening ·');
-    await page.waitForTimeout(530);
+    // Headless audio may start several hundred ms after the UI. Wait on the synthetic audio clock.
+    await page.waitForFunction(()=>window.signal.currentTime>=1.25);
     await send({type:'toggleMic'});
     await page.waitForFunction(()=>document.getElementById('entry').value.includes('window'));
     assert.equal(drafts,1);assert.equal(asks,1);

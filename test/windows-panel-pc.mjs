@@ -23,7 +23,7 @@ try{
   await mkdir(scene,{recursive:true});
   for(const name of ['WebView2Loader.dll',core,'GosterHome.ico'])await copyFile(join(dir,name),join(work,name));
   for(const name of ['preferences.html','preferences.js','preferences.css'])await copyFile(join(dir,'scene',name),join(scene,name));
-  const files=['HomeScreen','HomeActivation','HomeLibrary','HomePanel','HomeTray','HomeTrain','HomeBackground','HomeDock','ScreenWindows'];
+  const files=['HomeScreen','HomeWork','HomeHero','HomeActivation','HomeLibrary','HomePanel','HomeTray','HomeTrain','HomeBackground','HomeDock','ScreenWindows'];
   for(const file of files){
     let content=await readFile(resolve('server',file+'.cs'),'utf8');
     if(file==='HomeActivation'){

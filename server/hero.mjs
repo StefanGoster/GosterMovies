@@ -7,13 +7,14 @@ import {askLocal,cleanupInputs,plain} from './hero-runtime.mjs';
 import {memoryAt} from './hero-memory.mjs';
 import {newsAt} from './hero-discovery.mjs';
 import {curator,respondTo,suggestions,rankFilms} from './hero-curator.mjs';
+import {moves,moveLabel,nextRide,requestCue} from './hero-moves.mjs';
 import {cues} from './hero-lines.mjs';
 import {sources,articleURL} from './hero-sources.mjs';
-import {prepareVoice,speechParts,voiceWorker,recorded,transcribe} from './hero-speech.mjs';
+import {prepareVoice,phraseTiming,speechParts,voiceWorker,recorded,transcribe} from './hero-speech.mjs';
 
 const delay={lively:[2,5],chatty:[5,12],easy:[18,34],occasional:[44,86]};
 const direct=new Set(['story','film','funny','trick','quote','fact','business','tech','projects','world',
-  'surprise','opportunity','stand','hop','fish','skate','smoke','push']);
+  'surprise','opportunity','stand','hop','fish','seat','smoke','push','unlearned',...moves]);
 const prompts={
   meaning:'What’s your take on that? Give me an unexpected connection to something I care about.',
   action:'What is one concrete thing I can try in ten minutes based on that?',
@@ -43,6 +44,9 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
   }});
   let closed=false,opened=false,present=false,quiet=true,shortcut=false,busy=false,recording=false;
   let hidden=false,problem='',speaking='',due=Infinity,timer,active,lastCover,topic,turn,spoken,draft,serial=0;
+  let lastMove='',queuedMove,boardReady=install.available('board');
+  const called=new Map();
+  let caption=null,starting=null;
   const lines=[],audio={sent:0,started:0,rejected:0};
   let firstRemark=true,resting=false,liveClip=0,tail;
   const allowed=()=>!closed&&get().enabled;
@@ -78,7 +82,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
   function status(extra={}){
     tell({type:'state',lines:lines.map(({key,self,text})=>({key,self,text})),
       focus:active?{...active,summary:undefined,poster:undefined,saved:memory.saved(active.id),hasLink:!!safeSource(active)}:null,
-      chips:suggestions(active),config:config(),busy,speaking,...extra});
+      chips:suggestions(active),config:config(),busy,speaking,caption,...extra});
   }
   function details(extra={}){
     tell({type:'details',...memory.inspect(),config:config(),reader:news.status(),...extra});
@@ -87,6 +91,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     clearSpeech();voice.stop();
   }
   function cancel(){
+    queuedMove=null;
     turn?.abort();turn=null;draft?.abort();draft=null;busy=recording=false;
     halt();arm();
   }
@@ -104,7 +109,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(!get().enabled||['model','profile','library','online'].includes(name)){
       cancel();
       if(!get().enabled||name==='profile'||name==='library'){
-        lines.length=0;active=topic=lastCover=null;wall({dismiss:true});
+        lines.length=0;active=topic=lastCover=null;lastMove='';called.clear();wall({dismiss:true});
       }
     }
     if(name==='speech'||name==='ambient')halt();
@@ -120,7 +125,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     return unavailable();
   }
   async function desk(i,data){
-    if(i!==0||data?.op!=='hero'||!fields(data,['op','name','look']))return unavailable();
+    if(i!==0||data?.op!=='hero'||!fields(data,data.name==='shown'?['op','name','look','board']:['op','name','look']))return unavailable();
     const c=capability();
     if(data.name==='desk')return c;
     if(data.name==='gone'){present=false;arm();if(!opened)cancel();return {};}
@@ -128,7 +133,8 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(data.name==='asset')return install.outfit(c.look);
     if(data.name==='shown'){
       if(!present)arm(firstRemark&&overWork());
-      present=true;problem='';return {};
+      boardReady=install.available('board')&&data.board!==false;
+      present=true;problem='';playQueued();return {};
     }
     if(data.name==='problem'){present=false;problem='Could not load this outfit.';return {};}
     return unavailable();
@@ -138,28 +144,47 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
   };
   function clearSpeech(){
     spoken?.abort();spoken=null;clearTimeout(tail);tail=null;
-    speaking='';liveClip=0;post('silence');wall({voice:[]});
+    caption=starting=null;
+    speaking='';liveClip=0;post('silence');wall({voice:[],endCaption:true});
   }
   function voiceResult(id,started){
     if(id!==liveClip||!id)return;
     liveClip=0;
-    if(started){audio.started++;return;}
+    if(started){
+      audio.started++;
+      const step=starting;starting=null;
+      if(step){
+        if(caption&&caption.key===step.key){
+          caption={key:step.key,start:Date.now(),words:step.words};
+          status();
+        }
+        if(!hidden)wall({voice:step.voice,...(step.background&&caption?{caption}:{})});
+      }
+      return;
+    }
     audio.rejected++;clearSpeech();
     tell({type:'notice',text:'Windows couldn’t play that line. Check the selected output, then try Replay.'});
     status();
   }
-  function play(pcm,background){
+  function play(pcm,background,part){
     if(!pcm||get().speech==='off'||recording||!allowed()||quiet||(!opened&&hidden&&!overWork()))return;
     const s=prepareVoice(pcm,get().speech);
     clearTimeout(tail);
     liveClip=++audio.sent;
+    starting={voice:s.voice,background,key:caption?.key,
+      words:caption?phraseTiming(part.text,part.parts,part.index,s.voice):[]};
     post('speak',{json:s.audio,i:liveClip});
-    if(!hidden)wall({voice:s.voice});
     speaking='Speaking';
     if(!background)status();
     tail=setTimeout(()=>{
       tail=null;
-      if(speaking==='Speaking'){speaking='';status();}
+      if(speaking==='Speaking'){
+        if(!spoken||part.index===part.parts.length-1){
+          caption=null;starting=null;speaking='';
+          if(background)wall({endCaption:true});
+        }else speaking='Preparing voice';
+        status();
+      }
     },Math.ceil(s.duration+75));
     tail.unref();
     return s.duration;
@@ -189,9 +214,9 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
         const remaining=end-performance.now();
         if(remaining>0)await waitFor(remaining,undefined,{signal:token.signal});
         if(!valid()||await yieldToPlayer(background)||!valid())return delivered;
-        if(background&&!delivered&&!await deliver(item,true,token.signal))return true;
+        if(background&&!delivered&&!await deliver(item,true,token.signal,true))return true;
         if(!valid())return delivered;
-        const duration=play(pcm,background);
+        const duration=play(pcm,background,{text:item.text,parts,index});
         if(!duration)return delivered;
         end=performance.now()+duration+95;
         delivered=true;
@@ -203,7 +228,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     }finally{
       if(spoken===token){
         spoken=null;
-        if(!tail)speaking='';
+        if(!tail){speaking='';caption=null;if(background&&delivered)wall({endCaption:true});}
         if(!background)status();
       }
     }
@@ -212,7 +237,12 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     lines.push({text,self,key:++serial});
     if(lines.length>32)lines.shift();
   }
-  async function deliver(item,background=false,signal){
+  function playQueued(){
+    if(!queuedMove||!onDesk())return;
+    if(queuedMove.until>now()&&boardReady)wall({pose:queuedMove.pose});
+    queuedMove=null;
+  }
+  async function deliver(item,background=false,signal,voiced=false){
     let cover;
     if(item.movie&&get().library)try{cover=await library.cover(item.movie);}catch{}
     if(signal?.aborted||!allowed()||background&&!ambientOK()||!background&&!opened)return false;
@@ -224,7 +254,10 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(['movie','news','quote','fact','thought'].includes(item.kind))topic=item;
     if(item.id)memory.mark(item.id);
     add(item.text);
-    if(onDesk())wall({pose:item.pose,cover,text:background?item.text:undefined});
+    caption=(background?voiced:!quiet&&get().speech!=='off'&&capability().canSpeak)?{key:serial}:null;
+    if(!background&&item.pose)queuedMove=null;
+    if(onDesk())wall({pose:item.pose,cover,text:background?item.text:undefined,waitForVoice:background&&voiced});
+    else if(item.kind==='move'&&!background)queuedMove={pose:item.pose,until:now()+60000};
     if(opened)status(cover?{cover}:{});
     return true;
   }
@@ -249,7 +282,8 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(busy||recording)return;
     const query=action==='type'?plain(raw,630):'';
     if(!query&&action==='type')return;
-    const id=query?respondTo(query):action;
+    let id=query?respondTo(query,lastMove):action;
+    if(id==='trick')id=nextRide(lastMove,random);
     const option=suggestions(active).find(c=>c.id===action);
     if(!query&&!option&&!direct.has(action))return unavailable();
     if(id==='open'&&active?.movie&&get().library){await library.open(active.movie);return;}
@@ -257,13 +291,22 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     const job=turn=new AbortController(),signal=job.signal;
     const history=lines.slice(-6);
     const ask=query||prompts[action]||option?.label||action;
-    add(query||option?.label||{opportunity:'Opportunities',tech:'New tech',projects:'My projects',
+    add(query||option?.label||moveLabel(id)||{opportunity:'Opportunities',tech:'New tech',projects:'My projects',
       surprise:'Unexpected',business:'Business',world:'World',stand:'Take a breather',hop:'Jump across',
-      fish:'Go fishing',skate:'Do a kickflip',smoke:'Smoke break',push:'Try some push-ups'}[action]||action,true);
+      fish:'Go fishing',seat:'Take a seat',smoke:'Smoke break',push:'Try some push-ups'}[action]||action,true);
     busy=true;status();
     let item;
     try{
-      if(direct.has(id))item=await director.select(id,query,signal);
+      if(moves.includes(id)){
+        if(!boardReady)item={kind:'info',text:'My board isn’t ready. I can still hang out on the camera.'};
+        else{
+          item=requestCue(id,get().style,called.get(id));
+          if(onDesk())called.set(id,item.id);
+          else item={kind:'move',pose:id,text:moveLabel(id)+' is up next. Show the desk in the next minute to see it.'};
+          lastMove=id;
+        }
+      }else if(id==='unlearned')item={kind:'info',text:'That one’s outside my bag. Want a tre flip, a three, or a gazelle?'};
+      else if(direct.has(id))item=await director.select(id,query,signal);
       else if(id==='reason'&&active?.why)item={kind:'answer',text:[active.why,active.detail].filter(Boolean).join(' ')};
       else{
         const model=get().model;
@@ -274,7 +317,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
             topic.updated?'Updated '+topic.updated:'',topic.event?'Event '+topic.event:'Event date unknown.'].filter(Boolean).join(' '):'',
           memory.context(ask,topic)
         ].filter(Boolean).join('\n');
-        const text=await ai(install,model,{question:ask,history,context},signal);
+        const text=await ai(install,model,{question:ask,history,context,style:get().style},signal);
         item={kind:'answer',text};
       }
     }catch{
@@ -329,7 +372,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(op==='details'){details();return;}
     if(op==='configure'){configure(id,value);return;}
     if(op==='clear'){
-      cancel();lines.length=0;active=topic=lastCover=null;wall({dismiss:true});status({photo:install.portrait?.(get().look,true)});return;
+      cancel();lines.length=0;active=topic=lastCover=null;lastMove='';called.clear();wall({dismiss:true});status({photo:install.portrait?.(get().look,true)});return;
     }
     if(op==='cancel'){cancel();status();return;}
     if(op==='hush'){halt();status();return;}
@@ -377,6 +420,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
       wall({dismiss:true});
     }
     if(!paused&&(wasQuiet||(wasHidden&&!hidden&&!overWork())))resumeAfterPause();
+    if(!paused&&!hidden)playQueued();
     if(wasQuiet!==paused)status();
   }
   if(schedule){

@@ -40,15 +40,16 @@ export function marks(d){
       const x=-.23+.0085*j;
       if(!free({x,z},d,.054)){start=undefined;continue;}
       if(start===undefined)start=x;
-      const run=x-start,quality=run-Math.abs(.19-z)*.29;
-      if(run>.288&&quality>longest){longest=quality;board={x:start,z,run:Math.min(.479,run)};}
+      const run=x-start,overPaper=start-.108<d.ticket.x&&x+.108>d.ticket.x&&Math.abs(z-d.ticket.z)<.054;
+      const quality=run-Math.abs(.213-z)*.24-(overPaper?.062:0);
+      if(run>.216&&quality>longest){longest=quality;board={x:start,z,run:Math.min(.479,run)};}
     }
   }
   return {stand,hop,mat,fish,board};
 }
 export const sequence=[
-  ['seat',14],['fish',18],['hop',6],['push',11],['seat',17],['skate',7],
-  ['stand',7],['seat',20],['smoke',17],['hop',9],['fish',15],['seat',13],['skate',7],['stand',9]
+  ['seat',11],['display',7],['fish',16],['hop',6],['push',11],['seat',17],['skate',7],
+  ['stand',7],['seat',20],['smoke',17],['hop',9],['fish',15],['seat',13],['tre',6],['stand',9],['seat',12],['gazelle',5],['half',6],['stand',7],['shuv3',5],['spin',5]
 ];
 // Uniform 60 Hz time samples from the owner's own riding take. The
 // private pack contains only relative joint positions and deck attitude.

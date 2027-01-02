@@ -27,7 +27,7 @@ internal sealed class HomeScreen : ApplicationContext {
     HomeHero hero;
     HomeLibrary library;
     HomeActivation activation,windowsActivation;
-    bool controlsOnly;
+    bool controlsOnly,awake,workPending;
     HomeTray tray;
     HomeTrain train;
     bool printing;
@@ -51,11 +51,16 @@ internal sealed class HomeScreen : ApplicationContext {
         public HomeBackground.Part[] parts;
         public object plan;
         public int i;
-        public bool dock,flag,bar,hideMissing,background;
+        public bool dock,flag,bar,hideMissing,background,waiting,problem;
         public bool? all;
         public string[] folders,linked;
     }
-    [STAThread] static int Main(){
+    [STAThread] static int Main(string[] args){
+        if(args.Length==1&&args[0]=="--work-mode"){
+            using(var input=new StreamReader(Console.OpenStandardInput(),new UTF8Encoding(false)))
+            using(var output=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)))
+                return HomeWork.Run(input,output);
+        }
         ShellLayer.SetProcessDpiAwarenessContext(new IntPtr(-4));
         HomeTray.Identify();
         Application.EnableVisualStyles();
@@ -120,6 +125,13 @@ internal sealed class HomeScreen : ApplicationContext {
                 panel.Post(c.json);return;
             }
             if(controlsOnly)return;
+            if(c.cmd=="work"&&revealed){
+                awake=c.flag;workPending=c.waiting;
+                if(tray!=null)tray.Work(awake,workPending,c.problem);
+                for(int j=0;j<screens.Length;j++)if(IsSeat(j))
+                    Post(j,new {type="work",enabled=awake,waiting=workPending,problem=c.problem});
+                return;
+            }
             if(c.cmd=="character"&&revealed){
                 try{
                     if(hero==null)hero=new HomeHero(screens[0],environment,Send);
@@ -181,6 +193,15 @@ internal sealed class HomeScreen : ApplicationContext {
         // from a display change or failure that needs automatic recovery.
         exitRequested=true;
         Send(new{kind="exit"});
+    }
+    bool IsSeat(int i){
+        var b=screens[i].Bounds;
+        return i>0&&b.Height>b.Width&&b.Left<screens[0].Bounds.Left;
+    }
+    void Work(){
+        if(closing||!revealed||workPending)return;
+        workPending=true;
+        Send(new{kind="work",flag=!awake});
     }
     void Pause(){
         forcePause=!forcePause;nextCheck=-1;
@@ -270,7 +291,7 @@ internal sealed class HomeScreen : ApplicationContext {
         try{windowsActivation=new HomeActivation(dispatch,delegate{OpenPanel("apps");},HomeActivation.Windows);}catch{}
         try{
             tray=new HomeTray(OpenPanel,screens.Any(s=>s.Bounds.Height>s.Bounds.Width&&s.Bounds.Left<screens[0].Bounds.Left),
-                Pause,RequestExit,version,slot=>OpenLibrary(slot,null),RestoreWindows);
+                Pause,RequestExit,version,slot=>OpenLibrary(slot,null),RestoreWindows,Work);
             tray.Register();
         }catch{if(tray!=null)tray.Dispose();tray=null;}
     }
@@ -404,7 +425,7 @@ internal sealed class HomeScreen : ApplicationContext {
             var primary=screens[0].Bounds;
             var here=screens[i].Bounds;
             var scale=ShellLayer.Scale(windows[0].Handle)/ShellLayer.Scale(windows[i].Handle);
-            Post(i,new {type="screen",panel=true,hz=hz[i],number=i,left=here.Left<primary.Left,
+            Post(i,new {type="screen",panel=true,hz=hz[i],number=i,left=here.Left<primary.Left,work=IsSeat(i),
                 relativeHeight=scale*here.Height/primary.Height,offsetTop=(here.Top-primary.Top)/(double)primary.Height});
         };
         web.WebMessageReceived+=(sender,e)=>{
@@ -418,6 +439,10 @@ internal sealed class HomeScreen : ApplicationContext {
                 return;
             }
             if(data.Length>2200)return;
+            if(data=="work:on"||data=="work:off"){
+                if(IsSeat(i)&&modes[i]!="hidden"&&(data=="work:on")!=awake)Work();
+                return;
+            }
             if(data=="hero:open"){
                 if(i==0&&hero!=null)dispatch.BeginInvoke((Action)(()=>{if(!closing&&hero!=null)hero.Open(false);}));
                 return;

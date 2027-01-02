@@ -388,8 +388,8 @@
           name==='frost'||name==='solid'||name==='acrylic-folders'?'Folder style saved. Check a newly opened folder.':
           name==='glass'||name==='accent'?'Appearance saved. Reopen Start to see the change.':result.changed?'Start is saved. If it looks unchanged, sign out and back in when convenient.':
           'Windows settings saved.';
-        if(result.finish&&!result.running)message+=' Open TranslucentTB to see the taskbar change.';
-        if((name==='minimal'||name==='minimal-rule')&&!result.finish)message='Start preferences saved. Check TranslucentTB for the taskbar.';
+        if(!result.integrated&&result.finish&&!result.running)message+=' Open TranslucentTB to see the taskbar change.';
+        if(!result.integrated&&(name==='minimal'||name==='minimal-rule')&&!result.finish)message='Start preferences saved. Check TranslucentTB for the taskbar.';
       }
     }catch{
       failed=true;
@@ -455,7 +455,7 @@
     reset.disabled=locked||!look?.canRestore;
     const apply=button(armed==='minimal-rule'?'Confirm hide':minimal?'✓ Minimal':'Minimal',
       staged?'Keep pins, hide the All list and clear the taskbar.':
-      'Use a small Start menu with your pins and no lists. Clear the taskbar where TranslucentTB is available.',
+      'Use a small Start menu with your pins and no lists. Use your installed clear taskbar style.',
       ()=>staged&&rule==='free'?confirm('minimal-rule','set-minimal'):windows('minimal'),'minimal',minimal);
     apply.classList.add('accent');apply.disabled=locked||!ready||managed;
     actions.append(reset,apply);
@@ -494,7 +494,8 @@
     option('Frosted Start','glass',glassTip,look?.glass,'glass','accent',
       look?.glass===null?'Check Windows transparency or contrast settings.':staged?'Use the colors behind the menu.':'');
     const state=look?.finish;
-    const problem=!look?'':!state?'Check TranslucentTB or custom rules.':!look.running?'Open TranslucentTB to see changes.':
+    const problem=!look?'':look.integrated?
+      (!state?'Check the installed taskbar style.':state==='custom'?'Reapply your look to restore the clear finish.':state==='clear'&&!look.running?'Reapply your look to start desktop styles.':''):!state?'Check TranslucentTB or custom rules.':!look.running?'Open TranslucentTB to see changes.':
       state==='custom'?'Some views have their own appearance.':'';
     option('Clear taskbar','clear','Keep only the icons on the Windows taskbar, including when Start or Search is open. Turn off to use the Windows finish.',
       state?state==='clear':null,'clear','normal',problem);
@@ -518,13 +519,13 @@
       ],!fx.frost?'solid':fx.blur===false?'acrylic':'frost',n=>windows(n==='acrylic'?'acrylic-folders':n));
       for(const b of folders.children)b.disabled=locked;
       row('Glass folders',folders,'Choose how folders look when another window has focus. Check the result in a newly opened folder.','',settings);
-      option('One tray icon','tray','Keep the Goster Home sunset. Turn this off to show TranslucentTB and Windhawk in the tray again.',fx.single,'one-icon','all-icons','');
+      option('One tray icon','tray','Keep the Goster Home sunset. Turn this off to show the styling controls in your tray.',fx.single,'one-icon','all-icons','');
       const needsRule=staged&&rule==='free';
       const recover=button(armed==='reapply-rule'?'Confirm hide':'Reapply my look',
-        'After a Windows update, reapply your selected pin rows, folder glass and tray icons with Minimal. Windows Update stays on.',
+        'Restore your pin rows, glass folders, taskbar and tray choices after an update. Windows Update stays on.',
         ()=>needsRule?confirm('reapply-rule','set-reapply'):windows('reapply'),'reapply');
       recover.disabled=locked||!ready||managed;recover.classList.add('accent');
-      const pause=button('Styles off','Use normal Windows height and folders. Show both helper icons again.',()=>windows('styles-off'),'styles-off');
+      const pause=button('Styles off','Use standard Windows styles and show the styling controls in the tray.',()=>windows('styles-off'),'styles-off');
       pause.disabled=locked||!fx.changed;
       const recovery=el('div','style-recovery');
       recovery.append(el('span','',fx.needsApply?'Check your saved look':'After a Windows update'),pause,recover);

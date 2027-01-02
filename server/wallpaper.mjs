@@ -2,6 +2,7 @@
 // token, raw command, file path or writable library operation in the view.
 import {createInterface} from 'node:readline';
 import {spawn} from 'node:child_process';
+import {workMode} from './home-work.mjs';
 import {settingsAt,addonSettings,panelAction} from '../tools/home-options.mjs';
 export {panelAction};
 import {windowsAppearance,startDesktopStyles} from '../tools/windows-look.mjs';
@@ -262,6 +263,7 @@ export function wallpaperDesk(options){
   const appearance=windowsAppearance(directory);
   const climate=options.climate||windowClimate();
   let stylesChecked=false;
+  const work=workMode(v=>send(worker,{cmd:'work',...v}),launch);
   let surfaces,released=Promise.resolve();
   let worker,retiring,content,guest,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
   let attempt=0,resume=0,state='off',prior,identity,attachedAt;
@@ -279,7 +281,7 @@ export function wallpaperDesk(options){
     if(record&&options.session){
       try{marker.record(settings);}catch{detail='exit-host-only';}
     }
-    stop();state='exited';
+    work.release();stop();state='exited';
   }
   function send(proc,packet){
     if(!proc||proc!==worker||proc.stdin.destroyed||!proc.stdin.writable)return null;
@@ -363,6 +365,9 @@ export function wallpaperDesk(options){
         if(typeof msg.mode==='string')friend.presence(msg.mode,msg.flag===true);
         return;
       }
+      if(msg?.kind==='work'&&state==='running'){
+        work.request(msg.flag,result);return;
+      }
       if(msg?.kind==='exit'){
         if(state==='running'&&Object.keys(msg).length===1){
           leaveClosed(active,true);
@@ -381,6 +386,7 @@ export function wallpaperDesk(options){
         clearTimeout(startup);
         if(state!=='running')attachedAt=Date.now();
         state='running';layout=msg.screens;dock=msg.dock;
+        if(Object.values(work.state()).some(Boolean))work.publish();
         friend?.attach();
         identity={tray:msg.tray===true,button:msg.button===true,startedMinimized:msg.minimized===true};
         if(!stylesChecked&&options.session){stylesChecked=true;void startDesktopStyles(directory);}
@@ -449,7 +455,7 @@ export function wallpaperDesk(options){
     try{
       const settings=await settingsAt(directory);
       if(closing)return;
-      if(settings?.version!==1||settings.enabled!==true){inheritExit=dismissed=false;active=null;resume=attempt=0;stop();return;}
+      if(settings?.version!==1||settings.enabled!==true){inheritExit=dismissed=false;active=null;resume=attempt=0;work.release();stop();return;}
       if(marker===undefined&&options.session){
         try{marker=await options.session();}catch{marker=null;}
         if(closing)return;
@@ -475,7 +481,7 @@ export function wallpaperDesk(options){
       if(watch||closing)return;
       watch=setInterval(reconcile,2500).unref();reconcile();
     },
-    report(){return {state,stopping:!!retiring,build:buildId,detail,dock,identity,...(guest?{voice:guest.output()}:{}),bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i),background:surfaces?.report(i)}))};},
-    close(){closing=true;clearInterval(watch);stop();return released;},
+    report(){return {state,...(work.state().flag?{workMode:true}:{}),stopping:!!retiring,build:buildId,detail,dock,identity,...(guest?{voice:guest.output()}:{}),bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i),background:surfaces?.report(i)}))};},
+    close(){closing=true;clearInterval(watch);stop();return Promise.all([released,work.close()]);},
   };
 }

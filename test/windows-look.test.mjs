@@ -206,3 +206,60 @@ test('the signed companion preset is opt-in, scoped to two styles and preserves 
   await assert.rejects(styles.set('fit-five',false));
   await assert.rejects(styles.set('custom-path',false));assert.equal(launches,1);
 });
+test('single styling engine owns only the two approved taskbar fills, supports undo and leaves the retired utility alone',async t=>{
+  const {desktopStyles}=await import('../tools/desktop-styles.mjs');
+  const {directory}=await fixture(t),file=join(directory,'windows-styles-v1.json');
+  await writeFile(file,JSON.stringify({version:1,height:672,frost:true,single:true,clear:true}));
+  const mod=(id,version,include=['explorer.exe'])=>({id,version,enabled:true,author:'m417z',
+    config:{include,includeCustom:[],excludeCustom:[],userScope:'none'}});
+  const mods=[mod('start-menu-size','1.2',['StartMenuExperienceHost.exe','explorer.exe','ShellHost.exe']),
+    mod('windows-11-file-explorer-styler','1.7.2'),mod('windows-11-taskbar-styler','1.11.2')];
+  const app={hideTrayIcon:true,engine:{injectIntoGames:false,injectIntoCriticalProcesses:false,injectIntoIncompatiblePrograms:false}};
+  const bar={theme:'',clickThroughTaskbar:'0','controlStyles[0].target':'','controlStyles[0].styles[0]':''};
+  const groups=[{width:'0',height:'672',searchHeight:'-1',searchWidth:'-1'},
+    {theme:'Translucent Explorer11',backgroundTranslucentEffect:'acrylicblur',backgroundTranslucentEffectRegion:''},bar];
+  const retired=new Proxy({},{get(){throw Error('Touched retired app');}});
+  const styles=desktopStyles(directory,retired,async()=>({cli:async(op,key,action,id,...args)=>{
+    if(op==='app'){
+      if(action==='get')return {settings:structuredClone(app)};
+      assert.equal(id,'hideTrayIcon');app.hideTrayIcon=args[0]==='true';return;
+    }
+    if(key==='list')return {mods:structuredClone(mods)};
+    if(key==='enable'||key==='disable'){mods.find(m=>m.id===action).enabled=key==='enable';return;}
+    const settings=groups[mods.findIndex(m=>m.id===id)];
+    if(action==='get')return {settings:structuredClone(settings)};
+    for(const item of args){
+      const first=item.indexOf('=');settings[item.slice(0,first)]=item.slice(first+1);
+    }
+  }}));
+  let cancel=false;
+  const appearance=windowsAppearance(directory,async name=>{
+    if(cancel&&name==='section-minimal')throw Error('Denied');
+    return {styleRunning:true,available:true};
+  },retired,styles);
+  assert.equal((await appearance('view')).styles.needsApply,true);
+  assert.equal((await appearance('reapply')).finish,'clear');
+  assert.equal((await appearance('view')).styles.needsApply,false);
+  assert.equal(bar['controlStyles[0].styles[0]'],'Fill=Transparent');
+  assert.match(bar['controlStyles[0].target'],/Rectangle#BackgroundFill$/);
+  assert.match(bar['controlStyles[1].target'],/Rectangle#BackgroundStroke$/);
+  assert.equal(bar['controlStyles[1].styles[0]'],'Fill=Transparent');
+  assert.equal((await appearance('normal')).finish,'normal');
+  cancel=true;await assert.rejects(appearance('minimal'));
+  assert.equal(mods[2].enabled,false);
+  assert.equal(JSON.parse(await readFile(file,'utf8')).clear,false);
+  cancel=false;
+  assert.equal((await appearance('reapply')).finish,'normal');
+  assert.equal((await appearance('clear')).finish,'clear');
+  assert.ok((await appearance('view')).integrated);
+  await appearance('styles-off');assert.ok(mods.every(m=>!m.enabled));assert.equal(app.hideTrayIcon,false);
+  bar.theme='other';
+  assert.equal((await appearance('view')).styles.unavailable,true);
+  await assert.rejects(appearance('clear'));assert.ok(mods.every(m=>!m.enabled));
+  bar.theme='';mods[2].config.include=['other.exe'];
+  await assert.rejects(appearance('clear'));
+  mods[2].config.include=['explorer.exe'];bar.clickThroughTaskbar='1';
+  await assert.rejects(appearance('clear'));
+  bar.clickThroughTaskbar='0';mods.pop();
+  await assert.rejects(appearance('normal'));
+});

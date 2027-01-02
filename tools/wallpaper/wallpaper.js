@@ -421,6 +421,27 @@
     b.style.background=color;b.title=rooms[name];b.setAttribute('aria-label',rooms[name]);
     b.onclick=()=>change({room:name});byId('swatches').append(b);
   }
+  const work=byId('work');
+  let note,awake=false;
+  function workState({enabled=false,waiting=false,problem=false},received=true){
+    const changed=awake!==enabled;
+    awake=enabled;
+    const label=problem?'Check your screen saver in Windows Settings.':waiting?'Switching…':
+      awake?'Work mode on · Click to resume timers':'Work mode · Keep screens awake';
+    work.disabled=waiting;
+    work.dataset.tip=label;
+    work.setAttribute('aria-label',label);
+    work.setAttribute('aria-pressed',String(awake));
+    if(received&&!waiting&&(problem||changed)){
+      clearTimeout(note);work.dataset.note='';
+      if(!problem&&!awake)work.dataset.tip='Work mode off · Normal timers';
+      note=setTimeout(()=>{delete work.dataset.note;work.dataset.tip=label;},problem?5000:2100);
+    }
+  }
+  workState({},false);
+  work.onclick=()=>{if(!work.hidden&&!work.disabled)link?.work(!awake);};
+  link?.on('work',workState);
+  link?.on('screen',info=>{work.hidden=info.work!==true;});
   byId('gear').onclick=()=>settings(true);
   byId('done').onclick=byId('save').onclick=()=>settings(false);
   byId('reset').onclick=()=>change(defaults);

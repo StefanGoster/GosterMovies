@@ -37,7 +37,7 @@ try{
     const state={wide:'local',seat:'local',left:true,stars:[],modes:{wide:'native',seat:'native'}};
     const send=data=>receive({data});
     const handle=raw=>{
-      if(/^rail:(on|still|off)$/.test(raw)||raw.startsWith('area:')||raw.startsWith('media:')||['ready','failed'].includes(raw)){
+      if(/^work:(on|off)$/.test(raw)||/^rail:(on|still|off)$/.test(raw)||raw.startsWith('area:')||raw.startsWith('media:')||['ready','failed'].includes(raw)){
         messages.push(raw);return;
       }
       const {seq,data}=JSON.parse(raw);
@@ -81,6 +81,27 @@ try{
   const count=op=>page.evaluate(key=>messages.filter(m=>m.op===key).length,op);
   const recorded=op=>page.evaluate(key=>messages.filter(m=>m.op===key).at(-1),op);
   const ride=await page.evaluate(()=>!!window.gosterRide);
+  // Work mode belongs only to the native left seat. A click is a request,
+  // never optimistic confirmation. Dragging away cancels it.
+  const toggle=page.locator('#work'),gear=page.locator('#gear');
+  assert.equal(await toggle.isVisible(),false);
+  await page.evaluate(()=>host({type:'screen',number:1,left:true,work:true,hz:120,panel:true}));
+  await toggle.waitFor({state:'visible'});
+  const light=await toggle.boundingBox(),settings=await gear.boundingBox();
+  assert.ok(light.width>26&&light.x>0&&light.x+light.width<=settings.x&&Math.abs(light.y-settings.y)<2);
+  const lamp=[light.x+light.width/2,light.y+light.height/2];
+  await event('down',...lamp);await event('up',1,1);
+  assert.equal(await page.evaluate(()=>messages.includes('work:on')),false);
+  await click(...lamp);
+  await page.waitForFunction(()=>messages.includes('work:on'));
+  assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+  await page.evaluate(()=>host({type:'work',enabled:true}));
+  assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+  await click(...lamp);await page.waitForFunction(()=>messages.includes('work:off'));
+  await page.evaluate(()=>host({type:'work',enabled:false}));
+  assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+  await page.evaluate(()=>host({type:'screen',number:1,left:true,work:false,panel:false,hz:60}));
+  assert.equal(await toggle.isVisible(),false);
   await option('Wallpapers');
   const [a,b,r]=await coord();
   const [x,y,w,h]=(await read('grip')).split(',').map(Number);

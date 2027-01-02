@@ -154,16 +154,19 @@ export function windowsAppearance(dir,system=systemOption,tb=taskbarAppearance(d
     const job=pending.then(async()=>{
       const style=styleCommands.includes(command);
       check(commands.includes(command)||style);
-      const look=await tb.read();
+      const integrated=await styles.integrated?.();
+      // Only one owner for the taskbar. Never read or write the retired
+      // utility's configuration once the three-style preset is provisioned.
+      const look=integrated?{finish:null,canRestore:false}:await tb.read();
       const taskOnly=command==='clear'||command==='normal';
       const apply=command==='reapply'||command==='reapply-rule';
       const native=apply?(command==='reapply-rule'?'minimal-rule':'minimal'):style||taskOnly?'view':command;
       const combined=native==='minimal'||native==='minimal-rule'||native==='revert';
-      const useTaskbar=taskOnly||(combined&&look.finish!==null);
+      const useTaskbar=!integrated&&(taskOnly||(combined&&look.finish!==null));
       const rollback=useTaskbar?await tb.set(taskOnly?command:native==='minimal-rule'?'minimal':native):null;
       let win,undoStyles;
       try{
-        if(style||command==='revert'){
+        if(style||command==='revert'||(integrated&&(taskOnly||combined))){
           const before=await system('section-view');
           undoStyles=await styles.set(command,before.styleRunning===true);
         }
@@ -176,8 +179,11 @@ export function windowsAppearance(dir,system=systemOption,tb=taskbarAppearance(d
       const current=useTaskbar?await tb.read():look;
       const available=win.available===true;
       const extras=await styles.read(win.styleRunning===true);
+      if(integrated&&extras&&!extras.unavailable){
+        current.finish=extras.clear?(extras.configured?'clear':'custom'):'normal';
+      }
       return {available,glass:typeof win.glass==='boolean'?win.glass:null,rule:win.rule||'free',pendingLayout:win.pendingLayout===true,all:available?win.all:null,recent:available?win.recent:null,pins:available?win.pins:null,
-        size:available?win.size:null,finish:current.finish,running:win.running===true,changed:win.changed===true,
+        size:available?win.size:null,finish:current.finish,running:integrated?extras?.active===true:win.running===true,...(integrated?{integrated:true}:{}),changed:win.changed===true,
         canRestore:current.canRestore||win.different===true||extras?.changed===true,...(extras?{styles:extras}:{})};
     });
     pending=job.catch(()=>{});

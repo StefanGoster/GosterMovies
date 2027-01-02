@@ -15,7 +15,7 @@ export async function verifyDesk(install,{deep=false}={}){
   const data=loadJSON(join(install.root,'install.json'),24576);
   const mismatches=[];
   let verified=0;
-  for(const name of parts){
+  for(const name of [...parts,...['board','rides'].filter(k=>data?.files?.[k])]){
     if(!install.available(name)){mismatches.push(name);continue;}
     try{
       const path=await install.file(name);
@@ -32,11 +32,11 @@ export async function verifyDesk(install,{deep=false}={}){
     if(mismatches.includes(look))continue;
     const pack=await install.outfit(look);
     const portrait=!!install.portrait(look)&&!!install.portrait(look,true);
-    outfits.push({look,portrait,rig:pack.rig?.format===1,ride:pack.skate?.length===88});
+    outfits.push({look,portrait,rig:pack.rig?.format===1,ride:pack.skate?.length===88,board:pack.board?.parts?.length===5,takes:Object.keys(pack.board?.clips||{}).length});
   }
   const clips=await Promise.all(cues.map(cue=>recorded(install,cue.text).then(bytes=>!!bytes)));
   const state=memoryAt(install.root).inspect();
-  const ready=!mismatches.length&&outfits.every(o=>o.rig&&o.ride&&o.portrait);
+  const ready=!mismatches.length&&outfits.every(o=>o.rig&&o.ride&&o.portrait&&(!data.files.board||o.board)&&(!data.files.rides||o.takes>0));
   return {installed:true,ready,verified,deep,mismatches,outfits,preparedVoiceLines:clips.filter(Boolean).length,
     totalLines:clips.length,interests:state.imported,context:state.context};
 }

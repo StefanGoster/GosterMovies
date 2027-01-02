@@ -79,9 +79,31 @@
     if(id!=='open'){state.busy=true;busy();}
     send('reply',id,value);
   }
+  let syllables=[],complete='',captionNode,tickTimer,reveal=0;
+  function showWords(){
+    const now=Date.now(),follow=thread.scrollHeight-thread.clientHeight-thread.scrollTop<50;
+    while(syllables.length&&syllables[0][0]<=now)reveal=syllables.shift()[1];
+    if(captionNode)captionNode.textContent=complete.slice(0,reveal)||'…';
+    if(follow)thread.scrollTop=thread.scrollHeight;
+    if(syllables.length)tickTimer=setTimeout(showWords,Math.max(4,syllables[0][0]-now));
+  }
   function drawMessages(){
     const last=state.lines.at(-1)?.key||0;
+    const timing=state.caption?.key===last?state.caption:null;
+    if(last===lastLine&&captionNode){
+      clearTimeout(tickTimer);
+      if(timing){
+        syllables=(timing.words||[]).map(([ms,to])=>[timing.start+ms,to]);
+        showWords();
+      }else{
+        const follow=thread.scrollHeight-thread.clientHeight-thread.scrollTop<50;
+        captionNode.textContent=complete;captionNode=null;
+        if(follow)thread.scrollTop=thread.scrollHeight;
+      }
+      return;
+    }
     if(last===lastLine)return;
+    clearTimeout(tickTimer);captionNode=null;syllables=[];reveal=0;
     lastLine=last;
     thread.replaceChildren();
     if(!last){
@@ -90,7 +112,13 @@
       }
       thread.append(el('p','welcome','What’s on your mind?'));
     }
-    for(const m of state.lines)thread.append(el('p',m.self?'me':'them',m.text));
+    for(const m of state.lines){
+      if(!m.self&&m.key===timing?.key){
+        complete=m.text;captionNode=el('p','them','…');thread.append(captionNode);
+        syllables=(timing.words||[]).map(([ms,to])=>[timing.start+ms,to]);
+        showWords();
+      }else thread.append(el('p',m.self?'me':'them',m.text));
+    }
     requestAnimationFrame(()=>{thread.scrollTop=thread.scrollHeight;});
   }
   function drawFocus(item){
@@ -214,6 +242,11 @@
       deck([['film','Pick a movie'],['funny','Find a comedy'],['quote','Offer a quote'],['fact','Tell me a fact'],
         ['skate','Kickflip'],['fish','Fish in the cup'],['hop','Parkour'],['push','Push-ups'],
         ...(state.config.smoke?[['smoke','Smoke break']]:[])]);
+      h('On the board');
+      deck([['display','Show the deck'],['spin','Backside 360'],['tre','Tre flip'],['front','Frontside 360'],
+        ['half','Backside 180'],['fsHalf','Frontside 180'],['shuv','Pop shuv'],['shuv3','360 shuv'],
+        ['heel','Heelflip'],['ollie','Ollie'],['varial','Varial flip'],['bigspin','Bigspin'],
+        ['fsFlip','Frontside flip'],['gazelle','Gazelle spin'],['under','360 inward heel']]);
       return;
     }
     if(page!=='settings'){
@@ -280,6 +313,7 @@
       const sample=button('Try voice',()=>{closeDrawer();send('sample');},'volume','Try voice','mini');
       sample.disabled=full.settings.speech==='off'||!full.config.canSpeak||full.config.paused;
       body.append(sample);
+      control('Style','style','How I talk to you. Try “throw a tre” or “run it back”.',{loose:'Easygoing',bold:'More attitude',plain:'Straight talk'});
       control('Chime in','mode','Time between remarks. I stay quiet during games, movies and full screen.',{lively:'2–5 min',chatty:'5–12 min',easy:'18–34 min',occasional:'44–86 min',asked:'Only if asked'});
       control('When','ambient','Choose whether I can talk behind windows or over music. Chat replies always use the voice setting.',{desk:'Desk',work:'Work',music:'Work + music'});
       control('Ctrl + 5','shortcut',full.config.registered?'Press once to start. Press again for an editable draft.':full.settings.shortcut?'Shortcut unavailable here. Use the microphone button.':'Use the button in chat instead.');

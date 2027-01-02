@@ -1,6 +1,8 @@
 import * as T from './vendor/three.module.js';
 import {props} from './hero-props.js';
-import {scale,table,ease,marks,riding,sequence} from './hero-marks.js';
+import {scale,table,ease,marks,sequence} from './hero-marks.js';
+import {onBoard,wheelsUp} from './hero-tricks.js';
+import {rider,rideTime} from './hero-ride.js';
 
 const v=()=>new T.Vector3(),q=()=>new T.Quaternion(),pi=Math.PI;
 const wrap=(x,p)=>x-p*Math.floor(x/p);
@@ -9,17 +11,18 @@ const envelope=(t,a,b,c,d)=>ease(t,a,b)*(1-ease(t,c,d));
 const ring=(t,w)=>.5-.5*Math.cos(t*w);
 const angles=new T.Euler(0,0,0,'YXZ');
 const runners=['Left','Right'];
-export function perform(scene,character,track,lighting,room){
+export function perform(scene,character,track,lighting,room,board){
   const {rig,face,root}=character;
-  const gear=props(scene,lighting,room),skate=riding(track);
+  const gear=props(scene,lighting,room,board);
   scene.add(root);root.scale.setScalar(scale);
-  const prev=q(),facing=q(),flip=q(),temp=q(),spin=q(),seat=q(),zero=q();
+  const prev=q(),facing=q(),flip=q(),temp=q(),seat=q(),zero=q();
   const body=v(),target=v(),knee=v(),elbow=v(),hand=v(),contact=v(),point=v();
   const mouth=v(),original=v(),coverA=v(),coverB=v(),offset=v(),focal=v();
   const prior=rig.skeleton.bones.map(()=>q());
   let stage=-1,clock=0,age=0,duration=0,hop=0,last='',plan,where,key='',next;
   let flipOn=false,landed=false;
-  const foot=v(),held=v(),direction=v(),floor=scale*.913;
+  const skate=rider(board,track,rig,body,facing,grip);
+  const held=v(),direction=v(),floor=scale*.913;
   const abs=x=>Math.abs(x);
   const set=(w,x,y,z)=>w.setFromEuler(angles.set(x,y,z,'YXZ'));
   const world=(position,to)=>to.copy(position).multiplyScalar(scale).applyQuaternion(facing).add(body);
@@ -34,14 +37,14 @@ export function perform(scene,character,track,lighting,room){
   function directionFor(p,x,z){return Math.atan2(x-p.x,z-p.z);}
   function start(item,span){
     let name=item;
-    if(name==='fish'&&!plan.fish||name==='skate'&&(!skate||!plan.board)||name==='push'&&!plan.mat)name='hop';
-    const p=({skate:plan.board,fish:plan.fish,stand:plan.stand,push:plan.mat,hop:plan.hop,dvd:plan.stand})[name];
+    if(name==='fish'&&!plan.fish||wheelsUp(name)&&(!skate||!plan.board)||name==='push'&&!plan.mat)name='hop';
+    const p=wheelsUp(name)?skate.begin(plan.board,name==='display'):({fish:plan.fish,stand:plan.stand,push:plan.mat,hop:plan.hop,dvd:plan.stand})[name];
     where=p||plan.stand;
-    flipOn=name==='hop'||name==='skate'||name==='seat'&&key==='push';
+    flipOn=name==='hop';
     const sameSeat=(name==='seat'||name==='smoke')&&(key==='seat'||key==='smoke');
     const first=key==='';
-    hop=first||sameSeat?0:flipOn?1.33:1.08;
-    duration=span+hop;
+    hop=first||sameSeat?0:flipOn?1.27:.988;
+    duration=(onBoard(name)?rideTime+.29:span)+hop;
     original.copy(root.position);prev.copy(root.quaternion);
     for(const [i,b] of rig.skeleton.bones.entries())prior[i].copy(b.quaternion);
     age=0;key=name;landed=!hop;
@@ -103,18 +106,50 @@ export function perform(scene,character,track,lighting,room){
       grip(side,s,.79);
     }
   }
+  const knuckle=v(),between=v(),across=v(),along=v(),normal=v(),rollAxis=v();
+  const frame=new T.Matrix4(),basis=q(),desired=q(),right=q(),rollAngle=q();
+  const lip=character.meshes.size===1?.139:.1167;
+  function fingers(){
+    const a=rig.point('RightHandIndex2',knuckle);
+    const b=rig.point('RightHandMiddle2',between);
+    across.subVectors(a,b).normalize();
+    between.lerp(a,.5);
+    return between;
+  }
   function lightUp(t,u){
-    const b=wrap(t,8.15),drag=envelope(b,1.23,2.1,3.38,4.5),breath=envelope(b,3.46,4.11,4.68,5.8);
-    const head=rig.point('Head',point);
-    mouth.copy(head).add(offset.set(-.01,.001,.113));
-    target.set(-.256,.121,.294).lerp(hand.copy(mouth).add(offset.set(-.048,-.072,.05)),drag);
-    rig.reach('Right',false,target,elbow.set(-.501,.20,.06),1,.28);
-    grip('Right',-1,.268);
+    const b=wrap(t,8.15),drag=envelope(b,1.23,2.19,3.28,4.53),breath=envelope(b,3.65,4.18,4.74,5.86);
+    const pinch=rig.get('RightHand');
+    rig.tilt('Head',.052*drag,.064*drag,-.046*drag);
+    // Lip coordinates are in the head's actual bind basis for each
+    // outfit. Solve the grip between two knuckles after all head motion.
+    mouth.set(-.007,lip,-.002).applyMatrix4(rig.get('Head').matrixWorld);
+    set(rollAngle,-.21+.419*drag,-.492+.205*drag,-.184*(1-drag));
+    rollAxis.set(0,0,1).applyQuaternion(rollAngle);
+    contact.set(-.273,.168+.027*Math.cos(t*1.57),.317).lerp(mouth,drag);
+    contact.addScaledVector(rollAxis,.061);
+    // The fingers cross the barrel. Their gap stays perpendicular to
+    // it, instead of interpolating a floating cigar toward the face.
+    for(const [finger,bend] of [['Pinky',.81],['Ring',.69],['Middle',.23],['Index',.16]]){
+      for(let k=1;k<=3;k++)rig.rotate('RightHand'+finger+k,0,0,-bend);
+    }
     rig.refresh();
-    world(rig.point('RightHand',held),point);
-    point.add(offset.set(.041,.046,.028).multiplyScalar(scale).applyQuaternion(facing));
-    world(mouth,mouth);
-    gear.ember(point,mouth,facing,drag,breath,t,u);
+    const wrist=rig.point('RightHand',hand);
+    fingers();
+    along.subVectors(between,wrist).normalize();normal.crossVectors(along,across).normalize();
+    across.crossVectors(normal,along);
+    basis.setFromRotationMatrix(frame.makeBasis(along,across,normal)).invert();
+    along.set(.94,.19+.23*drag,.014).applyQuaternion(rollAngle);
+    along.addScaledVector(rollAxis,-along.dot(rollAxis)).normalize();
+    across.crossVectors(rollAxis,along);
+    desired.setFromRotationMatrix(frame.makeBasis(along,across,rollAxis)).multiply(basis);
+    right.setFromRotationMatrix(pinch.matrixWorld).premultiply(desired);
+    target.subVectors(between,wrist).applyQuaternion(desired).negate().add(contact);
+    rig.reach('Right',false,target,elbow.set(-.453,.166,.123),1,0);
+    pinch.quaternion.setFromRotationMatrix(pinch.parent.matrixWorld).invert().multiply(right);
+    pinch.updateMatrixWorld(true);
+    point.copy(fingers()).addScaledVector(rollAxis,-.061);
+    world(point,point);world(mouth,mouth);
+    gear.ember(point,mouth,rollAngle.premultiply(facing),drag,breath,t,u);
     face[4]=breath*.948+drag*.74;
   }
   function presses(p,t){
@@ -161,55 +196,46 @@ export function perform(scene,character,track,lighting,room){
     gear.present(coverA,coverB,temp.copy(facing).multiply(set(zero,-.15,angle,.02)),open*u);
     rig.tilt('Head',.18*(.89+.66*Math.sin(t*2.4)),.196,-.037);
   }
-  function skating(p,t,u){
-    // One continuous approach and landing. Map board travel to an open
-    // lane but keep the horizontal twist, pop and body timing of the take.
-    const sample=skate((t-1.11)*.6);
-    const z=sample[2];
-    const amount=envelope(t,.01,.83,4.14,5.32);
-    const offsetX=p.run*(.076+.848*ease(z,0,6.068));
-    const base=gear.board;
-    base.visible=amount>0;
-    base.scale.setScalar(amount*scale*u);
-    base.position.set(p.x+offsetX,table+scale*(.075+Math.max(0,sample[1])),p.z-sample[0]*scale);
-    set(spin,0,pi*.5,0);base.quaternion.fromArray(sample,3).normalize().premultiply(spin);
-    standing({x:p.x+offsetX,z:p.z},-.14,1-amount);
-    const center=contact.fromArray(sample,7);
-    body.lerp(offset.copy(center).multiplyScalar(scale).applyQuaternion(spin).add(base.position),amount);
-    set(facing,0,.096,0);
-    const limb=(index,out)=>out.fromArray(sample,index).sub(center).applyQuaternion(spin);
-    rig.tilt('Spine',.219*amount,.496*amount,.079*amount);
-    rig.tilt('Head',.056,.379*amount,-.07);
-    for(let i=0;i<2;i++){
-      const side=runners[i];
-      limb(16+i*6,foot);limb(13+i*6,knee);
-      foot.y=Math.max(foot.y,.132-center.y);
-      rig.reach(side,true,foot,knee,amount,1);
-      rig.reach(side,false,limb(28+i*6,hand),limb(25+i*6,elbow),amount,.5);
-    }
-  }
-  function leap(progress,s){
+  function leap(progress,stunt){
     if(progress>=1)return;
-    const flight=ease(progress,.107,.87);
-    const k=Math.max(0,Math.min(1,(progress-.107)/.763));
-    const jump=4*k*(1-k);
-    const fall=envelope(progress,.79,.889,.906,1.);
-    const lift=envelope(progress,.0,.066,.099,.24);
-    const skew=1-ease(progress,.106,.244);
+    // Take-off uses the last planted pose. Ease through a crouch, then
+    // use a ballistic arc with a soft two-stage landing. Never splice a
+    // partial somersault into ordinary trips across the desk.
+    const f=Math.max(0,Math.min(1,(progress-.148)/.66));
+    const flight=ease(f),air=4*f*(1-f);
     const dist=Math.hypot(body.x-original.x,body.z-original.z);
-    const yaw=directionFor(original,body.x,body.z);
+    const h=.054+Math.min(.091,dist*.24)+.46*Math.abs(body.y-original.y)+(stunt?.074:0);
+    const rise=envelope(progress,.006,.112,.119,.192);
+    const sink=envelope(progress,.777,.854,.875,1.);
+    const turn=directionFor(original,body.x,body.z);
+    const tuck=envelope(f,.014,.34,.64,.988);
+    const priorWeight=1-ease(progress,.107,.76);
     body.lerpVectors(original,body,flight);
-    body.y+=jump*(.077+Math.min(.156,dist*.35)+.031*s)-lift*.005-fall*.009;
+    body.y+=air*h-.005*rise-.006*sink;
     temp.slerpQuaternions(prev,facing,flight);
-    facing.slerpQuaternions(temp,set(flip,0,yaw,0),envelope(progress,.081,.302,.627,.87)*.985);
-    rig.sample(s?'flip':'jump',s?22+k*18:8+k*48,envelope(progress,.07,.271,.68,.855));
-    if(skew>0)for(const [i,b] of rig.skeleton.bones.entries())b.quaternion.slerp(prior[i],skew);
-    if(fall>0)rig.refresh();
-    if(fall>0&&key!=='seat'&&key!=='smoke')for(let i=0;i<2;i++){
-      const sign=sides(i);
-      rig.reach(runners[i],true,target.set(.149*sign,-.784+.122*fall,-.068*sign),
-        knee.set(sign*.229,-.269,.88),fall,1);
-      rig.tilt('Spine',.036*fall,0,0);
+    facing.slerpQuaternions(temp,set(flip,0,turn,0),tuck*.86);
+    if(stunt)facing.multiply(set(flip,-2*pi*ease(f,.084,.88),0,0));
+    for(const [i,b] of rig.skeleton.bones.entries())b.quaternion.slerp(prior[i],priorWeight);
+    rig.refresh();
+    if(tuck>.00001){
+      rig.tilt('Spine',(.15+.22*stunt)*tuck,0,0);
+      rig.tilt('Head',(.033+.17*stunt)*tuck,0,0);
+      for(let i=0;i<2;i++){
+        const sign=sides(i);
+        rig.reach(runners[i],true,target.set(.165*sign,-.56+.159*stunt,.25*sign-.123),
+          knee.set(sign*.248,-.039,.78),tuck,1);
+        rig.reach(runners[i],false,hand.set(.338*sign,.522-.518*stunt,-.31*sign+.22*stunt),
+          elbow.set(sign*.588,.131,-.14),tuck,.37);
+      }
+    }
+    if(sink>0||rise>0){
+      rig.tilt('Spine',.158*rise+.123*sink,0,0);
+      for(const side of runners){
+        const leg=rig.point(side+'Leg',knee),at=rig.point(side+'Foot',target);
+        at.y+=.061*rise+.073*sink;
+        leg.z+=.079;
+        rig.reach(side,true,at,leg,1,1);
+      }
     }
   }
   let sleep=0;
@@ -223,10 +249,16 @@ export function perform(scene,character,track,lighting,room){
     }
     if(!plan)plan=marks(d);
     age+=dt;
+    if(next&&key&&!drag&&!still&&age<duration){
+      if(onBoard(key))duration=Math.min(duration,hop+rideTime+.015);
+      else if(key==='display')duration=Math.min(duration,Math.max(hop+2.79,age+1.41));
+    }
+    const ready=next&&(!key||drag||still||age>=duration||
+      !wheelsUp(key)&&landed&&age>=hop+.076);
     if((still||drag&&key!=='seat')&&key!=='seat'){key='';next=null;}
     if(!smoke&&next==='smoke')next='seat';
-    if(!key||next||age>=duration||!smoke&&key==='smoke'||still&&key!=='seat'){
-      if(next&&!still){start(next,next==='dvd'?24:next==='push'?11:next==='skate'?7:14);next=null;}
+    if(!key||ready||age>=duration||!smoke&&key==='smoke'||still&&key!=='seat'){
+      if(next&&!still){start(next,next==='dvd'?24:next==='push'?11:next==='display'?7:14);next=null;}
       else{
         stage=(stage+1)%sequence.length;
         if(!smoke&&sequence[stage][0]==='smoke')stage=(stage+1)%sequence.length;
@@ -247,13 +279,15 @@ export function perform(scene,character,track,lighting,room){
       upper(local,eye?-.136:0);
     }
     gear.hide();
+    if(!wheelsUp(key))skate?.park(plan.board);
     if(key==='seat'||key==='smoke'){
       perch(glass,local);
       if(key==='smoke')lightUp(t,amount);
     }else if(key==='fish')catchBean(where,tea,t,amount);
     else if(key==='push')presses(where,t);
     else if(key==='dvd')showCover(where,t,amount);
-    else if(key==='skate')skating(where,t,amount);
+    else if(onBoard(key))skate.ride(key,plan.board,t);
+    else if(key==='display')skate.show(where,t,duration-hop);
     else standing(where,key==='hop'?.53:-.232);
     if(hop&&age<hop&&!still)leap(age/hop,flipOn?1:0);
     landed=still||age>=hop;
@@ -267,6 +301,6 @@ export function perform(scene,character,track,lighting,room){
     return dirty;
   }
   return {tick,get mark(){return focal;},get name(){return key;},get air(){return !landed;},gear,
-    do(name){if(['seat','stand','fish','hop','push','skate','smoke','dvd'].includes(name))next=name;},
+    do(name){if(wheelsUp(name)||['seat','stand','fish','hop','push','smoke','dvd'].includes(name))next=name;},
     dispose(){gear.dispose();character.dispose();}};
 }
