@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { createHash,randomBytes } from 'node:crypto';
 import { dirname,join,basename,win32 } from 'node:path';
 import { lstat,open,readFile,readdir,rename,unlink,writeFile } from 'node:fs/promises';
+import { browserMusic } from './music-link.mjs';
 import { buildMedia } from '../tools/build-media.mjs';
 
 const exec=promisify(execFile);
@@ -249,6 +250,7 @@ async function launch(game) {
 }
 export function windowsHome(privatePath,{scan=scanGames,send,run=launch,now=Date.now}={}) {
   const bridge=send?null:mediaBridge();
+  const music=bridge&&process.platform==='win32'?browserMusic():undefined;
   send??=bridge.send;
   const listFile=join(privatePath,'home-games.json');
   let games=new Map(),linked=[],scanning,choosing=false,cooldown=0,media,last,until=0;
@@ -340,7 +342,7 @@ export function windowsHome(privatePath,{scan=scanGames,send,run=launch,now=Date
     return {ok:true};
   }
   return {
-    command, get busy(){return choosing;},
+    command, music, get busy(){return choosing;},
     // Private renderer only. Deliberately excluded from command() and its
     // HTTP routes, the session list, album art requests and transport keys.
     async musicCaption(){
@@ -355,7 +357,7 @@ export function windowsHome(privatePath,{scan=scanGames,send,run=launch,now=Date
       folders:[...games.values()].map(g=>g.install).filter(Boolean),
       linked:linked.map(g=>g.file),
     }),
-    close(){bridge?.close();last=undefined;},
+    close(){music?.close();bridge?.close();last=undefined;},
     art:async (id,part)=>{
       const art=idRE.test(id)?games.get(id)?.art:null;
       return art?cover(part==='logo'?art.logo:part==='reverse'?art.reverse:art):null;

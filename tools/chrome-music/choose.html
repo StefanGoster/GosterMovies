@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Music on the desk</title>
+<style>
+:root{color-scheme:dark;font:14px/1.45 "Segoe UI Variable",system-ui;color:#ffefd9;background:#211c19}
+body{width:282px;padding:17px 19px 15px;margin:0;background:radial-gradient(ellipse at 0 0,#533928,transparent 65%)}
+h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.4px}p{font-size:13px;color:#dac6b4;margin:7px 0}
+#status{margin:3px 0 12px;color:#f0be80}label{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid #fff1d212;padding:6px 0;cursor:pointer}
+input{width:30px;height:18px;border-radius:20px;appearance:none;background:#554b42;cursor:pointer;transition:background .2s}
+input:before{display:block;content:"";height:14px;width:14px;background:#fff2de;border-radius:50%;margin:2px;transition:transform .18s}
+input:checked{background:#c28037}input:checked:before{transform:translateX(12px)}input:disabled{opacity:.7}
+#hint{border-top:1px solid #fff1d221;padding-top:12px;margin-bottom:0}
+</style></head><body><h1>Music on the desk</h1>
+<p id="status" role="status"></p><section id="sites"></section>
+<p id="hint">Reload your player after adding a site. Only the current track and cover reach your desk.</p>
+<script type="module" src="choose.mjs"></script></body></html>

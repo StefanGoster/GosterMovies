@@ -102,10 +102,19 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
     const delay=refresh?1100:home.musicCaption?Math.min(3500,wait):wait;
     if(media&&now()-lastPoll<delay)return media;
     if(!poll)poll=(async()=>{
+      const tab=await home.music?.snapshot();
+      if(tab?.track.playing){
+        lastPoll=now();failures=0;cover=null;
+        return media={available:true,...tab};
+      }
       const info=await home.command({action:'sessions'}).catch(()=>({available:false}));
       lastPoll=now();
       failures=info.available?0:Math.min(5,failures+1);
       const item=info.available&&choose(info.sessions);
+      if(tab&&!item?.playing&&(!item||item.player==='Chrome'||item.player==='YouTube Music')){
+        cover=null;failures=0;
+        return media={available:true,...tab};
+      }
       if(!item?.playing && home.musicCaption){
         const music=await home.musicCaption().catch(()=>undefined);
         if(music){
@@ -148,8 +157,10 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
       (data.needsArt===undefined||typeof data.needsArt==='boolean')){
       const nowPlaying=await mediaInfo(data.refresh);
       if(closed)return unavailable();
-      if(nowPlaying.track&&!nowPlaying.track.caption)displayed.set(i,{id:nowPlaying.track.id,at:now()});
+      if(nowPlaying.track&&!nowPlaying.track.caption)displayed.set(i,{id:nowPlaying.track.id,at:now(),extension:nowPlaying.track.extension});
       else displayed.delete(i);
+      if(nowPlaying.track?.extension&&!data.needsArt&&data.id===nowPlaying.track.id)
+        return {available:true,track:nowPlaying.track};
       if(nowPlaying.track&&cover?.id===nowPlaying.track.id&&(data.needsArt||data.id!==cover.id)){
         if(cover.image)return {...nowPlaying,image:cover.image};
         requestCover(cover);
@@ -162,15 +173,16 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
         !allowed(gamePattern,id)||!['previous','toggle','next','pause','play'].includes(data.key))return unavailable();
       controlling=true;
       try{
-        const {sessions}=await home.command({action:'sessions'});
-        const active=choose(sessions);
+        const tab=await home.music?.snapshot();
+        if(!seen.extension&&tab?.track.playing)return unavailable();
+        const active=seen.extension?tab?.track:choose((await home.command({action:'sessions'})).sessions);
         const button=['play','pause'].includes(data.key)?'toggle':data.key;
         if(closed||active?.id!==id||!active[button])return unavailable();
         if(data.key==='play'&&active.playing||data.key==='pause'&&!active.playing)return {ok:true};
         transportUntil=now()+310;
         // Only the session the user saw, once. The Windows helper checks
         // its opaque track identity again just before sending the command.
-        const result=await home.command({action:button,id});
+        const result=seen.extension?await home.music.control(button,id):await home.command({action:button,id});
         if(!result?.ok)return unavailable();
         return {ok:true};
       }finally{lastPoll=-Infinity;controlling=false;}

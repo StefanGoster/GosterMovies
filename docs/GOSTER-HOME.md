@@ -47,6 +47,20 @@ Select **Open audio**, drop tracks on the desk or choose **Music → On this PC*
 
 The timeline seeks within the current track. From **Now Playing** on Classic, each wheel step moves five seconds. Switching players preserves the position. The queue advances automatically, skips unreadable files and pauses when a movie or trailer opens. **Eject** returns to Windows controls. Ejecting and closing the desk both release the local queue. The app keeps no copy or listening history and sends no file to the host.
 
+### Chrome artwork on the native desk
+
+The optional Chrome link works even when Windows stops reporting media sessions. In a Windows checkout with Node and the desktop installed, run `node tools/music-install.mjs install` once for the current user. Then open `chrome://extensions`, turn on **Developer mode** and use **Load unpacked** to select `%LOCALAPPDATA%\GosterHome\Music\Player`. Refresh the music page. To update, repeat the command, press **Reload** on that extension and refresh the player.
+
+YouTube Music is on by default. Open **Goster Home · Music** in Chrome’s extensions menu for YouTube, Spotify, Apple Music, SoundCloud and TIDAL. Allow the site you use, then reload that tab. Each switch grants access to that site and its cover image hosts. In the desk settings, leave **Current music** on.
+
+When two tabs play, the latest one to start wins. Pause a browser player to let another active Windows player take over. A site can withhold a cover, timing, or individual controls. Missing buttons stay unavailable. A tab change cancels stale commands. If a site stops supplying a usable picture, the desk shows text until it gets real artwork.
+
+The extension reads the current media player and its metadata in enabled tabs. It can fetch matching thumbnails from a fixed set of HTTPS image hosts without sending cookies. The current track and reduced cover stay in memory and travel over a private Windows pipe to the wallpaper. The link opens no port, needs no account and stores no listening history. Browser permissions include native messaging and scripting. Incognito is disabled. Only the wallpaper uses this link. The web library still uses Windows media sessions.
+
+Remove the extension in Chrome and run `node tools/music-install.mjs unlink` to unregister this app’s connector. Other Chrome native hosts stay intact. The connector exits when Chrome disconnects.
+
+For developers, `node --test test/music-link.test.mjs` exercises permissions, site restrictions, stale state and command routing. `node test/music-port-pc.mjs` tests an isolated Windows connector. Before enabling the extension in a personal browser, `node test/music-extension-pc.mjs --installed` checks a disposable Chrome for Testing profile with synthetic artwork and two offline test tabs.
+
 ### YouTube Music and Windows audio
 
 1. Open **Music → YouTube Music**, then start a song in your normal browser. The [YouTube Music web app](https://support.google.com/youtubemusic/answer/9231765?co=GENIE.Platform%3DDesktop&hl=en) also works as a launch point.
