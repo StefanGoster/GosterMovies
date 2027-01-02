@@ -51,7 +51,7 @@ internal sealed class HomeScreen : ApplicationContext {
         public HomeBackground.Part[] parts;
         public object plan;
         public int i;
-        public bool dock,flag,bar,hideMissing;
+        public bool dock,flag,bar,hideMissing,background;
         public bool? all;
         public string[] folders,linked;
     }
@@ -123,7 +123,7 @@ internal sealed class HomeScreen : ApplicationContext {
             if(c.cmd=="character"&&revealed){
                 try{
                     if(hero==null)hero=new HomeHero(screens[0],environment,Send);
-                    hero.Setup(c.flag,c.bar,modes[0]);
+                    hero.Setup(c.flag,c.bar,modes[0],c.background);
                 }catch{}
                 return;
             }
@@ -131,7 +131,7 @@ internal sealed class HomeScreen : ApplicationContext {
                 try{
                     if(c.cmd=="friend"){hero.Post(c.json);return;}
                     if(c.cmd=="conversation"){hero.Open(false);return;}
-                    if(c.cmd=="speak"){hero.Speak(c.json);return;}
+                    if(c.cmd=="speak"){Send(new{kind="voice",i=c.i,flag=hero.Speak(c.json)});return;}
                     if(c.cmd=="silence"){hero.StopAudio();return;}
                     if(c.cmd=="source"){hero.OpenSource(c.json);return;}
                     if(c.cmd=="heroFiles"){hero.OpenFolder();return;}

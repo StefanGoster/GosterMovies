@@ -65,7 +65,9 @@
     $('submit').disabled=!hold&&!entry.value.trim();
     entry.readOnly=!!record||waiting;
     $('status').textContent=record?'Listening':waiting?'Transcribing on this PC':state.busy?'Thinking…':
-      state.speaking||'On this PC';
+      state.speaking||(state.config?.speech==='off'?'Voice off':state.config?.paused?'Voice paused':
+        !state.config?.canSpeak?'Voice unavailable':'On this PC');
+    document.body.dataset.voice=state.config?.speech==='off'?'muted':state.speaking?'speaking':'ready';
     $('mic').classList.toggle('live',!!record);writer.classList.toggle('pending',!!record);
     icon($('mic'),record?'check':'mic',record?'Finish dictation · Ctrl+5':'Dictate · Ctrl+5');
   }
@@ -131,18 +133,29 @@
     state=v;
     const audible=state.config.speech!=='off';
     if(audible)volume=state.config.speech;
+    $('volume').setAttribute('aria-pressed',String(audible));
     icon($('volume'),audible?'volume':'mute',audible?'Mute Hero':'Enable Hero’s voice');
     drawMessages();drawFocus(state.focus);
     $('replies').replaceChildren(...state.chips.map(c=>button(c.label,()=>reply(c.id))));
     busy();
     if(!boot){boot=true;if(initialRecord)toggleMic();else entry.focus();}
+    reportIdle();
   }
   $('volume').onclick=()=>settings('speech',state.config.speech==='off'?volume:'off');
   $('journal').onclick=()=>openPage('saved');
   $('adjust').onclick=()=>openPage('settings');
   $('explore').onclick=()=>openPage('explore');
   $('back').onclick=closeDrawer;
-  entry.oninput=busy;
+  let lastIdle=false;
+  function reportIdle(){
+    const idle=!document.hasFocus()&&!record&&!waiting&&!state.busy&&!entry.value&&!dialog.open;
+    if(idle===lastIdle)return;
+    send('rest',undefined,idle);lastIdle=idle;
+  }
+  window.addEventListener('focus',()=>{if(lastIdle){send('rest',undefined,false);lastIdle=false;}});
+  window.addEventListener('blur',()=>setTimeout(reportIdle,80));
+  document.addEventListener('visibilitychange',reportIdle);
+  entry.oninput=()=>{busy();reportIdle();};
   entry.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();writer.requestSubmit();}
   };
@@ -263,8 +276,12 @@
       control('Outfit','look','Change how I look on the desk.',{cap:'Beanie',hood:'Hood up'});
       control('Smoking prop','smoke','Include a smoke break in the idle routine.');
       h('Conversation');
-      control('Chime in','mode','Only when the desk is visible. No catching up after a game.',{chatty:'5–12 min',easy:'18–34 min',occasional:'44–86 min',asked:'Only if asked'});
-      control('Voice','speech','Only the character’s voice changes.',{off:'Off',quiet:'Whisper',soft:'Soft',regular:'Regular'});
+      control('Voice','speech','Reads my replies and spontaneous remarks. Changes only my voice.',{off:'Off',quiet:'Whisper',soft:'Soft',regular:'Regular'});
+      const sample=button('Try voice',()=>{closeDrawer();send('sample');},'volume','Try voice','mini');
+      sample.disabled=full.settings.speech==='off'||!full.config.canSpeak||full.config.paused;
+      body.append(sample);
+      control('Chime in','mode','Time between remarks. I stay quiet during games, movies and full screen.',{lively:'2–5 min',chatty:'5–12 min',easy:'18–34 min',occasional:'44–86 min',asked:'Only if asked'});
+      control('When','ambient','Choose whether I can talk behind windows or over music. Chat replies always use the voice setting.',{desk:'Desk',work:'Work',music:'Work + music'});
       control('Ctrl + 5','shortcut',full.config.registered?'Press once to start. Press again for an editable draft.':full.settings.shortcut?'Shortcut unavailable here. Use the microphone button.':'Use the button in chat instead.');
       control('Local model','model','Gemma is faster. Muse takes more memory and is experimental.',{gemma:'Gemma 4',muse:'Muse 30B'});
       h('Suggestions');

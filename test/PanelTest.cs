@@ -65,7 +65,7 @@ internal static class PanelTest {
             sheet.MessageFromSettings("library:games");Application.DoEvents();
             Assert(selected=="games"&&sheet.IsDisposed,"Settings did not release to foreground");
         }
-        // Validate the format gate without handing any data to Windows audio.
+        // The optional output probe submits only zeroes to Windows.
         byte[] samples=new byte[1644];
         using(var mem=new System.IO.MemoryStream(samples))
         using(var file=new System.IO.BinaryWriter(mem)){
@@ -73,6 +73,27 @@ internal static class PanelTest {
                 24000,48000,0x00100002,0x61746164,1600})file.Write(part);
         }
         Assert(HomeHero.ValidWave(samples),"Valid silent 24 kHz PCM rejected");
+        using(var hero=new HomeHero(Screen.PrimaryScreen,null,_=>{})){
+            string silent=Convert.ToBase64String(samples);
+            hero.Setup(true,false,"hidden");
+            Assert(!hero.CanSpeak&&!hero.Speak(silent),"Covered desk ignored its setting");
+            hero.Setup(true,false,"hidden",true);
+            Assert(hero.CanSpeak&&!hero.Speak("bad"),"Bad voice or background mode");
+            if(args.Length==1&&args[0]=="--silent-output"){
+                Assert(hero.Speak(silent),"Windows did not accept silent PCM");
+                System.Threading.Thread.Sleep(125);
+                hero.StopAudio();
+                Console.WriteLine("Windows accepted an all-zero voice sample.");
+            }
+            foreach(string mode in new[]{"game","fullscreen","movie","paused","away"}){
+                hero.Activity(mode);
+                Assert(!hero.CanSpeak&&!hero.Speak(silent),"Speech during "+mode);
+            }
+            hero.Activity("");
+            Assert(hero.CanSpeak,"Voice never resumed");
+            hero.Setup(false,false,"",true);
+            Assert(!hero.CanSpeak,"Disabled voice still enabled");
+        }
         foreach(int position in new[]{0,4,8,12,16,20,22,24,28,32,34,36,40}){
             samples[position]^=1;
             Assert(!HomeHero.ValidWave(samples),"Bad PCM header passed at "+position);

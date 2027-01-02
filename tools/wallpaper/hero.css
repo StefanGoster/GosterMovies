@@ -19,6 +19,8 @@ button:disabled{opacity:.45;cursor:default}
 button[aria-pressed=true],button.marked{color:var(--gold);background:#ffae5417}
 svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
 header button,.top button{color:#e6d8c9}
+#volume[aria-pressed=false]{color:var(--gold);background:#ffbe8420;box-shadow:inset 0 0 0 1px #ffbe8435}
+body[data-voice=muted] #status,body[data-voice=speaking] #status{color:var(--gold)}
 :focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 main{display:flex;flex-direction:column;gap:10px;min-height:0;flex:1;padding:0 var(--edge) 17px}
 section{scrollbar-width:thin;scrollbar-color:#ebc3a83d transparent}

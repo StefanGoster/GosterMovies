@@ -21,15 +21,17 @@ export async function checkPanel({portrait,shot=async()=>{}}={}){
   const errors=[],calls=[],outbound=[];
   const page=await browser.newPage({viewport:{width:448,height:604}});
   page.setDefaultTimeout(8500);
-  let drafts=0,asks=0;
+  let drafts=0,asks=0,speaks=0;
   const send=d=>page.evaluate(v=>window.host(v),d);
   let chain=Promise.resolve();
-  const owner=heroDesk({install:{root,available:()=>true,portrait},memory,random:()=>0,schedule:false,media:async()=>false,
+  const owner=heroDesk({install:{root,cache:root,available:()=>true,portrait},memory,random:()=>0,schedule:false,media:async()=>false,
     library:{choices:async()=>({entries:[],history:{},progress:[]})},
+    voice:{stop(){},close(){},render:async()=>Buffer.alloc(72000,24)},
     ai:async()=>{asks++;return 'We could let the train lights ripple across the ceiling first.';},
     decode:async(i,raw)=>{const b=Buffer.from(raw,'base64');assert.ok(b.length>6400&&b.some(x=>x));drafts++;return 'Let’s try the window.';},
-    send:d=>{if(d.cmd==='friend')chain=chain.then(()=>send(JSON.parse(d.json)));}});
+    send:d=>{if(d.cmd==='speak')speaks++;if(d.cmd==='friend')chain=chain.then(()=>send(JSON.parse(d.json)));}});
   try{
+    owner.presence('',true);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,162));});
     page.on('request',r=>{if(!r.url().startsWith(host.origin+'/')&&!r.url().startsWith('data:'))outbound.push(r.url());});
@@ -63,6 +65,14 @@ export async function checkPanel({portrait,shot=async()=>{}}={}){
     assert.equal(await page.evaluate(()=>window.openings),0);
     assert.equal(await page.locator('#replies button').count(),4);
     await shot(page,'hello');
+    await has('Voice off');await click('Enable Hero’s voice');
+    await page.locator('#volume[aria-pressed=true]').waitFor();
+    await click('Settings');await page.locator('#opt-ambient').selectOption('music');
+    await page.waitForFunction(()=>document.querySelector('#opt-ambient').value==='music');
+    await click('Try voice');
+    await has('Speaking');
+    assert.equal(speaks,1);assert.equal(memory.settings().ambient,'music');
+    await click('Mute Hero');await has('Voice off');
     await click('Tell me a fact');
     await has('Saturn');
     await has('Go deeper');

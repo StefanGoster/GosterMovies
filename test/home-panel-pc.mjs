@@ -25,7 +25,7 @@ try{
       ...['System.Windows.Forms','System.Drawing','Accessibility'].map(item=>'/reference:'+item+'.dll'),
       ...['server/ScreenWindows.cs','server/HomeTray.cs','server/HomePanel.cs','server/HomeHero.cs','server/HomeActivation.cs','server/HomeLibrary.cs','test/LibraryTest.cs','test/PanelTest.cs']
         .map(item=>resolve(item))],options);
-  console.log((await run(app,[],options)).stdout.trim());
+  console.log((await run(app,process.argv.includes('--silent-output')?['--silent-output']:[],options)).stdout.trim());
   console.log((await run(app,['--library',join(folder,'library-profile')],{...options,timeout:41000})).stdout.trim());
   await writeSettings(folder,{version:1,enabled:true,launchId:'fixture'});
   const children=[];

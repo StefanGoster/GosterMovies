@@ -2,7 +2,6 @@
 // A hotkey opens a visible panel. There is no always-on audio capture.
 using System;
 using System.IO;
-using System.Media;
 using System.Diagnostics;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
@@ -17,8 +16,16 @@ internal sealed class HomeHero : NativeWindow, IDisposable {
     readonly CoreWebView2Environment env;
     bool active,enabled,requested,disposed,ready,recordOnOpen;
     HomePanel panel;
-    SoundPlayer player;
-    MemoryStream samples;
+    // Play only the in-memory clip. Never use the Windows default beep or
+    // change the mixer. WinMM holds its address until playback is stopped.
+    [DllImport("winmm.dll",EntryPoint="PlaySoundW",ExactSpelling=true)]
+    static extern bool PlaySound(IntPtr bytes,IntPtr module,uint flags);
+    const uint Async=1, NoDefault=2, Memory=4;
+    GCHandle samples;
+    bool background;
+    internal bool CanSpeak {
+        get { return !disposed&&enabled&&(mode==""||(mode=="hidden"&&(background||panel!=null))); }
+    }
     string mode="away";
     internal HomeHero(Screen screen,CoreWebView2Environment environment,Action<object> notify){
         env=environment;monitor=screen;send=notify;
@@ -39,17 +46,18 @@ internal sealed class HomeHero : NativeWindow, IDisposable {
         }
         send(new{kind="presence",flag=active,mode=mode});
     }
-    internal void Setup(bool show,bool hotkey,string current){
+    internal void Setup(bool show,bool hotkey,string current,bool allowBackground=false){
         if(disposed)return;
-        enabled=show;requested=hotkey;
+        enabled=show;requested=hotkey;background=allowBackground;
         if(!enabled){StopAudio();if(panel!=null)panel.Dismiss();}
         mode=current??"";
+        if(!CanSpeak)StopAudio();
         State();
     }
     internal void Activity(string value){
         if(disposed||mode==value)return;
         mode=value??"";
-        if(mode!=""&&(mode!="hidden"||panel==null)){
+        if(!CanSpeak){
             StopAudio();
             if(panel!=null)Post("{\"type\":\"pause\"}");
         }
@@ -98,8 +106,9 @@ internal sealed class HomeHero : NativeWindow, IDisposable {
         Process.Start(new ProcessStartInfo(u.AbsoluteUri){UseShellExecute=true});
     }
     internal void StopAudio(){
-        if(player!=null){try{player.Stop();player.Dispose();}catch{}player=null;}
-        if(samples!=null){samples.Dispose();samples=null;}
+        if(!samples.IsAllocated)return;
+        PlaySound(IntPtr.Zero,IntPtr.Zero,0);
+        samples.Free();
     }
     internal static bool ValidWave(byte[] raw){
         if(raw==null||raw.Length<1644||raw.Length>1440044||raw.Length%2!=0)return false;
@@ -110,16 +119,17 @@ internal sealed class HomeHero : NativeWindow, IDisposable {
             BitConverter.ToInt16(raw,32)==2&&BitConverter.ToInt16(raw,34)==16&&
             BitConverter.ToInt32(raw,36)==0x61746164&&BitConverter.ToInt32(raw,40)==raw.Length-44;
     }
-    internal void Speak(string encoded){
-        if(disposed||!enabled||String.IsNullOrEmpty(encoded)||encoded.Length>2000000||
-            (mode!=""&&(mode!="hidden"||panel==null)))return;
+    internal bool Speak(string encoded){
+        if(!CanSpeak||String.IsNullOrEmpty(encoded)||encoded.Length>2000000)return false;
         try{
             byte[] raw=Convert.FromBase64String(encoded);
-            if(!ValidWave(raw))return;
+            if(!ValidWave(raw))return false;
             StopAudio();
-            samples=new MemoryStream(raw,false);
-            player=new SoundPlayer(samples);player.Play();
-        }catch{StopAudio();}
+            samples=GCHandle.Alloc(raw,GCHandleType.Pinned);
+            if(PlaySound(samples.AddrOfPinnedObject(),IntPtr.Zero,Async|NoDefault|Memory))return true;
+            samples.Free();
+        }catch{if(samples.IsAllocated)samples.Free();}
+        return false;
     }
     public void Dispose(){
         if(disposed)return;

@@ -4,7 +4,7 @@ import {mkdtemp,rm,readdir,readFile,writeFile,utimes} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {memoryAt} from '../server/hero-memory.mjs';
-import {prepareVoice,wav,transcribe,spokenLine,parseDraft} from '../server/hero-speech.mjs';
+import {prepareVoice,wav,transcribe,spokenLine,speechParts,parseDraft} from '../server/hero-speech.mjs';
 import {offlineEnv,promptFor,cleanAnswer,askLocal,cleanupInputs} from '../server/hero-runtime.mjs';
 import {heroDesk,nextRemark} from '../server/hero.mjs';
 import {deskDefaults,slide} from '../tools/wallpaper/table-motion.js';
@@ -224,4 +224,84 @@ test('a delayed cover cannot land in a freshly opened chat',async t=>{
   assert.ok(!chats().at(-1).busy);
   assert.ok(!wallpaper().some(x=>x.cover));
   assert.ok(!chats().some(x=>x.focus?.movie));
+});
+
+test('music does not mute an explicit reply, with an output acknowledgement and no automatic mic',async t=>{
+  const {actor,log,music,chats}=await scene(t);
+  music(true);actor.presence('hidden');
+  await actor.chat({op:'ready'});
+  await actor.chat({op:'reply',id:'type',value:'What time is it?'});
+  await new Promise(r=>setImmediate(r));
+  const sample=log.findLast(m=>m.cmd==='speak');
+  assert.ok(sample);
+  assert.equal(chats().at(-1).speaking,'Speaking');
+  actor.voiceResult(978,false);
+  actor.voiceResult(sample.i,true);
+  assert.deepEqual(actor.output(),{sent:1,started:1,rejected:0});
+  await actor.chat({op:'hush'});assert.equal(chats().at(-1).speaking,'');
+  await actor.chat({op:'sample'});
+  actor.voiceResult(log.findLast(m=>m.cmd==='speak').i,false);
+  assert.equal(actor.output().rejected,1);
+  assert.ok(chats().some(x=>x.type==='notice'&&x.text.includes('Windows')));
+  await actor.chat({op:'configure',id:'speech',value:'off'});
+  await actor.chat({op:'repeat'});await actor.chat({op:'sample'});
+  assert.equal(actor.output().sent,2);
+});
+test('owner can allow automatic speech behind apps and over songs, but never over protected activity',async t=>{
+  const {actor,advance,music,log,wallpaper}=await scene(t);
+  const set=(name,value)=>actor.panel({op:'heroChange',name,value});
+  set('ambient','work');
+  assert.equal(log.findLast(x=>x.cmd==='character').background,true);
+  actor.presence('hidden');music(true);advance(55);await actor.ambient();
+  assert.equal(actor.output().sent,0);
+  set('ambient','music');advance(10);actor.presence('');advance(10);actor.presence('hidden');
+  await actor.ambient();assert.equal(actor.output().sent,0);
+  advance(6);await actor.ambient();
+  assert.equal(actor.output().sent,1);
+  assert.equal(wallpaper().filter(x=>x.text).length,0);
+  for(const mode of ['movie','game','away','paused','fullscreen']){
+    actor.presence(mode);advance(1000);await actor.ambient();actor.presence('hidden');await actor.ambient();
+    assert.equal(actor.output().sent,1);
+  }
+  advance(35);await actor.ambient();assert.equal(actor.output().sent,2);
+  set('ambient','work');advance(600);await actor.ambient();assert.equal(actor.output().sent,2);
+  music(false);advance(32);await actor.ambient();assert.equal(actor.output().sent,3);
+  set('speech','off');advance(1000);await actor.ambient();assert.equal(actor.output().sent,3);
+  assert.equal(log.findLast(x=>x.cmd==='character').background,false);
+  assert.throws(()=>set('ambient','unknown'));
+});
+test('an open chat defers idle remarks until explicitly resting, a draft and a turn cannot be interrupted',async t=>{
+  const {actor,advance}=await scene(t);
+  actor.panel({op:'heroChange',name:'ambient',value:'music'});
+  await actor.chat({op:'ready'});advance(840);await actor.ambient();assert.equal(actor.output().sent,0);
+  await actor.chat({op:'rest',value:true});await actor.ambient();assert.equal(actor.output().sent,1);
+  await actor.chat({op:'rest',value:false});await actor.chat({op:'listen'});
+  advance(850);await actor.ambient();assert.equal(actor.output().sent,1);
+  await actor.chat({op:'cancel'});
+  await actor.chat({op:'configure',id:'mode',value:'asked'});
+  await actor.chat({op:'rest',value:true});advance(3500);await actor.ambient();assert.equal(actor.output().sent,1);
+});
+test('full chat text is read in bounded phrases and subsequent replies cancel queued speech',async t=>{
+  const text=('The shore is close to the track, so I would keep the cabin still. ').repeat(7)+'Look for the reflection.';
+  assert.ok(speechParts(text).length>1);
+  assert.equal(speechParts(text).join(' '),text);
+  assert.ok(speechParts(text).every(x=>x.length<=230));
+  assert.equal(speechParts('Hello https://example.invalid/ someone@example.invalid').join(' '),'Hello');
+  const parts=[];
+  const {actor}=await scene(t,{ai:async()=>text,voice:{close(){},stop(){},render:async line=>{
+    parts.push(line);return Buffer.alloc(2880,12);
+  }}});
+  await actor.chat({op:'ready'});
+  await actor.chat({op:'reply',id:'type',value:'What do you see?'});
+  for(let i=0;i<65&&actor.output().sent<speechParts(text).length;i++)await new Promise(r=>setTimeout(r,20));
+  assert.equal(parts.join(' '),text);
+  const n=actor.output().sent;
+  assert.equal(n,speechParts(text).length);
+  await actor.chat({op:'repeat'}); // Replay also reads the complete text.
+  assert.equal(actor.output().sent,n*2);
+  const during=actor.chat({op:'repeat'});
+  await new Promise(r=>setTimeout(r,15));
+  await actor.chat({op:'hush'});
+  await during;
+  assert.equal(actor.output().sent,n*2+1);
 });

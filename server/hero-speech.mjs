@@ -35,14 +35,26 @@ export function prepareVoice(pcm,level='soft'){
   }
   return {audio:b.toString('base64'),voice,duration:pcm.length/48};
 }
-export function spokenLine(value){
-  const text=plain(value,540).replace(/https?:\/\/\S+|www\.\S+|\S+@\S+/gi,'')
-    .replace(/[\u2022*_#]/g,' ').replace(/\s+/g,' ').trim();
-  if(text.length<=240)return text;
-  const first=text.slice(0,235);
-  const stop=Math.max(...['.', '?','!'].map(c=>first.lastIndexOf(c)));
-  return stop>16?first.slice(0,stop+1):first.slice(0,first.lastIndexOf(' '))+'.';
+// A synthesis request is short. A reply can be longer. Never clip the
+// remainder of a reply just because it crossed a model token boundary.
+export function speechParts(value){
+  let text=plain(value,1800).replace(/https?:\/\/\S+|www\.\S+|\S+@\S+/gi,'')
+    .replace(/[\u2022*_#\x60]/g,' ').replace(/\s+/g,' ').trim();
+  const parts=[];
+  while(text.length>230){
+    const first=text.slice(0,230);
+    const sentence=Array.from(first.matchAll(/[.!?…][”"’)]?(?=\s)/gu)).at(-1);
+    const pause=Array.from(first.matchAll(/[,;:](?=\s)/gu)).at(-1);
+    const stop=sentence&&sentence.index>=42?sentence.index+sentence[0].length:
+      pause&&pause.index>=100?pause.index+1:first.lastIndexOf(' ');
+    const cut=stop>0?stop:229-(/[\uD800-\uDBFF]/.test(first[228])?1:0);
+    parts.push(text.slice(0,cut).trim());
+    text=text.slice(cut).trim();
+  }
+  if(text)parts.push(text);
+  return parts;
 }
+export const spokenLine=value=>speechParts(value)[0]||'';
 export const voicePath=(install,text)=>join(install.cache,digest('ryan-1\n'+spokenLine(text))+'.pcm');
 export async function recorded(install,text){
   const path=voicePath(install,text);

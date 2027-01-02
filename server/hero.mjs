@@ -1,6 +1,7 @@
 // Owner-only desktop companion. Renderer gets just the avatar, animation,
 // bubbles and a real movie cover. Memory and conversation live on the
 // private panel pipe and are never registered as web routes.
+import {setTimeout as waitFor} from 'node:timers/promises';
 import {installation} from './hero-files.mjs';
 import {askLocal,cleanupInputs,plain} from './hero-runtime.mjs';
 import {memoryAt} from './hero-memory.mjs';
@@ -8,9 +9,9 @@ import {newsAt} from './hero-discovery.mjs';
 import {curator,respondTo,suggestions,rankFilms} from './hero-curator.mjs';
 import {cues} from './hero-lines.mjs';
 import {sources,articleURL} from './hero-sources.mjs';
-import {prepareVoice,voiceWorker,recorded,transcribe} from './hero-speech.mjs';
+import {prepareVoice,speechParts,voiceWorker,recorded,transcribe} from './hero-speech.mjs';
 
-const delay={chatty:[5,12],easy:[18,34],occasional:[44,86]};
+const delay={lively:[2,5],chatty:[5,12],easy:[18,34],occasional:[44,86]};
 const direct=new Set(['story','film','funny','trick','quote','fact','business','tech','projects','world',
   'surprise','opportunity','stand','hop','fish','skate','smoke','push']);
 const prompts={
@@ -42,14 +43,29 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
   }});
   let closed=false,opened=false,present=false,quiet=true,shortcut=false,busy=false,recording=false;
   let hidden=false,problem='',speaking='',due=Infinity,timer,active,lastCover,topic,turn,spoken,draft,serial=0;
-  const lines=[];
+  const lines=[],audio={sent:0,started:0,rejected:0};
+  let firstRemark=true,resting=false,liveClip=0,tail;
   const allowed=()=>!closed&&get().enabled;
   const post=(cmd,packet={})=>{if(!closed)send({cmd,...packet});};
   const wall=info=>post('send',{i:0,json:JSON.stringify({type:'hero',...info})});
   const tell=payload=>{if(opened)post('friend',{json:JSON.stringify(payload)});};
-  const arm=()=>{due=nextRemark(get().mode,random)+now();};
+
   const onDesk=()=>allowed()&&present&&!quiet&&!hidden;
-  const ambientOK=()=>onDesk()&&!opened&&!busy&&!recording&&get().mode!=='asked';
+  // Only initiate a remark if the desk is available or the owner opted
+  // into audio in the background. An open draft, a focused conversation
+  // and any full-screen, game, movie, lock or pause always win.
+  const overWork=()=>get().ambient!=='desk'&&get().speech!=='off';
+  const ambientOK=()=>allowed()&&present&&!quiet&&(!hidden||overWork())&&
+    (!opened||resting)&&!busy&&!recording&&get().mode!=='asked';
+  const firstDelay=()=>Math.round(24000+random()*21000);
+  const arm=(first=false)=>{
+    const mode=get().mode;
+    due=now()+(first&&['chatty','lively'].includes(mode)?firstDelay():nextRemark(mode,random));
+  };
+  const resumeAfterPause=()=>{
+    if(!Number.isFinite(due))return;
+    due=Math.max(due,now()+firstDelay());
+  };
   const capability=()=>{
     const {look,enabled,smoke}=get();
     return {enabled,look,smoke,available:install.available(look),present,problem,shortcut,
@@ -58,7 +74,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
       gemma:install.available('engine','gemma'),muse:install.available('engine','muse'),
       cap:install.available('cap'),hood:install.available('hood')};
   };
-  const config=()=>({...capability(),...get(),registered:shortcut});
+  const config=()=>({...capability(),...get(),registered:shortcut,paused:quiet});
   function status(extra={}){
     tell({type:'state',lines:lines.map(({key,self,text})=>({key,self,text})),
       focus:active?{...active,summary:undefined,poster:undefined,saved:memory.saved(active.id),hasLink:!!safeSource(active)}:null,
@@ -68,8 +84,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     tell({type:'details',...memory.inspect(),config:config(),reader:news.status(),...extra});
   }
   function halt(){
-    spoken?.abort();spoken=null;voice.stop();speaking='';
-    post('silence');wall({voice:[]});
+    clearSpeech();voice.stop();
   }
   function cancel(){
     turn?.abort();turn=null;draft?.abort();draft=null;busy=recording=false;
@@ -77,7 +92,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
   }
   function attach(){
     const c=config();
-    post('character',{flag:c.enabled,bar:c.enabled&&c.canListen&&c.shortcut});
+    post('character',{flag:c.enabled,bar:c.enabled&&c.canListen&&c.shortcut,background:overWork()});
     wall({config:capability()});
   }
   function configure(name,value){
@@ -92,8 +107,8 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
         lines.length=0;active=topic=lastCover=null;wall({dismiss:true});
       }
     }
-    if(name==='speech')halt();
-    if(name==='mode')arm();
+    if(name==='speech'||name==='ambient')halt();
+    if(name==='mode'||name==='ambient')arm(firstRemark&&overWork());
     if((name==='look'&&before!==value)||!get().enabled){present=false;problem='';}
     attach();status(name==='look'?{avatar:install.portrait?.(get().look),photo:!lines.length?install.portrait?.(get().look,true):undefined}:{});details();
     return config();
@@ -111,41 +126,86 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(data.name==='gone'){present=false;arm();if(!opened)cancel();return {};}
     if(!allowed()||!c.available||data.look!==c.look)return unavailable();
     if(data.name==='asset')return install.outfit(c.look);
-    if(data.name==='shown'){present=true;problem='';arm();return {};}
+    if(data.name==='shown'){
+      if(!present)arm(firstRemark&&overWork());
+      present=true;problem='';return {};
+    }
     if(data.name==='problem'){present=false;problem='Could not load this outfit.';return {};}
     return unavailable();
   }
   const playing=async()=>{
     try{return !!(await media());}catch{return true;}
   };
-  function play(pcm){
-    if(!pcm||get().speech==='off'||recording||!allowed()||quiet||(!opened&&hidden))return;
-    const s=prepareVoice(pcm,get().speech);
-    post('speak',{json:s.audio});wall({voice:s.voice});
+  function clearSpeech(){
+    spoken?.abort();spoken=null;clearTimeout(tail);tail=null;
+    speaking='';liveClip=0;post('silence');wall({voice:[]});
   }
-  async function readAloud(item,background=false,replay=false){
+  function voiceResult(id,started){
+    if(id!==liveClip||!id)return;
+    liveClip=0;
+    if(started){audio.started++;return;}
+    audio.rejected++;clearSpeech();
+    tell({type:'notice',text:'Windows couldn’t play that line. Check the selected output, then try Replay.'});
+    status();
+  }
+  function play(pcm,background){
+    if(!pcm||get().speech==='off'||recording||!allowed()||quiet||(!opened&&hidden&&!overWork()))return;
+    const s=prepareVoice(pcm,get().speech);
+    clearTimeout(tail);
+    liveClip=++audio.sent;
+    post('speak',{json:s.audio,i:liveClip});
+    if(!hidden)wall({voice:s.voice});
+    speaking='Speaking';
+    if(!background)status();
+    tail=setTimeout(()=>{
+      tail=null;
+      if(speaking==='Speaking'){speaking='';status();}
+    },Math.ceil(s.duration+75));
+    tail.unref();
+    return s.duration;
+  }
+  const yieldToPlayer=async background=>background&&get().ambient!=='music'&&await playing();
+  async function readAloud(item,background=false,preview=false){
     if(!item?.text||!allowed()||quiet||get().speech==='off'||recording||!capability().canSpeak)return;
     const token=new AbortController();
     spoken?.abort();spoken=token;
-    const valid=()=>!token.signal.aborted&&allowed()&&!quiet&&!recording&&
-      (background?ambientOK():opened&&active===item);
+    const valid=()=>!token.signal.aborted&&allowed()&&!quiet&&!recording&&get().speech!=='off'&&
+      (background?ambientOK():opened&&(preview||active===item));
+    let delivered=false,end=0;
     try{
-      const line=cues.find(c=>c.id===item.id&&c.text===item.text);
-      let pcm=line&&await recorded(install,line.text);
-      if(!valid())return;
-      if(!pcm){
-        if((!replay&&await playing())||!valid())return;
-        if(!background){speaking=voice.loaded?'Speaking soon':'Warming up voice';status();}
-        pcm=await voice.render(item.text,{signal:token.signal});
+      const cue=cues.find(c=>c.id===item.id&&c.text===item.text);
+      const parts=speechParts(item.text);
+      for(const [index,part] of parts.entries()){
+        if(!valid())return delivered;
+        let pcm=cue&&parts.length===1&&await recorded(install,cue.text);
+        if(!valid())return delivered;
+        if(!pcm){
+          if(!background&&!index){speaking=voice.loaded?'Preparing voice':'Warming up voice';status();}
+          pcm=await voice.render(part,{signal:token.signal});
+        }
+        if(!valid())return delivered;
+        // Prepare the next phrase while this one plays. Stop, dictation,
+        // a fresh reply and quiet modes cancel both playback and the queue.
+        const remaining=end-performance.now();
+        if(remaining>0)await waitFor(remaining,undefined,{signal:token.signal});
+        if(!valid()||await yieldToPlayer(background)||!valid())return delivered;
+        if(background&&!delivered&&!await deliver(item,true,token.signal))return true;
+        if(!valid())return delivered;
+        const duration=play(pcm,background);
+        if(!duration)return delivered;
+        end=performance.now()+duration+95;
+        delivered=true;
       }
-      if(!valid()||(!replay&&await playing())||!valid())return;
-      if(background&&!await deliver(item,true,token.signal))return true;
-      if(valid())play(pcm);
-      return true;
+      return delivered;
     }catch{
-      if(valid()&&!background)tell({type:'notice',text:'Voice couldn’t start. You can still chat here.'});
+      if(valid()&&!background)tell({type:'notice',text:'Voice couldn’t finish. Use Replay to try again.'});
+      return delivered;
     }finally{
-      if(spoken===token){spoken=null;speaking='';if(!background)status();}
+      if(spoken===token){
+        spoken=null;
+        if(!tail)speaking='';
+        if(!background)status();
+      }
     }
   }
   function add(text,self=false){
@@ -165,23 +225,25 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(item.id)memory.mark(item.id);
     add(item.text);
     if(onDesk())wall({pose:item.pose,cover,text:background?item.text:undefined});
-    if(!background)status(cover?{cover}:{});
+    if(opened)status(cover?{cover}:{});
     return true;
   }
   async function ambient(){
-    if(now()<due||!ambientOK())return;
-    arm();
-    if(spoken||turn||await playing()||!ambientOK())return;
+    if(now()<due||!ambientOK()||spoken||turn||tail)return;
+    // Don't miss the whole interval if a song just happened to be on.
+    // Set the guard before any asynchronous probe.
     const token=new AbortController();
     turn=token;
+    due=now()+30000;
     try{
-      const item=await director.select('ambient','',token.signal);
+      if(await yieldToPlayer(true)||!ambientOK()||token.signal.aborted)return;
+      const item=await director.select(firstRemark&&overWork()?'intro':'ambient','',token.signal);
       if(!ambientOK()||token.signal.aborted||item.kind==='info')return;
-      if(!await readAloud(item,true)&&ambientOK()&&!token.signal.aborted&&!await playing())await deliver(item,true,token.signal);
+      let done=await readAloud(item,true);
+      if(!done&&ambientOK()&&!token.signal.aborted&&!await yieldToPlayer(true))
+        done=await deliver(item,true,token.signal);
+      if(done){firstRemark=false;arm();}
     }finally{if(turn===token)turn=null;}
-  }
-  function clearSpeech(){
-    spoken?.abort();spoken=null;speaking='';post('silence');wall({voice:[]});
   }
   async function response(action,raw){
     if(busy||recording)return;
@@ -241,18 +303,29 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
   async function chat(data){
     if(closed||!data||typeof data.op!=='string')return;
     const {op,id,value}=data;
-    if(op==='closed'){opened=false;cancel();return;}
+    if(op==='closed'){opened=resting=false;cancel();return;}
     if(!allowed())return;
     if(op==='ready'){
       if(!opened){
         // Opening a bubble keeps the current line audible. Discard only
         // unfinished background work, which must not replace that line.
         turn?.abort();turn=null;spoken?.abort();spoken=null;
-        opened=true;arm();
+        opened=true;resting=false;arm();
       }
       wall({dismiss:true});status({cover:lastCover,avatar:install.portrait?.(get().look),photo:!lines.length?install.portrait?.(get().look,true):undefined});return;
     }
     if(!opened)return;
+    if(op==='rest'){
+      const away=value===true;
+      if(away!==resting){
+        resting=away;
+        if(!away){
+          if(!busy&&turn){turn.abort();turn=null;}
+          resumeAfterPause();
+        }
+      }
+      return;
+    }
     if(op==='details'){details();return;}
     if(op==='configure'){configure(id,value);return;}
     if(op==='clear'){
@@ -260,13 +333,16 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     }
     if(op==='cancel'){cancel();status();return;}
     if(op==='hush'){halt();status();return;}
+    if(op==='sample'&&!recording&&!busy){
+      clearSpeech();return readAloud(cues.find(c=>c.id==='espresso'),false,true);
+    }
     if(op==='listen'){
       if(busy)return;
       halt();recording=true;status();return;
     }
     if(op==='draft')return dictate(value);
-    if(op==='reply')return response(id,value);
-    if(op==='repeat'&&!recording&&!busy&&active){clearSpeech();return readAloud(active,false,true);}
+    if(op==='reply'){resting=false;return response(id,value);}
+    if(op==='repeat'&&!recording&&!busy&&active){clearSpeech();return readAloud(active);}
     if(op==='feedback'&&active?.id&&id===active.id){
       memory.feedback(active,value);
       if(value==='dismiss'){clearSpeech();active=topic=lastCover=null;wall({dismiss:true});}
@@ -291,21 +367,23 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
   }
   function presence(mode,registered){
     const paused=!!mode&&mode!=='hidden';
-    const wasHidden=hidden;
+    const wasHidden=hidden,wasQuiet=quiet;
     hidden=mode==='hidden';
     if(typeof registered==='boolean')shortcut=registered;
-    if(paused&&!quiet||hidden&&!wasHidden&&!opened){
-      if(!opened)cancel();else halt();
+    quiet=paused;
+    if((paused&&!wasQuiet)||(hidden&&!wasHidden&&!opened&&!overWork())){
+      if(!opened||resting){turn?.abort();turn=null;}
+      halt();
       wall({dismiss:true});
     }
-    if(quiet!==paused||wasHidden!==hidden)arm();
-    quiet=paused;
+    if(!paused&&(wasQuiet||(wasHidden&&!hidden&&!overWork())))resumeAfterPause();
+    if(wasQuiet!==paused)status();
   }
   if(schedule){
-    timer=setInterval(()=>{ambient().catch(()=>{});},16000);
+    timer=setInterval(()=>{ambient().catch(()=>{});},5500);
     timer.unref();
   }
-  return {desk,panel,attach,presence,ambient,config,
+  return {desk,panel,attach,presence,ambient,config,voiceResult,output:()=>({...audio}),
     async chat(data){try{await chat(data);}catch{tell({type:'notice',text:'That action didn’t work. Check the selection and try again.'});}},
     close(){
       if(closed)return;

@@ -355,6 +355,10 @@ export function wallpaperDesk(options){
         return;
       }
       if(line.length>6000)return;
+      if(msg?.kind==='voice'&&friend){
+        if(Number.isSafeInteger(msg.i))friend.voiceResult(msg.i,msg.flag===true);
+        return;
+      }
       if(msg?.kind==='presence'&&friend){
         if(typeof msg.mode==='string')friend.presence(msg.mode,msg.flag===true);
         return;
@@ -471,7 +475,7 @@ export function wallpaperDesk(options){
       if(watch||closing)return;
       watch=setInterval(reconcile,2500).unref();reconcile();
     },
-    report(){return {state,stopping:!!retiring,build:buildId,detail,dock,identity,bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i),background:surfaces?.report(i)}))};},
+    report(){return {state,stopping:!!retiring,build:buildId,detail,dock,identity,...(guest?{voice:guest.output()}:{}),bar:active?.bar===true,screens:layout.map((s,i)=>({...s,...content?.snapshot(i),background:surfaces?.report(i)}))};},
     close(){closing=true;clearInterval(watch);stop();return released;},
   };
 }

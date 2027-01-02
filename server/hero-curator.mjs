@@ -109,6 +109,7 @@ export function curator({memory,news,movies,now=Date.now,random=Math.random}){
   async function select(action,query='',signal){
     const s=memory.settings();
     const muted=name=>memory.topics().some(t=>t.id===name&&t.score===0);
+    if(action==='intro')return nextCue('thought')||nextCue('fact')||message('I’m here.');
     const ambient=action==='ambient';
     if(ambient){
       const pool=['thought','thought','fact','fact','quote','trick'];
