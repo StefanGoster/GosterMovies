@@ -149,6 +149,38 @@
     restore.className='accent';restore.disabled=busy;
     row('Saved wallpaper in use',restore,text,text).classList.add('notice');
   }
+  function forecast(){
+    const node=$('forecast');if(!node||!cfg)return;
+    if(!['home','route'].includes(cfg.sky)){node.textContent='Manual weather';return;}
+    const [source,sky,,place,c,stamp]=(localStorage.getItem('goster-observation')||'').split('|');
+    const age=Math.round((Date.now()-Number(stamp))/60000);
+    const site=sky==='route'?places[place]?.[0]:'Home';
+    if(sky!==cfg.sky||!site||sky==='route'&&!cfg.route.split(',').includes(place)){
+      node.textContent='Waiting for the window';return;
+    }
+    node.textContent=!['live','cached'].includes(source)||!Number.isFinite(age)||age>120||age< -15?
+      'Offline · Using a calm sky':site+' · '+c+' °C · '+(source==='cached'||age>85?'Last report · ':'')+
+        (age<1?'Just now':age+' min ago');
+  }
+  function cabin(){
+    const actions=legend('Light & weather','');
+    const note=el('span','detail');note.id='forecast';actions.parentNode.firstElementChild.append(note);
+    const tip='Drag the ticket, coffee or camera across the tabletop. Click once to use it. Reset puts all three back.';
+    actions.append(button('Reset table',tip,()=>{
+      localStorage.removeItem('carriage-objects-v1');
+      help('The camera, coffee and ticket are back in their original positions.');
+    },'table-reset'));
+    list('Daylight','daylight',[['here','My time'],['local','At each stop'],['noon','Midday'],['dusk','Golden hour'],['night','Night']],
+      'My time follows sunrise and sunset at home. At each stop uses the local sun. The last three choices hold the light steady.');
+    list('Weather','sky',[['home','At home'],['route','At each stop'],['clear','Clear'],['cloud','Overcast'],['fog','Fog'],['rain','Rain'],['shower','Downpour'],['snow','Snow']],
+      'Live weather checks Open-Meteo about every 20 minutes using a city or stop location. Manual weather keeps this choice across the whole route and makes no weather requests.');
+    list('Wood','timber',[['walnut','Walnut'],['smoke','Smoked walnut'],['oak','Honey oak']],
+      'Change the finish of the table and window frame. Smoked walnut gives the deepest shadows.');
+    const byline=el('small','','Weather by Open-Meteo · CC BY 4.0');
+    byline.dataset.help='Open-Meteo weather data is translated into light, haze, wind and precipitation on this PC.';
+    body.append(byline);
+    forecast();
+  }
   function route(){
     const stops=cfg.route.split(',');
     const actions=legend('Train ride',combine?stops.length+' stops in a loop':'One continuous view');
@@ -214,6 +246,7 @@
       ['Trackside wires','wires','Show passing utility poles at Grand Teton and Mount Fuji. Turn off for an unobstructed skyline.'],
       ['Mist & haze','weather','See mountain mist and changing haze outside the carriage.']
     ])if(id!=='curtain'||caps.linen)row(label,toggle(label,id,tip),tip,'',extras);
+    cabin();
     if(caps.world&&caps.credits){
       const credit=el('details','credits');
       credit.append(el('summary','','Landscape credits'));
@@ -553,7 +586,8 @@
   document.addEventListener('focusin',explain);
   window.addEventListener('blur',()=>{if(armed){armed='';redraw();}});
   window.addEventListener('focus',()=>{if(tab==='apps'&&!busy&&!writing&&!reading)void windows();});
-  window.addEventListener('storage',e=>{if(tab&&tab!=='apps'&&prefs.key(tab==='seat')===e.key)go(tab);});
+  setInterval(forecast,60000);
+  window.addEventListener('storage',e=>{if(e.key==='goster-observation')forecast();if(tab&&tab!=='apps'&&prefs.key(tab==='seat')===e.key)go(tab);});
   host.addEventListener('message',async({data})=>{
     if(data?.type==='acrylic'){document.documentElement.classList.add('acrylic');return;}
     if(data?.type==='libraryUnavailable')return help('The library could not open. Check the PC host and try again.',true);

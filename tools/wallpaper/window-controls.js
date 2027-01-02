@@ -120,12 +120,14 @@ export function tableControls(wake,clock){
     node.animate(motion,{duration:690,easing:'cubic-bezier(.17,.71,.2,1)'});
   }
   listen(cup,'click',()=>{
+    if(motion.suppress==='cup')return;
     if(!print.hidden||!stop)return;
     if(clock.still){link.preferences('wide');return;}
     press('cup');clock.toggle();until=performance.now()+4200;
     animate(cup.querySelector('i'),[{opacity:0,transform:'scale(.32)'},{opacity:.87,transform:'scale(.96)'},{opacity:0,transform:'scale(1.2)'}]);
   });
   listen(ticket,'click',()=>{
+    if(motion.suppress==='ticket')return;
     if(!print.hidden||!stop||blocked)return;
     if(stop.next===stop.key){link.preferences('wide');return;}
     if(clock.advance(stop)){
@@ -134,6 +136,7 @@ export function tableControls(wake,clock){
     }
   });
   listen(shutter,'click',()=>{
+    if(motion.suppress==='camera')return;
     if(working||!print.hidden||!view||!stop)return;
     const name=places[stop.key]||'Observation car';
     const exposure=stop.key;
@@ -189,7 +192,7 @@ export function tableControls(wake,clock){
   const hide=link.on('quiet',mode=>{if(mode&&(working||!print.hidden))clear();});
   table.hidden=false;setArea();
   return {
-    motion,
+    motion,signal,setArea,
     update(outside,r,here){
       const now=performance.now();
       motion.reduced=reduce.matches;

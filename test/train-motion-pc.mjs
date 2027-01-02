@@ -28,7 +28,7 @@ try{
     await page.goto(fixture.origin+'/view.html');
     await page.evaluate(async({files,portrait})=>{
       window.gosterFiles=files;
-      window.gosterSalon=window.gosterRock=window.gosterForest=window.gosterLinen=true;
+      window.gosterRock=window.gosterForest=window.gosterLinen=true;
       window.gosterTrip=window.gosterWorld=window.gosterLedge=true;
       let anchor;
       window.wallDesk={on(type,fn){if(type==='rail')anchor=fn;},rail(){}};
@@ -63,6 +63,11 @@ try{
         }
         return {pct:100*bad/(w*h),mean:delta/(w*h)};
       };
+      // Compare two renders at the same scene time. Advance the real-time
+      // forecast fade separately so differences reflect movement on the
+      // rails, independent of GPU speed and which preset we tested last.
+      let wallTime=performance.now();
+      Object.defineProperty(performance,'now',{value:()=>wallTime,configurable:true});
       window.measure=async stop=>{
         settings.route=stop+(stop==='teton'?',fuji':',teton');
         const t=9.5,skip=136-t;
@@ -76,19 +81,27 @@ try{
         const next=change(natural,read(t+1/60,skip,skip,t));
         settings.route=stop;draw(0);
         const seam=change(read(0),read(144));
-        return {stop,portrait,jump,next,seam};
+        const skies=['rain','snow','shower','cloud','fog','clear'];
+        const index=window.placeNumber=(window.placeNumber??-1)+1;
+        settings.daylight=['night','noon','dusk'][index%3];settings.sky=skies[index%6];
+        wallTime+=4500;draw(0);
+        const forecast=change(read(0),read(144));
+        const wetMotion=change(read(8),read(8.15));
+        return {stop,portrait,jump,next,seam,forecast,wetMotion};
       };
       window.dispose=()=>{scene.dispose();r.dispose();};
     },{files,portrait});
     for(const stop of locations)checks.push(await page.evaluate(key=>measure(key),stop));
     await page.evaluate(()=>dispose());await page.close();
   }
-  for(const field of ['jump','next','seam']){
+  for(const field of ['jump','next','seam','forecast']){
     const worst=checks.slice().sort((a,b)=>b[field].pct-a[field].pct)[0];
     console.log(field,worst.stop,worst.portrait?'portrait':'wide',worst[field]);
   }
   assert.deepEqual(errors,[]);
-  for(const {stop,portrait,jump,next,seam} of checks){
+  for(const {stop,portrait,jump,next,seam,forecast,wetMotion} of checks){
+    assert.ok(forecast.pct<.02,'Weather loop mismatch at '+stop+' portrait='+portrait);
+    assert.ok(wetMotion.mean>.001,'Frozen at '+stop+' portrait='+portrait);
     assert.ok(jump.pct<.02&&next.pct<.02,'Ticket moved the view before the tunnel at '+stop+' portrait='+portrait);
     assert.ok(seam.pct<.02,'Loop mismatch at '+stop+' portrait='+portrait);
   }

@@ -9,6 +9,7 @@ import {vistas} from './vistas.js';
 import {outcrops} from './outcrops.js';
 import {sights} from './landmarks.js';
 import {lights,surfaces} from './scenery.js';
+import {atmosphere} from './weather.js';
 
 export const period=144,travel=1800,pace=travel/period;
 export const tangent=36/21.35*9/32;
@@ -51,6 +52,7 @@ uniform float clock,turn;
 
 float noise(vec2 p){return texture2D(grain,p/256.).r;}
 ${surfaces}
+${atmosphere}
 vec3 clouds(vec3 dir){
   vec3 c=vec3(0.);
   if(place>.5)c=skylight(dir);
@@ -70,20 +72,25 @@ vec3 clouds(vec3 dir){
   c+=vec3(1.,.63,.36)*(.316*nearLight+.24*exp(-d*13.)+.25*exp(-d*34.));
   c=mix(c,vec3(1.45,1.27,.97),1.-smoothstep(.0217,.024,d));
   }
-  return skyWind(c,dir);
+  return daylightSky(skyWind(c,dir),dir);
 }
 void main(){
   vec2 nearUV=vec2(vUv.x,(vUv.y-1.)*aperture.z+1.-aperture.w);
   if(aperture.x!=1.&&(vUv.y<.388||nearUV.y<.0||nearUV.y>1.))discard;
+  // Bend all depth layers together at a wet pane, including the tunnel.
+  vec4 droplet=beads(vUv);
+  nearUV+=droplet.xy;
   vec2 worldUV=vec2(aperture.y+nearUV.x*aperture.x,nearUV.y);
   vec2 q=(worldUV*2.-1.)*vec2(.843091,.474239);
   vec3 ray=normalize(vec3(q.x,q.y*.99237-.12327,.99237+q.y*.12327));
   vec3 color=vec3(0.);
   if(abs(gate)<1.61){
-    gl_FragColor=vec4(tunnel(vec3(.05),ray),1.);return;
+    gl_FragColor=vec4(glassWater(tunnel(vec3(.05),ray),droplet),1.);return;
   }
   vec4 rock=distant(worldUV);
+  float skyShare=0.;
   if(ray.y>=-.0001||place==4.||place==8.||place==9.){
+    skyShare=1.-rock.a;
     color=rock.a>.999?rock.rgb:clouds(ray)*(1.-rock.a)+rock.rgb;
   }else if(place==3.&&!relief){
     color=dunes(ray,rock);
@@ -153,13 +160,19 @@ void main(){
     vec3 reflectedLand=islands.rgb*(.84+.126*n-.081*rippleLight)+islands.a*vec3(.085,.077,.062)*n;
     color=color*(1.-islands.a*fresnel)+reflectedLand*fresnel;
     float visible=(1.-.893*ridge.a)*(1.-islands.a)*(place==11.?0.:1.);
-    color+=vec3(1.,.808,.462)*(shine*2.23+ring*.493)*visible;
+    color+=vec3(1.,.808,.462)*(shine*2.23+ring*.493)*visible*(1.-.974*curveCover(room.z));
     if(place>0.){
       rock*=smoothstep(-.035,-.005,ray.y);
     }
     color=color*(1.-rock.a)+rock.rgb;
   }
-  if(weather)color=drifting(color,ray);
+  if(weather)color=mix(color,drifting(color,ray),room.x);
+  vec3 horizonLayer=throughAir(color,900.,ray,0.);
+  if(ray.y<0.&&skyShare==0.){
+    float reflection=smoothstep(.607,1.25,shineOf(color));
+    horizonLayer+=vec3(.378,.302,.224)*reflection*(1.-room.x)*(1.-room.z);
+  }
+  color=mix(horizonLayer,color,skyShare);
   // A short exposure along the path of fast foreground details reduces
   // retinal judder. Keep the distant island and skyline detail intact.
   vec4 train=texture2D(nearby,nearUV);
@@ -170,8 +183,12 @@ void main(){
     train+=.235*(texture2D(nearby,nearUV+smear)+texture2D(nearby,nearUV-smear));
     train+=.105*(texture2D(nearby,nearUV+2.*smear)+texture2D(nearby,nearUV-2.*smear));
   }
+  if(train.a>.002)train.rgb=throughAir(train.rgb/max(.001,train.a),depth,ray,1.)*train.a;
   color=color*(1.-train.a)+train.rgb;
-  if(abs(gate)<4.)color=mix(tunnel(color,ray),color,smoothstep(3.62,4.,abs(gate)));
+  color=precipitation(color,worldUV,ray);
+  if(abs(gate)<4.)color=mix(tunnel(color,ray),interior(color,ray,0.),smoothstep(3.62,4.,abs(gate)));
+  else color=interior(color,ray,0.);
+  color=glassWater(color,droplet);
   float grainValue=noise(gl_FragCoord.xy)-.5;
   gl_FragColor=vec4(color*(1.-.16*min(1.,dot(q,q)))+grainValue*.012,1.);
 }`;
@@ -492,6 +509,19 @@ function villages(b,origin,rng){
         b.tree(x,-18+crest*yy,z-rim*(j===0?17:j===1?24.5:48),
           Math.min(h,crest*2.37+rim*3.4),Math.floor(rng()*8),.92+rng()*.91,.414+rng()*.36);
       }
+      if(layer===0&&crest>7){
+        // Interpolate along the actual two triangles of the steep bank.
+        // The original three rows left a bald wedge beneath the treetops.
+        const a=16,bend=24.5-a;
+        for(let k=0;k<4;k++){
+          const j=(origin+x)*83.13+122.*k;
+          const q=fract(Math.sin(j)*4162.);
+          const f=(k+.21+.58*q)/4;
+          const ht=5.67+3.53*fract(Math.cos(j+31.17)*7457.);
+          b.tree(x,-18+rim*1.42+f*(.29*rim+.6*crest),z-rim*(a+f*bend),
+            ht,(x+origin+7*k)&7,.68+.42*q,.579+.12*q);
+        }
+      }
       if(layer===0&&crest>6){
         for(let k=0;k<3;k++){
           let s=(k+.71)/3.65;
@@ -707,7 +737,7 @@ void main(){
   float glow=exp(-abs(mod(gate*12.5+13.25+(vUv.x-.5)*3.8,13.25)-6.625)*1.07);
   gl_FragColor=vec4((1.-dim)*local*(1.-.79*cover/weight),dim,glow*dim,1.);
 }`;
-export function coastline({scene,sky,skies,salon,basalt,faces,trees,grain,time,turn,terrain,woodland,left=false}){
+export function coastline({scene,sky,skies,room,wet,basalt,faces,trees,grain,time,turn,terrain,woodland,left=false}){
   const place={value:0},gate={value:1000},sunDir={value:new T.Vector3(...lights[0])},weather={value:true};
   const camera=new T.PerspectiveCamera(2*Math.atan(tangent)*180/Math.PI,16/9,1.3,44000);
   camera.rotation.x=-.12358;
@@ -735,7 +765,7 @@ export function coastline({scene,sky,skies,salon,basalt,faces,trees,grain,time,t
   const pyramid=window.gosterWorld?plateau(below,grain,turn,sunDir,sequence,basalt):null;
   const rocks=window.gosterWorld?outcrops(below,grain,basalt,sunDir,turn,sequence,faces,route.grove):null;
   const mountain=window.gosterWorld?vistas(below,grain,place,sunDir,turn,weather,left):null;
-  const plate=layer(scene,{aperture:{value:new T.Vector4(...crop)},sky:{value:sky},skies:{value:skies||sky},salon:{value:salon||sky},hasSalon:{value:!!salon},
+  const plate=layer(scene,{aperture:{value:new T.Vector4(...crop)},sky:{value:sky},skies:{value:skies||sky},room,wet,pane:{value:sky},hasPane:{value:false},
     basalt:{value:basalt||sky},hasRock:{value:!!basalt},grain:{value:grain},clock:time,turn,
     place,gate,sunDir,weather,relief,printing,eyeDepth:{value:tracks.depthTexture},ranges:horizon,shore:{value:reflected.texture},nearby:{value:tracks.texture}},bay);
   let needBake=true;
@@ -769,10 +799,11 @@ export function coastline({scene,sky,skies,salon,basalt,faces,trees,grain,time,t
     context.putImageData(data,0,0);
     return canvas;
   }
-  return {camera,photograph,lightMap:illumination.texture,tick(renderer,inputs,stop){
+  return {camera,photograph,reflect(map){plate.material.uniforms.pane.value=map;plate.material.uniforms.hasPane.value=!!map;},lightMap:illumination.texture,tick(renderer,inputs,stop){
     place.value=stop.place;gate.value=stop.gate;
     weather.value=document.body.dataset.weather!=='off';
     sunDir.value.fromArray(lights[stop.place]);
+    sunDir.value.y+=(1.-room.value.x)*.046+room.value.y*.477;
     skyway?.(stop);rocks?.(stop);
     const egypt=pyramid?.(stop,renderer);
     relief.value=!!(mountain?.(stop)||egypt);

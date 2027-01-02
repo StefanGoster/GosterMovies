@@ -6,8 +6,9 @@ export const lights=[
   [.365,.191,1],[-.193,.289,1],[-.318,.127,1],[.418,.119,1],[-.341,.168,1],[.42,.186,1]
 ];
 export const surfaces=`
-uniform sampler2D skies,salon,basalt;
-uniform bool hasSalon,hasRock;
+uniform sampler2D skies,pane,basalt;
+uniform vec4 room;
+uniform bool hasPane,hasRock;
 uniform vec3 sunDir;
 uniform float place,gate;
 uniform bool weather,relief;
@@ -175,6 +176,22 @@ float eroded(vec2 uv,float fallback){
   vec2 normal=rock.gb*2.-1.;
   return rock.r*mix(1.25,2.87,clamp(.48+dot(vec2(-.54,.79),normal),0.,1.));
 }
+
+// The near and far faces of laminated glass are separated by a few
+// millimetres. Glare fades with the scene's luminance and angle to the eye.
+vec3 interior(vec3 transmitted,vec3 ray,float enclosed){
+  if(printing||!hasPane)return transmitted;
+  float lowLight=max(enclosed,(1.-room.x)*.46);
+  if(lowLight<.009)return transmitted;
+  vec2 uv=vec2(1.-vUv.x,vUv.y);
+  vec2 offset=(vUv-.5)*vec2(.005,.0028)+vec2(.00034,-.00093);
+  vec3 sharp=texture2D(pane,uv).rgb;
+  vec3 ghost=texture2D(pane,uv+offset).rgb;
+  float fresnel=.057+.17*pow(1.-abs(ray.z),2.);
+  float level=dot(transmitted,vec3(.215,.7,.085));
+  float visible=lowLight*(fresnel+.26*enclosed+.108*lowLight)*(1.-smoothstep(.055,.68,level));
+  return transmitted+(sharp*.792+ghost*.208)*visible;
+}
 vec3 tunnel(vec3 exterior,vec3 ray){
   vec2 slope=ray.xy/ray.z;
   float eye=gate*12.5;
@@ -253,15 +270,6 @@ vec3 tunnel(vec3 exterior,vec3 ray){
   float mask=smoothstep(-.118,.166,edge);
   // Let the sun overexpose the reveal briefly, without a full-screen flash.
   vec3 result=mix(exterior,shade,mask)+vec3(.13,.076,.038)*bloom;
-  if(hasSalon){
-    vec2 uv=vec2(1.-vUv.x,vUv.y);
-    vec3 reflection=texture2D(salon,uv,1.66).rgb;
-    vec3 ghost=texture2D(salon,uv+vec2(-.0025,.0013),2.48).rgb;
-    reflection=reflection*.808+ghost*.192;
-    vec3 glass=reflection*(.24+.76*reflection);
-    float power=under*(.201+.129*dot(slope,slope)+.057*wash);
-    result+=glass*power*(1.-.83*lamp);
-  }
-  return mix(result,exterior,smoothstep(48.,51.,abs(eye)));
+  return interior(mix(result,exterior,smoothstep(48.,51.,abs(eye))),ray,under);
 }
 `;

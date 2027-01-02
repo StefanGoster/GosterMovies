@@ -47,7 +47,7 @@ export function coachFiles(cache,target){
   const legacy=['fuji','matterhorn','giza','picchu','amalfi'].map(k=>k+'.png');
   const cards=['train','seat',...locations.map(k=>'stop-'+k),'view-window','view-shelf','view-table','view-room'].map(n=>n+'.jpg');
   const table=['camera.bin','table-sun.png','table-shade.png','table-reverse.png'];
-  const optional=['basalt.png','salon-sun.png','woodland.bin','dualsense.glb'];
+  const optional=['basalt.png','woodland.bin','dualsense.glb'];
   const present=n=>existsSync(join(folder,n));
   const world=locations.filter(k=>k!=='teton'&&k!=='giza').flatMap(k=>['vista-'+k+'.bin','vista-'+k+'.png']);
   // Keep the six-stop fallback on disk but never copy its obsolete

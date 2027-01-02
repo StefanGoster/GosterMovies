@@ -9,12 +9,14 @@ import {travel,openRelief} from './journey.js';
 import {tableScene,loadKit} from './table-objects.js';
 import {linen} from './linen.js';
 import {timepiece} from './timepiece.js';
+import {climate} from './weather.js';
 
 const cabin=`
 uniform sampler2D directLight,indirectLight,grain,occlusion;
 uniform float clock,turn;
 varying vec2 vUv;
 uniform float heat;
+uniform vec4 room;
 uniform sampler2D cleanFloor,cleanShade;
 uniform vec2 brew;
 uniform bool liveTable;
@@ -53,7 +55,16 @@ void main(){
     float edge=min(min(q.x,1.-q.x),1.-q.y);
     cabin=mix(cabin,clearTable,smoothstep(0.,.017,edge));
   }
-  cabin.rgb=pow(cabin.rgb,vec3(1.076,1.047,1.03));
+  float lum=dot(cabin.rgb,vec3(.2126,.7152,.0722));
+  vec3 brown=pow(max(vec3(0.),cabin.rgb),vec3(1.39,1.34,1.21))*vec3(.725,.681,.66);
+  float dark=clamp(room.w*(1.-smoothstep(.562,.94,lum)),0.,1.);
+  cabin.rgb=mix(cabin.rgb,brown,dark);
+  vec3 ambient=vec3(.706,.551,.442);
+  vec3 warm=vec3(1.,.55,.206)*(.132*exp(-abs(vUv.y-.205)*21.)+.032);
+  cabin.rgb*=mix(ambient,vec3(1.),room.x);
+  cabin.rgb+=warm*(1.-room.x)*cabin.a;
+  float gleam=smoothstep(.80,.979,lum)*.175;
+  cabin.rgb+=vec3(.98,.644,.27)*gleam;
   if(overCup){
     float w=steam((vUv-brew)*vec2(2.89,4.235))*(.54+.46*d);
     float a=cabin.a*(1.-w)+w;
@@ -86,6 +97,7 @@ void main(){
 // Shade the cut into the grain in projection, with a light lower bevel
 // and a dark upper bevel. Only the day's letter mask changes at midnight.
 const writingDesk=`
+uniform vec4 room;
 uniform sampler2D directLight,indirectLight,occlusion,inscription;
 uniform float turn;
 varying vec2 vUv;
@@ -106,6 +118,7 @@ void main(){
   }
   color.rgb*=mix(vec3(1.),vec3(.54,.45,.412),shade.g);
   color.rgb+=shade.b*vec3(.116,.062,.027);
+  color.rgb*=mix(vec3(.689,.548,.452),vec3(1.),room.x);
   gl_FragColor=color;
 }`;
 function cutDate(){
@@ -186,6 +199,8 @@ function stagePanorama(renderer,source){
 
 export function passage(wake,portrait,ledge=false){
   const scene=new T.Scene();
+  const room={value:new T.Vector4(1,0,0,1)},wet={value:new T.Vector4(0,0,.08,.12)};
+  const sky=climate(room,wet,window.wallDesk,wake);
   const textures={},grain=field(),time={value:0},turn={value:0};
   const loads=new AbortController();
   const base=ledge?'ledge':portrait?'seat':'window',inside=portrait&&!ledge;
@@ -218,7 +233,6 @@ export function passage(wake,portrait,ledge=false){
     names.push('horizon','grove-sun','teton');
     if(window.gosterForest)names.push('woodland');
     if(window.gosterRock)names.push('basalt');
-    if(window.gosterSalon)names.push('salon-sun');
     if(!portrait&&window.gosterLinen)names.push('linen-sun','linen-shade');
     if(full)names.push('skies');
     if(full&&window.gosterFiles?.['faces.png'])names.push('faces');
@@ -245,22 +259,22 @@ export function passage(wake,portrait,ledge=false){
       textures.teton=await coachData('teton.bin',undefined,loads.signal);return;
     }
     try{textures[n]=await picture(n);}
-    catch(e){if(!parts.includes(n)&&n!=='faces'&&n!=='basalt'&&n!=='salon-sun'&&n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
+    catch(e){if(!parts.includes(n)&&n!=='faces'&&n!=='basalt'&&n!=='skies'&&!n.startsWith('linen-')&&n!=='window-reverse')throw e;}
   })]).then(()=>{
     if(closed)return;
     if(inside)view=seat(scene,grain,time,turn,textures);
     else{
-      view=coastline({scene,sky:textures.horizon,skies:textures.skies,salon:textures['salon-sun'],basalt:textures.basalt,faces:textures.faces,trees:textures['grove-sun'],
+      view=coastline({scene,sky:textures.horizon,skies:textures.skies,room,wet,basalt:textures.basalt,faces:textures.faces,trees:textures['grove-sun'],
         grain,time,turn,terrain:textures.teton,woodland:textures.woodland,left:ledge});
       if(!portrait&&window.wallDesk?.primary)table=tableControls(wake,clock);
       if(kit&&parts.every(n=>textures[n])){
-        gear=tableScene(kit,view.lightMap);kit=null;settings.table='live';
+        gear=tableScene(kit,view.lightMap,table,wake,room);view.reflect(gear.pane.map);kit=null;settings.table='live';
       }
       delete textures.woodland;
-      if(textures['linen-sun']&&textures['linen-shade'])cloth=linen(scene,textures,turn,view.lightMap);
+      if(textures['linen-sun']&&textures['linen-shade'])cloth=linen(scene,textures,turn,view.lightMap,room);
       delete textures.teton;
       directLight.value=textures[base+'-sun'];
-      layer(scene,{directLight,indirectLight:{value:textures[base+'-shade']},
+      layer(scene,{room,directLight,indirectLight:{value:textures[base+'-shade']},
         grain:{value:grain},occlusion:{value:view.lightMap},clock:time,turn,heat,
         ...(gear?.uniforms||{liveTable:{value:false},cleanFloor:{value:null},cleanShade:{value:null},brew:{value:new T.Vector2(.58145,.20288)}}),
         inscription:{value:date?.stamp||null}},ledge?writingDesk:cabin,true);
@@ -277,6 +291,7 @@ export function passage(wake,portrait,ledge=false){
     if(trip){
       const stop=trip.sample(stamp.time,settings,renderer,stamp.position,stamp.approach);
       clock.remember(stop.key);
+      sky.update(stop,inputs.still);
       date?.update(settings.clock!=='off');
       heat.value=table?.update(view,renderer,stop)||0;
       if(settings.stop!==stop.key)settings.stop=stop.key;
@@ -288,6 +303,7 @@ export function passage(wake,portrait,ledge=false){
       view.tick(renderer,inputs,stop);
       if(gear)moved=gear.update(table?.motion,textures[reverse?'table-reverse':'table-sun'],
         textures['table-shade'],reverse,time.value,inputs.still);
+      gear?.pane.update(renderer,time.value,moved,Math.abs(stop.gate)<3.1||room.value.x<.98);
       // The first sun reversal used to upload two large light bakes at
       // the tunnel midpoint. Either lighting direction can come first.
       if(full&&!lightReady){
@@ -297,11 +313,18 @@ export function passage(wake,portrait,ledge=false){
         lightReady=true;
       }
     }else view.tick(renderer,inputs);
+    const inFront=gear&&cloth?.visible;
+    if(inFront)cloth.visible=false;
     renderer.render(scene,view.camera);
     gear?.draw(renderer,moved);
+    if(inFront){
+      cloth.visible=true;
+      const clear=renderer.autoClear;renderer.autoClear=false;
+      try{renderer.clearDepth();renderer.render(cloth,view.camera);}finally{renderer.autoClear=clear;}
+    }
     return true;
   },dispose(){
-    closed=true;loads.abort();
+    closed=true;loads.abort();sky.close();
     kit?.maps.forEach(release);gear?.dispose();
     if(gear)delete settings.table;
     date?.stamp.dispose();table?.dispose();clock?.dispose();trip?.dispose();grain.dispose();view?.dispose();

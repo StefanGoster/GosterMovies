@@ -8,6 +8,7 @@ import {windowsAppearance,startDesktopStyles} from '../tools/windows-look.mjs';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {backgrounds} from './backgrounds.mjs';
+import {windowClimate,validClimate} from './climate.mjs';
 import {screenBuild} from '../tools/build-screen.mjs';
 import {movies} from './library.mjs';
 import {sleeve} from './sleeves.mjs';
@@ -62,7 +63,7 @@ function stats(s){
 const unavailable=()=>{throw Error('Unavailable on the desktop');};
 const safeArt=art=>art?.bytes?.length>48&&art.bytes.length<=8*1024*1024&&
   ['image/jpeg','image/png','image/webp'].includes(art.type);
-export function desktopContent({home,offline,db,updates,films=stock,open=openDesk,now=Date.now,gamesChanged=()=>{},preferences}){
+export function desktopContent({home,offline,db,updates,films=stock,open=openDesk,now=Date.now,gamesChanged=()=>{},preferences,climate}){
   let scan,inventory,scanAt=-Infinity,spotlight,lastOpen=-Infinity,closed=false;
   const metrics=new Map();
   async function list(){
@@ -147,6 +148,7 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
   async function action(i,data){
     if(closed||!Number.isInteger(i)||i<0||i>=4||!data||typeof data!=='object'||Array.isArray(data))return unavailable();
     const {op,section,id}=data;
+    if(op==='climate'&&climate&&validClimate(data))return climate(data);
     if((op==='options'||op==='change')&&preferences)return preferences(data);
     if(op==='list'&&keys(data,['op'])){
       const entries=await list();
@@ -232,6 +234,7 @@ export function wallpaperDesk(options){
   const {directory,player,build=screenBuild,launch=spawn}=options;
   const preferences=options.preferences||addonSettings(directory);
   const appearance=windowsAppearance(directory);
+  const climate=options.climate||windowClimate();
   let stylesChecked=false;
   let surfaces,released=Promise.resolve();
   let worker,retiring,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
@@ -305,7 +308,7 @@ export function wallpaperDesk(options){
     const open=options.open||((section,id)=>{
       if(state!=='running'||send(child,{cmd:'library',page:section,id})===null)throw Error('Library unavailable');
     });
-    const client=content=desktopContent({...options,open,preferences,gamesChanged:info=>send(child,{cmd:'games',...info})});
+    const client=content=desktopContent({...options,open,preferences,climate,gamesChanged:info=>send(child,{cmd:'games',...info})});
     const gallery=surfaces=backgrounds({directory,send:message=>send(child,message)});
     let pending=0;
     createInterface({input:child.stdout}).on('line',async line=>{

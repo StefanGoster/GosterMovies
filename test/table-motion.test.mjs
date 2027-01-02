@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {deskMotion,cameraPose,cupPose,curlTicket} from '../tools/wallpaper/table-motion.js';
+import {deskMotion,cameraPose,cupPose,curlTicket,deskDefaults,readArrangement,slide,slides} from '../tools/wallpaper/table-motion.js';
 
 const rest={camera:0,cup:0,ticket:0},hot={camera:1,cup:1,ticket:1};
 const frames=120;
@@ -65,4 +65,32 @@ test('the raised ticket keeps its width, clears the wood, and rests flat again',
     final=grid[columns*3+1];peak=Math.max(peak,final);
   }
   assert.ok(peak>.058&&final<.007);
+});
+
+test('Fast swipes stop at objects, while the back of the table leaves a path around them',()=>{
+  const desk=deskDefaults();
+  assert.deepEqual(readArrangement(desk),desk);
+  slide(desk,'cup',30,desk.cup.z);
+  assert.ok(desk.cup.x<desk.camera.x-.169);
+  slide(desk,'cup',desk.cup.x,-10);
+  slide(desk,'cup',.51,.14);
+  assert.ok(desk.cup.x>desk.camera.x);
+  assert.deepEqual(readArrangement(desk),desk);
+  assert.deepEqual(readArrangement({...desk,cup:desk.ticket}),deskDefaults());
+  assert.deepEqual(readArrangement({...desk,camera:{x:NaN,z:.15}}),deskDefaults());
+  assert.equal(slide(desk,'camera',NaN,10),false);
+});
+test('Custom arrangements keep every footprint on the table through drags, sips and camera lifts',()=>{
+  const desk=deskDefaults(),keys=['camera','cup','ticket'];
+  for(let i=0;i<800;i++){
+    slide(desk,keys[i%3],Math.sin(i*2.511),Math.cos(i*17.71)*.31+.259);
+    assert.ok(keys.every(k=>slides(desk,k,desk[k].x,desk[k].z)));
+    const cup=cupPose(deskMotion(0,0,.414,0,hot),desk);
+    for(let j=0;j<10;j++){
+      const motion=deskMotion(0,j*.035,0,0,hot);
+      const camera=cameraPose(motion,desk);
+      if(motion.lift<.171)
+        assert.ok(Math.hypot(cup.x-camera.x,cup.z-camera.z)>.166);
+    }
+  }
 });

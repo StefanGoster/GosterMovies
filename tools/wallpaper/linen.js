@@ -32,6 +32,7 @@ void main(){
   vScreen=.5+.5*xy/d;
 }`;
 const fibre=`
+uniform vec4 room;
 uniform sampler2D sunlight,shade,cover;
 uniform float turn;
 varying vec2 vThread,vScreen;
@@ -52,14 +53,15 @@ void main(){
   float stripe=seam(mm.x-20.,1.05)+seam(mm.x-25.,.41);
   weave*=mix(vec3(1.),vec3(.68,.49,.37),clamp(stripe*.86+fold*.337+yarn*.22,0.,1.));
   weave*=(1.+.043*flutter+.079*seam(edge-11.43,.51)-.21*seam(edge-12.46,.47));
-  weave*=1.-.57*lightState.g;
+  weave*=mix(vec3(.463,.342,.267),vec3(1.),room.x);
+  weave*=1.-.46*lightState.g;
   gl_FragColor=vec4(weave+lightState.b*vec3(.119,.069,.035),1.);
 }`;
-export function linen(scene,images,turn,lightMap){
+export function linen(scene,images,turn,lightMap,room){
   const geometry=new T.PlaneGeometry(1,1,196,100);
   const material=new T.ShaderMaterial({transparent:true,depthTest:true,depthWrite:true,side:T.DoubleSide,
     forceSinglePass:true,vertexShader:textile,fragmentShader:fibre,uniforms:{
-      sunlight:{value:images['linen-sun']},shade:{value:images['linen-shade']},cover:{value:lightMap},turn}});
+      room,sunlight:{value:images['linen-sun']},shade:{value:images['linen-shade']},cover:{value:lightMap},turn}});
   const cloth=new T.Mesh(geometry,material);
   cloth.frustumCulled=false;
   cloth.renderOrder=101;

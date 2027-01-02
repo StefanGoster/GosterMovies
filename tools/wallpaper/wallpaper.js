@@ -319,7 +319,7 @@
     const spec=document.body.dataset;
     const adjoining=windowShelf(),travel=adjoining?prefs.read(false):config;
     spec.ledge=adjoining?'yes':'no';
-    for(const k of ['route','dwell'])if(spec[k]!==travel[k])spec[k]=travel[k];
+    for(const k of ['route','dwell','sky','daylight','timber'])if(spec[k]!==travel[k])spec[k]=travel[k];
     for(const k of ['curtain','wires','weather','idle'])spec[k]=(k==='idle'?config:travel)[k]?'on':'off';
     spec.main=mainOnly()?'yes':'no';
     root.setProperty('--font',face);root.setProperty('--weight',weight);

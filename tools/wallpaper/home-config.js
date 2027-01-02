@@ -24,6 +24,7 @@
   const defaults={layout:'auto',calendar:true,clock:true,clock24:false,seconds:false,lamp:true,
     showmedia:false,speed:'smooth',room:'reading',font:'Segoe Display',shortcuts:true,models:true,
     captions:false,alcove:true,passage:true,windowShelf:false,black:false,idle:true,curtain:true,wires:true,weather:true,
+    sky:'home',daylight:'here',timber:'walnut',
     expanded:world,route:itinerary.join(','),savedRoute:'',dwell:'144'};
   const key=portrait=>'desk-options-'+(portrait?'portrait':'wide')+'-v2';
   function normalize(saved){
@@ -31,6 +32,9 @@
     for(const k of Object.keys(p))if(typeof saved?.[k]===typeof p[k])p[k]=saved[k];
     for(const [k,list] of Object.entries({room:rooms,font:fonts,layout:names}))
       if(!Object.hasOwn(list,p[k]))p[k]=defaults[k];
+    if(!['home','route','clear','cloud','fog','rain','shower','snow'].includes(p.sky))p.sky='home';
+    if(!['here','local','noon','dusk','night'].includes(p.daylight))p.daylight='here';
+    if(!['walnut','smoke','oak'].includes(p.timber))p.timber='walnut';
     if(!choices.includes(p.speed))p.speed=defaults.speed;
     if(!['24','72','144','288'].includes(p.dwell))p.dwell=defaults.dwell;
     // Upgrade the original All stops preset once. A custom selection

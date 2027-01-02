@@ -50,6 +50,7 @@ try{
       if(data.op!=='status')events.push(data.op);
       let result={};
       if(data.op==='list')result={movies:[],games:[]};
+      if(data.op==='climate')result={angle:4,source:'live',stamp:Date.now(),values:[.35,.1,0,.21],wind:.18,celsius:14};
       if(data.op==='options')result=options;
       if(data.op==='windows')result={available:true,pins:true,recent:false,all:false,size:1,glass:true,finish:'clear',running:true,canRestore:true};
       if(data.op==='change'){options[data.name]=data.value;result=options;}
@@ -142,6 +143,27 @@ try{
       return {actual,expected};
     });
     assert.equal(areas.actual,areas.expected,'Only the three table objects should capture a click');
+    if(bootstrap.includes('"camera.bin"')){
+      await panel.waitForFunction(()=>document.querySelector('#forecast')?.textContent.includes('14 °C'));
+      for(const [name,value] of [['daylight','night'],['sky','rain'],['timber','smoke']]){
+        await panel.selectOption('#set-'+name,value);
+        await wide.waitForFunction(([name,value])=>document.body.dataset[name]===value,[name,value]);
+      }
+      await checkFit();
+      const offset=await wide.evaluate(()=>{
+        const center=()=>document.querySelector('#boarding').getBoundingClientRect();
+        const b=center(),x=b.x+b.width/2,y=b.y+b.height/2;
+        for(const [phase,dx] of [['move',0],['down',0],['move',-40],['move',-76],['up',-76]])
+          host({type:'mouse',phase,x:x+dx,y});
+        if(events.some(m=>m.startsWith('rail:next,')))throw Error('Drag turned the ticket over');
+        return center().x-b.x;
+      });
+      assert.ok(offset< -30,'The held ticket should slide with the pointer');
+      await hit('set-table-reset');
+      await wide.waitForFunction(before=>events.filter(e=>e.startsWith('area:')).at(-1)==='area:'+before,areas.actual);
+      for(const [name,value] of [['daylight','here'],['sky','home'],['timber','walnut']])
+        await panel.selectOption('#set-'+name,value);
+    }
     await visit('takeTime');
     await wide.waitForSelector('#takeTime[aria-pressed=true]');
     await visit('takeTime');

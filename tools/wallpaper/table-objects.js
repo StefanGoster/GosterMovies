@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.js';
+import {reflection,writingTable,movable,veneers} from './carriage.js';
 import {coachData} from './coach-data.js';
 import {deskMotion,cameraPose,cupPose,curlTicket} from './table-motion.js';
 
@@ -59,6 +60,7 @@ void main(){
 const fragment=`
 uniform sampler2D albedo,arm,relief,illumination;
 uniform float glint,ripple,phase,sunSide;
+uniform vec4 room;
 uniform vec3 color;
 varying vec3 surfacePoint;
 varying vec3 normalM;
@@ -89,7 +91,7 @@ void main(){
   vec3 N=normalize(normalM)*(gl_FrontFacing?1.:-1.);
   vec3 L=normalize(vec3(.326*sunSide,.24,-1.));
   vec3 light=texture2D(illumination,clipPoint.xy/clipPoint.w*.5+.5).rgb;
-  float sun=light.x;
+  float sun=light.x*room.x*(1.-.43*room.z);
   vec3 base=color;
   float ao=1.,rough=.38,metal=0.,coat=.035;
   #ifdef SCAN
@@ -171,7 +173,9 @@ void main(){
   #endif
   // Soft shoulder, then display-referred attenuation inside the tunnel.
   rgb=pow(max(vec3(0.),rgb/(1.+.38*rgb)),vec3(.45455));
-  rgb*=mix(vec3(1.),vec3(.451,.412,.425),light.g);
+  float lamplight=max(light.g,1.-room.x);
+  rgb*=mix(vec3(1.),vec3(.682,.56,.452),lamplight);
+  rgb+=vec3(.181,.092,.034)*lamplight*max(0.,dot(N,normalize(vec3(.15,.72,.65))))*ao;
   rgb+=light.b*vec3(.152,.088,.048);
   gl_FragColor=vec4(rgb,1.);
 }`;
@@ -183,17 +187,17 @@ void main(){
   vec3 w=(modelMatrix*vec4(position,1.)).xyz;
   height=max(0.,w.y-.858);
   vec2 floorPoint=w.xz+vec2(-.326*sunSide,1.)*(height/.24);
-  vec2 loc=(floorPoint-vec2(.258,.331))/vec2(.479,.267);
+  vec2 loc=(floorPoint-vec2(.178,.301))/vec2(.65,.27);
   gl_Position=vec4(loc,0.,1.);
 }`;
 const shadow=`
 uniform sampler2D projectionMap,illumination;
-uniform vec3 cup,body;
+uniform vec3 cup,body,plate,note;
 uniform float sunSide,tilt;
 varying vec4 clipPoint;
 varying vec3 surfacePoint;
 vec2 project(vec2 p){
-  vec2 q=(p-vec2(.258,.331))/vec2(.958,.534)+.5;
+  vec2 q=(p-vec2(.178,.301))/vec2(1.3,.54)+.5;
   return texture2D(projectionMap,q).rg;
 }
 float source(vec2 p){
@@ -218,12 +222,12 @@ void main(){
   vec2 offset=mat2(cos(a),sin(a),-sin(a),cos(a))*d;
   float camera=(.63*contact(offset+vec2(0,.02),vec2(.096,.032))+
     .28*contact(offset-vec2(.004,.028),vec2(.048,.036)))*exp(-55.*abs(body.y-.858));
-  float saucer=.84*contact(p-vec2(.187,.246),vec2(.089,.08));
+  float saucer=.84*contact(p-plate.xz,vec2(.089,.08));
   float spill=contact(p-cup.xz,vec2(.109,.1))*exp(-24.*abs(cup.y-.858));
-  vec2 paper=p-vec2(-.012,.346);
+  vec2 paper=p-note.xz;
   float stock=.3*contact(paper,vec2(.107,.052));
   float shade=clamp(mask*(.083+.307*light.x)+camera+saucer+.19*spill+stock,0.,.87);
-  vec2 k=abs(p-vec2(.258,.331));
+  vec2 k=abs(p-vec2(.178,.301));
   shade*=1.-smoothstep(.239,.261,k.y);
   gl_FragColor=vec4(.108,.049,.021,shade);
 }`;
@@ -330,10 +334,11 @@ function crockery(group,saucer,material,add){
 }
 
 export async function loadKit(signal){
-  return coachData('camera.bin',decode,signal);
+  const [kit,wood]=await Promise.all([coachData('camera.bin',decode,signal),veneers().catch(()=>[])]);
+  kit.wood=wood;kit.maps.push(...wood);return kit;
 }
 
-export function tableScene(kit,lightMap){
+export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(1,0,0,1)}){
   const camera=new T.PerspectiveCamera(360/Math.PI*Math.atan(36*9/32/21.35),16/9,.02,4);
   camera.position.set(.031,1.284,1.111);camera.lookAt(.071,1.146,0);
   const scene=new T.Scene(),ground=new T.Scene();
@@ -343,11 +348,11 @@ export function tableScene(kit,lightMap){
   saucer.position.set(.187,.858,.246);
   ticket.position.set(-.012,.858,.346);ticket.rotation.y=.226893;
   const light={value:lightMap},sunSide={value:1},phase={value:0},glint={value:0},ripple={value:0},tilt={value:0};
-  const shadowMap=new T.WebGLRenderTarget(864,480,{depthBuffer:false});
+  const shadowMap=new T.WebGLRenderTarget(1152,480,{depthBuffer:false});
   function material(kind,color=0xffffff,textures=[]){
     const [albedo,arm,relief]=textures;
     return new T.ShaderMaterial({side:T.DoubleSide,defines:{[kind]:1},
-      uniforms:{glint,phase,ripple,sunSide,illumination:light,color:{value:new T.Color(color)},
+      uniforms:{room,glint,phase,ripple,sunSide,illumination:light,color:{value:new T.Color(color)},
         albedo:{value:albedo},arm:{value:arm},relief:{value:relief}},
       vertexShader:vertex,fragmentShader:fragment});
   }
@@ -367,11 +372,11 @@ export function tableScene(kit,lightMap){
   const cast=new T.ShaderMaterial({
     uniforms:{sunSide},depthWrite:false,depthTest:false,side:T.DoubleSide,vertexShader:projection,
     fragmentShader:'varying float height; void main(){gl_FragColor=vec4(1.,clamp(height*12.,0.,1.),0.,1.);}'});
-  const floor=add(ground,new T.PlaneGeometry(.925,.519).rotateX(-Math.PI/2),
+  const floor=add(ground,new T.PlaneGeometry(1.265,.511).rotateX(-Math.PI/2),
     new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{
       projectionMap:{value:shadowMap.texture},illumination:light,tilt,
-      body:{value:glass.position},cup:{value:tea.position},sunSide},vertexShader:vertex,fragmentShader:shadow}));
-  floor.position.set(.258,.858,.331);
+      body:{value:glass.position},cup:{value:tea.position},plate:{value:saucer.position},note:{value:ticket.position},sunSide},vertexShader:vertex,fragmentShader:shadow}));
+  floor.position.set(.178,.8581,.301);
   camera.updateMatrixWorld();
   const surface=new T.Vector3(),brew={value:new T.Vector2(.58145,.20288)};
   const bg=new T.Color();
@@ -379,7 +384,10 @@ export function tableScene(kit,lightMap){
   const focus={camera:0,cup:0,ticket:0};
   let curve=-1,flap=0,oldLift=-1,oldHeight=-1,oldTilt=-1,oldSide=0,oldLens=-1,oldRoll=-1;
   const cleanFloor={value:null},cleanShade={value:null},liveTable={value:true};
-  return {uniforms:{cleanFloor,cleanShade,liveTable,brew},
+  const desk=movable(camera,controls,wake);
+  writingTable(add,ground,vertex,{room,sunSide,phase,cleanFloor,illumination:light},kit.wood||[]);
+  const pane=reflection(camera,scene,ground);
+  return {uniforms:{cleanFloor,cleanShade,liveTable,brew},pane,
     update(state,direct,shade,reverse,t,still){
       cleanFloor.value=direct;cleanShade.value=shade;
       // Resolve even sub-pixel paper motion at the loop boundary.
@@ -392,8 +400,10 @@ export function tableScene(kit,lightMap){
         focus[key]+=(target-focus[key])*mix;
       }
       const p=deskMotion(t,state?.camera??8,state?.cup??8,state?.ticket??8,focus,still||state?.reduced);
-      const pose=cameraPose(p),cup=cupPose(p);
+      const loc=desk.layout,pose=cameraPose(p,loc),cup=cupPose(p,loc);
       glass.position.set(pose.x,pose.y,pose.z);
+      saucer.position.set(loc.cup.x,.858,loc.cup.z);
+      ticket.position.set(loc.ticket.x,.858,loc.ticket.z);
       glass.rotation.set(pose.pitch,pose.yaw,pose.roll,'YXZ');
       tea.position.set(cup.x,cup.y,cup.z);
       surface.set(cup.x,cup.y+.0601,cup.z).project(camera);
@@ -408,7 +418,7 @@ export function tableScene(kit,lightMap){
       }
       glint.value=p.glint;ripple.value=p.ripple;phase.value=t*tau/144;tilt.value=p.tilt;
       sunSide.value=reverse?-1:1;
-      const dirty=flex||Math.abs(p.lift-oldLift)>.000025||Math.abs(p.height-oldHeight)>.000025||
+      const dirty=desk.change()||flex||Math.abs(p.lift-oldLift)>.000025||Math.abs(p.height-oldHeight)>.000025||
         Math.abs(p.tilt-oldTilt)>.0001||Math.abs(pose.roll-oldRoll)>.001||
         Math.abs(p.lens-oldLens)>.0003||sunSide.value!==oldSide;
       if(dirty){
@@ -439,7 +449,7 @@ export function tableScene(kit,lightMap){
     dispose(){
       for(const g of geometry)g.dispose();
       for(const m of paint)m.dispose();
-      cast.dispose();shadowMap.dispose();
+      cast.dispose();shadowMap.dispose();pane.dispose();
       for(const t of maps){t.image?.close?.();t.dispose();}
       maps.length=0;
     }

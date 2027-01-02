@@ -91,7 +91,8 @@ test('art builds reject unrelated inputs and preserve legacy packs without extra
   await writeFile(join(dir,'woodland.bin'),new Uint8Array(forest()));
   for(const name of ['basalt.png','salon-sun.png','unrelated.png'])await writeFile(join(dir,name),tile);
   const allowed=coachFiles(path);
-  assert.equal(allowed.length,10);
+  assert.equal(allowed.length,9);
+  assert.ok(!allowed.includes('salon-sun.png'),'an old static reflection cannot ship');
   assert.ok(allowed.includes('woodland.bin')&&!allowed.includes('unrelated.png'));
   await writeFile(join(dir,'camera.bin'),Buffer.alloc(128));
   await writeFile(join(dir,'table-sun.png'),tile);

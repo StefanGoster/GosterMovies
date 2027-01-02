@@ -122,6 +122,14 @@ Open the **sliders** at the top right of the portrait wallpaper, choose **Settin
 
 #### Main display
 
+Drag the camera, coffee or ticket to move it. The desk keeps the arrangement on this PC. Drag behind an object to pass it. In **Settings → Main display → Light & weather**, **Reset table** restores the starting layout. A click still uses the object. Tunnel glass reflects the current tabletop.
+
+- **Daylight** follows the sun at home by default. Choose **At each stop** for the sun there or hold the light at midday, golden hour or night.
+- **Weather** defaults to **At home**. Choose **At each stop** to travel with the weather. Fixed options range from clear to downpour and snow. Manual weather makes no weather requests. **Mist & haze** controls the extra atmospheric effects.
+- **Wood** changes the table and window finish. Try smoked walnut in low light.
+- The native host requests current conditions from [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) at most once per location every 20 minutes after success. The desktop uses the weather codes for lighting, visibility and precipitation. On failure it waits two minutes and labels a recent report as cached. After two hours it shows a calm sky. The adjacent shelf shares the same weather.
+- For **At home**, keep a small private JSON file at `%LOCALAPPDATA%\\GosterHome\\home-city.json` with numeric `latitude` and `longitude` for a city centre. Use a city instead of a street address. Only these rounded coordinates and weather parameters go to the provider. The desktop checks for location edits every five minutes. Without this file, **My time** uses the PC clock and **At home** remains offline. Solar elevation uses [NOAA's equations](https://gml.noaa.gov/grad/solcalc/solareqns.PDF).
+
 - Hover over a table object to see its action. Click the **coffee** for slow travel and again for normal speed. The **ticket** rolls up, brings the next tunnel closer and resumes full speed. The landscape keeps moving from the same position until it goes dark. In a single view the ticket opens Settings.
 - Click the **camera** for a dated instant print. With the tabletop pack the camera rises and turns, but the exposure captures the view at the moment you clicked. This is a fresh 2560 × 1440 render of the view, with the table, wires and rail removed. It has no access to the desktop. **Save photo** writes one new JPEG under **Pictures → Goster Home**. An unsaved print disappears after a short pause. Click **×** to put it away now.
 
