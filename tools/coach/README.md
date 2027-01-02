@@ -1,6 +1,6 @@
 # The observation car
 
-The optional native wallpaper uses two independently rendered Three.js surfaces. The Window shelf uses the same rail clock as the main scene with a second off-axis camera. A [Universal Dock](https://www.crutchfield.com/p_472UNVDOC2/Apple-Universal-Dock.html) supports the Classic, with [Time in Title](https://cdsassets.apple.com/live/6GJYWVAV/user/ma1195_ipod_classic_160gb_user_guide.pdf#page=41). The cabinet takes its inlay and timber cues from [heritage Pullman carriages](https://www.belmond.com/en/stories/belmond-british-pullman). The wide view looks through a fixed train window. The portrait view holds the player and library. At runtime the renderer moves the foreground, pleated linen, cables, boats, mist, reflections, trackside shadows and steam.
+The optional native wallpaper uses two independently rendered Three.js surfaces. The Window shelf uses the same rail clock as the main scene with a second off-axis camera. A [Universal Dock](https://www.crutchfield.com/p_472UNVDOC2/Apple-Universal-Dock.html) supports the Classic, with [Time in Title](https://cdsassets.apple.com/live/6GJYWVAV/user/ma1195_ipod_classic_160gb_user_guide.pdf#page=41). The cabinet takes its inlay and timber cues from [heritage Pullman carriages](https://www.belmond.com/en/stories/belmond-british-pullman). The wide view looks through a train window. In Couch view the eye drops toward the table and follows Hero. Tunnel reflections use only a live pass of the same desk. The lamp takes its size from the [Mathmos Astro](https://mathmos.com/product/astro-the-original-lava-lamp-silver/). The portrait view holds the player and library. At runtime the renderer moves the foreground, pleated linen, cables, boats, mist, reflections, trackside shadows and steam.
 
 ## Build on a fresh checkout
 
@@ -37,7 +37,6 @@ Build-CoachLayer linen 2560 96 reverse
 Build-CoachLayer seat 2592 80 both
 Build-CoachLayer ledge 2624 72 both
 Build-CoachLayer ledge 2624 72 reverse
-Build-CoachLayer salon 2048 64 sun
 Build-CoachLayer grove 3072 28 sun
 
 node tools/coach/cards.mjs

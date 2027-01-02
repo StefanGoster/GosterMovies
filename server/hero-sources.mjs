@@ -58,7 +58,7 @@ function decode(value){
 const clean=(raw,max)=>typeof raw==='string'?decode(raw.slice(0,6000))
   .replace(/<(?:style|script)\b[^>]*>[\s\S]*?<\/(?:style|script)>/gi,' ')
   .replace(/<[^>]*(?:>|$)/g,' ').replace(/https?:\/\/\S+/gi,'')
-  .replace(/^(?:img|a|figure)\s+(?:width|src|class|href)\s*=.*$/i,'')
+  .replace(/^\s*(?:img|a|figure|source)\s+(?:width|height|src(?:set)?|alt|class|href)\s*=[\s\S]*$/i,'')
   .replace(/[<>|\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/gu,' ')
   .replace(/\s+/g,' ').trim().slice(0,max):'';
 

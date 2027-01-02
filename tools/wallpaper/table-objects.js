@@ -1,4 +1,6 @@
 import * as T from './vendor/three.module.js';
+import {lamp} from './hearth.js';
+import {seating} from './seating.js';
 import {seatMate} from './hero-seat.js';
 import {reflection,writingTable,movable,veneers} from './carriage.js';
 import {coachData} from './coach-data.js';
@@ -61,7 +63,7 @@ void main(){
 const fragment=`
 uniform sampler2D albedo,arm,relief,illumination;
 uniform float glint,ripple,phase,sunSide;
-uniform vec4 room;
+uniform vec4 room,hearth;
 uniform vec3 color;
 varying vec3 surfacePoint;
 varying vec3 normalM;
@@ -178,6 +180,15 @@ void main(){
   rgb*=mix(vec3(1.),vec3(.682,.56,.452),lamplight);
   rgb+=vec3(.181,.092,.034)*lamplight*max(0.,dot(N,normalize(vec3(.15,.72,.65))))*ao;
   rgb+=light.b*vec3(.152,.088,.048);
+  vec3 toBulb=hearth.xyz-surfacePoint;
+  vec3 ray=normalize(toBulb);
+  float power=hearth.w/(.66+dot(toBulb,toBulb)*4.4);
+  vec3 cream=vec3(1.,.514,.194);
+  float warmth=max(0.,dot(N,ray));
+  float glintLamp=pow(max(0.,dot(R,ray)),mix(106.,14.,rough));
+  rgb+=(pow(max(vec3(.001),base),vec3(.4545))*(warmth+.12)*.43+
+    .71*glintLamp*(1.-.83*rough)+rim*.113)*ao*cream*power;
+  rgb+=lamplight*vec3(1.,.83,.57)*(.036*rim+.068*pow(max(0.,R.y),6.));
   gl_FragColor=vec4(rgb,1.);
 }`;
 
@@ -355,12 +366,13 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
   scene.add(glass,tea,saucer,ticket);
   saucer.position.set(.187,.858,.246);
   ticket.position.set(-.012,.858,.346);ticket.rotation.y=.226893;
+  const hearth=room.hearth={value:new T.Vector4(-.379,1.077,.143,0)};
   const light={value:lightMap},sunSide={value:1},phase={value:0},glint={value:0},ripple={value:0},tilt={value:0};
   const shadowMap=new T.WebGLRenderTarget(1152,480,{depthBuffer:false});
   function material(kind,color=0xffffff,textures=[]){
     const [albedo,arm,relief]=textures;
     return new T.ShaderMaterial({side:T.DoubleSide,defines:{[kind]:1},
-      uniforms:{room,glint,phase,ripple,sunSide,illumination:light,color:{value:new T.Color(color)},
+      uniforms:{room,hearth,glint,phase,ripple,sunSide,illumination:light,color:{value:new T.Color(color)},
         albedo:{value:albedo},arm:{value:arm},relief:{value:relief}},
       vertexShader:vertex,fragmentShader:fragment});
   }
@@ -393,10 +405,12 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
   let curve=-1,flap=0,oldLift=-1,oldHeight=-1,oldTilt=-1,oldSide=0,oldLens=-1,oldRoll=-1;
   const cleanFloor={value:null},cleanShade={value:null},liveTable={value:true};
   const desk=movable(camera,controls,wake);
-  writingTable(add,ground,vertex,{room,sunSide,phase,cleanFloor,illumination:light},kit.wood||[]);
+  writingTable(add,ground,vertex,{room,hearth,sunSide,phase,cleanFloor,illumination:light},kit.wood||[]);
   const mate=seatMate({camera,scene,glass,tea,light,sunSide,room,desk,controls,wake});
+  const fixture=lamp(scene,add,room,phase);
   const pane=reflection(camera,scene,ground);
-  return {uniforms:{cleanFloor,cleanShade,liveTable,brew},pane,
+  const view=seating(camera,desk);
+  return {uniforms:{cleanFloor,cleanShade,liveTable,brew},pane,landscape:view.landscape,
     update(state,direct,shade,reverse,t,still){
       cleanFloor.value=direct;cleanShade.value=shade;
       // Resolve even sub-pixel paper motion at the loop boundary.
@@ -415,8 +429,6 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
       ticket.position.set(loc.ticket.x,.858,loc.ticket.z);
       glass.rotation.set(pose.pitch,pose.yaw,pose.roll,'YXZ');
       tea.position.set(cup.x,cup.y,cup.z);
-      surface.set(cup.x,cup.y+.0601,cup.z).project(camera);
-      brew.value.set(surface.x*.5+.5,surface.y*.5+.5);
       liquid.rotation.z=.026*Math.sin(t*tau*59/144)*p.ripple;
       lens(p.lens);
       const flex=wrapped||Math.abs(curve-p.curve)>.00008||Math.abs(flap-p.flap)>.00032;
@@ -427,8 +439,13 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
       }
       glint.value=p.glint;ripple.value=p.ripple;phase.value=t*tau/144;tilt.value=p.tilt;
       sunSide.value=reverse?-1:1;
+      const lampChanged=fixture.update(document.body.dataset.lava!=='off',desk.layout);
       const guestMotion=mate?.update(still||state?.reduced);
-      const dirty=desk.change()||guestMotion||flex||Math.abs(p.lift-oldLift)>.000025||Math.abs(p.height-oldHeight)>.000025||
+      view.update(document.body.dataset.couch==='on',mate?.mark,still||state?.reduced,performance.now());
+      mate?.place();
+      surface.set(cup.x,cup.y+.0601,cup.z).project(camera);
+      brew.value.set((surface.x*.5+.5-view.crop.x)/view.crop.z,(surface.y*.5+.5-view.crop.y)/view.crop.z);
+      const dirty=desk.change()||lampChanged||guestMotion||flex||Math.abs(p.lift-oldLift)>.000025||Math.abs(p.height-oldHeight)>.000025||
         Math.abs(p.tilt-oldTilt)>.0001||Math.abs(pose.roll-oldRoll)>.001||
         Math.abs(p.lens-oldLens)>.0003||sunSide.value!==oldSide;
       if(dirty){
@@ -444,11 +461,13 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
           const alpha=renderer.getClearAlpha();renderer.getClearColor(bg);
           const vapour=mate?.smoke,show=vapour?.visible;
           if(vapour)vapour.visible=false;
+          fixture.bloom.visible=false;
           scene.overrideMaterial=cast;
           try{
             renderer.setRenderTarget(shadowMap);renderer.setClearColor(0,0);renderer.clear(true,false,false);
             renderer.render(scene,camera);
           }finally{
+            fixture.bloom.visible=true;
             scene.overrideMaterial=null;
             if(vapour)vapour.visible=show;
             renderer.setRenderTarget(current);renderer.setClearColor(bg,alpha);

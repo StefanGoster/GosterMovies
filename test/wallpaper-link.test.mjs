@@ -441,3 +441,34 @@ test('YouTube Music survives a broker outage without becoming a transport target
   assert.ok(!requests.includes('toggle')&&!requests.includes('previous'));
   content.close();
 });
+
+test('an explicit update can carry Work mode once, without undoing a later Off',async t=>{
+  const directory=await temp(t),children=[],guards=[];
+  await writeSettings(directory,settings);
+  function launch(file,args){
+    const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),exitCode:null});
+    child.stdin.resume();child.kill=()=>{};
+    if(args.includes('--work-mode')){
+      guards.push(child);
+      child.stdin.once('finish',()=>{child.exitCode=0;child.emit('close',0);});
+    }else children.push(child);
+    return child;
+  }
+  const home=wallpaperDesk({directory,player:{},launch,startClosed:false,resumeWork:true,
+    build:async()=>({id:'test',dir:directory,exe:'fixture'})});
+  t.after(()=>home.close());
+  home.start();
+  for(let i=0;i<150&&!children.length;i++)await wait(20);
+  const desk=children[0];
+  assert.equal(guards.length,0);
+  const attach=()=>desk.stdout.write('{"kind":"attached","screens":[{"attached":true}]}\n');
+  attach();assert.equal(guards.length,1);
+  guards[0].stdout.write('awake\n');
+  assert.equal(home.report().workMode,true);
+  attach();assert.equal(guards.length,1);
+  desk.stdout.write('{"kind":"work","flag":false}\n');
+  await wait(12);
+  assert.equal(home.report().workMode,undefined);
+  attach();assert.equal(guards.length,1);
+  desk.exitCode=0;
+});

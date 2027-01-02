@@ -79,7 +79,10 @@ export function phraseTiming(text,parts,index,energy){
   });
 }
 export const spokenLine=value=>speechParts(value)[0]||'';
-export const voicePath=(install,text)=>join(install.cache,digest('ryan-1\n'+spokenLine(text))+'.pcm');
+// Pronunciation hints belong to speech alone, never to subtitles, saved
+// text, transcripts or word indexes. Re-key only affected public takes.
+export const pronunciation=text=>text.replace(/\btre(?=\s+flip\b|[,.?!]|\s+(?:I |the deck))/gi,'tray');
+export const voicePath=(install,text)=>join(install.cache,digest('ryan-1\n'+pronunciation(spokenLine(text)))+'.pcm');
 export async function recorded(install,text){
   const path=voicePath(install,text);
   try{
@@ -143,7 +146,7 @@ export function voiceWorker(install,{idle=75000,launch=spawn}={}){
       signal?.addEventListener('abort',stop,{once:true});
       try{
         const w=worker||await start(signal);
-        const result=await request(w,{line});
+        const result=await request(w,{line:pronunciation(line)});
         signal?.throwIfAborted();
         const pcm=Buffer.from(result.pcm,'base64');
         if(pcm.length<1600||pcm.length>waveBytes||pcm.length%2)throw invalid();

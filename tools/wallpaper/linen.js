@@ -32,7 +32,7 @@ void main(){
   vScreen=.5+.5*xy/d;
 }`;
 const fibre=`
-uniform vec4 room;
+uniform vec4 room,hearth;
 uniform sampler2D sunlight,shade,cover;
 uniform float turn;
 varying vec2 vThread,vScreen;
@@ -55,13 +55,15 @@ void main(){
   weave*=(1.+.043*flutter+.079*seam(edge-11.43,.51)-.21*seam(edge-12.46,.47));
   weave*=mix(vec3(.463,.342,.267),vec3(1.),room.x);
   weave*=1.-.46*lightState.g;
+  float nearLamp=smoothstep(.0,.83,-hearth.x+.35);
+  weave+=weave*vec3(1.,.493,.17)*nearLamp*hearth.w*exp(-7.*length((vScreen-vec2(.216,.635))*vec2(1.6,1.)))*1.92;
   gl_FragColor=vec4(weave+lightState.b*vec3(.119,.069,.035),1.);
 }`;
 export function linen(scene,images,turn,lightMap,room){
   const geometry=new T.PlaneGeometry(1,1,196,100);
   const material=new T.ShaderMaterial({transparent:true,depthTest:true,depthWrite:true,side:T.DoubleSide,
     forceSinglePass:true,vertexShader:textile,fragmentShader:fibre,uniforms:{
-      room,sunlight:{value:images['linen-sun']},shade:{value:images['linen-shade']},cover:{value:lightMap},turn}});
+      room,hearth:room.hearth||{value:new T.Vector4(0,0,0,0)},sunlight:{value:images['linen-sun']},shade:{value:images['linen-shade']},cover:{value:lightMap},turn}});
   const cloth=new T.Mesh(geometry,material);
   cloth.frustumCulled=false;
   cloth.renderOrder=101;

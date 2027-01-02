@@ -321,7 +321,7 @@
     const adjoining=windowShelf(),travel=adjoining?prefs.read(false):config;
     spec.ledge=adjoining?'yes':'no';
     for(const k of ['route','dwell','sky','daylight','timber'])if(spec[k]!==travel[k])spec[k]=travel[k];
-    for(const k of ['curtain','wires','weather','idle'])spec[k]=(k==='idle'?config:travel)[k]?'on':'off';
+    for(const k of ['curtain','wires','weather','idle','couch','lava'])spec[k]=(k==='idle'?config:travel)[k]?'on':'off';
     spec.main=mainOnly()?'yes':'no';
     root.setProperty('--font',face);root.setProperty('--weight',weight);
     root.setProperty('--kern',kern);root.setProperty('--ice',colors[config.room]);
@@ -421,6 +421,22 @@
     b.style.background=color;b.title=rooms[name];b.setAttribute('aria-label',rooms[name]);
     b.onclick=()=>change({room:name});byId('swatches').append(b);
   }
+  const sofa=byId('couch');
+  function seatingState(){
+    if(!sofa)return;
+    const enabled=prefs.read(false).couch;
+    sofa.setAttribute('aria-pressed',String(enabled));
+    sofa.dataset.tip=enabled?'Return to wide view':'Couch view · Bring Hero closer';
+    sofa.setAttribute('aria-label',sofa.dataset.tip);
+  }
+  if(sofa)sofa.onclick=()=>{
+    if(sofa.hidden)return;
+    try{
+      const saved=prefs.read(false);
+      prefs.save(false,{couch:!saved.couch,passage:true});
+      seatingState();if(windowShelf())refresh();
+    }catch{sofa.dataset.tip='View couldn’t be saved';}
+  };
   const work=byId('work');
   let note,awake=false;
   function workState({enabled=false,waiting=false,problem=false},received=true){
@@ -441,7 +457,10 @@
   workState({},false);
   work.onclick=()=>{if(!work.hidden&&!work.disabled)link?.work(!awake);};
   link?.on('work',workState);
-  link?.on('screen',info=>{work.hidden=info.work!==true;});
+  link?.on('screen',info=>{
+    work.hidden=info.work!==true;
+    if(sofa){sofa.hidden=info.work!==true||!window.gosterRide;seatingState();}
+  });
   byId('gear').onclick=()=>settings(true);
   byId('done').onclick=byId('save').onclick=()=>settings(false);
   byId('reset').onclick=()=>change(defaults);
@@ -507,6 +526,7 @@
   byId('next').onclick=()=>{offset=Math.min(120,offset+1);time();};
   byId('month').onclick=()=>{offset=0;time();};
   window.addEventListener('storage',event=>{
+    if(link&&event.key===prefs.key(false))seatingState();
     if(windowShelf()&&event.key===prefs.key(false)){refresh();return;}
     if(link&&(event.key===key()||event.key===null)){
       const previous=config;
@@ -576,6 +596,7 @@
   link?.on('settings',()=>settings(true,true));
   link?.on('quiet',value=>{hostSleep=value;schedule();});
   window.gosterScene.then(({mount,libraryStation})=>{
+    if(sofa&&link&&window.gosterRide){sofa.hidden=work.hidden;seatingState();}
     if(link)station=libraryStation(link,pulse);
     scene=mount(byId('deck'),{room:config.room,wallpaper:true,playerAction,failed,station});
     if(activeImage)scene.sleeve(activeImage,title);

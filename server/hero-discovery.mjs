@@ -189,8 +189,8 @@ export function rankNews(stories,memory,now=Date.now(),filter='all',query=''){
   return cards.sort((a,b)=>b.hits-a.hits||b.score-a.score||Date.parse(b.dated)-Date.parse(a.dated));
 }
 
-export function mixedNews(stories,memory,now=Date.now(),random=Math.random,filter='all',query=''){
-  const cards=rankNews(stories,memory,now,filter,query);
+export function mixedNews(stories,memory,now=Date.now(),random=Math.random,filter='all',query='',eligible=()=>true){
+  const cards=rankNews(stories,memory,now,filter,query).filter(eligible);
   if(filter!=='all'||!cards.length||cards[0].hits)return cards[0];
   const [direct,adjacent]=memory.profile().mix,roll=random()*100;
   const category=roll<direct?'direct':roll<direct+adjacent?'explore':'world';

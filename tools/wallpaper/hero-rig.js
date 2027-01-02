@@ -152,7 +152,7 @@ uniform vec3 colour;
 uniform float sideLight;
 uniform sampler2D illumination;
 uniform sampler2D weave;
-uniform vec4 room;
+uniform vec4 room,hearth;
 uniform sampler2D facePrint;
 uniform sampler2D backPrint;
 varying vec2 coord;
@@ -204,6 +204,12 @@ void main(){
   vec3 c=base*(fill*(.31+.98*lambert)+gold*up*keySun*1.8);
   c+=(rim*gold+sheen*vec3(.93,.85,.71))*(.64+.36*keySun);
   c*=.62+.38*smoothstep(.858,.882,P.y);
+  vec3 practical=hearth.xyz-P;
+  vec3 bulb=normalize(practical);
+  float bounce=hearth.w/(.68+3.2*dot(practical,practical));
+  float outline=pow(grazing,1.82);
+  c+=vec3(1.,.488,.176)*(base*.97*max(0.,dot(bulb,n))+.026*outline)*bounce;
+  c+=vec3(1.,.721,.419)*.055*outline*(1.-room.x)*max(0.,n.y-n.x*.43);
   c=pow(max(c/(1.+.37*c),vec3(0.)),vec3(.45455));
   c*=mix(vec3(.95,.772,.608),vec3(1.),room.x)*mix(vec3(1.),vec3(.707,.632,.519),light.g);
   c+=light.b*vec3(.148,.08,.038);
@@ -277,7 +283,7 @@ export async function actor(data,light,sun,room={value:new T.Vector4(1,0,0,1)}){
         if(kind==='skin')defines.SKIN=1;
         if(['hoodie','textile','denim','hood'].includes(kind))defines.CLOTH=1;
         const m=new T.ShaderMaterial({side:T.DoubleSide,vertexShader:skinVertex,fragmentShader:skinFragment,
-          defines,uniforms:{room,illumination:light,sideLight:sun,colour:{value:new T.Color(key?0xffffff:palette[kind])},
+          defines,uniforms:{room,hearth:room.hearth||{value:new T.Vector4(0,0,0,0)},illumination:light,sideLight:sun,colour:{value:new T.Color(key?0xffffff:palette[kind])},
             weave:{value:weave||null},facePrint:{value:textures.get('chest')},backPrint:{value:textures.get('back')}}});
         materials.set(id,m);
       }

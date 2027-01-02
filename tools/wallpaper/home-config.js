@@ -24,7 +24,7 @@
   const defaults={layout:'auto',calendar:true,clock:true,clock24:false,seconds:false,lamp:true,
     showmedia:false,speed:'smooth',room:'reading',font:'Segoe Display',shortcuts:true,models:true,
     captions:false,alcove:true,passage:true,windowShelf:false,black:false,idle:true,curtain:true,wires:true,weather:true,
-    sky:'home',daylight:'here',timber:'walnut',
+    sky:'home',daylight:'here',timber:'walnut',couch:false,lava:true,
     expanded:world,route:itinerary.join(','),savedRoute:'',dwell:'144'};
   const key=portrait=>'desk-options-'+(portrait?'portrait':'wide')+'-v2';
   function normalize(saved){

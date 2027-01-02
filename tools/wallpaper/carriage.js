@@ -6,11 +6,15 @@ import {studioImage} from './studio-light.js';
 // another carriage. Only the actual physical objects are present in this pass.
 // A second, softer ghost is added in the glass shader for the second pane.
 export function reflection(eye,things,base){
-  const mirror=eye.clone(),at=new T.Vector3(.071,1.146,0);
+  const mirror=eye.clone(),at=new T.Vector3();
   const plane=-.018;
-  mirror.position.z=2*plane-eye.position.z;
-  at.z=2*plane-at.z;
-  mirror.lookAt(at);mirror.updateMatrixWorld();
+  function align(){
+    mirror.position.copy(eye.position);
+    mirror.position.z=2*plane-eye.position.z;
+    at.set(0,0,-1).applyQuaternion(eye.quaternion);at.z=-at.z;
+    mirror.lookAt(at.add(mirror.position));mirror.updateMatrixWorld();
+    if(mirror.fov!==eye.fov){mirror.fov=eye.fov;mirror.updateProjectionMatrix();}
+  }
   const buffer=new T.WebGLRenderTarget(864,486,{depthBuffer:true});
   const color=new T.Color();
   let last=-10;
@@ -18,7 +22,7 @@ export function reflection(eye,things,base){
     if(!show){last=-10;return;}
     // Small reflections only change when the objects or lighting move.
     if(time>=last&&time-last<(move?1/32:1/12)&&!(time===last&&move))return;
-    last=time;
+    last=time;align();
     const target=renderer.getRenderTarget(),clear=renderer.autoClear,opacity=renderer.getClearAlpha();
     renderer.getClearColor(color);
     try{
@@ -62,7 +66,7 @@ export function writingTable(add,base,vertex,uniforms,wood){
 const polish=`
 uniform sampler2D wood,relief,finish,illumination,cleanFloor;
 uniform float sunSide,phase;
-uniform vec4 room;
+uniform vec4 room,hearth;
 varying vec3 surfacePoint,normalM;
 varying vec4 clipPoint;
 float saturate(float v){return clamp(v,0.,1.);}
@@ -116,7 +120,19 @@ void main(){
   spec+=vec3(.19,.143,.098)*exp(-abs(r.z+.53)*11.)*day*clean;
   spec+=vec3(1.,.661,.34)*(brass*(.067+.32*flare*day)+.089*lamp*pool+leak*.16);
   spec+=vec3(.48,.336,.23)*(1.-top)*exp(-abs(normal.y-.787)*28.);
-  gl_FragColor=vec4(paper*lit+spec,1.);
+  // Image of the glowing bottle in a satin finish. A wider reflection
+  // from the varnish sits underneath the crisp strip on the inlay.
+  vec3 delta=hearth.xyz-p;
+  float dist=length(delta.xz);
+  float warmth=hearth.w/(1.+9.7*dist*dist);
+  float band=pow(max(0.,dot(r,normalize(delta))),mix(510.,37.,rough));
+  vec3 hue=vec3(1.,.403,.142);
+  spec+=top*warmth*hue*(.065+(.81-.54*rough)*band+.126*brass);
+  float touch=1.-smoothstep(.064,.078,dist);
+  float glow=warmth*(.82+.05*sin(phase*20.-dist*7.));
+  vec3 litWood=paper*lit+spec+glow*top*hue*(.73*albedo+.166);
+  litWood*=1.-.68*touch*step(.001,hearth.w);
+  gl_FragColor=vec4(litWood,1.);
 }`;
 
 const positionKey='carriage-objects-v1';
@@ -198,5 +214,5 @@ export function movable(camera,controls,wake){
     },{once:true});
     sync();
   }
-  return {get layout(){return layout;},get dragging(){return drag?.key;},change(){const before=dirty;dirty=false;return before;}};
+  return {sync,get layout(){return layout;},get dragging(){return drag?.key;},change(){const before=dirty;dirty=false;return before;}};
 }

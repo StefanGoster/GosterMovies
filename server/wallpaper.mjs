@@ -276,7 +276,12 @@ export function wallpaperDesk(options){
   // A maintenance restart can inherit the prior Exit without touching
   // preferences or turning off normal startup at the next Windows sign-in.
   let inheritExit=options.startClosed??(process.env.GOSTER_HOME_START_CLOSED==='1');
+  // A verified, in-session app update can deliberately carry an active
+  // request once. Normal starts, sign-in, user Exit and real off stay off.
+  let resumeWork=options.resumeWork??(!!options.session&&process.env.GOSTER_HOME_RESUME_WORK==='1');
+  if(options.session)delete process.env.GOSTER_HOME_RESUME_WORK;
   function leaveClosed(settings,record=false){
+    resumeWork=false;
     launchId=settings?.launchId;dismissed=true;resume=attempt=0;detail='';
     if(record&&options.session){
       try{marker.record(settings);}catch{detail='exit-host-only';}
@@ -386,7 +391,8 @@ export function wallpaperDesk(options){
         clearTimeout(startup);
         if(state!=='running')attachedAt=Date.now();
         state='running';layout=msg.screens;dock=msg.dock;
-        if(Object.values(work.state()).some(Boolean))work.publish();
+        if(resumeWork){resumeWork=false;work.request(true,result);}
+        else if(Object.values(work.state()).some(Boolean))work.publish();
         friend?.attach();
         identity={tray:msg.tray===true,button:msg.button===true,startedMinimized:msg.minimized===true};
         if(!stylesChecked&&options.session){stylesChecked=true;void startDesktopStyles(directory);}
@@ -455,7 +461,7 @@ export function wallpaperDesk(options){
     try{
       const settings=await settingsAt(directory);
       if(closing)return;
-      if(settings?.version!==1||settings.enabled!==true){inheritExit=dismissed=false;active=null;resume=attempt=0;work.release();stop();return;}
+      if(settings?.version!==1||settings.enabled!==true){inheritExit=dismissed=resumeWork=false;active=null;resume=attempt=0;work.release();stop();return;}
       if(marker===undefined&&options.session){
         try{marker=await options.session();}catch{marker=null;}
         if(closing)return;

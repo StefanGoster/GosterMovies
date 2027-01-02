@@ -123,12 +123,16 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
     const sig=String(bubble.hidden)+'|'+guest.air+'|'+innerWidth+'|'+innerHeight;
     if(sig===signature&&Math.abs(x-a)+Math.abs(y-b)<8)return;
     signature=sig;x=a;y=b;lastHit=now;
-    const size=Math.max(26,innerHeight*.054);
+    const near=document.body.dataset.couch==='on';
+    const size=Math.max(26,innerHeight*(near?.13:.054));
     button.style.transform='translate3d('+Math.round(a-.5*size)+'px,'+Math.round(b-size*.43)+'px,0)';
     if(!bubble.hidden){
       const w=bubble.offsetWidth,h=bubble.offsetHeight,margin=16;
-      const left=Math.max(margin,Math.min(innerWidth-margin-w,Math.round(a-.5*w)));
-      const top=Math.max(margin,Math.round(b-size*.64-h));
+      const side=near&&b-size*.55-h<margin;
+      bubble.toggleAttribute('data-side',side);
+      const pivot=side?(a>innerWidth*.5?margin:innerWidth-margin-w):a-.5*w;
+      const left=Math.max(margin,Math.min(innerWidth-margin-w,Math.round(pivot)));
+      const top=Math.max(margin,Math.round(side?innerHeight*.072:b-size*.64-h));
       bubble.style.setProperty('--tail',Math.max(21,Math.min(w-21,a-left))+'px');
       bubble.style.transform='translate3d('+left+'px,'+top+'px,0)';
     }
@@ -143,7 +147,6 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
     const moved=guest.tick(still?0:dt,desk.layout,glass,tea,{talk:sample,still,drag:desk.dragging,
       smoke:options.smoke!==false,eye:button.matches('[data-hot],:hover')||!!sample});
     if(document.body.dataset.pose!==guest.name)document.body.dataset.pose=guest.name;
-    hit(now);
-    const refresh=dirty||moved;dirty=false;return refresh;
-  },get smoke(){return guest?.gear.smoke;}};
+    return dirty||moved;
+  },place(){hit(performance.now());dirty=false;},get mark(){return guest?.follow;},get smoke(){return guest?.gear.smoke;}};
 }

@@ -277,6 +277,8 @@
     }
     const extras=el('div','columns');body.append(extras);
     for(const [label,id,tip] of [
+      ['Couch view','couch','Move closer to the tabletop and follow Hero. Bigger text is easier to read from six feet away.'],
+      ['Lava lamp','lava','A glass lamp with moving wax. It casts more light across the cabin after sunset.'],
       ['Linen curtain','curtain','Let the fabric move gently in the air at the left of the window.'],
       ['Trackside wires','wires','Show passing utility poles at Grand Teton and Mount Fuji. Turn off for an unobstructed skyline.'],
       ['Mist & haze','weather','See mountain mist and changing haze outside the carriage.']

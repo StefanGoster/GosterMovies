@@ -17,7 +17,7 @@ export function perform(scene,character,track,lighting,room,board){
   scene.add(root);root.scale.setScalar(scale);
   const prev=q(),facing=q(),flip=q(),temp=q(),seat=q(),zero=q();
   const body=v(),target=v(),knee=v(),elbow=v(),hand=v(),contact=v(),point=v();
-  const mouth=v(),original=v(),coverA=v(),coverB=v(),offset=v(),focal=v();
+  const mouth=v(),original=v(),coverA=v(),coverB=v(),offset=v(),focal=v(),follow=v();
   const prior=rig.skeleton.bones.map(()=>q());
   let stage=-1,clock=0,age=0,duration=0,hop=0,last='',plan,where,key='',next;
   let flipOn=false,landed=false;
@@ -295,12 +295,16 @@ export function perform(scene,character,track,lighting,room,board){
     rig.refresh();
     root.position.copy(body);root.quaternion.copy(facing);
     world(rig.point('Head',held),focal);
+    // Track the hips during inversion so the lens clears both shoes.
+    // The click target and the caption still follow the actual head.
+    follow.copy(focal);
+    if(!landed&&flipOn)follow.y=Math.max(follow.y,body.y+.044);
     sleep+=dt;
     const dirty=changed||!landed||sleep>1/24||talk>.01;
     if(dirty)sleep=0;
     return dirty;
   }
-  return {tick,get mark(){return focal;},get name(){return key;},get air(){return !landed;},gear,
+  return {tick,get mark(){return focal;},get follow(){return follow;},get name(){return key;},get air(){return !landed;},gear,
     do(name){if(wheelsUp(name)||['seat','stand','fish','hop','push','smoke','dvd'].includes(name))next=name;},
     dispose(){gear.dispose();character.dispose();}};
 }

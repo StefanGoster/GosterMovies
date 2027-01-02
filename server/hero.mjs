@@ -9,14 +9,18 @@ import {newsAt} from './hero-discovery.mjs';
 import {curator,respondTo,suggestions,rankFilms} from './hero-curator.mjs';
 import {moves,moveLabel,nextRide,requestCue} from './hero-moves.mjs';
 import {cues} from './hero-lines.mjs';
+import {followUp} from './hero-clarity.mjs';
 import {sources,articleURL} from './hero-sources.mjs';
 import {prepareVoice,phraseTiming,speechParts,voiceWorker,recorded,transcribe} from './hero-speech.mjs';
 
+// Only the fixed local script can reuse a prepared recording.
+const script=new Set(cues.flatMap(c=>[c.text,c.meaning,c.experiment]).filter(Boolean));
 const delay={lively:[2,5],chatty:[5,12],easy:[18,34],occasional:[44,86]};
 const direct=new Set(['story','film','funny','trick','quote','fact','business','tech','projects','world',
   'surprise','opportunity','stand','hop','fish','seat','smoke','push','unlearned',...moves]);
 const prompts={
-  meaning:'What’s your take on that? Give me an unexpected connection to something I care about.',
+  meaning:'Explain your last point in everyday words and give me one concrete example.',
+  clarify:'Explain what you just told me using a specific example. Define any unfamiliar word.',
   action:'What is one concrete thing I can try in ten minutes based on that?',
   deeper:'Take that a step further. What could I be missing?',
   reason:'Explain why that might matter to me.'
@@ -198,11 +202,11 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
       (background?ambientOK():opened&&(preview||active===item));
     let delivered=false,end=0;
     try{
-      const cue=cues.find(c=>c.id===item.id&&c.text===item.text);
+      const known=script.has(item.text);
       const parts=speechParts(item.text);
       for(const [index,part] of parts.entries()){
         if(!valid())return delivered;
-        let pcm=cue&&parts.length===1&&await recorded(install,cue.text);
+        let pcm=known&&parts.length===1&&await recorded(install,item.text);
         if(!valid())return delivered;
         if(!pcm){
           if(!background&&!index){speaking=voice.loaded?'Preparing voice':'Warming up voice';status();}
@@ -285,19 +289,21 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     let id=query?respondTo(query,lastMove):action;
     if(id==='trick')id=nextRide(lastMove,random);
     const option=suggestions(active).find(c=>c.id===action);
+    const follow=followUp(active?.kind==='answer'&&active.continuation?topic:active,id);
     if(!query&&!option&&!direct.has(action))return unavailable();
     if(id==='open'&&active?.movie&&get().library){await library.open(active.movie);return;}
     clearSpeech();turn?.abort();
     const job=turn=new AbortController(),signal=job.signal;
     const history=lines.slice(-6);
-    const ask=query||prompts[action]||option?.label||action;
+    const ask=query||prompts[id]||option?.label||action;
     add(query||option?.label||moveLabel(id)||{opportunity:'Opportunities',tech:'New tech',projects:'My projects',
       surprise:'Unexpected',business:'Business',world:'World',stand:'Take a breather',hop:'Jump across',
       fish:'Go fishing',seat:'Take a seat',smoke:'Smoke break',push:'Try some push-ups'}[action]||action,true);
     busy=true;status();
     let item;
     try{
-      if(moves.includes(id)){
+      if(follow&&follow.text!==active?.text)item={...follow,continuation:true};
+      else if(moves.includes(id)){
         if(!boardReady)item={kind:'info',text:'My board isn’t ready. I can still hang out on the camera.'};
         else{
           item=requestCue(id,get().style,called.get(id));
@@ -306,14 +312,14 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
           lastMove=id;
         }
       }else if(id==='unlearned')item={kind:'info',text:'That one’s outside my bag. Want a tre flip, a three, or a gazelle?'};
-      else if(direct.has(id))item=await director.select(id,query,signal);
+      else if(direct.has(id)||id==='thought'&&option)item=await director.select(id,query,signal);
       else if(id==='reason'&&active?.why)item={kind:'answer',text:[active.why,active.detail].filter(Boolean).join(' ')};
       else{
         const model=get().model;
         // Never mix the large experimental model and voice graphs in VRAM.
         if(model==='muse')voice.stop();
         const context=[
-          topic?[topic.text,topic.why,topic.source,topic.published?'Published '+topic.published:'',
+          topic?[topic.text,topic.meaning,topic.why,topic.source,topic.published?'Published '+topic.published:'',
             topic.updated?'Updated '+topic.updated:'',topic.event?'Event '+topic.event:'Event date unknown.'].filter(Boolean).join(' '):'',
           memory.context(ask,topic)
         ].filter(Boolean).join('\n');
@@ -377,7 +383,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(op==='cancel'){cancel();status();return;}
     if(op==='hush'){halt();status();return;}
     if(op==='sample'&&!recording&&!busy){
-      clearSpeech();return readAloud(cues.find(c=>c.id==='espresso'),false,true);
+      clearSpeech();return readAloud(cues.find(c=>c.id==='glass'),false,true);
     }
     if(op==='listen'){
       if(busy)return;

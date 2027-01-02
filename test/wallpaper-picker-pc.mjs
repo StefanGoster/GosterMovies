@@ -89,6 +89,19 @@ try{
   await toggle.waitFor({state:'visible'});
   const light=await toggle.boundingBox(),settings=await gear.boundingBox();
   assert.ok(light.width>26&&light.x>0&&light.x+light.width<=settings.x&&Math.abs(light.y-settings.y)<2);
+  if(ride){
+    const couch=page.locator('#couch');
+    await couch.waitFor({state:'visible'});
+    const rect=await couch.boundingBox();
+    assert.ok(rect.width>26&&rect.x>0&&rect.x+rect.width<=light.x);
+    const seat=[rect.x+rect.width/2,rect.y+rect.height/2];
+    const previous=await page.evaluate(()=>window.gosterOptions.read(false).couch);
+    await click(...seat);
+    await page.waitForFunction(value=>window.gosterOptions.read(false).couch!==value,previous);
+    assert.equal(await couch.getAttribute('aria-pressed'),String(!previous));
+    await click(...seat);
+    await page.waitForFunction(value=>window.gosterOptions.read(false).couch===value,previous);
+  }
   const lamp=[light.x+light.width/2,light.y+light.height/2];
   await event('down',...lamp);await event('up',1,1);
   assert.equal(await page.evaluate(()=>messages.includes('work:on')),false);

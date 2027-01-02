@@ -313,15 +313,12 @@ export function passage(wake,portrait,ledge=false){
         lightReady=true;
       }
     }else view.tick(renderer,inputs);
-    const inFront=gear&&cloth?.visible;
-    if(inFront)cloth.visible=false;
-    renderer.render(scene,view.camera);
-    gear?.draw(renderer,moved);
-    if(inFront){
-      cloth.visible=true;
-      const clear=renderer.autoClear;renderer.autoClear=false;
-      try{renderer.clearDepth();renderer.render(cloth,view.camera);}finally{renderer.autoClear=clear;}
-    }
+    // The drape hangs against the glass. Never clear depth and paint it
+    // over a nearer piece of furniture, even during a gust.
+    if(gear){
+      gear.landscape(renderer,scene,view.camera);
+      gear.draw(renderer,moved);
+    }else renderer.render(scene,view.camera);
     return true;
   },dispose(){
     closed=true;loads.abort();sky.close();

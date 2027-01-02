@@ -3,6 +3,7 @@ import {cues} from './hero-lines.mjs';
 import {plain} from './hero-runtime.mjs';
 import {terms,matches} from './hero-memory.mjs';
 import {mixedNews} from './hero-discovery.mjs';
+import {clarifyIntent,explainStory} from './hero-clarity.mjs';
 
 const moods={comedy:'comedy',funny:'comedy',laugh:'comedy',horror:'horror',scary:'horror',
   crime:'crime',mystery:'mystery',detective:'mystery',thriller:'thriller',thrillers:'thriller',
@@ -65,6 +66,11 @@ const choice=(id,label)=>({id,label});
 export function suggestions(item){
   if(item?.kind==='move')return moveChoices(item.pose);
   const common=[choice('film','Pick a movie'),choice('story','What’s new?')];
+  if(item?.meaning){
+    const more=item.kind==='news'?'story':item.kind==='thought'?'thought':item.kind;
+    return [choice('meaning','What do you mean?'),choice('action','Show me how'),
+      choice('deeper','Go deeper'),choice(more,'Another one')];
+  }
   if(item?.kind==='movie')return [choice('open','Open movie'),choice('reason','Why this one?'),choice('film','Another pick'),choice('funny','A comedy')];
   if(item?.kind==='news')return [choice('reason','Why it matters'),choice('action','Give me a next step'),choice('story','Next story'),choice('surprise','Outside my usual')];
   if(item?.kind==='quote')return [choice('meaning','What do you make of it?'),choice('action','Use it in a shot'),choice('quote','Another quote'),choice('story','What’s new?')];
@@ -76,6 +82,8 @@ export function suggestions(item){
 const poseNames={stand:'stand',fish:'fish',hop:'hop',skate:'skate',push:'push',seat:'seat',smoke:'smoke'};
 export function respondTo(text,last=''){
   const s=text.trim().toLowerCase();
+  if(/^(?:how do (?:i|we) (?:do|try|use) (?:it|that)|show me how|give me an example|what can i try)[?.!]*$/.test(s))return 'action';
+  if(clarifyIntent(s))return 'clarify';
   const move=moveRequest(s,last);
   if(move)return move;
   // Free speech can request a suggestion. It never opens an application,
@@ -116,7 +124,7 @@ export function curator({memory,news,movies,now=Date.now,random=Math.random}){
     if(action==='intro')return nextCue('thought')||nextCue('fact')||message('I’m here.');
     const ambient=action==='ambient';
     if(ambient){
-      const pool=['thought','thought','fact','fact','quote','trick'];
+      const pool=['thought','thought','thought','fact','fact','quote'];
       if(s.online)pool.push('story','story','story','story');
       if(s.library&&!muted('film_tv_games'))pool.push('film','film');
       action=choose(pool.filter(x=>x!==last));last=action;
@@ -129,8 +137,15 @@ export function curator({memory,news,movies,now=Date.now,random=Math.random}){
         else news.refresh().catch(()=>{});
         signal?.throwIfAborted();
         if(!memory.settings().online)return message('The public reader is off.');
-        const item=mixedNews(news.current(),memory,now(),random,channel,query);
-        if(item)return item;
+        // A title is enough for the searchable list. Speaking out of the blue
+        // needs a complete idea and a useful follow-up.
+        const item=mixedNews(news.current(),memory,now(),random,channel,query,
+          c=>!ambient||!!explainStory(c));
+        if(item){
+          const more=explainStory(item);
+          if(more)return {...item,...more};
+          if(!ambient)return item;
+        }
       }
       if(!ambient)return message(s.online?'I don’t have a fresh, dated story for that one yet.':'Public headlines are off. You can switch them on in my settings.');
     }
