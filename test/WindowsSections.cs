@@ -38,7 +38,11 @@ internal static class WindowsSectionsTest {
         try{HomeSettings.ChangeRule(marker,false,()=>machine,()=>user,add=>{throw new OperationCanceledException();});}
         catch(OperationCanceledException){blocked=true;}
         Check(blocked&&user==1&&writes==1&&File.Exists(marker));
-        change(false);Check(user==-1&&writes==2&&!File.Exists(marker));
+        user=-1; // Windows removed the value, leaving the original receipt.
+        Check(HomeSettings.RuleState(machine,user,marker)=="free");
+        machine=0;Check(HomeSettings.RuleState(machine,user,marker)=="managed");machine=-1;
+        change(true);Check(user==1&&writes==2&&File.ReadAllBytes(marker).SequenceEqual(receipt));
+        change(false);Check(user==-1&&writes==3&&!File.Exists(marker));
         var name=@"Software\GosterHomeTest-"+Guid.NewGuid().ToString("N");
         var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"saved.json");
         using(var exists=Registry.CurrentUser.OpenSubKey(name))Check(exists==null&&!File.Exists(path));

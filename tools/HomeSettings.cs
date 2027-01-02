@@ -163,11 +163,12 @@ internal static class HomeSettings {
         return new{available=true,all=wanted[0]!=0,recent=wanted[1]!=0,pins=wanted[2]!=0,
             size=wanted[3]<0?0:wanted[3],changed=changed,running=TaskbarRunning(),different=File.Exists(path)&&!Baseline(path).SequenceEqual(wanted)};
     }
-    static bool TaskbarRunning(){
+    static bool TaskbarRunning(){ return RunningHere("TranslucentTB"); }
+    static bool RunningHere(string name){
         try{
             int own=Process.GetCurrentProcess().SessionId;
             bool found=false;
-            foreach(var p in Process.GetProcessesByName("TranslucentTB"))using(p){
+            foreach(var p in Process.GetProcessesByName(name))using(p){
                 if(p.SessionId==own&&!p.HasExited)found=true;
             }
             return found;
@@ -207,7 +208,9 @@ internal static class HomeSettings {
     internal static string RuleState(int machine,int user,string file){
         if(machine!=-1)return machine==1?"hidden":"managed";
         if(user==1)return KnownReceipt(file)?"owned":"hidden";
-        return user!=-1||File.Exists(file)?"managed":"free";
+        // An update can drop the rule while the exact prior receipt remains.
+        // Offer the same explicit confirmation again in that case.
+        return user!=-1||(File.Exists(file)&&!KnownReceipt(file))?"managed":"free";
     }
     static string PolicyState(){
         try{return RuleState(PolicyValue(Registry.LocalMachine),PolicyValue(Registry.CurrentUser),Receipt);}
@@ -216,7 +219,7 @@ internal static class HomeSettings {
     internal static void ChangeRule(string path,bool hide,Func<int> machine,Func<int> user,Action<bool> set){
         Require(Directory.Exists(Private)&&(File.GetAttributes(Private)&FileAttributes.ReparsePoint)==0);
         Require(RuleState(machine(),user(),path)==(hide?"free":"owned"));
-        if(hide){
+        if(hide&&!KnownReceipt(path)){
             using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 var bytes=Encoding.ASCII.GetBytes(Proof);f.Write(bytes,0,bytes.Length);f.Flush(true);
             }
@@ -329,6 +332,7 @@ internal static class HomeSettings {
             var values=Json.Deserialize<Dictionary<string,object>>(Json.Serialize(result));
             values["rule"]=rule;
             values["pendingLayout"]=PendingLayout();
+            values["styleRunning"]=RunningHere("windhawk");
             values["glass"]=allowed?(object)(colors[0]!=1&&colors[1]!=0):null;
             if(rule=="owned"||rule=="hidden")values["all"]=false;
             if(rule=="owned"||(colors!=null&&File.Exists(GlassFile)&&!Baseline(GlassFile,2).SequenceEqual(colors)))values["different"]=true;

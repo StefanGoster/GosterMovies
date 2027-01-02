@@ -112,6 +112,16 @@ try{
   });
   await pressed('minimal',true);await hit('bar');await pressed('bar',false);await hit('hideMissing');await pressed('hideMissing',false);
   await capture('windows');
+  await page.evaluate(()=>{appearance.styles={height:672,frost:true,single:true,active:true,changed:true};window.dispatchEvent(new Event('focus'));});
+  await pressed('fit-five',true);await pressed('tray',true);await pressed('folders-frost',true);
+  await page.setViewportSize({width:1192,height:838});await fit();await capture('integrated');
+  await hit('reapply');await page.waitForFunction(()=>events.includes('reapply'));
+  for(const [id,name] of [['fit-four','fit-four'],['folders-acrylic','acrylic-folders'],['folders-solid','solid'],['tray','all-icons'],['styles-off','styles-off']]){
+    await hit(id);await page.waitForFunction(n=>events.includes(n),name);
+  }
+  await page.setViewportSize({width:760,height:554});await fit();
+  await page.evaluate(()=>{delete appearance.styles;window.dispatchEvent(new Event('focus'));});
+  await page.waitForSelector('#set-tray',{state:'detached'});
   await page.evaluate(()=>{
     window.sendStub({type:'init',page:'apps',seat:{},standalone:true});
   });

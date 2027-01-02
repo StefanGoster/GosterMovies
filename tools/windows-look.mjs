@@ -4,6 +4,7 @@ import {lstat,readFile,writeFile,rename,unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {isAbsolute,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
+import {desktopStyles,styleCommands} from './desktop-styles.mjs';
 import {systemOption} from './home-options.mjs';
 
 const profiles=['desktop','visible_window','maximized_window','start_opened','search_opened',
@@ -114,37 +115,81 @@ export function taskbarAppearance(dir,local=process.env.LOCALAPPDATA){
     await exchange(file,before,after);
     return ()=>exchange(file,after,before);
   }
-  return {read,set};
+  async function iconHidden(){
+    try{
+      const data=parse(await regular(await path()));
+      if(data?.disable_saving||!data?.desktop_appearance||('hide_tray' in data&&typeof data.hide_tray!=='boolean'))return null;
+      return data.hide_tray===true;
+    }catch{return null;}
+  }
+  async function setIcon(hide){
+    check(typeof hide==='boolean');
+    const file=await path(),raw=await regular(file),expected=parse(raw);
+    snapshot(raw);
+    if((expected.hide_tray??false)===hide)return;
+    const pattern=/("hide_tray"\s*:\s*)(true|false)/g;
+    let next;
+    if('hide_tray' in expected){
+      check(typeof expected.hide_tray==='boolean'&&Array.from(raw.matchAll(pattern)).length===1);
+      next=raw.replace(pattern,(_,prefix)=>prefix+hide);
+    }else{
+      const line=raw.includes('\r\n')?'\r\n':'\n';
+      next=raw.replace(/^(\uFEFF?(?:\s*\/\/[^\n]*\n)*\s*\{)/,(_,first)=>first+line+'  "hide_tray": '+hide+',');
+    }
+    expected.hide_tray=hide;
+    check(isDeepStrictEqual(parse(next),expected));
+    await exchange(file,raw,next);
+    check(await iconHidden()===hide);
+    return ()=>exchange(file,next,raw);
+  }
+  return {read,set,iconHidden,setIcon};
 }
 
 // Serialize reads with changes. A full preset never leaves the taskbar changed
 // when Windows rejects the Start update. A PC without TranslucentTB can still
 // set up a compact Start menu.
-export function windowsAppearance(dir,system=systemOption,tb=taskbarAppearance(dir)){
+export function windowsAppearance(dir,system=systemOption,tb=taskbarAppearance(dir),styles=desktopStyles(dir,tb)){
   let pending=Promise.resolve();
   return function appearance(command){
     const job=pending.then(async()=>{
-      check(commands.includes(command));
+      const style=styleCommands.includes(command);
+      check(commands.includes(command)||style);
       const look=await tb.read();
       const taskOnly=command==='clear'||command==='normal';
-      const combined=command==='minimal'||command==='minimal-rule'||command==='revert';
+      const apply=command==='reapply'||command==='reapply-rule';
+      const native=apply?(command==='reapply-rule'?'minimal-rule':'minimal'):style||taskOnly?'view':command;
+      const combined=native==='minimal'||native==='minimal-rule'||native==='revert';
       const useTaskbar=taskOnly||(combined&&look.finish!==null);
-      const rollback=useTaskbar?await tb.set(command==='minimal-rule'?'minimal':command):null;
-      let win;
+      const rollback=useTaskbar?await tb.set(taskOnly?command:native==='minimal-rule'?'minimal':native):null;
+      let win,undoStyles;
       try{
-        win=await system('section-'+(taskOnly?'view':command));
-        if(command!=='view'&&!taskOnly)check(win.available===true);
+        if(style||command==='revert'){
+          const before=await system('section-view');
+          undoStyles=await styles.set(command,before.styleRunning===true);
+        }
+        win=await system('section-'+native);
+        if(native!=='view')check(win.available===true);
       }catch(e){
-        if(rollback)await rollback();
+        try{await undoStyles?.();}finally{if(rollback)await rollback();}
         throw e;
       }
       const current=useTaskbar?await tb.read():look;
       const available=win.available===true;
+      const extras=await styles.read(win.styleRunning===true);
       return {available,glass:typeof win.glass==='boolean'?win.glass:null,rule:win.rule||'free',pendingLayout:win.pendingLayout===true,all:available?win.all:null,recent:available?win.recent:null,pins:available?win.pins:null,
         size:available?win.size:null,finish:current.finish,running:win.running===true,changed:win.changed===true,
-        canRestore:current.canRestore||win.different===true};
+        canRestore:current.canRestore||win.different===true||extras?.changed===true,...(extras?{styles:extras}:{})};
     });
     pending=job.catch(()=>{});
     return job;
   };
+}
+
+// A manually exited helper stays off during the rest of this desktop session.
+export async function startDesktopStyles(dir){
+  try{
+    await lstat(join(dir,'windows-styles-v1.json'));
+    const {styleRunning}=await systemOption('section-view');
+    await desktopStyles(dir,taskbarAppearance(dir)).begin(styleRunning===true);
+  }catch{} // An absent or incompatible helper never blocks the wallpaper.
 }

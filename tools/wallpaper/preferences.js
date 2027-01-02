@@ -33,7 +33,7 @@
   function request(data){
     return new Promise((resolve,reject)=>{
       const ticket=++seq;
-      const timer=setTimeout(()=>{issued.delete(ticket);reject(Error('timeout'));},['revert','enforce','release','minimal-rule'].includes(data.name)?155000:30000);
+      const timer=setTimeout(()=>{issued.delete(ticket);reject(Error('timeout'));},['revert','enforce','release','minimal-rule','reapply-rule'].includes(data.name)?155000:30000);
       issued.set(ticket,message=>{
         clearTimeout(timer);issued.delete(ticket);
         if(message.error)reject(Error('setting'));else resolve(message.result||{});
@@ -316,7 +316,9 @@
       if(typeof result.available!=='boolean')throw Error('No Windows controls');
       look=result;
       if(update){
-        message=name==='glass'||name==='accent'?'Appearance saved. Reopen Start to see the change.':result.changed?'Start is saved. If it looks unchanged, sign out and back in when convenient.':
+        message=name==='reapply'||name==='reapply-rule'?'Appearance reapplied. Windows Update is unchanged.':
+          name==='frost'||name==='solid'||name==='acrylic-folders'?'Folder style saved. Check a newly opened folder.':
+          name==='glass'||name==='accent'?'Appearance saved. Reopen Start to see the change.':result.changed?'Start is saved. If it looks unchanged, sign out and back in when convenient.':
           'Windows settings saved.';
         if(result.finish&&!result.running)message+=' Open TranslucentTB to see the taskbar change.';
         if((name==='minimal'||name==='minimal-rule')&&!result.finish)message='Start preferences saved. Check TranslucentTB for the taskbar.';
@@ -345,12 +347,14 @@
     }
     const menu=el('div','shell-menu');
     menu.classList.toggle('glass',look?.glass===true);
-    const compact=!look?.pendingLayout&&look?.size===1,full=!look?.pendingLayout&&look?.size===2;
+    const compact=!!look?.styles?.height||!look?.pendingLayout&&look?.size===1,full=!look?.pendingLayout&&look?.size===2;
     menu.classList.toggle('compact',compact);menu.classList.toggle('large',full);
     menu.append(el('div','shell-search'));
     const pins=el('div','shell-pins');
     if(look?.pins!==false){
-      for(let i=0;i<(compact?10:full?16:12);i++)pins.append(el('i'));
+      const count=({586:4,672:5,758:6})[look?.styles?.height];
+      if(count)menu.classList.add('fitted');
+      for(let i=0;i<(count?count*8-5:compact?10:full?16:12);i++)pins.append(el('i'));
       menu.append(pins);
     }
     if(look?.recent)menu.append(el('div','shell-recent'));
@@ -367,7 +371,7 @@
     const staged=!!look?.pendingLayout,rule=look?.rule||'free',owned=rule==='owned';
     const managed=rule==='managed'||rule==='hidden';
     const minimal=ready&&look.pins&&!look.all&&!look.recent&&look.size===1&&look.finish==='clear'&&look.running&&look.glass!==false&&(!staged||owned);
-    const confirming=armed==='minimal-rule'||armed==='release'||armed==='enforce'||(armed==='revert'&&owned);
+    const confirming=armed==='reapply-rule'||armed==='minimal-rule'||armed==='release'||armed==='enforce'||(armed==='revert'&&owned);
     const desc=writing?'Saving…':!look&&reading?'Checking Windows…':
       confirming?(armed==='release'||armed==='revert'?'Remove your All apps rule? Windows may ask for approval.':'Hide All with a Windows rule for your account? Approval may be required.'):
       minimal?(staged?'All apps hidden   ·   Clear taskbar':'Compact Start   ·   Clear taskbar'):
@@ -382,7 +386,7 @@
       ()=>confirm('revert','set-revert'),'revert');
     reset.disabled=locked||!look?.canRestore;
     const apply=button(armed==='minimal-rule'?'Confirm hide':minimal?'✓ Minimal':'Minimal',
-      staged?'Keep pins, hide the All list and clear the taskbar. Windows sets the menu size.':
+      staged?'Keep pins, hide the All list and clear the taskbar.':
       'Use a small Start menu with your pins and no lists. Clear the taskbar where TranslucentTB is available.',
       ()=>staged&&rule==='free'?confirm('minimal-rule','set-minimal'):windows('minimal'),'minimal',minimal);
     apply.classList.add('accent');apply.disabled=locked||!ready||managed;
@@ -394,7 +398,7 @@
       control.disabled=locked||typeof value!=='boolean';
       row(label,control,tip,note,settings);
     }
-    if(!staged){
+    if(!staged&&!look?.styles?.height){
       const sizes=group('Start size','size',[
         ['compact','Small','Use a smaller Windows Start menu.'],
         ['auto','Auto','Let Windows choose the Start menu size.'],
@@ -418,7 +422,7 @@
       row('All apps',control,tip,text,settings);
     }else option('All apps','all','Show the All list and category controls below the pins. Search works either way.',look?.all,'list','no-list','');
     const glassTip='Let the wallpaper show through Start with Windows blur. Turn this off for your Windows accent color.'+
-      (staged?' Windows controls menu size and Recent on this PC.':'');
+      (staged&&!look?.styles?' Windows controls menu size and Recent on this PC.':'');
     option('Frosted Start','glass',glassTip,look?.glass,'glass','accent',
       look?.glass===null?'Check Windows transparency or contrast settings.':staged?'Use the colors behind the menu.':'');
     const state=look?.finish;
@@ -426,6 +430,38 @@
       state==='custom'?'Some views have their own appearance.':'';
     option('Clear taskbar','clear','Keep only the icons on the Windows taskbar, including when Start or Search is open. Turn off to use the Windows finish.',
       state?state==='clear':null,'clear','normal',problem);
+    const fx=look?.styles;
+    if(fx?.unavailable){
+      settings.append(el('p','style-warning','Check the installed styles before reapplying this look. Windows and your files are unchanged.'));
+    }else if(fx){
+      settings.classList.add('extras');
+      const rows=group('Pin rows','fit',[
+        ['off','Auto','Use the height Windows chooses.'],
+        ['four','4','Allow four rows of pinned apps.'],
+        ['five','5','Fit five rows of pins with a small gap above the power button.'],
+        ['six','6','Make space for one more row of pinned apps.']
+      ],({0:'off',586:'four',672:'five',758:'six'})[fx.height],n=>windows('fit-'+n));
+      for(const b of rows.children)b.disabled=locked;
+      row('Pin rows',rows,'Choose room for your pinned apps. Search keeps its usual size.','',settings);
+      const folders=group('Glass folders','folders',[
+        ['solid','Off','Use the standard Windows folder background.'],
+        ['frost','Blur','Keep frosted glass when you use the tray or switch windows.'],
+        ['acrylic','Acrylic','Use Windows acrylic. It turns solid when the folder loses focus.']
+      ],!fx.frost?'solid':fx.blur===false?'acrylic':'frost',n=>windows(n==='acrylic'?'acrylic-folders':n));
+      for(const b of folders.children)b.disabled=locked;
+      row('Glass folders',folders,'Choose how folders look when another window has focus. Check the result in a newly opened folder.','',settings);
+      option('One tray icon','tray','Keep the Goster Home sunset. Turn this off to show TranslucentTB and Windhawk in the tray again.',fx.single,'one-icon','all-icons','');
+      const needsRule=staged&&rule==='free';
+      const recover=button(armed==='reapply-rule'?'Confirm hide':'Reapply my look',
+        'After a Windows update, reapply your selected pin rows, folder glass and tray icons with Minimal. Windows Update stays on.',
+        ()=>needsRule?confirm('reapply-rule','set-reapply'):windows('reapply'),'reapply');
+      recover.disabled=locked||!ready||managed;recover.classList.add('accent');
+      const pause=button('Styles off','Use normal Windows height and folders. Show both helper icons again.',()=>windows('styles-off'),'styles-off');
+      pause.disabled=locked||!fx.changed;
+      const recovery=el('div','style-recovery');
+      recovery.append(el('span','',fx.needsApply?'Check your saved look':'After a Windows update'),pause,recover);
+      body.append(recovery);
+    }
     const section=el('div','dock-section');
     section.append(el('h2','',info.standalone?'Wallpaper off · Applies next time':'Wallpaper add-ons'));
     const rows=el('div','addons');section.append(rows);body.append(section);

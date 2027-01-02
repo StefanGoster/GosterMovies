@@ -4,7 +4,7 @@ import {createInterface} from 'node:readline';
 import {spawn} from 'node:child_process';
 import {settingsAt,addonSettings,panelAction} from '../tools/home-options.mjs';
 export {panelAction};
-import {windowsAppearance} from '../tools/windows-look.mjs';
+import {windowsAppearance,startDesktopStyles} from '../tools/windows-look.mjs';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {backgrounds} from './backgrounds.mjs';
@@ -209,6 +209,7 @@ export function wallpaperDesk(options){
   const {directory,player,build=screenBuild,launch=spawn}=options;
   const preferences=options.preferences||addonSettings(directory);
   const appearance=windowsAppearance(directory);
+  let stylesChecked=false;
   let surfaces,released=Promise.resolve();
   let worker,retiring,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
   let attempt=0,resume=0,state='off',prior,identity,attachedAt;
@@ -307,6 +308,7 @@ export function wallpaperDesk(options){
         if(state!=='running')attachedAt=Date.now();
         state='running';layout=msg.screens;dock=msg.dock;
         identity={tray:msg.tray===true,button:msg.button===true,startedMinimized:msg.minimized===true};
+        if(!stylesChecked&&options.session){stylesChecked=true;void startDesktopStyles(directory);}
         gallery.start(layout).then(()=>{
           if(worker!==child||closing)return;
           const {i,state}=gallery.snapshot();

@@ -132,3 +132,77 @@ test('an administrator cancellation leaves every taskbar profile unchanged',asyn
   await assert.rejects(apply('minimal-rule'),/Cancelled/);
   assert.equal(await readFile(file,'utf8'),original);
 });
+
+test('tray preference can be added to an older profile, rolled back and shown again',async t=>{
+  const {tb,file,original,header}=await fixture(t);
+  assert.equal(await tb.iconHidden(),false);
+  const undo=await tb.setIcon(true);
+  assert.equal(await tb.iconHidden(),true);
+  assert.ok((await readFile(file,'utf8')).startsWith(header));
+  await undo();
+  assert.equal(await readFile(file,'utf8'),original);
+  await tb.setIcon(true);
+  await tb.set('minimal');
+  await tb.set('revert');
+  assert.equal(await tb.iconHidden(),true);
+  await tb.setIcon(false);
+  assert.equal(await tb.iconHidden(),false);
+});
+
+test('the signed companion preset is opt-in, scoped to two styles and preserves search',async t=>{
+  const {desktopStyles}=await import('../tools/desktop-styles.mjs');
+  const {directory,tb}=await fixture(t),path=join(directory,'windows-styles-v1.json');
+  const mod=(id,version,include)=>({id,version,enabled:false,author:'m417z',
+    config:{include,includeCustom:[],excludeCustom:[],userScope:'none'}});
+  const mods=[mod('start-menu-size','1.2',['StartMenuExperienceHost.exe','explorer.exe','ShellHost.exe']),
+    mod('windows-11-file-explorer-styler','1.7.2',['explorer.exe'])];
+  const app={hideTrayIcon:false,engine:{injectIntoGames:false,injectIntoCriticalProcesses:false,injectIntoIncompatiblePrograms:false}};
+  const size={width:'0',height:'0',searchHeight:'0',searchWidth:'0'},glass={theme:'',backgroundTranslucentEffect:'',backgroundTranslucentEffectRegion:''};
+  let launches=0,access=0,fail=false;
+  const styles=desktopStyles(directory,tb,async()=>{
+    access++;
+    return {launch:async()=>{launches++;},cli:async (op,key,action,id,...args)=>{
+      if(op==='app'){
+        if(action==='get')return {settings:structuredClone(app)};
+        assert.equal(id,'hideTrayIcon');app.hideTrayIcon=args[0]==='true';return;
+      }
+      assert.equal(op,'mod');
+      if(key==='list')return {mods:structuredClone(mods)};
+      if(key==='enable'||key==='disable'){mods.find(m=>m.id===action).enabled=key==='enable';return;}
+      assert.equal(key,'settings');
+      const settings=mods[0].id===id?size:glass;
+      if(action==='get')return {settings:{...settings}};
+      if(fail&&settings===glass){fail=false;throw Error('staged failure');}
+      for(const kv of args){const [k,v]=kv.split('=');settings[k]=v;}
+    }};
+  });
+  assert.equal(await styles.read(false),undefined);await styles.begin(false);assert.equal(access,0);
+  await writeFile(path,JSON.stringify({version:1,height:672,frost:true,single:true}));
+  await styles.begin(false);assert.equal(launches,0);
+  fail=true;await assert.rejects(styles.set('reapply',false));
+  assert.equal(size.height,'0');assert.equal(await tb.iconHidden(),false);
+  assert.ok(mods.every(m=>!m.enabled));
+  await styles.set('reapply',false);
+  assert.equal(launches,1);
+  assert.equal(size.height,'672');assert.equal(size.searchHeight,'-1');
+  assert.equal(glass.backgroundTranslucentEffect,'acrylicblur');assert.equal(app.hideTrayIcon,true);
+  assert.equal((await styles.read(true)).blur,true);
+  await styles.set('acrylic-folders',true);
+  assert.equal((await styles.read(true)).blur,false);
+  glass.backgroundTranslucentEffect='default';
+  await styles.set('reapply',true);
+  assert.equal(glass.backgroundTranslucentEffect,'acrylic');
+  await styles.set('frost',true);
+  assert.equal(glass.backgroundTranslucentEffect,'acrylicblur');
+  assert.equal((await styles.read(true)).needsApply,false);
+  await styles.set('fit-six',true);
+  size.height='0';assert.equal((await styles.read(true)).needsApply,true);
+  await styles.set('reapply',true);assert.equal(size.height,'758');
+  await styles.set('styles-off',true);
+  assert.ok(mods.every(m=>!m.enabled));
+  assert.equal(app.hideTrayIcon,false);assert.equal(await tb.iconHidden(),false);
+  app.engine.injectIntoGames=true;
+  assert.deepEqual(await styles.read(true),{unavailable:true});
+  await assert.rejects(styles.set('fit-five',false));
+  await assert.rejects(styles.set('custom-path',false));assert.equal(launches,1);
+});
