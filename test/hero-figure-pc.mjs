@@ -102,7 +102,7 @@ export async function checkFigure({cover,shot=async()=>{},long=false}={}){
       assert.deepEqual(hits,{inside:true,top:name});
     };
     const pose=async name=>{
-      await page.waitForFunction(n=>document.body.dataset.pose===n,name);
+      await page.waitForFunction(n=>document.body.dataset.arrived===n,name);
       modes.push(name);
     };
     const change=(name,value)=>actor.panel({op:'heroChange',name,value});
@@ -120,7 +120,7 @@ export async function checkFigure({cover,shot=async()=>{},long=false}={}){
     await actor.chat({op:'ready'});
     await actor.chat({op:'reply',id:'film'});
     await pose('dvd');
-    await page.waitForTimeout(2900);
+    await page.waitForTimeout(1200);
     await shot(page,'dvd');
     assert.ok(answers.some(item=>item.cover?.startsWith('data:image/')));
     await actor.chat({op:'closed'});
@@ -136,7 +136,7 @@ export async function checkFigure({cover,shot=async()=>{},long=false}={}){
     await page.waitForTimeout(740);
     await click('guest');
     await actor.chat({op:'ready'});
-    for(const [name,ms] of [['fish',4220],['push',4360],['skate',2900],['smoke',4150]]){
+    for(const [name,ms] of [['fish',2120],['push',3430],['skate',1680],['smoke',3200]]){
       await actor.chat({op:'reply',id:name});
       await pose(name);await page.waitForTimeout(ms);await shot(page,name);
     }

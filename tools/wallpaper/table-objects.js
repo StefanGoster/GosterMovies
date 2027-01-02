@@ -211,7 +211,7 @@ void main(){
 }`;
 const shadow=`
 uniform sampler2D projectionMap,illumination;
-uniform vec3 cup,body,plate,note;
+uniform vec3 cup,body,plate,note,contacts[4];
 uniform float sunSide,tilt;
 varying vec4 clipPoint;
 varying vec3 surfacePoint;
@@ -245,7 +245,17 @@ void main(){
   float spill=contact(p-cup.xz,vec2(.109,.1))*exp(-24.*abs(cup.y-.858));
   vec2 paper=p-note.xz;
   float stock=.3*contact(paper,vec2(.107,.052));
-  float shade=clamp(mask*(.083+.307*light.x)+camera+saucer+.19*spill+stock,0.,.87);
+  // Near-field occlusion for shoes and planted knuckles. The broad
+  // direction and penumbra still come from the height projection.
+  float nearShade=0.;
+  for(int i=0;i<4;i++){
+    vec3 mark=contacts[i];
+    float h=max(0.,mark.y-.858);
+    vec2 delta=p-mark.xz;
+    float width=(i<2?.014:.009)+h*.24;
+    nearShade+=.66*(1.-smoothstep(.002,.029,h))*contact(delta,vec2(width));
+  }
+  float shade=clamp(nearShade+mask*(.083+.307*light.x)+camera+saucer+.19*spill+stock,0.,.87);
   vec2 k=abs(p-vec2(.178,.301));
   shade*=1.-smoothstep(.239,.261,k.y);
   gl_FragColor=vec4(.108,.049,.021,shade);
@@ -392,9 +402,10 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
   const cast=new T.ShaderMaterial({
     uniforms:{sunSide},depthWrite:false,depthTest:false,side:T.DoubleSide,vertexShader:projection,
     fragmentShader:'varying float height; void main(){gl_FragColor=vec4(1.,clamp(height*12.,0.,1.),0.,1.);}'});
+  const contacts=Array.from({length:4},()=>new T.Vector3(0,2,0));
   const floor=add(ground,new T.PlaneGeometry(1.265,.511).rotateX(-Math.PI/2),
     new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{
-      projectionMap:{value:shadowMap.texture},illumination:light,tilt,
+      contacts:{value:contacts},projectionMap:{value:shadowMap.texture},illumination:light,tilt,
       body:{value:glass.position},cup:{value:tea.position},plate:{value:saucer.position},note:{value:ticket.position},sunSide},vertexShader:vertex,fragmentShader:shadow}));
   floor.position.set(.178,.8581,.301);
   camera.updateMatrixWorld();
@@ -406,7 +417,7 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
   const cleanFloor={value:null},cleanShade={value:null},liveTable={value:true};
   const desk=movable(camera,controls,wake);
   writingTable(add,ground,vertex,{room,hearth,sunSide,phase,cleanFloor,illumination:light},kit.wood||[]);
-  const mate=seatMate({camera,scene,glass,tea,light,sunSide,room,desk,controls,wake});
+  const mate=seatMate({contacts,camera,scene,glass,tea,light,sunSide,room,desk,controls,wake});
   const fixture=lamp(scene,add,room,phase);
   const pane=reflection(camera,scene,ground);
   const view=seating(camera,desk);

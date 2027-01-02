@@ -5,7 +5,7 @@ import {actor} from './hero-rig.js';
 import {loadBoard} from './hero-board.js';
 import {perform} from './hero-action.js';
 
-export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,controls,wake}){
+export function seatMate({contacts,camera,scene,glass,tea,light,sunSide,room,desk,controls,wake}){
   const link=window.wallDesk;
   if(!controls||!link?.primary||!link.request)return;
   const button=document.getElementById('guest'),bubble=document.getElementById('remark');
@@ -19,7 +19,8 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
   function stop(){
     guest?.dispose();guest=null;look='';
     button.hidden=bubble.hidden=true;
-    delete document.body.dataset.guest;delete document.body.dataset.pose;
+    contacts?.forEach(p=>p.set(0,2,0));
+    delete document.body.dataset.arrived;delete document.body.dataset.guest;delete document.body.dataset.pose;
     picture++;talk=[];expires=0;lastHit=0;signature='';
     if(!signal.aborted){controls.setArea();paint();}
   }
@@ -160,6 +161,9 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
     const sample=a+(b-a)*(frame-i);
     const moved=guest.tick(still?0:dt,desk.layout,glass,tea,{talk:sample,still,drag:desk.dragging,
       smoke:options.smoke!==false,eye:button.matches('[data-hot],:hover')||!!sample});
+    if(contacts)guest.supports(contacts);
+    const state=guest.arrived?guest.name:'';
+    if(document.body.dataset.arrived!==state)document.body.dataset.arrived=state;
     if(document.body.dataset.pose!==guest.name)document.body.dataset.pose=guest.name;
     return dirty||moved;
   },place(){hit(performance.now());dirty=false;},get mark(){return guest?.follow;},get smoke(){return guest?.gear.smoke;}};

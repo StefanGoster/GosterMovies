@@ -13,7 +13,7 @@ export function seating(camera,desk){
   const old=new T.Vector4(),box=new T.Vector4(),windowPoint=new T.Vector3();
   const crop=new T.Vector3(0,0,1);
   let phase=0,previous=-1,anchor=.16,rest=.98,target=0;
-  let updateAt=-100,stillSince=0;
+  let updateAt=-100,stillSince=0,pan=0,tilt=0;
   const rewind=()=>{
     camera.position.copy(normal);camera.quaternion.copy(wide.quaternion);
     camera.fov=wide.fov;camera.updateProjectionMatrix();camera.updateMatrixWorld();
@@ -28,15 +28,21 @@ export function seating(camera,desk){
     const before=phase,x=anchor,y=rest;
     phase=still||start?Number(active):limit(phase+dt*(active?1.1:-1.32),0,1);
     const h=focus||desk.layout.camera;
-    // Ease across longer jumps. Ignore idle breathing and heel movement.
+    // A small, sliding dead band suppresses breathing. Follow a running
+    // subject with a critically damped spring, even at uneven refresh rates.
     const mark=limit(h.x-.06,-.309,.553);
-    if(Math.abs(mark-target)>.036||start||!before)target=mark;
-    const settled=target===anchor||Math.abs(target-anchor)<.0004;
     const high=.978+Math.max(0,(h.y||1)-1.051)*.84;
-    if(still||start||!before){anchor=target;rest=high;}
+    if(still||start||!before){anchor=target=mark;rest=high;pan=tilt=0;}
     else{
-      anchor=settled?target:mix(anchor,target,1-Math.exp(-dt*7.75));
-      rest=Math.abs(rest-high)<.0005?high:mix(rest,high,1-Math.exp(-dt*(high>rest?12:6.25)));
+      target=limit(target,mark-.008,mark+.008);
+      const dx=anchor-target,speed=pan+dx*14,k=Math.exp(-14*dt);
+      anchor=target+(dx+speed*dt)*k;
+      pan=(pan-14*speed*dt)*k;
+      if(Math.abs(dx)<.00004&&Math.abs(pan)<.0001){anchor=target;pan=0;}
+      const dy=rest-high,f=high>rest?18:12,v=tilt+dy*f,g=Math.exp(-f*dt);
+      rest=high+(dy+v*dt)*g;
+      tilt=(tilt-f*v*dt)*g;
+      if(Math.abs(dy)<.00004&&Math.abs(tilt)<.0001){rest=high;tilt=0;}
     }
     if(phase===before&&x===anchor&&y===rest&&!start&&stillSince)return;
     stillSince=phase===before&&x===anchor&&y===rest;

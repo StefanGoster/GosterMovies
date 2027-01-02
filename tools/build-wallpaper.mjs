@@ -24,7 +24,7 @@ function scenes(pack,models,coach,native,folder){
     ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets','player-motion','listening-room','record','classic-face','classic-player','desktop-deck'].map(n=>['./'+n+'.js','dist/'+n+'.js']),
     ...(models.length||coach?[['./rounded.js','node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js']]:[]),
     ...(native?[['./projection.js','tools/wallpaper/projection.js'],['./coach-data.js','tools/wallpaper/coach-data.js']]:[]),
-    ...(coach?['journey','weather','scenery','tree-data','woodland','excursions','landmarks','vistas','plateau','balloons','rock-profiles','outcrops','coast','timepiece','linen','window-controls','table-motion','carriage','seating','hearth','hero-rig','hero-marks','hero-tricks','hero-board','hero-ride','hero-props','hero-action','hero-seat','table-objects','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
+    ...(coach?['journey','weather','scenery','tree-data','woodland','excursions','landmarks','vistas','plateau','balloons','rock-profiles','outcrops','coast','timepiece','linen','window-controls','table-motion','carriage','seating','hearth','hero-rig','hero-marks','hero-steps','hero-tricks','hero-board','hero-ride','hero-props','hero-action','hero-seat','table-objects','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
     ...(models.length?[
       ['./geometry.js','node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'],
       ['./recess.js','tools/wallpaper/recess.js'],

@@ -2,6 +2,7 @@ import * as T from './vendor/three.module.js';
 import {props} from './hero-props.js';
 import {scale,table,ease,marks,sequence} from './hero-marks.js';
 import {onBoard,wheelsUp} from './hero-tricks.js';
+import {promenade,stoop} from './hero-steps.js';
 import {rider,rideTime} from './hero-ride.js';
 
 const v=()=>new T.Vector3(),q=()=>new T.Quaternion(),pi=Math.PI;
@@ -21,7 +22,7 @@ export function perform(scene,character,track,lighting,room,board){
   const prior=rig.skeleton.bones.map(()=>q());
   let attention=0,nod=0,speakingFor=0,handAway=0;
   let stage=-1,clock=0,age=0,duration=0,hop=0,last='',plan,where,key='',next;
-  let flipOn=false,landed=false;
+  let desk,landed=false,arrangement='';
   const skate=rider(board,track,rig,body,facing,grip);
   const held=v(),direction=v(),floor=scale*.913;
   const abs=x=>Math.abs(x);
@@ -79,18 +80,43 @@ export function perform(scene,character,track,lighting,room,board){
     b.quaternion.slerp(handQ,u);b.updateMatrixWorld(true);
   }
   function directionFor(p,x,z){return Math.atan2(x-p.x,z-p.z);}
+  const seated=name=>name==='seat'||name==='smoke';
+  let travel,inAir=false;
+  const takeOff=v();
   function start(item,span){
     let name=item;
-    if(name==='fish'&&!plan.fish||wheelsUp(name)&&(!skate||!plan.board)||name==='push'&&!plan.mat)name='hop';
-    const p=wheelsUp(name)?skate.begin(plan.board,name==='display'):({fish:plan.fish,stand:plan.stand,push:plan.mat,hop:plan.hop,dvd:plan.stand})[name];
+    if(name==='fish'&&!plan.fish||wheelsUp(name)&&(!skate||!plan.board)||name==='push'&&!plan.mat)name='stand';
+    const p=wheelsUp(name)?skate.begin(plan.board,name==='display'):({fish:plan.fish,stand:plan.stand,push:plan.mat,dvd:plan.stand})[name];
     where=p||plan.stand;
-    flipOn=name==='hop';
-    const sameSeat=(name==='seat'||name==='smoke')&&(key==='seat'||key==='smoke');
-    const first=key==='';
-    hop=first||sameSeat?0:flipOn?1.27:.988;
-    duration=(onBoard(name)?rideTime+.29:span)+hop;
+    const depart=seated(key),sit=seated(name),jump=name==='hop';
     original.copy(root.position);prev.copy(root.quaternion);
-    for(const [i,b] of rig.skeleton.bones.entries())prior[i].copy(b.quaternion);
+    for(let i=0;i<prior.length;i++)prior[i].copy(rig.skeleton.bones[i].quaternion);
+    travel=null;
+    if(key&&!(depart&&sit)){
+      const top=depart?original:takeOff.set(desk.camera.x+.037,table+.086,desk.camera.z+.0326);
+      let from=depart?stoop(desk,jump?plan.hop:where,top):original;
+      let to=sit?stoop(desk,original,top):where;
+      if(jump&&from){
+        // Make a requested jump here. Never leap the length of the desk.
+        const target=promenade(from,plan.hop,desk);
+        const dist=target?.length||0;
+        where=dist>.019?target.at(Math.min(.069,dist)):from;
+        to=from;
+      }
+      const route=from&&to&&promenade(from,to,desk);
+      if(route){
+        const lead=depart?1.426:onBoard(key)?.54:.45;
+        const end=sit?1.525:jump?1.558:onBoard(name)?.54:.475;
+        const heading=depart?directionFor(original,from.x,from.z):angles.setFromQuaternion(prev,'YXZ').y;
+        travel={route,lead,end,depart,sit,jump,from,to,heading};
+      }else{
+        // A very tight user layout can isolate part of the table. Stay
+        // put instead of crossing a solid object to reach that activity.
+        name=depart?'seat':'stand';where={x:original.x,z:original.z};
+      }
+    }
+    hop=travel?travel.lead+travel.route.duration+travel.end:0;
+    duration=(onBoard(name)?rideTime+.29:span)+hop;
     age=0;key=name;landed=!hop;
   }
   function upper(time,look){
@@ -243,7 +269,7 @@ export function perform(scene,character,track,lighting,room,board){
     return {mesh,pos,ids};
   }
   const riseFix=q(),footGoal=v(),bendGoal=v();
-  function plant(side,i,weight=1){
+  function plant(side,i,weight=1,lift=0){
     if(weight<=0)return;
     const shell=soleSamples[i]||(soleSamples[i]=sole(side));
     if(!shell?.ids.size)return;
@@ -253,39 +279,52 @@ export function perform(scene,character,track,lighting,room,board){
       shell.mesh.applyBoneTransform(id,surface.fromBufferAttribute(shell.pos,id));
       depth=Math.min(depth,surface.dot(deskUp));
     }
-    const delta=(table-body.y)/scale-depth;
+    const delta=(table-body.y)/scale+lift-depth;
     if(Math.abs(delta)<.0004||Math.abs(delta)>.171)return;
     rig.point(side+'Foot',footGoal).addScaledVector(deskUp,delta);
     rig.point(side+'Leg',bendGoal);
     rig.reach(side,true,footGoal,bendGoal,weight,1);
   }
   const pushLocal=q();
-  function presses(p,t){
-    const easing=envelope(t,.03,1.83,8.71,10.48);
-    const pump=ease(t,1.83,2.4)*(1-ease(t,7.99,8.71))*ring(t-1.83,4.15);
-    const pitch=(1.292+.182*pump)*easing;
-    const height=mix(.894,.422-.155*pump,easing);
+  function presses(p,t,span){
+    // Crouch, take weight on the knuckles, step one foot out at a time.
+    // The same landmarks in reverse let him get up early on a new cue.
+    const phase=Math.min(t,Math.max(0,span-t));
+    const fold=ease(phase,.018,1.02),squat=ease(phase,0,.61);
+    const crouched=envelope(phase,.015,.51,.62,1.22);
+    const lock=ease(phase,1.08,2.04);
+    const pump=ease(phase,2.04,2.55)*ring(t-2.04,4.09);
+    const pitch=.78*squat+.512*ease(phase,.47,1.15)+.182*pump;
+    const height=.88-.342*squat-.116*lock-.155*pump;
     const yaw=-1.324;
-    standing(p,mix(-.232,yaw,easing),1-easing);
-    body.y=table+scale*height;
-    const stride=.131*easing;
-    body.x+=stride*.12;
-    set(facing,pitch,mix(-.232,yaw,easing),0);
+    const alongMat=-.14*crouched;
+    set(facing,pitch,yaw,0);
+    body.set(p.x+Math.sin(yaw)*alongMat*scale,table+scale*height,p.z+Math.cos(yaw)*alongMat*scale);
     const local=set(pushLocal,-pitch,0,0);
-    rig.tilt('Head',-.42*easing,0,0);
-    const base=rig.point('Spine2',point).applyQuaternion(set(flip,pitch,0,0));
+    rig.tilt('Head',-.37*fold-.11*crouched,0,0);
+    rig.tilt('Spine',.18*crouched,0,0);
     for(let i=0;i<2;i++){
       const s=sides(i),side=runners[i];
-      const y=.229;
-      const rear=-Math.sqrt(Math.max(.02,.806**2-(height-y)**2));
-      rig.reach(side,true,target.set(.117*s,y-height,rear).applyQuaternion(local),
-        knee.set(.128*s,-height,-.411).applyQuaternion(local),easing,1);
-      rig.reach(side,false,hand.set(.268*s,.117-height,.579).applyQuaternion(local),
-        elbow.set(.48*s,.35-height,base.z-.319).applyQuaternion(local),easing,.22);
-      aimWrist(side,along.set(0,-1,0).applyQuaternion(local),normal.set(-s,0,0),easing);
-      poseHand(side,s,1,'fist',ease(easing,.06,.77));
-      rig.tilt(side+'Foot',-.295*easing,0,0);
-      plant(side,i,ease(easing,.53,.99));
+      const step=ease(phase,1.015+.466*i,1.504+.476*i);
+      const transfer=Math.sin(pi*step);
+      const lift=.108*transfer,anklePitch=step*1.02+transfer*.239;
+      const rear=-Math.sqrt(.801**2-(height-.229)**2);
+      const z=mix(.038*s,rear,step);
+      target.set(s*(.143+.046*transfer),.105+.124*step+lift-height,z-alongMat).applyQuaternion(local);
+      // As the knee folds beneath the chest, swing it to the outside
+      // of the elbow instead of driving it through the wood.
+      knee.set(s*(.21+.315*fold*(1-step)),mix(-.29,-.381,step),mix(.652,-.315,step)).applyQuaternion(local);
+      rig.reach(side,true,target,knee);
+      const joint=rig.get(side+'Foot');
+      set(ankleQ,anklePitch,yaw+s*.08,0).multiply(soleRotation[i]).premultiply(riseFix.copy(facing).invert());
+      joint.quaternion.copy(temp.setFromRotationMatrix(joint.parent.matrixWorld).invert()).multiply(ankleQ);
+      joint.updateMatrixWorld(true);
+      plant(side,i,1,lift);
+      const brace=ease(phase,.21,1.01);
+      hand.set(s*(.268+.077*(1-brace)),.117+.804*(1-brace)-height,.117+.462*brace-alongMat).applyQuaternion(local);
+      rig.reach(side,false,hand,elbow.set(.48*s,.358-height,.139).applyQuaternion(local),1,.22);
+      aimWrist(side,along.set(0,-1,.18*(1-brace)).applyQuaternion(local),normal.set(-s,0,0));
+      poseHand(side,s,.11+.89*ease(phase,.16,.73),'fist');
     }
   }
   function showCover(p,t,u){
@@ -305,56 +344,239 @@ export function perform(scene,character,track,lighting,room,board){
     gear.present(coverA,coverB,temp.copy(facing).multiply(set(zero,-.15,angle,.02)),open*u);
     rig.tilt('Head',.18*(.89+.66*Math.sin(t*2.4)),.196,-.037);
   }
-  function leap(progress,stunt){
-    if(progress>=1)return;
-    // Take-off uses the last planted pose. Ease through a crouch, then
-    // use a ballistic arc with a soft two-stage landing. Never splice a
-    // partial somersault into ordinary trips across the desk.
-    const f=Math.max(0,Math.min(1,(progress-.148)/.66));
-    const flight=ease(f),air=4*f*(1-f);
-    const dist=Math.hypot(body.x-original.x,body.z-original.z);
-    const h=.054+Math.min(.091,dist*.24)+.46*Math.abs(body.y-original.y)+(stunt?.074:0);
-    const rise=envelope(progress,.006,.112,.119,.192);
-    const sink=envelope(progress,.777,.854,.875,1.);
-    const turn=directionFor(original,body.x,body.z);
-    const tuck=envelope(f,.014,.34,.64,.988);
-    const priorWeight=1-ease(progress,.107,.76);
-    body.lerpVectors(original,body,flight);
-    body.y+=air*h-.005*rise-.006*sink;
-    temp.slerpQuaternions(prev,facing,flight);
-    facing.slerpQuaternions(temp,set(flip,0,turn,0),tuck*.86);
-    if(stunt)facing.multiply(set(flip,-2*pi*ease(f,.084,.88),0,0));
-    for(const [i,b] of rig.skeleton.bones.entries())b.quaternion.slerp(prior[i],priorWeight);
+  // Keep alternate footprints in world space. Reverse the parent
+  // transform before solving knees so the support shoe cannot skate
+  // sideways as the hips sway, rise or turn.
+  const destination=v(),endRotation=q(),saved=prior.map(()=>q());
+  const soleRotation=runners.map(side=>{
+    const i=rig.skeleton.bones.indexOf(rig.get(side+'Foot'));
+    return q().setFromRotationMatrix(rig.skeleton.boneInverses[i].clone().invert());
+  });
+  const walkingPoint={},ankle=v(),legPole=v(),ankleQ=q();
+  const angle=(a,b,k)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*k;
+  function mixPose(weights,origin,orientation,w){
+    if(!w)return;
+    body.lerp(origin,w);facing.slerp(orientation,w);
+    for(let i=0;i<weights.length;i++)rig.skeleton.bones[i].quaternion.slerp(weights[i],w);
     rig.refresh();
-    if(tuck>.00001){
-      rig.tilt('Spine',(.15+.22*stunt)*tuck,0,0);
-      rig.tilt('Head',(.033+.17*stunt)*tuck,0,0);
-      for(let i=0;i<2;i++){
-        const sign=sides(i);
-        rig.reach(runners[i],true,target.set(.165*sign,-.56+.159*stunt,.25*sign-.123),
-          knee.set(sign*.248,-.039,.78),tuck,1);
-        rig.reach(runners[i],false,hand.set(.338*sign,.522-.518*stunt,-.31*sign+.22*stunt),
-          elbow.set(sign*.588,.131,-.14),tuck,.37);
+  }
+  function placeAnkle(i,x,z,yaw,pitch,lift){
+    const side=runners[i],s=sides(i);
+    riseFix.copy(facing).invert();
+    ankle.set(x,table+(.105+lift)*scale,z).sub(body).applyQuaternion(riseFix).multiplyScalar(1/scale);
+    legPole.set(s*.186,-.31,.809);
+    rig.reach(side,true,ankle,legPole);
+    const joint=rig.get(side+'Foot');
+    set(ankleQ,pitch,yaw+.072*s,0).multiply(soleRotation[i]).premultiply(riseFix);
+    joint.quaternion.copy(temp.setFromRotationMatrix(joint.parent.matrixWorld).invert()).multiply(ankleQ);
+    joint.updateMatrixWorld(true);
+    plant(side,i,1,lift);
+  }
+  function walk(route,time){
+    const {count,step,feet,pace}=route;
+    const phase=Math.max(0,Math.min(count,time/step)),stride=Math.min(count-1,Math.floor(phase));
+    const f=phase-stride,swing=wrap(phase,2);
+    const s=route.along(phase),heading=route.heading(s);
+    const weight=ease(phase,0,.86)*(1-ease(phase,count-.86,count));
+    const bob=Math.sin(pi*f)**2,side=-Math.sin(phase*pi)*weight;
+    const stridePose=Math.cos(phase*pi)*weight;
+    // Blend the usable middle of the owner's walk, crossfading before
+    // the capture resets. Vertical motion is tied to each weight transfer.
+    const frame=swing*10.8;
+    rig.sample('walk',frame,weight*.58);
+    if(frame>18.6)rig.sample('walk',0,weight*.58*ease(frame,18.6,21.6));
+    rig.refresh();
+    const swingYaw=(.12+.043*pace)*stridePose;
+    rig.tilt('Hips',.018*weight,-swingYaw,.043*side);
+    rig.tilt('Spine',.1+weight*(-.045+.066*pace),swingYaw*1.43,-.061*side);
+    rig.tilt('Spine2',-.056*weight,.063*stridePose,.023*side);
+    rig.tilt('Head',-.104+(.011-.036*pace)*weight,-.14*stridePose,.018*side);
+    const height=.851+weight*(-.028-.011*pace+.034*bob);
+    route.at(s,walkingPoint);
+    body.set(walkingPoint.x,table+scale*height,walkingPoint.z);
+    set(facing,0,heading,0);
+    body.add(offset.set(.023*side*scale,0,0).applyQuaternion(facing));
+    for(let i=0;i<2;i++){
+      const sign=sides(i),name=runners[i],move=i===(stride&1);
+      const anchors=feet[i],a=anchors[stride+(move?0:1)],b=anchors[stride+(move?2:1)];
+      const t=move?ease(f,.044,.963):0;
+      const yaw=angle(a.yaw,b.yaw,t);
+      const rise=move?Math.sin(pi*t):0;
+      const lift=(.069+.029*pace)*rise;
+      placeAnkle(i,mix(a.x,b.x,t),mix(a.z,b.z,t),yaw,rise*(.44-.72*t),lift);
+      const reach=sign*stridePose;
+      hand.set(sign*(.327+.014*side),.057+(.05+.022*pace)*weight+.077*Math.max(0,reach),.123+.242*reach);
+      elbow.set(sign*.426,.19,-.33+.056*reach);
+      rig.reach(name,false,hand,elbow,1,.53);
+      aimWrist(name,along.set(-sign*.082,-1,.29+.39*reach),normal.set(-sign,.084,.23));
+      grip(name,sign,.13+.08*weight);
+    }
+  }
+  const launchBase=v(),touchdown=v();
+  function arms(i,sink,drive,tuck){
+    const sign=sides(i),name=runners[i];
+    hand.set(sign*(.327+.021*sink+.16*tuck),.057+.096*sink+.301*drive+.104*tuck,
+      .123-.275*sink+.296*drive+.099*tuck*sign);
+    elbow.set(sign*(.426+.135*tuck),.19+.08*drive,-.33+.35*drive);
+    rig.reach(name,false,hand,elbow,1,.53);
+    aimWrist(name,along.set(-sign*.082,-1+.43*drive,.29+.627*drive),normal.set(-sign,.084,.23));
+    grip(name,sign,.13+.06*tuck);
+  }
+  function groundPose(pos,yaw,sink,drive=0,at=pos){
+    body.set(at.x,table+scale*(.851-.242*sink),at.z);
+    set(facing,0,yaw,0);
+    body.add(offset.set(0,0,-.091*sink*scale).applyQuaternion(facing));
+    rig.tilt('Spine',.1+.51*sink,0,0);
+    rig.tilt('Spine2',.16*sink,0,0);
+    rig.tilt('Head',-.104-.31*sink,0,0);
+    for(let i=0;i<2;i++){
+      point.set(.12*sides(i),0,0).multiplyScalar(scale).applyQuaternion(facing);
+      placeAnkle(i,pos.x+point.x,pos.z+point.z,yaw,0,0);
+      arms(i,sink,drive,0);
+    }
+  }
+  function flight(air,power,direction,launch,land){
+    // An asymmetric tuck unwinds early so the legs extend before contact.
+    const tuck=envelope(air,0,.42,.55,1);
+    rig.tilt('Spine',.1+(.24+.08*power)*tuck,0,-.036*tuck);
+    rig.tilt('Spine2',.082*tuck,-.091*tuck,.04*tuck);
+    rig.tilt('Head',-.104+.14*tuck,.109*tuck,0);
+    for(let i=0;i<2;i++){
+      const sign=sides(i),side=runners[i];
+      target.set(.12*sign,-.746+(.315+power*.079+.064*sign)*tuck,(.115*sign-.022)*tuck);
+      const fixed=air<.5?launch:land;
+      if(fixed){
+        const w=1-ease(air<.5?air:1-air,0,.231);
+        if(w)target.add(offset.set(fixed.x-body.x,0,fixed.z-body.z).applyQuaternion(riseFix.copy(facing).invert()).multiplyScalar(w/scale));
+      }
+      rig.reach(side,true,target,knee.set(.186*sign,-.31,.809));
+      const foot=rig.get(side+'Foot');
+      set(ankleQ,.466*tuck,.072*sign,-.052*tuck*sign).multiply(soleRotation[i]);
+      foot.quaternion.copy(temp.setFromRotationMatrix(foot.parent.matrixWorld).invert()).multiply(ankleQ);
+      foot.updateMatrixWorld(true);
+      arms(i,0,direction,tuck);
+    }
+  }
+  // Ramp the velocity up before the feet leave the ground and ease it
+  // out after landing. Inside that interval the horizontal speed is fixed.
+  function glide(p,a,b,t,span,before,after){
+    const u=t<0?.5*Math.max(0,t+before)**2/before:t>span?
+      span+.5*(before+after)-.5*Math.max(0,span+after-t)**2/after:t+before*.5;
+    const f=u/(span+.5*(before+after));
+    return p.set(mix(a.x,b.x,f),0,mix(a.z,b.z,f));
+  }
+  function absorb(t,span){
+    return t<.16?1-(1-t/.16)**2.25:1-ease(t,.16,span);
+  }
+  // Push against the top plate before dropping, and bring the heels over
+  // the protruding focus barrel. Contact positions stay on the camera.
+  function spring(t,f){
+    const press=envelope(t,.012,.257,.352,.57),knees=envelope(t,.13,.416,.546,.815);
+    if(!press&&!knees)return;
+    const lift=riseFix.copy(facing).invert();
+    for(let i=0;i<2;i++){
+      const s=sides(i),name=runners[i];
+      if(press>0){
+        hand.set(.321*s,-.035,-.052).applyQuaternion(prev).add(offset.copy(original).sub(body).multiplyScalar(1/scale)).applyQuaternion(lift);
+        rig.reach(name,false,hand,elbow.set(.47*s,.158,-.347),press,.43);
+        aimWrist(name,along.set(.241*s,-.19,1),normal.set(-.21*s,-1,-.123),press);
+      }
+      if(knees>0){
+        target.set(.173*s,-.306+.122*ease(f,0,.34),.506+.067*s).applyQuaternion(prev).applyQuaternion(lift);
+        knee.set(.223*s,.156,.681).applyQuaternion(prev).applyQuaternion(lift);
+        rig.reach(name,true,target,knee,knees,.87);
       }
     }
-    if(sink>0||rise>0){
-      rig.tilt('Spine',.158*rise+.123*sink,0,0);
-      for(const side of runners){
-        const leg=rig.point(side+'Leg',knee),at=rig.point(side+'Foot',target);
-        at.y+=.061*rise+.073*sink;
-        leg.z+=.079;
-        rig.reach(side,true,at,leg,1,1);
+  }
+  function solesDown(strength=1){
+    plant('Left',0,strength);plant('Right',1,strength);
+  }
+  function travelPose(t){
+    const {route,lead,end,depart,sit,jump,from,to,heading}=travel;
+    const start=t<lead,last=t-lead-route.duration;
+    const onFoot=route.count>0;
+    const entryYaw=onFoot?route.heading(0):heading;
+    const exitYaw=onFoot?route.heading(route.length):entryYaw;
+    destination.copy(body);endRotation.copy(facing);
+    for(let i=0;i<saved.length;i++)saved[i].copy(rig.skeleton.bones[i].quaternion);
+    rig.sample('idle',wrap(clock*24,83));rig.refresh();
+    if(start&&depart){
+      const lo=.405,span=.597,hi=lo+span;
+      const f=Math.max(0,Math.min(1,(t-lo)/span));
+      const launch=ease(t,.278,.641),compress=envelope(t,0,.16,.197,.413);
+      const yaw=angle(directionFor(original,from.x,from.z),entryYaw,ease(t,.453,hi+.041));
+      inAir=t>lo&&t<hi;
+      const base=glide(touchdown,original,from,t-lo,span,.189,.14);
+      if(t<hi){
+        body.copy(base);
+        body.y=mix(original.y,table+.851*scale,f)+.0397*4*f*(1-f);
+        set(facing,0,yaw,0);flight(f,.14,0,null,from);
+        const lift=ease(t,.287,.44);
+        point.copy(body);
+        mixPose(prior,original,prev,1-launch);
+        body.lerp(point,lift);
+        rig.tilt('Spine',.316*compress,0,0);
+        const rise=Math.min(1,Math.max(0,(t-.278)/(lo-.278)));
+        body.y+=.0148*rise**2*(1-ease(f,0,.62))-.0022*compress;
+        spring(t,f);
+        if(f>.888)solesDown(ease(f,.888,1));
+      }else{
+        groundPose(from,yaw,absorb(t-hi,lead-hi),0,base);
       }
+    }else if(last>=0&&(sit||jump)){
+      const lo=.525,span=sit?.632:.577,hi=lo+span;
+      const f=Math.max(0,Math.min(1,(last-lo)/span));
+      const aim=Math.hypot(destination.x-to.x,destination.z-to.z)<.002?exitYaw:directionFor(to,destination.x,destination.z);
+      const yaw=angle(exitYaw,aim,ease(last,0,.366));
+      const base=glide(launchBase,to,destination,last-lo,span,.142,.152);
+      inAir=last>lo&&last<hi;
+      if(last<lo){
+        const sink=last<.293?ease(last,0,.293):1-((last-.293)/(lo-.293))**2.84;
+        groundPose(to,yaw,sink,ease(last,.241,lo),base);
+      }else if(last<hi){
+        body.copy(base);
+        const settle=sit?Math.max(0,(f-.785)/.215):0;
+        const h=f+.215*settle*settle*(1-settle)*.78;
+        body.y=mix(table+.851*scale,sit?destination.y:table+.851*scale,h)+4*h*(1-h)*(sit?.044:.042);
+        set(facing,0,yaw,0);
+        if(sit)facing.slerp(endRotation,ease(f,.23,.94));
+        flight(f,sit?.54:1,1-ease(f,.1,.96),to,sit?null:destination);
+        if(f<.112)solesDown(1-ease(f,0,.112));
+        if(!sit&&f>.888)solesDown(ease(f,.888,1));
+        if(sit){
+          const w=ease(f,.435,1);
+          for(let i=0;i<saved.length;i++)rig.skeleton.bones[i].quaternion.slerp(saved[i],w);
+        }
+      }else if(sit){
+        mixPose(saved,destination,endRotation,1);
+        body.x=base.x;body.z=base.z;
+        const impact=absorb(last-hi,end-hi);
+        rig.tilt('Spine',.177*impact,0,0);
+        body.y-=.0035*impact;
+      }else{
+        groundPose(destination,yaw,absorb(last-hi,end-hi),0,base);
+        mixPose(saved,destination,endRotation,ease(last,hi+.162,end));
+      }
+    }else{
+      if(onFoot)walk(route,t-lead);
+      else groundPose(to,exitYaw,0);
+      if(start)mixPose(prior,original,prev,1-ease(t,0,lead));
+      if(last>=0)mixPose(saved,destination,endRotation,ease(last,0,end));
+      if(last>=0&&!onBoard(key))solesDown();
     }
   }
   let sleep=0;
   function tick(dt,d,glass,tea,{talk=0,still=false,smoke=true,drag,eye=false}={}){
+    if(drag&&!seated(key)&&key)return false;
+    desk=d;
     clock+=dt;
-    const signature=d.camera.x+'|'+d.camera.z+'|'+d.cup.x+'|'+d.cup.z+'|'+d.ticket.x+'|'+d.ticket.z;
+    const solid=d.camera.x+'|'+d.camera.z+'|'+d.cup.x+'|'+d.cup.z;
+    const signature=solid+'|'+d.ticket.x+'|'+d.ticket.z;
     const changed=signature!==last;
     if(changed&&!drag){
       plan=marks(d);last=signature;
-      if(key&&key!=='seat'&&key!=='smoke')next='seat';
+      if(solid!==arrangement&&key&&!seated(key)&&!next)next='seat';
+      arrangement=solid;
     }
     if(!plan)plan=marks(d);
     age+=dt;
@@ -362,9 +584,14 @@ export function perform(scene,character,track,lighting,room,board){
       if(onBoard(key))duration=Math.min(duration,hop+rideTime+.015);
       else if(key==='display')duration=Math.min(duration,Math.max(hop+2.79,age+1.41));
     }
-    const ready=next&&(!key||drag||still||age>=duration||
-      !wheelsUp(key)&&landed&&age>=hop+.076);
-    if((still||drag&&key!=='seat')&&key!=='seat'){key='';next=null;}
+    if(next&&key==='push'&&landed&&age<hop+8.72){
+      // Recover through the matched half of the entry, including the
+      // weight shift before lifting either fist. Never cut a lowered rep.
+      duration=Math.min(duration,Math.max(hop+1.21,age+.44+Math.min(2.28,age-hop)));
+    }
+    const ready=next&&(!key||still||age>=duration||
+      !wheelsUp(key)&&key!=='push'&&landed&&age>=hop+.076);
+    if(still&&key!=='seat'){key='';next=null;}
     if(!smoke&&next==='smoke')next='seat';
     if(!key||ready||age>=duration||!smoke&&key==='smoke'||still&&key!=='seat'){
       if(next&&!still){start(next,next==='dvd'?24:next==='push'?11:next==='display'?7:14);next=null;}
@@ -404,13 +631,15 @@ export function perform(scene,character,track,lighting,room,board){
       perch(glass,local);
       if(key==='smoke')lightUp(t,amount);
     }else if(key==='fish')catchBean(where,tea,t,amount);
-    else if(key==='push')presses(where,t);
+    else if(key==='push')presses(where,t,duration-hop);
     else if(key==='dvd')showCover(where,t,amount);
     else if(onBoard(key))skate.ride(key,plan.board,t);
     else if(key==='display')skate.show(where,t,duration-hop);
     else standing(where,key==='hop'?.53:-.232);
-    if(hop&&age<hop&&!still)leap(age/hop,flipOn?1:0);
+    inAir=false;
+    if(travel&&age<hop&&!still)travelPose(age);
     landed=still||age>=hop;
+    if(landed&&!seated(key)&&!onBoard(key)&&key!=='push')solesDown();
     if(key!=='seat'&&key!=='smoke'&&landed)rig.tilt('Head',-.048*attention,.103*attention,0);
     rig.refresh();
     root.position.copy(body);root.quaternion.copy(facing);
@@ -418,13 +647,24 @@ export function perform(scene,character,track,lighting,room,board){
     // Track the hips during inversion so the lens clears both shoes.
     // The click target and the caption still follow the actual head.
     follow.copy(focal);
-    if(!landed&&flipOn)follow.y=Math.max(follow.y,body.y+.044);
+    if(inAir)follow.y=Math.max(follow.y,body.y+.044);
     sleep+=dt;
     const dirty=changed||!landed||sleep>1/24||talk>.01;
     if(dirty)sleep=0;
     return dirty;
   }
-  return {tick,dress:character.dress,get mark(){return focal;},get follow(){return follow;},get name(){return key;},get air(){return !landed;},gear,
+  function supports(out){
+    for(let i=0;i<2;i++){
+      const id=runners[i],shoe=world(rig.point(id+'ToeBase',point),out[i]);
+      shoe.lerp(world(rig.point(id+'Foot',point),offset),.39);
+      shoe.y-=.0056;
+      if(key==='push'){
+        const knuckles=world(rig.point(id+'HandMiddle1',point),out[i+2]);
+        knuckles.y-=.001;
+      }else out[i+2].set(0,2,0);
+    }
+  }
+  return {tick,supports,get arrived(){return landed;},dress:character.dress,get mark(){return focal;},get follow(){return follow;},get name(){return key;},get air(){return inAir;},gear,
     do(name){if(wheelsUp(name)||['seat','stand','fish','hop','push','smoke','dvd'].includes(name))next=name;},
     dispose(){gear.dispose();character.dispose();}};
 }
