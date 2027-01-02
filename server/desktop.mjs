@@ -198,7 +198,7 @@ export function mediaBridge({build=buildMedia,idleMs=14000,timeoutMs=6500}={}){
       const {stdout}=await exec(await build(),['choose'],{windowsHide:true,timeout:180000,maxBuffer:16384});
       return JSON.parse(stdout);
     }
-    const status=command==='sessions'&&id===undefined;
+    const status=(command==='sessions'||command==='caption')&&id===undefined;
     if(!status&&(!['sleeve','toggle','previous','next'].includes(command)||typeof id!=='string'||!idRE.test(id)))throw reject();
     if(!pipe){
       const file=await build();
@@ -209,7 +209,7 @@ export function mediaBridge({build=buildMedia,idleMs=14000,timeoutMs=6500}={}){
     clearTimeout(expiry);
     return new Promise((resolve,reject)=>{
       waiting={resolve,reject,timer:setTimeout(()=>discard(active),timeoutMs)};
-      active.stdin.write((status?'sessions':command+' '+id)+'\n');
+      active.stdin.write((status?command:command+' '+id)+'\n');
     });
   }
   return {
@@ -341,6 +341,14 @@ export function windowsHome(privatePath,{scan=scanGames,send,run=launch,now=Date
   }
   return {
     command, get busy(){return choosing;},
+    // Private renderer only. Deliberately excluded from command() and its
+    // HTTP routes, the session list, album art requests and transport keys.
+    async musicCaption(){
+      const result=await send('caption');
+      const title=label(result?.title);
+      if(!title||typeof result?.id!=='string'||!idRE.test(result.id))return;
+      return {id:result.id,title,artist:'YouTube Music',player:'Chrome',playing:true,caption:true};
+    },
     // Internal only. The foreground matcher gets paths over its private
     // pipe, never in the public game list or wallpaper responses.
     gameLocations:()=>({

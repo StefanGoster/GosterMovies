@@ -96,13 +96,24 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
       candidates.find(s=>s.player&&s.player===previous?.player)||candidates[0];
   }
   async function mediaInfo(refresh){
-    const delay=refresh?1100:[1400,1500,3500,8000,18000,45000][failures];
+    // The caption fallback is cheap and needs to notice Chrome starting
+    // even when Windows has stopped publishing sessions.
+    const wait=[1400,1500,3500,8000,18000,45000][failures];
+    const delay=refresh?1100:home.musicCaption?Math.min(3500,wait):wait;
     if(media&&now()-lastPoll<delay)return media;
     if(!poll)poll=(async()=>{
       const info=await home.command({action:'sessions'}).catch(()=>({available:false}));
       lastPoll=now();
       failures=info.available?0:Math.min(5,failures+1);
       const item=info.available&&choose(info.sessions);
+      if(!item?.playing && home.musicCaption){
+        const music=await home.musicCaption().catch(()=>undefined);
+        if(music){
+          cover=null;
+          failures=0;
+          return media={available:true,track:music};
+        }
+      }
       if(!item){
         cover=null;
         return media={available:!!info.available};
@@ -137,7 +148,7 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
       (data.needsArt===undefined||typeof data.needsArt==='boolean')){
       const nowPlaying=await mediaInfo(data.refresh);
       if(closed)return unavailable();
-      if(nowPlaying.track)displayed.set(i,{id:nowPlaying.track.id,at:now()});
+      if(nowPlaying.track&&!nowPlaying.track.caption)displayed.set(i,{id:nowPlaying.track.id,at:now()});
       else displayed.delete(i);
       if(nowPlaying.track&&cover?.id===nowPlaying.track.id&&(data.needsArt||data.id!==cover.id)){
         if(cover.image)return {...nowPlaying,image:cover.image};

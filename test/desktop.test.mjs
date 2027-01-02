@@ -246,3 +246,17 @@ test('media pipe accepts only enumerated transport operations and no instruction
   await assert.rejects(media.send('sessions'),{status:422});
   assert.equal(calls,0);
 });
+
+test('only the private desk may read a Chrome fallback, never the controller or public list',async t=>{
+  const commands=[];
+  const home=windowsHome(temp(t),{send:async action=>{
+    commands.push(action);
+    return action==='caption'?{id:token,title:' Evening\ntrain ',extra:'secret'}:{available:false};
+  }});
+  assert.deepEqual(await home.musicCaption(),{id:token,title:'Evening train',artist:'YouTube Music',
+    player:'Chrome',playing:true,caption:true});
+  await assert.rejects(home.command({action:'caption'}));
+  assert.deepEqual(await home.command({action:'sessions'}),{available:false,sessions:[]});
+  for(const action of ['previous','toggle','next','sleeve'])await assert.rejects(home.command({action,id:token}));
+  assert.deepEqual(commands,['caption','sessions']);
+});

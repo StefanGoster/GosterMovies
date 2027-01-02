@@ -1,5 +1,5 @@
-// Windows 10/11 desktop bridge. Only OS media session metadata and built-in
-// transport controls are used. No browser profile, account or media is read.
+// Windows 10/11 desktop bridge. Windows sessions own every transport action.
+// The optional private Chrome display fallback never reads a browser profile.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -71,7 +71,7 @@ internal static class HomeMedia
         }
     }
     private static object Media(string[] args) {
-        var manager = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+        if(manager==null)manager=Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
         var output = new List<object>();
         int slot = 0;
         foreach (var session in manager.GetSessions()) {
@@ -150,6 +150,42 @@ internal static class HomeMedia
             return new { file, title };
         }
     }
+    // Keep one request alive while Windows' media broker is slow. Never queue
+    // clicks for later. A timeout on discovery must not block a separate
+    // read-only check of the desktop audio output.
+    private static readonly Stopwatch clock = Stopwatch.StartNew();
+    private static GlobalSystemMediaTransportControlsSessionManager manager;
+    private static Task<object> inquiry;
+    private static long retryAt, requestedAt;
+    private static object Missing() { return new { available=false, sessions=new object[0] }; }
+    private static object Check(string[] fields) {
+        if(fields[0]=="caption") {
+            string title=MusicCaption.Read();
+            return new { title=title, id=title==null?null:Key("chrome-caption\n"+title) };
+        }
+        bool discover=fields[0]=="sessions";
+        if(!discover) {
+            if(inquiry!=null || manager==null)return new {ok=false};
+            return Media(fields);
+        }
+        if(inquiry==null) {
+            if(clock.ElapsedMilliseconds<retryAt)return Missing();
+            requestedAt=clock.ElapsedMilliseconds;
+            inquiry=Task.Run(()=>Media(fields));
+        }
+        try {
+            if(!inquiry.Wait(360))return Missing();
+            var result=inquiry.Result;
+            inquiry=null;
+            // A late result predating a tab change must not reappear.
+            return clock.ElapsedMilliseconds-requestedAt>4000?Missing():result;
+        } catch(Exception) {
+            manager=null;
+            inquiry=null;
+            retryAt=clock.ElapsedMilliseconds+3000;
+            return Missing();
+        }
+    }
     // The pipe belongs to one local host. The parent closes it when the
     // desktop is idle. An exit or a host restart also closes standard input.
     private static int Watch() {
@@ -158,11 +194,11 @@ internal static class HomeMedia
         while ((line = Console.ReadLine()) != null) {
             if (line.Length > 80) return 2;
             var fields = line.Split(' ');
-            if (!(fields.Length == 1 && fields[0] == "sessions") &&
+            if (!(fields.Length == 1 && (fields[0] == "sessions" || fields[0] == "caption")) &&
                 !(fields.Length == 2 && fields[1].Length == 64 &&
                   (fields[0] == "sleeve" || fields[0] == "toggle" || fields[0] == "previous" || fields[0] == "next"))) return 2;
             try {
-                var result = Task.Run(() => Media(fields)).GetAwaiter().GetResult();
+                var result = Task.Run(() => Check(fields)).GetAwaiter().GetResult();
                 Console.WriteLine(serializer.Serialize(result));
             } catch (Exception) {
                 Console.WriteLine("{\"available\":false,\"sessions\":[]}");

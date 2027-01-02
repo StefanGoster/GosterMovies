@@ -7,9 +7,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const run = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
-const source = join(root, 'server', 'HomeMedia.cs');
+const sources = ['HomeMedia.cs','MusicCaption.cs'].map(file=>join(root,'server',file));
 const runtime = join(root, '.runtime');
-export const binary = () => join(runtime,'HomeMedia-' + createHash('sha256').update(readFileSync(source)).digest('hex').slice(0,16) + '.exe');
+export const binary = () => join(runtime,'HomeMedia-' + createHash('sha256').update(Buffer.concat(sources.map(file=>readFileSync(file)))).digest('hex').slice(0,16) + '.exe');
 let compiling;
 export function buildMedia() {
   if (process.platform !== 'win32') throw Error('This bridge uses Windows media controls.');
@@ -29,7 +29,7 @@ async function compile(target) {
     ...['System.Runtime','System.Runtime.InteropServices.WindowsRuntime','System.Runtime.WindowsRuntime']
       .map(name=>'/reference:'+join(framework,name+'.dll')),
     ...['Windows.Foundation','Windows.Media','Windows.Storage'].map(name=>'/reference:'+join(metadata,name+'.winmd')),
-    source,
+    ...sources,
   ],{windowsHide:true,timeout:20000});
   return target;
 }

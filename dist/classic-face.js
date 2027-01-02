@@ -246,7 +246,7 @@ export function classicFace({wallpaper,action,announce,wake}){
       const [heading,hint]=({
         off:['Current music is off','Press Center to turn it on'],
         checking:['Checking Windows…','Waiting for your player'],
-        offline:['Player unavailable','Press Center to retry'],
+        offline:['Waiting for Windows','Checking again automatically'],
         empty:['Nothing playing','Start music, then press Center']
       })[track.status]||['Nothing playing','Start a track on this PC'];
       text(heading,160,117,23,700,'#25221e','center',302);
@@ -267,7 +267,7 @@ export function classicFace({wallpaper,action,announce,wake}){
     text(letters.slice(0,split).join(''),x,other?74:87,size,700,'#101015','left',width);
     if(other)text(other,x,74+size+4,size,700,'#101015','left',width);
     text(track.artist,x,other?128:117,cover?16:18,500,'#292930','left',width);
-    text(track.status==='syncing'?'Reconnecting…':track.playing?'Playing':'Paused',x,156,15,600,'#805231','left',width);
+    text(track.status==='caption'?'Playing in Chrome':track.status==='syncing'?'Reconnecting…':track.playing?'Playing':'Paused',x,156,15,600,'#805231','left',width);
     if(!track.duration)return;
     c.fillStyle='#efe9e0';c.fillRect(0,188,320,52);
     c.fillStyle=gradient(192,12,'#77797b','#c8c4bc','#fafbfe');c.fillRect(12,192,296,12);

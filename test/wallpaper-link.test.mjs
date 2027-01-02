@@ -408,3 +408,36 @@ test('Repeated failures just after attachment back off until the desktop has bee
   for(let i=0;i<180&&children.length<4;i++)await wait(20);
   assert.equal(children.length,4,'A healthy run restores the short first retry');
 });
+
+test('YouTube Music survives a broker outage without becoming a transport target, then yields to a real track',async()=>{
+  const backup={id:key,title:'Local title',playing:true,player:'Chrome',caption:true};
+  const live={...backup,id:'aa'.repeat(32),title:'Current',toggle:true,caption:false};
+  let recovered=false,visible=true,captionChecks=0;
+  const requests=[];
+  const {ask,tick,content}=host({home:{
+    command:async({action})=>{
+      requests.push(action);
+      if(action==='sessions')return recovered?{available:true,sessions:[live]}:{available:false};
+      return {};
+    },
+    musicCaption:async()=>{captionChecks++;return visible?backup:undefined;},
+  }});
+  for(let i=0;i<3;i++){
+    assert.deepEqual((await ask({op:'media',needsArt:true})).track,backup);
+    await assert.rejects(ask({op:'transport',id:key,key:'toggle'}));
+    tick(2100);
+  }
+  assert.deepEqual(requests,['sessions','sessions','sessions']);
+  visible=false;
+  assert.deepEqual(await ask({op:'media'}),{available:false});
+  for(let i=0;i<6;i++){tick(3600);await ask({op:'media'});}
+  assert.equal(captionChecks,10);
+  visible=true;tick(3600);
+  assert.equal((await ask({op:'media'})).track?.id,key);
+  recovered=true;tick(2100);
+  assert.equal((await ask({op:'media'})).track?.id,live.id);
+  assert.equal(captionChecks,11);
+  await assert.rejects(ask({op:'transport',id:key,key:'previous'}));
+  assert.ok(!requests.includes('toggle')&&!requests.includes('previous'));
+  content.close();
+});

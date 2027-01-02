@@ -173,6 +173,29 @@ internal static class ScreenLayoutTest {
         Assert(!ShellLayer.Fullscreen(left,main,false));
         Assert(HomeDock.Edge(-580-left.Left,91-left.Top,left.Width,left.Height)==1);
         Assert(HomeDock.Edge(10,2,1080,1920)==1);
+        Assert(MusicCaption.Title("A title | YouTube Music - Google Chrome")=="A title");
+        Assert(MusicCaption.Title("A — B - YouTube Music")=="A — B");
+        Assert(MusicCaption.Title("Other tab - Google Chrome")==null);
+        Assert(MusicCaption.Title("YouTube Music - Google Chrome")==null);
+        Assert(MusicCaption.Title("https://example.invalid | YouTube Music")==null);
+        Assert(MusicCaption.Title("Other tab | YouTube Music - Private")==null);
+        Assert(MusicCaption.Title(new string('a',245)+" - YouTube Music")==null);
+        Assert(HomeDock.BinTarget(false,"[RecycleBin]",false));
+        Assert(!HomeDock.BinTarget(true,"[RecycleBin]",false));
+        Assert(!HomeDock.BinTarget(false,"[RecycleBin]",true));
+        Assert(!HomeDock.BinTarget(false,@"C:\Test\RecycleBin",false));
+        // Cancel, ordinary open, empty bin, and request. Neither callback
+        // opens Explorer or empties the actual user's Recycle Bin.
+        int requests=0,opened=0;
+        using(var bin=HomeDock.BinCommands(true,()=>opened++,()=>requests++)){
+            bin.Close();Assert(opened==0&&requests==0);
+            bin.Items[0].PerformClick();Assert(opened==1&&requests==0);
+            bin.Items[2].PerformClick();Assert(requests==1);
+        }
+        using(var empty=HomeDock.BinCommands(false,()=>opened++,()=>requests++)){
+            Assert(!empty.Items[2].Enabled);
+            empty.Items[2].PerformClick();Assert(requests==1&&opened==1);
+        }
         Assert(HomeDock.Edge(10,10,1080,1920)==0);
         Assert(HomeDock.Edge(-1,0,1080,1920)==0);
         Assert(HomeDock.Edge(1080,0,1080,1920)==0);

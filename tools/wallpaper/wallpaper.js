@@ -121,7 +121,7 @@
       if(!info?.available||!track?.title?.trim()||!track.id){interrupted(!info?.available);return;}
       confirmedAt=performance.now();
       supports=true;stopped=false;playing=!!track.playing;
-      musicState=playing?'playing':'paused';
+      musicState=track.caption?'caption':playing?'playing':'paused';
       title=track.title;artist=track.artist||'';
       position=track.seconds||0;duration=track.duration||0;readAt=confirmedAt;
       if(track.id!==lastTrack){lastTrack=track.id;artwork('');}
@@ -433,6 +433,9 @@
     if(sending||!link)return;
     if(shownTrack&&shownTrack!==lastTrack||musicState==='syncing'||lastTrack&&performance.now()-confirmedAt>=8000){
       listen(true);notifyPlayer('Checking your player…');return;
+    }
+    if(musicState==='caption'){
+      listen(true);notifyPlayer('Use Chrome controls until Windows reconnects.');return;
     }
     if(!config.showmedia||!lastTrack||!title){
       if(config.showmedia)listen(true);

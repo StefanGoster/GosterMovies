@@ -35,6 +35,7 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
     [StructLayout(LayoutKind.Sequential,Pack=1)] struct Blend {public byte op,flags,opacity,format;}
     [StructLayout(LayoutKind.Sequential,Pack=1)] struct Bin {public int size;public long bytes,count;}
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern int SHQueryRecycleBin(string root,ref Bin info);
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern int SHEmptyRecycleBin(IntPtr parent,string root,uint flags);
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr dc,ref Point pos,ref Size size,IntPtr source,ref Point from,uint key,ref Blend blend,uint flags);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
@@ -57,7 +58,8 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
     readonly int delay,linger;
     readonly string path;
     Bitmap buffer;
-    bool visible,open,full,blocked;
+    bool visible,open,full,blocked,rightPress,confirming;
+    ContextMenuStrip binMenu;
     long armed=-1,outside=-1,last,blockedUntil;
     double amount;
     int hover=-1,pressed=-1;
@@ -245,6 +247,33 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
         Bin b=new Bin();b.size=Marshal.SizeOf(b);
         return SHQueryRecycleBin(null,ref b)==0&&b.count>0;
     }
+    internal static ContextMenuStrip BinCommands(bool hasItems,Action openBin,Action requestEmpty){
+        var menu=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=false,Padding=new Padding(4)};
+        var view=new ToolStripMenuItem("Open Recycle Bin"){Padding=new Padding(8,5,10,5)};
+        var empty=new ToolStripMenuItem("Empty Recycle Bin…"){Padding=new Padding(8,5,10,5),Enabled=hasItems};
+        view.Click+=delegate{openBin();};
+        empty.Click+=delegate{if(hasItems)requestEmpty();};
+        menu.Items.Add(view);menu.Items.Add(new ToolStripSeparator());menu.Items.Add(empty);
+        return menu;
+    }
+    // Only a right-click on this built-in target offers the command. The
+    // normal Windows confirmation and progress dialogs remain enabled.
+    internal static bool BinTarget(bool switcher,string target,bool missing){
+        return !switcher&&!missing&&target=="[RecycleBin]";
+    }
+    void BinOptions(int index,Point where){
+        var item=items[index];
+        if(!BinTarget(tasks,item.target,item.missing))return;
+        Hide();
+        if(binMenu!=null)binMenu.Dispose();
+        binMenu=BinCommands(BinFull(),delegate{Open(index);},delegate{
+            if(buffer==null||!BinFull()||confirming)return;
+            confirming=true;
+            try { SHEmptyRecycleBin(Handle,null,0); }
+            finally { confirming=false; }
+        });
+        binMenu.Show(where);
+    }
     internal void Hide(){
         if(pressed>=0){pressed=-1;ReleaseCapture();}
         if(visible)ShellLayer.ShowWindow(Handle,0);
@@ -252,7 +281,11 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
         foreach(var item in items)item.zoom=0;
     }
     internal bool Tick(Point cursor,long t,bool quiet){
-        if(buffer==null)return false;
+        if(buffer==null||confirming)return false;
+        if(binMenu!=null&&binMenu.Visible){
+            if(quiet)binMenu.Close();
+            return false;
+        }
         if(quiet){if(armed>=0||visible)Hide();return false;}
         int x=cursor.X-left,y=cursor.Y-top;
         if(tasks&&!visible&&t>=checkTray){
@@ -414,20 +447,31 @@ internal sealed class HomeDock : NativeWindow,IDisposable {
     }
     protected override void WndProc(ref Message m){
         if(m.Msg==0x21){m.Result=new IntPtr(3);return;} // MA_NOACTIVATE
-        if(m.Msg==0x201||m.Msg==0x202){
+        if(m.Msg==0x201||m.Msg==0x202||m.Msg==0x204||m.Msg==0x205){
             // A foreground change can land between timer ticks or between
             // down and up. Never launch through a newly arrived window.
             int x=(short)(m.LParam.ToInt64()&65535),y=(short)((m.LParam.ToInt64()>>16)&65535);
             if(!visible||!CanReveal(new Point(left+x,top+y),last,true)){Hide();return;}
             int id=Hit(x,y);
-            if(m.Msg==0x201){if(id>=0){pressed=id;SetCapture(Handle);}}
-            else {int down=pressed;pressed=-1;ReleaseCapture();if(down>=0&&down==id)Open(id);}
+            bool right=m.Msg==0x204||m.Msg==0x205;
+            if(m.Msg==0x201||m.Msg==0x204){
+                if(pressed<0&&id>=0){
+                    pressed=id;rightPress=right;SetCapture(Handle);
+                }
+            }else{
+                int down=pressed;pressed=-1;ReleaseCapture();
+                if(down>=0&&down==id&&right==rightPress){
+                    if(right)BinOptions(id,new Point(left+x,top+y));
+                    else Open(id);
+                }
+            }
             return;
         }
         if(m.Msg==0x215)pressed=-1;
         base.WndProc(ref m);
     }
     public void Dispose(){
+        if(binMenu!=null){binMenu.Dispose();binMenu=null;}
         Hide();if(Handle!=IntPtr.Zero)DestroyHandle();
         if(buffer!=null)buffer.Dispose();
         foreach(var i in items){if(i.normal!=null)i.normal.Dispose();if(i.alternate!=null)i.alternate.Dispose();}
