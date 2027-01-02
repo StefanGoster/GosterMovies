@@ -8,6 +8,7 @@ import {mkdir,readFile,writeFile,unlink,lstat} from 'node:fs/promises';
 import {setTimeout as wait} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {screenBuild} from './build-screen.mjs';
+import {windowsAppearance} from './windows-look.mjs';
 import {settingsAt,writeSettings,systemOption,exitMarker} from './home-options.mjs';
 
 const run=promisify(execFile);
@@ -96,10 +97,12 @@ export async function nativeCommand(op,{replace=false,confirm}={}){
   }
   if(op==='status'){
     console.log(JSON.stringify({enabled:!!before?.enabled,wall:await screenReport().catch(()=>null),
-      start:await systemOption('status').catch(()=>null)},null,2));
+      start:await systemOption('status').catch(()=>null),windows:await windowsAppearance(dir)('view').catch(()=>null)},null,2));
     return;
   }
   if(op==='restore'){
+    const look=windowsAppearance(dir);
+    if((await look('view')).canRestore)await look('revert');
     if(before?.enabled){
       await writeSettings(dir,{...before,enabled:false});
       if(await screenReport().catch(()=>null))await observe(r=>r.state==='off',14000);

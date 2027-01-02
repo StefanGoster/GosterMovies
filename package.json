@@ -20,6 +20,7 @@
     "home:materials": "node tools/cache-studio.mjs",
     "home:sleeves": "node tools/cache-sleeves.mjs",
     "test:home-panel": "node test/home-panel-pc.mjs",
+    "test:windows": "node --test test/windows-look.test.mjs && node test/windows-panel-pc.mjs && node test/windows-look-pc.mjs",
     "test:wallpaper": "node test/wallpaper-pc.mjs",
     "test:picker": "node test/wallpaper-picker-pc.mjs",
     "test:coach": "node test/coach-route-pc.mjs",

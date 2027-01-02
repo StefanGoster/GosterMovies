@@ -51,7 +51,7 @@ internal sealed class HomeTray : IDisposable {
         }
         Entry("Settings",delegate{open("wide");});
         if(hasSeat)Entry("Left display",delegate{open("seat");});
-        Entry("Add-ons",delegate{open("apps");});
+        Entry("Windows && dock",delegate{open("apps");});
         menu.Items.Add(new ToolStripSeparator());
         animation=Entry("Pause wallpaper",pause);
         menu.Items.Add(new ToolStripSeparator());

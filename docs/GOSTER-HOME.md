@@ -10,7 +10,7 @@ Native mode runs directly on Windows. It shares the existing local GosterMovies 
 
 ### Goster Home in Windows
 
-Click the sunset in the Windows notification area to open **Goster Home Settings**. Windows may put it under the up arrow. Right-click for **Library**, **Left display**, **Add-ons**, pause, restore or exit. The build appears in the footer and tray tooltip. Settings and Library have taskbar buttons while open. At sign-in the wallpaper starts in the tray.
+Click the sunset in the Windows notification area to open **Goster Home Settings**. Windows may put it under the up arrow. Right-click for **Library**, **Left display**, **Windows & dock**, pause, restore or exit. The build appears in the footer and tray tooltip. Settings and Library have taskbar buttons while open. At sign-in the wallpaper starts in the tray.
 
 - **Done**, **Escape**, **×**, **Alt+F4** and **Close window** on the Settings taskbar button close that window and release its browser view. Both displays and the dock keep running. The regular minimize button keeps the window on the taskbar.
 - **Exit Goster Home** in Settings or the tray stops the wallpaper, player controls and dock. A movie playing in the browser can continue. If the native library is open during playback, Exit asks before closing it. Closing the library alone leaves the wallpaper running.
@@ -20,7 +20,19 @@ Click the sunset in the Windows notification area to open **Goster Home Settings
 
 Only one native renderer can own the desktop in each Windows session. Recovery waits until the previous process ends. Repeated failures slow retries to once a minute. After a healthy minute the next failure gets a quick retry. The local exit marker is a digest of the current sign-in and the last explicit launch. When Windows session lookup or storage fails, the current host still respects Exit and reports `exit-host-only`. The native renderer rejects preview and probe commands. Run visual checks in a headless browser.
 
-The native Windows taskbar stays in charge. The extra switcher is optional. In **Add-ons**, **Hide unavailable shortcuts** skips broken links in the imported dock without modifying its original settings. If installed separately, TranslucentTB controls the Windows taskbar finish. Its tray menu can return the taskbar to the system style.
+### Windows & dock
+
+Choose **Windows & dock** in Settings or right-click the sunset in the tray. Hold **Shift** while opening the same Goster Home shortcut to go directly there. The installed launcher also accepts `--windows`. If the wallpaper is off, only the settings window opens. **Done** closes it. Changes to the dock take effect the next time the wallpaper runs.
+
+**Minimal** keeps your pins and search, hides the app list and prepares a compact layout where Windows supports it. The preview illustrates the choices. Windows controls the actual size, blur and rollout of its layout options. Close and reopen Start to check a change. Some versions refresh on your next sign-in.
+
+- **All apps** controls the list and category picker below your pins. Where the new layout is still rolling out, **Hide…** and **Confirm hide** use the current account’s Windows *Remove All Programs list* policy. Windows may ask for administrator approval. This locks the ordinary Windows toggle. Use **Show…** and **Confirm show** to remove the rule and show the list. Leave rules managed outside this installation alone.
+- **Frosted Start** turns on Windows transparency and turns off the Start accent tint. Switching it off selects the Windows accent. The rest of the color palette, app themes and title bars stay as they were. Windows can substitute an opaque material when effects are unavailable.
+- **Clear taskbar** needs the Microsoft Store edition of [TranslucentTB](https://translucenttb.github.io/config.html). It removes the tint and line across desktop, window, Start, search, task view and battery profiles. Switch it off to use the Windows finish. Custom per-window rules stay untouched and disable this control.
+- **Restore** and **Confirm restore** return the appearance to its local baseline. If Goster Home owns the list rule, this also releases it and may need administrator approval. The backup contains appearance choices only. Pins, files, viewing history and dock settings stay in place.
+- **Top dock**, **Hide missing links** and **App switcher** are separate wallpaper controls. Hiding broken links leaves the original shortcuts alone. Leave the switcher off for just the native taskbar.
+
+The settings panel uses a local pipe. The web library and paired devices cannot issue Windows appearance requests. User preferences and recovery records stay in `.private`. The launcher and WebView profiles stay in `.runtime`.
 
 ### Using the players
 
@@ -130,11 +142,10 @@ The track title can appear before the cover. A brief loss of Windows updates hol
 
 Select a case by clicking, dragging the row, scrolling or using the index. Choose **Movie details**, **Game options** or **Open Music** to continue in the PC app. Selecting a game never launches it automatically. A reverse is offered only with actual art.
 
-#### Add-ons and motion
+#### Dock and motion
 
 - **Top dock** appears when you rest the pointer on the top four pixels of exposed portrait wallpaper. There is no need to click first. An app covering any part of the dock strip blocks it, even if that app is unfocused. Moving a window over a visible dock dismisses it and cancels the click. Apps lower on the left display and windows on the main display can stay open. The dock reads RocketDock's local shortcuts and icons. A dot means a missing target, an argument or a docklet. Keep the original program folder and settings.
 - **App switcher** appears near the bottom centre of the main display, in a narrow band just above the expanded height of the Windows taskbar. Pause there briefly and move up to a window or the settings sliders. The very bottom edge stays available to Windows. The switcher remains usable over ordinary apps and stays out of a fullscreen game or movie on that screen.
-- **All apps in Start** is offered only on supported versions of Windows. It controls the app list below the pins. The pins are preserved.
 
 The dock checks [visible window bounds](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute) and [the pointer target](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfrompoint). The separate player input window uses the projected bounds of the controls and excludes Explorer icons. Wheel and drag gestures there leave desktop selection alone. There are no global input hooks.
 
@@ -210,6 +221,7 @@ npm run home:status
 
 - `npm run test:picker` checks the native message path, wheel, cancellation, favorites and apply logic in an isolated Chrome profile. With the lighting pack it also tests taps on the LCD, both targets, filters, failure recovery, the shelf and the wide view.
 - `node test/train-motion-pc.mjs` compares the view before a ticket press, its next frame and the full loop seam for both displays at each stop. `node --test test/table-motion.test.mjs` checks physical clearance, paper length, reduced motion and the idle loop.
+- `npm run test:windows` checks isolated preferences, restore, a hidden WebView2 session and the packaged Windows pane in a blank Chrome profile. Set `GOSTER_EDGE=1` to use Edge. The tests do not change the actual Start menu or request administrator approval.
 - `node test/home-panel-pc.mjs` sends ordinary and system close messages to hidden Windows forms. It also checks library activation, repeat routes, dialog protection, startup cancellation and fullscreen restore in an isolated WebView. It verifies that an explicit Exit remains in effect across a host restart.
 - `node test/screen-layout-pc.mjs` checks edge placement, one-pixel occlusion, click races, automatic rearming, the Windows taskbar gap and the seekable stream with synthetic bytes.
 - `node --test test/journey.test.mjs` checks the four timings, missing or late images, cleanup, display isolation and the narrow settings interface.

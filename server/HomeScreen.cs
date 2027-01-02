@@ -25,7 +25,8 @@ internal sealed class HomeScreen : ApplicationContext {
     CoreWebView2Environment environment;
     HomePanel panel;
     HomeLibrary library;
-    HomeActivation activation;
+    HomeActivation activation,windowsActivation;
+    bool controlsOnly;
     HomeTray tray;
     HomeTrain train;
     bool printing;
@@ -96,6 +97,12 @@ internal sealed class HomeScreen : ApplicationContext {
         if(closing||c==null)return;
         try{
             if(c.cmd=="stop"){Stop(0);return;}
+            if(c.cmd=="windows"&&!started){
+                // Standalone Windows settings never enter Start(), enumerate
+                // media, install the dock, or attach any surface to Explorer.
+                started=true;controlsOnly=true;
+                await WindowsOnly();return;
+            }
             if(c.cmd=="init"&&!started){
                 // Only the supervised desktop may create native surfaces.
                 // All reviews run in a headless browser with synthetic input.
@@ -111,6 +118,7 @@ internal sealed class HomeScreen : ApplicationContext {
             if(c.cmd=="panel"&&c.i==panelNumber&&panel!=null){
                 panel.Post(c.json);return;
             }
+            if(controlsOnly)return;
             if(c.cmd=="library"&&revealed){OpenLibrary(c.page,c.id);return;}
             if(c.cmd=="games"){ShellLayer.Games(c.folders,c.linked);return;}
             if(c.cmd=="activity"){owner=c.activity=="movie"?"movie":"";nextCheck=-1;return;}
@@ -211,9 +219,37 @@ internal sealed class HomeScreen : ApplicationContext {
             MessageBox.Show("Repair the Start shortcut to restore your previous desktop.","Goster Home");
         }
     }
+    async Task WindowsOnly(){
+        lease=DesktopLease.Acquire();
+        if(lease==null){
+            if(HomeActivation.Show(HomeActivation.Windows))Stop(0);else Fail("already-running");
+            return;
+        }
+        // This is a regular Settings window with a dedicated, local-only
+        // browser profile. The renderer and tray remain off.
+        string desktop=Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')).FullName;
+        string runtime=Directory.GetParent(desktop).FullName;
+        if(Path.GetFileName(desktop)!="Desktop"||Path.GetFileName(runtime)!=".runtime"){Fail("invalid-layout");return;}
+        string folder=Path.Combine(runtime,"windows-profile");
+        if((Directory.CreateDirectory(folder).Attributes&FileAttributes.ReparsePoint)!=0){Fail("invalid-profile");return;}
+        bool left=Screen.AllScreens.Any(s=>!s.Primary&&s.Bounds.Height>s.Bounds.Width&&s.Bounds.Left<Screen.PrimaryScreen.Bounds.Left);
+        var opened=new HomePanel(Screen.PrimaryScreen,data=>Send(new{kind="panel",json=data}),
+            ()=>serializer.Serialize(new{type="init",page="apps",standalone=true,seat=left?new object():null}),
+            delegate{Stop(0);});
+        panel=opened;
+        opened.Disposed+=delegate{if(!closing){panel=null;Stop(0);}};
+        Action select=delegate{if(!closing&&opened.HasButton)opened.SelectPanel();};
+        activation=new HomeActivation(dispatch,select);
+        windowsActivation=new HomeActivation(dispatch,select,HomeActivation.Windows);
+        var local=await CoreWebView2Environment.CreateAsync(null,folder,null);
+        if(closing||opened.IsDisposed)return;
+        await opened.Start(local);
+        if(!closing)Send(new{kind="ready"});
+    }
     void RegisterControls(){
         if(closing)return;
         try{activation=new HomeActivation(dispatch,delegate{OpenPanel("wide");});}catch{}
+        try{windowsActivation=new HomeActivation(dispatch,delegate{OpenPanel("apps");},HomeActivation.Windows);}catch{}
         try{
             tray=new HomeTray(OpenPanel,screens.Any(s=>s.Bounds.Height>s.Bounds.Width&&s.Bounds.Left<screens[0].Bounds.Left),
                 Pause,RequestExit,version,slot=>OpenLibrary(slot,null),RestoreWindows);
@@ -470,6 +506,7 @@ internal sealed class HomeScreen : ApplicationContext {
         closing=true;code=result;timer.Stop();
         if(controls!=null)foreach(var entry in controls)if(entry!=null)entry.Dispose();
         if(activation!=null)activation.Dispose();
+        if(windowsActivation!=null)windowsActivation.Dispose();
         if(library!=null)library.Dispose();
         if(tray!=null)tray.Dispose();
         if(panel!=null)panel.Dispose();

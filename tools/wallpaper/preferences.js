@@ -23,9 +23,8 @@
   };
   const addons={
     dock:['Top dock','Hover over the top edge of the left display. The dock stays hidden if an app covers any part of its strip.'],
-    hideMissing:['Hide unavailable shortcuts','Skip broken links in the top dock. Turn this off to see them again. Your original shortcuts stay intact.'],
-    bar:['Extra app switcher','Show an extra strip of running apps above the Windows taskbar. Leave this off for the Windows taskbar alone.'],
-    all:['All apps in Start','Show the app list below your Windows pins. Turning this off leaves your pins in place.']
+    hideMissing:['Hide missing links','Skip broken links in the top dock. Turn this off to see them again. Your original shortcuts stay intact.'],
+    bar:['App switcher','Show an extra strip of running apps above the Windows taskbar. Leave this off for the Windows taskbar alone.']
   };
   const hint='Point at any setting to see what it does.';
   const issued=new Map(),stats={};
@@ -34,7 +33,7 @@
   function request(data){
     return new Promise((resolve,reject)=>{
       const ticket=++seq;
-      const timer=setTimeout(()=>{issued.delete(ticket);reject(Error('timeout'));},10500);
+      const timer=setTimeout(()=>{issued.delete(ticket);reject(Error('timeout'));},['revert','enforce','release','minimal-rule'].includes(data.name)?155000:30000);
       issued.set(ticket,message=>{
         clearTimeout(timer);issued.delete(ticket);
         if(message.error)reject(Error('setting'));else resolve(message.result||{});
@@ -300,21 +299,150 @@
       }
     }
   }
+  // Only the trusted local settings window can request a Windows change.
+  // Reread on activation so a change in Start or the tray is reflected here.
+  let look=null,reading=false,writing=false,lastLook='',armed='';
+  async function windows(name='view'){
+    if(writing||busy||(name==='view'&&reading))return;
+    const update=name!=='view';
+    if(reading&&update)return;
+    if(update){
+      writing=true;lastLook=document.activeElement?.id||'';
+      armed='';redraw();help('Applying the Windows settings…');
+    }else reading=true;
+    let message='',failed=false;
+    try{
+      const result=await request({op:'windows',name});
+      if(typeof result.available!=='boolean')throw Error('No Windows controls');
+      look=result;
+      if(update){
+        message=name==='glass'||name==='accent'?'Appearance saved. Reopen Start to see the change.':result.changed?'Start is saved. If it looks unchanged, sign out and back in when convenient.':
+          'Windows settings saved.';
+        if(result.finish&&!result.running)message+=' Open TranslucentTB to see the taskbar change.';
+        if((name==='minimal'||name==='minimal-rule')&&!result.finish)message='Start preferences saved. Check TranslucentTB for the taskbar.';
+      }
+    }catch{
+      failed=true;
+      message=update?'Couldn’t apply those settings. Checking the saved values…':'Windows controls are unavailable. Try opening this page again.';
+      look=null;
+    }finally{
+      writing=false;reading=false;
+      if(tab==='apps'){
+        redraw();
+        if(update&&lastLook&&$(lastLook)&&!$(lastLook).disabled)$(lastLook).focus({preventScroll:true});
+        if(message)help(message,failed);
+        if(update&&failed)void windows();
+      }
+    }
+  }
+  function diagram(){
+    const scene=el('div','shell-scene'),cards=caps.cards||[];
+    scene.setAttribute('aria-hidden','true');
+    const route=prefs.read(false).route?.split(',')[0];
+    const cover=['stop-'+route+'.jpg','stop-teton.jpg','train.jpg'].find(name=>cards.includes(name));
+    if(cover){
+      const img=el('img');img.src='coach/'+cover;img.alt='';img.draggable=false;scene.append(img);
+    }
+    const menu=el('div','shell-menu');
+    menu.classList.toggle('glass',look?.glass===true);
+    const compact=!look?.pendingLayout&&look?.size===1,full=!look?.pendingLayout&&look?.size===2;
+    menu.classList.toggle('compact',compact);menu.classList.toggle('large',full);
+    menu.append(el('div','shell-search'));
+    const pins=el('div','shell-pins');
+    if(look?.pins!==false){
+      for(let i=0;i<(compact?10:full?16:12);i++)pins.append(el('i'));
+      menu.append(pins);
+    }
+    if(look?.recent)menu.append(el('div','shell-recent'));
+    if(look?.all||(look?.pendingLayout&&look?.rule==='free'))menu.append(el('div','shell-all'));
+    menu.append(el('div','shell-foot'));
+    const strip=el('div','shell-tray');
+    if(look?.running&&look.finish==='clear')strip.classList.add('clear');
+    for(let i=0;i<7;i++)strip.append(el('i'));
+    scene.append(menu,strip,el('span','shell-hint','Preview'));
+    return scene;
+  }
   function apps(){
-    legend('Add-ons','Turn on the Windows features you want to use.');
-    const rows=el('div','addons');body.append(rows);
+    const ready=!!look?.available,locked=busy||writing||reading;
+    const staged=!!look?.pendingLayout,rule=look?.rule||'free',owned=rule==='owned';
+    const managed=rule==='managed'||rule==='hidden';
+    const minimal=ready&&look.pins&&!look.all&&!look.recent&&look.size===1&&look.finish==='clear'&&look.running&&look.glass!==false&&(!staged||owned);
+    const confirming=armed==='minimal-rule'||armed==='release'||armed==='enforce'||(armed==='revert'&&owned);
+    const desc=writing?'Saving…':!look&&reading?'Checking Windows…':
+      confirming?(armed==='release'||armed==='revert'?'Remove your All apps rule? Windows may ask for approval.':'Hide All with a Windows rule for your account? Approval may be required.'):
+      minimal?(staged?'All apps hidden   ·   Clear taskbar':'Compact Start   ·   Clear taskbar'):
+      !look?'Windows settings unavailable':'Changes stay in Windows after you exit Goster Home.';
+    const actions=legend('Windows',desc);
+    const confirm=(cmd,id)=>{
+      if(armed===cmd)return windows(cmd);
+      armed=cmd;redraw();$(id).focus();
+    };
+    const reset=button(armed==='revert'?'Confirm restore':'Restore',
+      'Undo Windows changes made here, including your All apps rule. Your pins and dock stay in place.',
+      ()=>confirm('revert','set-revert'),'revert');
+    reset.disabled=locked||!look?.canRestore;
+    const apply=button(armed==='minimal-rule'?'Confirm hide':minimal?'✓ Minimal':'Minimal',
+      staged?'Keep pins, hide the All list and clear the taskbar. Windows sets the menu size.':
+      'Use a small Start menu with your pins and no lists. Clear the taskbar where TranslucentTB is available.',
+      ()=>staged&&rule==='free'?confirm('minimal-rule','set-minimal'):windows('minimal'),'minimal',minimal);
+    apply.classList.add('accent');apply.disabled=locked||!ready||managed;
+    actions.append(reset,apply);
+    const surface=el('div','shell-surface'),settings=el('div','shell-settings');
+    surface.append(diagram(),settings);body.append(surface);
+    function option(label,id,tip,value,on,off,note){
+      const control=toggle(label,id,tip,value===true,()=>windows(value?off:on));
+      control.disabled=locked||typeof value!=='boolean';
+      row(label,control,tip,note,settings);
+    }
+    if(!staged){
+      const sizes=group('Start size','size',[
+        ['compact','Small','Use a smaller Windows Start menu.'],
+        ['auto','Auto','Let Windows choose the Start menu size.'],
+        ['large','Large','Show a larger Windows Start menu.']
+      ],['auto','compact','large'][look?.size],name=>windows(name));
+      for(const b of sizes.children)b.disabled=locked||!ready;
+      row('Start size',sizes,'Resize the Windows Start menu. Your pins stay in place.',ready?'':reading?'Checking this PC…':'Unavailable on this Windows build.',settings);
+      option('Recent','recent','Show recent items in Start. Your file history stays intact.',look?.recent,'recent','no-recent','');
+    }else{
+      settings.classList.add('staged');
+    }
+    if(owned||managed||staged){
+      const cmd=owned?'release':'enforce';
+      const label=owned?'Show':'Hide';
+      const text=managed?'Managed outside Goster Home.':owned?'Hidden for your account.':'Hide the category list below your pins.';
+      const tip=managed?'This setting belongs to Windows or another administrator. Goster Home leaves it alone.':
+        owned?'Remove your rule and show the All apps section. Windows may ask for approval.':
+        'Hide All apps for your account. Restore it here at any time. Windows may ask for approval.';
+      const control=button(managed?'Managed':armed===cmd?'Confirm '+label.toLowerCase():label+'…',tip,()=>confirm(cmd,'set-all'),'all');
+      control.disabled=locked||managed||!ready;
+      row('All apps',control,tip,text,settings);
+    }else option('All apps','all','Show the All list and category controls below the pins. Search works either way.',look?.all,'list','no-list','');
+    const glassTip='Let the wallpaper show through Start with Windows blur. Turn this off for your Windows accent color.'+
+      (staged?' Windows controls menu size and Recent on this PC.':'');
+    option('Frosted Start','glass',glassTip,look?.glass,'glass','accent',
+      look?.glass===null?'Check Windows transparency or contrast settings.':staged?'Use the colors behind the menu.':'');
+    const state=look?.finish;
+    const problem=!look?'':!state?'Check TranslucentTB or custom rules.':!look.running?'Open TranslucentTB to see changes.':
+      state==='custom'?'Some views have their own appearance.':'';
+    option('Clear taskbar','clear','Keep only the icons on the Windows taskbar, including when Start or Search is open. Turn off to use the Windows finish.',
+      state?state==='clear':null,'clear','normal',problem);
+    const section=el('div','dock-section');
+    section.append(el('h2','',info.standalone?'Wallpaper off · Applies next time':'Wallpaper add-ons'));
+    const rows=el('div','addons');section.append(rows);body.append(section);
     for(const [id,[label,tip]] of Object.entries(addons)){
       const enabled=options[id],can=typeof enabled==='boolean'&&(!['dock','hideMissing'].includes(id)||info.seat);
       const toggleButton=toggle(label,id,tip,enabled===true,async()=>{
-        if(busy)return;
-        busy=true;redraw();
+        if(busy||writing)return;
+        const focus=document.activeElement?.id;
+        armed='';busy=true;redraw();
         try{
           options=await request({op:'change',name:id,value:!enabled});
           busy=false;redraw();
+          if(focus&&$(focus))$(focus).focus({preventScroll:true});
         }catch{busy=false;redraw();help('This setting could not be saved. The previous value is still shown.',true);}
       });
-      toggleButton.disabled=!can||busy;
-      const line=row(label,toggleButton,tip,can?tip:starting?'Checking this PC…':['dock','hideMissing'].includes(id)&&!info.seat?'Connect a portrait display to the left.':'Unavailable on this version of Windows.',rows);
+      toggleButton.disabled=!can||busy||writing;
+      const line=row(label,toggleButton,tip,can?'':starting?'Checking this PC…':['dock','hideMissing'].includes(id)&&!info.seat?'Needs a left portrait display.':'Unavailable.',rows);
       line.prepend(el('i','gesture '+id));
     }
   }
@@ -342,9 +470,11 @@
     body.scrollTop=top;
   }
   function go(page){
-    tab=tabs.includes(page)&&(page!=='seat'||info.seat)?page:'wide';
+    tab=info.standalone?'apps':tabs.includes(page)&&(page!=='seat'||info.seat)?page:'wide';
     combine=caps.trip&&prefs.read(false).route.includes(',');
     lastReset=0;$('reset').textContent='Reset display';
+    armed='';
+    if(tab==='apps'&&!writing)void windows();
     body.scrollTop=0;redraw();help();
   }
   for(const id of tabs)$(id).onclick=()=>go(id);
@@ -371,7 +501,8 @@
   };
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'){
-      if(menu.hidden)host.postMessage('close');
+      if(armed){armed='';redraw();help();}
+      else if(menu.hidden)host.postMessage('close');
       else{libraryMenu(false);$('library').focus();}
     }else if(!menu.hidden&&['ArrowUp','ArrowDown'].includes(e.key)){
       e.preventDefault();const entries=Array.from(menu.querySelectorAll('button'));
@@ -384,12 +515,19 @@
   }
   document.addEventListener('pointerover',explain);
   document.addEventListener('focusin',explain);
+  window.addEventListener('blur',()=>{if(armed){armed='';redraw();}});
+  window.addEventListener('focus',()=>{if(tab==='apps'&&!busy&&!writing&&!reading)void windows();});
   window.addEventListener('storage',e=>{if(tab&&tab!=='apps'&&prefs.key(tab==='seat')===e.key)go(tab);});
   host.addEventListener('message',async({data})=>{
+    if(data?.type==='acrylic'){document.documentElement.classList.add('acrylic');return;}
     if(data?.type==='libraryUnavailable')return help('The library could not open. Check the PC host and try again.',true);
     if(data?.seq)return issued.get(data.seq)?.(data);
     if(data?.type!=='init')return;
-    info=data;libraryMenu(false);$('seat').hidden=!info.seat;
+    info=data;libraryMenu(false);$('seat').hidden=!info.seat||!!data.standalone;
+    if(data.standalone){
+      $('wide').hidden=true;$('library').closest('.library').hidden=true;$('exit').hidden=true;
+      $('done').dataset.help='Close settings. The wallpaper stays off.';
+    }
     if(/^[0-9a-f]{8}$/.test(info.version)){
       $('version').hidden=false;
       $('version').textContent='Build '+info.version;

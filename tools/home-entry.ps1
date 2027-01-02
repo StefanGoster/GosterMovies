@@ -16,7 +16,7 @@ function Install-GosterHomeEntry {
     $main = Join-Path $Folder 'Goster Home.lnk'
     $legacy = @()
     $current = $false
-    $tip = 'Open your library, wallpaper settings and desktop controls.'
+    $tip = 'Open Goster Home. Hold Shift for Windows and dock controls without starting the wallpaper.'
     $approved = @{
         'Goster Home' = @($Launch,($Wall + 'apply'))
         'Goster Home Desk' = @($Launch)

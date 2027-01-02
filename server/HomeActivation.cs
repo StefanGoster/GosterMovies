@@ -6,6 +6,7 @@ using System.Windows.Forms;
 // in this Windows session. This event carries no commands, paths or URLs.
 internal sealed class HomeActivation : IDisposable {
     internal const string Name=@"Local\StefanGoster.Home.Show.V1";
+    internal const string Windows=@"Local\StefanGoster.Home.Windows.V1";
     readonly EventWaitHandle signal;
     readonly RegisteredWaitHandle registered;
     volatile bool finished;

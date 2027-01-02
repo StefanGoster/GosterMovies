@@ -382,9 +382,11 @@ export function mount(canvas,{wallpaper=false,station,room='reading',failed=()=>
       carriage?.dispose();
       const next=carriage=window.gosterRide.passage(wake,narrow,ledge);
       next.ready.catch(error=>{
+        // Switching views cancels assets belonging to the outgoing scene.
+        // Only the scene that still owns the canvas can mark it as failed.
+        if(signal.aborted||next!==carriage)return;
         canvas.dataset.loadError=error?.name||'load';
         console.error('Passage load failed',error?.message);
-        if(signal.aborted||next!==carriage)return;
         unavailable=true;carriage.dispose();carriage=null;
         window.dispatchEvent(new Event('ride-failed'));wake();
       });

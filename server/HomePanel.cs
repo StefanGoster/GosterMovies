@@ -10,6 +10,24 @@ using Microsoft.Web.WebView2.Core;
 
 internal sealed class HomePanel : Form {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window,int key,ref int value,int length);
+    [StructLayout(LayoutKind.Sequential)] struct Margins {public int left,right,top,bottom;}
+    [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr window,ref Margins margins);
+    // Only apply the backdrop to our own settings form. Windows can fall
+    // back to a solid material for contrast, power saving or remote access.
+    bool TryGlass(IntPtr window){
+        if(SystemInformation.HighContrast)return false;
+        try{
+            using(var k=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")){
+                if(k==null||!Object.Equals(k.GetValue("EnableTransparency",1),1))return false;
+            }
+            int acrylic=3;
+            if(DwmSetWindowAttribute(window,38,ref acrylic,4)!=0)return false;
+            var margins=new Margins{left=-1,right=-1,top=-1,bottom=-1};
+            if(DwmExtendFrameIntoClientArea(window,ref margins)!=0)return false;
+            BackColor=Color.Black;
+            return true;
+        }catch{return false;}
+    }
     const string Site="https://desktop.goster.invalid/preferences.html";
     CoreWebView2Controller controller;
     readonly double scale;
@@ -108,13 +126,15 @@ internal sealed class HomePanel : Form {
         int number=++generation;
         var handle=Handle;
         try{int dark=1;DwmSetWindowAttribute(handle,20,ref dark,4);}catch{}
+        bool acrylic=TryGlass(handle);
         SelectPanel();
         CoreWebView2Controller ctrl;
         try{ctrl=await env.CreateCoreWebView2ControllerAsync(handle);}
         catch{if(finished||exiting||number!=generation)return;throw;}
         if(finished||exiting||number!=generation){ctrl.Close();return;}
         controller=ctrl;
-        ctrl.DefaultBackgroundColor=BackColor;
+        try{ctrl.DefaultBackgroundColor=acrylic?Color.Transparent:BackColor;}
+        catch{acrylic=false;ctrl.DefaultBackgroundColor=Color.FromArgb(28,26,23);}
         ctrl.ShouldDetectMonitorScaleChanges=false;
         ctrl.AllowExternalDrop=false;
         Fit();
@@ -144,6 +164,7 @@ internal sealed class HomePanel : Form {
             if(finished||number!=generation)return;
             if(!e.IsSuccess){Dismiss();return;}
             loaded=true;opening=false;
+            if(acrylic)Post("{\"type\":\"acrylic\"}");
             Post(init());
         };
         web.WebMessageReceived+=(s,e)=>{

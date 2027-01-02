@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {mkdtemp,rm,mkdir,readFile,writeFile,readdir} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {taskbarAppearance,windowsAppearance} from '../tools/windows-look.mjs';
+import {panelAction} from '../server/wallpaper.mjs';
+import {controlReply,controlSession} from '../tools/home-windows.mjs';
+import {PassThrough} from 'node:stream';
+import {EventEmitter,once} from 'node:events';
+const run=promisify(execFile);
+const names=['desktop','visible_window','maximized_window','start_opened','search_opened','task_view_opened','battery_saver'].map(v=>v+'_appearance');
+async function fixture(t){
+  const base=await mkdtemp(join(tmpdir(),'gh-look-'));
+  t.after(()=>rm(base,{recursive:true,force:true,maxRetries:6}));
+  const directory=join(base,'.private');
+  const folder=join(base,'Packages','28017CharlesMilette.TranslucentTB_v826wp6bftszj','RoamingState');
+  await mkdir(folder,{recursive:true});await mkdir(directory);
+  const file=join(folder,'settings.json');
+  const doc={};
+  for(const key of names)doc[key]={enabled:key!=='visible_window_appearance',accent:key==='start_opened_appearance'?'blur':'clear',
+    color:'#00000000',show_peek:true,show_line:false,blur_radius:9,rules:{window_class:{},process_name:{},window_title:{}}};
+  doc.ignored_windows={window_class:{unrelated:'no changes'}};
+  const header='\uFEFF// Example settings\r\n';
+  const original=header+JSON.stringify(doc,null,2).replaceAll('\n','\r\n');
+  await writeFile(file,original);
+  return {base,folder,directory,file,doc,header,original,tb:taskbarAppearance(directory,base)};
+}
+test('Windows Start settings use a separate throwaway registry key', {skip:process.platform!=='win32'},async t=>{
+  const {base}=await fixture(t);
+  const out=join(base,'.runtime','Controls');
+  await mkdir(out,{recursive:true});
+  const compiler=join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
+  const exe=join(out,'test.exe'),opts={windowsHide:true,timeout:25000};
+  await run(compiler,['/nologo','/platform:x64','/target:exe','/reference:System.Web.Extensions.dll','/main:WindowsSectionsTest','/out:'+exe,
+    resolve('tools/HomeSettings.cs'),resolve('test/WindowsSections.cs')],opts);
+  assert.match((await run(exe,[],opts)).stdout,/fixture passed/);
+});
+test('clear covers Start, search, maximized, task view and fallback, without disturbing any other option',async t=>{
+  const {file,tb,original,folder}=await fixture(t);
+  assert.deepEqual(await tb.read(),{finish:'custom',canRestore:false});
+  await tb.set('clear');
+  assert.deepEqual(await tb.read(),{finish:'clear',canRestore:true});
+  assert.equal(await readFile(file,'utf8'),original.replace('"blur"','"clear"'));
+  assert.equal(await tb.set('clear'),null);
+  await tb.set('normal');
+  assert.equal((await tb.read()).finish,'normal');
+  await tb.set('minimal');
+  assert.equal((await tb.read()).finish,'clear');
+  await tb.set('revert');
+  assert.equal(await readFile(file,'utf8'),original);
+  assert.deepEqual(await readdir(folder),['settings.json']);
+});
+test('custom window rules, partial settings and malformed backups are left alone',async t=>{
+  const {directory,file,doc,tb,original}=await fixture(t);
+  for(const bad of [{...doc,disable_saving:true},{...doc,desktop_appearance:null},
+    {...doc,visible_window_appearance:{...doc.visible_window_appearance,rules:{process_name:{sample:'blur'}}}}]){
+    const raw=JSON.stringify(bad);
+    await writeFile(file,raw);
+    assert.equal((await tb.read()).finish,null);
+    await assert.rejects(tb.set('minimal'));
+    assert.equal(await readFile(file,'utf8'),raw);
+  }
+  await writeFile(file,original);
+  await writeFile(join(directory,'windows-taskbar-v1.json'),'{"version":2}');
+  await assert.rejects(tb.set('normal'));
+  assert.equal(await readFile(file,'utf8'),original);
+});
+test('only the local panel accepts Windows choices and a failed preset rolls back the changed profile',async t=>{
+  const {file,directory,tb,original}=await fixture(t);
+  const calls=[];
+  const appearance=windowsAppearance(directory,async op=>{
+    calls.push(op);
+    if(op==='section-minimal')throw Error('simulated write failure');
+    return {available:true,all:false,pins:true,size:1,recent:false,running:true};
+  },tb);
+  const send=data=>panelAction(data,null,null,appearance);
+  await assert.rejects(send({op:'windows',name:'minimal'}));
+  assert.equal(await readFile(file,'utf8'),original);
+  for(const bad of [{op:'windows',name:'clear',value:true},{op:'windows',name:'open'},{op:'windows',name:'reset'},
+    {op:'windows',name:'../file'},{op:'windows',name:null},{op:'windows',name:'minimal',path:'/tmp'}])await assert.rejects(send(bad));
+  assert.deepEqual(calls,['section-minimal']);
+  const read=await send({op:'windows',name:'view'});
+  assert.equal(read.finish,'custom');
+  assert.equal(read.size,1);
+  const result=await Promise.all(['normal','clear','revert'].map(name=>send({op:'windows',name})));
+  assert.deepEqual(result.map(r=>r.finish),['normal','clear','custom']);
+  assert.equal(await readFile(file,'utf8'),original);
+});
+test('without a recognized utility Start still works and taskbar settings stay unavailable',async t=>{
+  const {directory,base}=await fixture(t);
+  const tb=taskbarAppearance(directory,join(base,'uninstalled'));
+  const read=windowsAppearance(directory,async op=>({available:true,pins:true,all:false,size:1,recent:false,changed:op==='section-minimal'}),tb);
+  assert.equal((await read('minimal')).changed,true);
+  assert.equal((await read('view')).finish,null);
+  await assert.rejects(read('clear'));
+  assert.deepEqual(await readdir(directory),[]);
+});
+test('standalone settings reply only through a private pipe, with no display, media or activity messages',async()=>{
+  let count=0;
+  const options=async data=>{count++;return {bar:true,dock:false,hideMissing:false};};
+  const appearance=async name=>{count++;assert.equal(name,'view');return {available:true};};
+  const encode=data=>JSON.stringify({kind:'panel',json:JSON.stringify({seq:17,data})});
+  for(const bad of ['{','null','x'.repeat(1025),JSON.stringify({kind:'start'}),JSON.stringify({kind:'panel',json:'{}'})])
+    assert.equal(await controlReply(bad,options,appearance),undefined);
+  for(const bad of [{op:'background',side:'wide'},{op:'change',name:'all',value:true},{op:'library'},{op:'play'},
+    {op:'windows',name:'view',args:'invalid'},{op:'options',name:'all'}]){
+    const cmd=await controlReply(encode(bad),options,appearance);
+    assert.deepEqual(JSON.parse(cmd.json),{seq:17,error:true});
+  }
+  assert.equal(count,0);
+  const child=new EventEmitter();
+  child.stdout=new PassThrough();child.stdin=new PassThrough();
+  const intro=once(child.stdin,'data'),finished=controlSession(child,options,appearance);
+  assert.deepEqual(JSON.parse((await intro)[0]),{cmd:'windows'});
+  child.stdout.write(JSON.stringify({kind:'ready'})+'\n');
+  const out=once(child.stdin,'data');
+  child.stdout.write(encode({op:'windows',name:'view'})+'\n');
+  const reply=JSON.parse((await out)[0]);
+  assert.equal(reply.cmd,'panel');assert.equal(reply.i,0);
+  assert.deepEqual(JSON.parse(reply.json),{seq:17,result:{available:true}});
+  const output=once(child.stdin,'data');
+  child.stdout.write(encode({op:'options'})+'\n');
+  assert.equal(JSON.parse(JSON.parse((await output)[0]).json).result.bar,true);
+  child.stdout.end();child.emit('close',0);assert.equal(await finished,0);assert.equal(count,2);
+});
+test('an administrator cancellation leaves every taskbar profile unchanged',async t=>{
+  const {directory,file,original,tb}=await fixture(t);
+  const apply=windowsAppearance(directory,async op=>{assert.equal(op,'section-minimal-rule');throw Error('Cancelled');},tb);
+  await assert.rejects(apply('minimal-rule'),/Cancelled/);
+  assert.equal(await readFile(file,'utf8'),original);
+});

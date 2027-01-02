@@ -51,6 +51,7 @@ try{
       let result={};
       if(data.op==='list')result={movies:[],games:[]};
       if(data.op==='options')result=options;
+      if(data.op==='windows')result={available:true,pins:true,recent:false,all:false,size:1,glass:true,finish:'clear',running:true,canRestore:true};
       if(data.op==='change'){options[data.name]=data.value;result=options;}
       if(data.op==='media'){
         const sleeve=document.createElement('canvas');
@@ -264,6 +265,28 @@ try{
   }
   await hit('set-speed-smooth');
   await checkFit();await capture(seat,'table');
+  if(caps.coach){
+    // Reproduce a switch while the outgoing view still has texture work.
+    // The cancelled load must not flag its replacement as a broken scene.
+    await seat.evaluate(()=>{
+      const real=window.fetch;
+      window.fetch=function(url,options){
+        if(!String(url).endsWith('/seat-sun.png'))return real.call(this,url,options);
+        window.fetch=real;
+        window.pendingSeat=true;
+        return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>{
+          window.cancelledSeat=true;reject(options.signal.reason);
+        },{once:true}));
+      };
+    });
+    await hit('set-view-seat');
+    await seat.waitForFunction(()=>window.pendingSeat);
+    await hit('set-view-table');await hit('set-layout-deck');
+    await seat.waitForFunction(()=>window.cancelledSeat);
+    await expectDisplay('deck','table');
+    assert.equal(await seat.locator('#deck').getAttribute('data-load-error'),null);
+    assert.equal(await seat.evaluate(()=>document.body.dataset.routeError),undefined);
+  }
   if(caps.models){
     await hit('set-view-shelf');await expectDisplay('deck','alcove');
     if(caps.dualsense)await seat.waitForFunction(()=>document.body.dataset.pad==='dual');

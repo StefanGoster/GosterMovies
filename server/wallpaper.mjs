@@ -2,7 +2,9 @@
 // token, raw command, file path or writable library operation in the view.
 import {createInterface} from 'node:readline';
 import {spawn} from 'node:child_process';
-import {settingsAt,addonSettings} from '../tools/home-options.mjs';
+import {settingsAt,addonSettings,panelAction} from '../tools/home-options.mjs';
+export {panelAction};
+import {windowsAppearance} from '../tools/windows-look.mjs';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {backgrounds} from './backgrounds.mjs';
@@ -203,30 +205,10 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
 
 // Start only from a locally installed, opted-in PC host. Requests between
 // C# and Node use inherited pipes. No persistent per-title data is written.
-// Settings has no access to library data, URLs, media transport or
-// arbitrary commands. Only the known add-ons and the built-in view can
-// be changed here. Wallpaper IDs and favorite lists stay out of the panel.
-export async function panelAction(data,preferences,gallery){
-  const {op,name,value,side}=data||{};
-  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Bad option');
-  if(op==='background'&&['wide','seat'].includes(side)&&Object.keys(data).length===2){
-    const {i}=gallery.snapshot();
-    const state=await gallery.action(i,{op,side,id:'local'});
-    return {side,local:state[side]==='local'};
-  }
-  if(op==='options'&&Object.keys(data).length===1||
-      op==='change'&&['bar','dock','all','hideMissing'].includes(name)&&typeof value==='boolean'&&Object.keys(data).length===3){
-    const state=gallery.snapshot().state;
-    const opts=await preferences(data).catch(()=>({}));
-    if(op==='change'&&opts[name]!==value)throw Error('Unable to change preference');
-    return {wide:state.wide==='local',seat:state.seat==='local',dock:opts.dock,bar:opts.bar,all:opts.all,hideMissing:opts.hideMissing===true};
-  }
-  throw Error('Bad option');
-}
-
 export function wallpaperDesk(options){
   const {directory,player,build=screenBuild,launch=spawn}=options;
   const preferences=options.preferences||addonSettings(directory);
+  const appearance=windowsAppearance(directory);
   let surfaces,released=Promise.resolve();
   let worker,retiring,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
   let attempt=0,resume=0,state='off',prior,identity,attachedAt;
@@ -340,7 +322,7 @@ export function wallpaperDesk(options){
         if(!Number.isSafeInteger(seq))return;
         pending++;
         try{
-          const result=await panelAction(data,preferences,gallery);
+          const result=await panelAction(data,preferences,gallery,appearance);
           if(data.op==='change')reconcile();
           if(data.op==='background'){
             const snap=gallery.snapshot();
