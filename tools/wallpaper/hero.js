@@ -310,6 +310,7 @@
       control('Smoking prop','smoke','Include a smoke break in the idle routine.');
       h('Conversation');
       control('Voice','speech','Reads my replies and spontaneous remarks. Changes only my voice.',{off:'Off',quiet:'Whisper',soft:'Soft',regular:'Regular'});
+      control('Lift over music','focusVoice','Keep Soft or Regular clearer while a player is running. Whisper stays quiet. Your music and headphone volume stay the same.');
       const sample=button('Try voice',()=>{closeDrawer();send('sample');},'volume','Try voice','mini');
       sample.disabled=full.settings.speech==='off'||!full.config.canSpeak||full.config.paused;
       body.append(sample);

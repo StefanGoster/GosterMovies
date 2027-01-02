@@ -18,18 +18,54 @@ export function wav(pcm,hz){
   b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(pcm.length,40);
   pcm.copy(b,44);return b;
 }
-// Attenuate this take in memory. Never adjust a device, system or app slider.
-export function prepareVoice(pcm,level='soft'){
+// Use short voiced frames to match quiet and loud takes. Limit peaks with
+// look-ahead and smooth release, without changing a device or another app.
+function dialogueGains(b,level){
+  const size=(b.length-44)/2,step=120; // 5 ms at 24 kHz
+  const top=level==='regular'?.45:.265;
+  const db=level==='regular'?-19.5:-23;
+  const count=Math.ceil(size/step);
+  const energy=new Float64Array(count),ceiling=new Float64Array(count);
+  for(let i=0;i<size;i++){
+    const x=b.readInt16LE(44+2*i)/32768,k=Math.floor(i/step);
+    energy[k]+=x*x/step;
+    ceiling[k]=Math.max(ceiling[k],Math.abs(x));
+  }
+  let sum=0,n=0;
+  const gate=Math.max(.00006,Math.max(...energy)*.016);
+  for(const e of energy)if(e>gate){sum+=e;n++;}
+  if(!n)return;
+  const match=Math.min(level==='regular'?1.32:.82,10**(db/20)/Math.sqrt(sum/n));
+  const gains=new Float64Array(count+1);
+  let envelope=0,limit=1;
+  for(let k=0;k<count;k++){
+    envelope+=((energy[k]>envelope)?.62:.049)*(energy[k]-envelope);
+    const gain=match*Math.min(1.19,Math.max(.7,(sum/n/Math.max(1e-6,envelope))**.20));
+    const allowed=top/Math.max(.001,ceiling[k],ceiling[k-1]||0);
+    limit=Math.min(allowed,gain,limit+.024);
+    gains[k]=limit;
+  }
+  gains[count]=gains[count-1];
+  for(let k=count-1;k>=0;k--)gains[k]=Math.min(gains[k],gains[k+1]+.093);
+  return gains;
+}
+export function prepareVoice(pcm,level='soft',overMusic=false){
   if(!['soft','regular','quiet'].includes(level))throw invalid();
   const factor=level==='regular'?.27:level==='quiet'?.055:.105,voice=[];
   const b=wav(pcm,24000),step=960*2;
+  const gains=overMusic&&level!=='quiet'&&dialogueGains(b,level);
   for(let i=44;i<b.length;i+=step){
     const limit=Math.min(b.length,i+step);
     let total=0;
     for(let j=i;j<limit;j+=2){
       const s=b.readInt16LE(j);
       total+=s*s;
-      b.writeInt16LE(Math.round(s*factor),j);
+      let gain=factor;
+      if(gains){
+        const frame=(j-44)/240,k=Math.floor(frame);
+        gain=gains[k]+(gains[k+1]-gains[k])*(frame-k);
+      }
+      b.writeInt16LE(Math.round(s*gain),j);
     }
     voice.push(Math.min(1,Math.round(Math.sqrt(total*2/(limit-i))/32)/100));
   }

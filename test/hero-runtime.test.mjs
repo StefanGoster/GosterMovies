@@ -431,3 +431,46 @@ test('spontaneous news rejects jargon-only releases and unfinished, promotional 
   assert.equal(explainStory({...card,verification:'release'}),undefined);
   assert.match(explainStory({...card,summary:'Researchers accelerated model inference on their laboratory hardware.'}).text,/trained model/);
 });
+
+test('dialogue lift is confined to the voice copy and leaves timings, whisper and silence intact',()=>{
+  const raw=Buffer.alloc(48134);
+  for(let j=0;j<raw.length;j+=2)raw.writeInt16LE(Math.round((j<20000?2300:4900)*Math.sin(j*.045)),j);
+  for(const j of [240,478,23158,24000,48132])raw.writeInt16LE(-32768,j);
+  const saved=Buffer.from(raw);
+  for(const level of ['soft','regular']){
+    const one=prepareVoice(raw,level),two=prepareVoice(raw,level,true);
+    const sample=x=>Buffer.from(x.audio,'base64').subarray(44);
+    const dry=sample(one),wet=sample(two);
+    assert.deepEqual(two.voice,one.voice);
+    assert.equal(two.duration,one.duration);
+    let lifted=0,normal=0;
+    for(let i=0;i<wet.length;i+=2){
+      const v=wet.readInt16LE(i);
+      assert.ok(Math.abs(v)<=Math.ceil((level==='soft'?.265:.45)*32768));
+      lifted+=v*v;normal+=dry.readInt16LE(i)**2;
+    }
+    assert.ok(lifted>normal*2);
+  }
+  assert.deepEqual(raw,saved);
+  assert.deepEqual(prepareVoice(raw,'quiet',true),prepareVoice(raw,'quiet'));
+  const blank=Buffer.alloc(4096);
+  assert.deepEqual(prepareVoice(blank,'soft',true),prepareVoice(blank,'soft'));
+});
+
+test('a playing session lifts replies unless explicitly disabled or the session probe fails',async t=>{
+  let state=false;
+  const {actor,log}=await scene(t,{media:async()=>{if(state==='fail')throw Error();return state;}});
+  await actor.chat({op:'ready'});
+  const speak=async expected=>{
+    const n=log.length;
+    await actor.chat({op:'sample'});
+    const take=log.slice(n).find(m=>m.cmd==='speak');
+    assert.equal(take?.json,prepareVoice(pcm,'soft',expected).audio);
+  };
+  await speak(false);
+  state=true;await speak(true);
+  actor.panel({op:'heroChange',name:'focusVoice',value:false});
+  await speak(false);
+  actor.panel({op:'heroChange',name:'focusVoice',value:true});
+  state='fail';await speak(false);
+});

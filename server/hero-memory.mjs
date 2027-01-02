@@ -63,7 +63,7 @@ export function profileFrom(raw={},md=''){
     film:{eras:strings(film.preferred_eras),traits:strings(film.preferred_traits),avoid:strings(film.avoid),liked:strings(film.liked)}};
 }
 export const defaults=Object.freeze({enabled:true,look:'cap',smoke:true,mode:'chatty',
-  ambient:'desk',style:'loose',speech:'soft',model:'gemma',shortcut:true,online:true,learn:true,profile:true,library:true});
+  ambient:'desk',style:'loose',speech:'soft',focusVoice:true,model:'gemma',shortcut:true,online:true,learn:true,profile:true,library:true});
 const variants={style:['loose','bold','plain'],look:['hood','cap'],mode:['lively','chatty','easy','occasional','asked'],ambient:['desk','work','music'],speech:['off','quiet','soft','regular'],model:['gemma','muse']};
 const setting=(key,value)=>Object.hasOwn(defaults,key)&&(Object.hasOwn(variants,key)?
   variants[key].includes(value):typeof value==='boolean');

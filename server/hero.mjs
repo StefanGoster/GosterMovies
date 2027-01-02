@@ -170,9 +170,9 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     tell({type:'notice',text:'Windows couldn’t play that line. Check the selected output, then try Replay.'});
     status();
   }
-  function play(pcm,background,part){
+  function play(pcm,background,part,overMusic){
     if(!pcm||get().speech==='off'||recording||!allowed()||quiet||(!opened&&hidden&&!overWork()))return;
-    const s=prepareVoice(pcm,get().speech);
+    const s=prepareVoice(pcm,get().speech,overMusic&&get().focusVoice);
     clearTimeout(tail);
     liveClip=++audio.sent;
     starting={voice:s.voice,background,key:caption?.key,
@@ -193,6 +193,16 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     tail.unref();
     return s.duration;
   }
+  // Probe once per reply. Do not hold up speech on a stalled media session
+  // or change the mix between phrases of a single reply. Unknown stays soft.
+  async function musicMix(background,signal){
+    if(!get().focusVoice||get().speech==='quiet'||background&&get().ambient!=='music')return false;
+    let timer;
+    try{
+      const expired=new Promise(resolve=>{timer=setTimeout(()=>resolve(false),260);timer.unref?.();});
+      return (await Promise.race([media(),expired]))===true&&!signal.aborted;
+    }catch{return false;}finally{clearTimeout(timer);}
+  }
   const yieldToPlayer=async background=>background&&get().ambient!=='music'&&await playing();
   async function readAloud(item,background=false,preview=false){
     if(!item?.text||!allowed()||quiet||get().speech==='off'||recording||!capability().canSpeak)return;
@@ -202,6 +212,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
       (background?ambientOK():opened&&(preview||active===item));
     let delivered=false,end=0;
     try{
+      const mix=musicMix(background,token.signal);
       const known=script.has(item.text);
       const parts=speechParts(item.text);
       for(const [index,part] of parts.entries()){
@@ -217,10 +228,11 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
         // a fresh reply and quiet modes cancel both playback and the queue.
         const remaining=end-performance.now();
         if(remaining>0)await waitFor(remaining,undefined,{signal:token.signal});
+        const overMusic=await mix;
         if(!valid()||await yieldToPlayer(background)||!valid())return delivered;
         if(background&&!delivered&&!await deliver(item,true,token.signal,true))return true;
         if(!valid())return delivered;
-        const duration=play(pcm,background,{text:item.text,parts,index});
+        const duration=play(pcm,background,{text:item.text,parts,index},overMusic);
         if(!duration)return delivered;
         end=performance.now()+duration+95;
         delivered=true;
