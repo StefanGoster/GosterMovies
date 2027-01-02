@@ -134,6 +134,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(data.name==='desk')return c;
     if(data.name==='gone'){present=false;arm();if(!opened)cancel();return {};}
     if(!allowed()||!c.available||data.look!==c.look)return unavailable();
+    if(data.name==='tackle')return install.prop?.('tackle')??null;
     if(data.name==='asset')return install.outfit(c.look);
     if(data.name==='fabric'&&fabrics.includes(c.look)&&install.cloth)return install.cloth(c.look);
     if(data.name==='shown'){

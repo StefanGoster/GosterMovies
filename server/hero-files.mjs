@@ -57,7 +57,7 @@ export const looks=Object.freeze({
 export const fabrics=Object.freeze(Object.keys(looks).filter(id=>id!=='cap'));
 const types={cap:'cap.pack',spine:'spine.pack',
   ...Object.fromEntries(fabrics.map(id=>[id,id+'.webp'])),
-  board:'aperture.pack',rides:'rides.pack',engine:'llama-completion.exe',
+  board:'aperture.pack',rides:'rides.pack',tackle:'tackle.pack',engine:'llama-completion.exe',
   whisper:'sherpa-onnx-offline.exe',python:'python.exe',wheel:'.whl',filter:'ffmpeg.exe',
   gemma:'.gguf',muse:'.gguf',encoder:'.onnx',decoder:'.onnx',tokens:'.txt',voice:'.safetensors'};
 
@@ -113,6 +113,17 @@ export function installation(root=heroRoot()){
         const st=lstatSync(path);
         if(st.isFile()&&st.size<(wide?220000:44000))return 'data:image/webp;base64,'+readFileSync(path).toString('base64');
       }catch{}
+    },
+    async prop(id){
+      // Local, explicitly named scene pieces only. Large meshes travel
+      // separately from the rig and never enter the chat or profile.
+      if(id!=='tackle'||!available(id)||known.get(id).size>640*1024)return null;
+      try{
+        const raw=await readFile(await file(id));
+        if(digest(raw)!==known.get(id).sha)return null;
+        const pack=JSON.parse(raw);
+        return pack?.version===1&&pack.parts?.length===3?pack:null;
+      }catch{return null;}
     },
     async outfit(look){
       if(!Object.hasOwn(looks,look)||!available(look))throw Error('Unknown look');

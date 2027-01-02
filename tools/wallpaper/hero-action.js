@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.js';
+import {casting} from './hero-rod.js';
 import {props} from './hero-props.js';
 import {scale,table,ease,marks,sequence} from './hero-marks.js';
 import {onBoard,wheelsUp} from './hero-tricks.js';
@@ -12,9 +13,9 @@ const envelope=(t,a,b,c,d)=>ease(t,a,b)*(1-ease(t,c,d));
 const ring=(t,w)=>.5-.5*Math.cos(t*w);
 const angles=new T.Euler(0,0,0,'YXZ');
 const runners=['Left','Right'];
-export function perform(scene,character,track,lighting,room,board){
+export function perform(scene,character,track,lighting,room,board,tackle){
   const {rig,face,root}=character;
-  const gear=props(scene,lighting,room,board);
+  const gear=props(scene,lighting,room,board,tackle);
   scene.add(root);root.scale.setScalar(scale);
   const prev=q(),facing=q(),flip=q(),temp=q(),seat=q(),zero=q();
   const body=v(),target=v(),knee=v(),elbow=v(),hand=v(),contact=v(),point=v();
@@ -172,27 +173,34 @@ export function perform(scene,character,track,lighting,room,board){
       poseHand(side,s,.089+f,'curve',amount);
     }
   }
+  const crankIn=v(),braced=v(),handDirection=v(),wristGoal=v(),gripAxis=q();
   function catchBean(p,tea,t,amount){
     const a=directionFor(p,tea.position.x,tea.position.z);
-    const wave=envelope(wrap(t,7.6),3.36,4.13,5.82,6.97);
-    const dip=envelope(wrap(t,7.6),2.3,3.38,3.59,4.25);
-    const admire=envelope(wrap(t,7.6),4.21,4.8,5.3,6.15);
-    standing(p,a-.217*Math.sign(a));
-    rig.tilt('Spine',.126+.14*dip-.125*wave,0,.017);
-    rig.tilt('Head',.42+.083*Math.sin(2.01*t)-.27*wave,-.19+admire*(a>0?-1.:1.),.039);
-    // Solve wrists from two separate points on the handle. The palms
-    // stay around the same shaft while the lure rises out of the coffee.
-    world(held.set(.018,.261+.165*wave-.071*dip,.396+.032*wave),hand);
+    const move=casting(t),{dip,wave,hook,bite,u}=move;
+    const admire=envelope(u,4.41,4.96,5.54,6.29);
+    const waking=1-amount;
+    standing(p,a-.154*Math.sign(a));
+    rig.tilt('Spine',.104+.137*dip-.144*hook+.056*waking,0,.031*bite);
+    rig.tilt('Head',.365+.051*Math.sin(2.01*t)-.29*wave+.05*bite,-.124+admire*(a>0?-1.:1.),.039);
+    world(held.set(-.041-.144*waking,.245+.163*wave+.075*hook-.064*dip-.157*waking,
+      .387+.035*dip-.064*wave-.244*waking),hand);
     point.copy(tea.position);point.y+=.0601;
-    point.x+=.008*Math.cos(t*2.71);point.z+=.008*Math.sin(t*2.71);
-    direction.copy(gear.fishing(hand,point,wave,t,amount)).applyQuaternion(temp.copy(facing).invert());
+    point.x+=.006*Math.cos(t*2.17);point.z+=.006*Math.sin(t*2.17);
+    const mark=gear.fishing(hand,point,move,t,amount);
+    temp.copy(facing).invert();
+    gripAxis.copy(temp).multiply(gear.angling.rod.quaternion);
+    crankIn.copy(mark.winding).sub(body).multiplyScalar(1/scale).applyQuaternion(temp);
+    braced.copy(mark.grip).sub(body).multiplyScalar(1/scale).applyQuaternion(temp);
     for(let i=0;i<2;i++){
-      const s=sides(i),side=runners[i];
-      contact.copy(held).addScaledVector(direction,i?-.067:.068);
-      target.copy(contact).add(offset.set(.064*s,.014,-.053));
-      rig.reach(side,false,target,elbow.set(.463*s,.144,-.025),1,.15);
-      rig.alignBone(rig.get(side+'Hand'),rig.get(side+'HandMiddle1'),contact,1);
-      grip(side,s,.79);
+      const s=sides(i),name=runners[i],wind=!i&&mark.reel;
+      const center=i?braced:crankIn;
+      handDirection.set(wind?-.23:-s*.265,wind?-.498:-.915,wind?.84:.333).normalize().applyQuaternion(gripAxis);
+      normal.set(-s*.93,wind?.35:.27,wind?-.035:0).normalize().applyQuaternion(gripAxis);
+      wristGoal.copy(center).addScaledVector(handDirection,-.093).addScaledVector(normal,-.036);
+      const w=ease(amount,0,.45);
+      rig.reach(name,false,wristGoal,elbow.set(.448*s,.132-.072*wind,-.021),w,.15);
+      aimWrist(name,handDirection,normal,w);
+      poseHand(name,s,wind?.73:.741,'curve',w);
     }
   }
   const knuckle=v(),between=v(),across=v(),along=v(),normal=v(),rollAxis=v();
@@ -581,6 +589,7 @@ export function perform(scene,character,track,lighting,room,board){
     if(!plan)plan=marks(d);
     age+=dt;
     if(next&&key&&!drag&&!still&&age<duration){
+      if(key==='fish'||key==='smoke'||key==='dvd')duration=Math.min(duration,Math.max(age+.58,hop+.6));
       if(onBoard(key))duration=Math.min(duration,hop+rideTime+.015);
       else if(key==='display')duration=Math.min(duration,Math.max(hop+2.79,age+1.41));
     }
@@ -590,7 +599,7 @@ export function perform(scene,character,track,lighting,room,board){
       duration=Math.min(duration,Math.max(hop+1.21,age+.44+Math.min(2.28,age-hop)));
     }
     const ready=next&&(!key||still||age>=duration||
-      !wheelsUp(key)&&key!=='push'&&landed&&age>=hop+.076);
+      !wheelsUp(key)&&!['push','fish','smoke','dvd'].includes(key)&&landed&&age>=hop+.076);
     if(still&&key!=='seat'){key='';next=null;}
     if(!smoke&&next==='smoke')next='seat';
     if(!key||ready||age>=duration||!smoke&&key==='smoke'||still&&key!=='seat'){

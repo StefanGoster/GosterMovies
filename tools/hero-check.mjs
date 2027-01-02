@@ -15,7 +15,7 @@ export async function verifyDesk(install,{deep=false}={}){
   const data=loadJSON(join(install.root,'install.json'),24576);
   const mismatches=[];
   let verified=0;
-  for(const name of [...parts,...['board','rides'].filter(k=>data?.files?.[k])]){
+  for(const name of [...parts,...['board','rides','tackle'].filter(k=>data?.files?.[k])]){
     if(!install.available(name)){mismatches.push(name);continue;}
     try{
       const path=await install.file(name);
@@ -27,6 +27,7 @@ export async function verifyDesk(install,{deep=false}={}){
       verified++;
     }catch{mismatches.push(name);}
   }
+  if(data.files.tackle&&!await install.prop('tackle')&&!mismatches.includes('tackle'))mismatches.push('tackle');
   const outfits=[];
   for(const look of ['cap',...fabrics]){
     if(mismatches.includes(look))continue;

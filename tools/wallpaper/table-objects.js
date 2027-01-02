@@ -63,6 +63,7 @@ void main(){
 const fragment=`
 uniform sampler2D albedo,arm,relief,illumination;
 uniform float glint,ripple,phase,sunSide;
+uniform vec4 coffeeRing;
 uniform vec4 room,hearth;
 uniform vec3 color;
 varying vec3 surfacePoint;
@@ -122,6 +123,12 @@ void main(){
     vec2 a=normalize(p+.0001);
     float ring=sin(w*19.-phase*58.);
     N=normalize(N+vec3(ring*a.x+.45*sin(13.*p.y+phase*35.),0.,ring*a.y)*.19*ripple);
+    vec2 fromLine=surfacePoint.xz-coffeeRing.xy;
+    float travelled=length(fromLine);
+    float radial=sin(travelled*934.-coffeeRing.z*9.4);
+    float wavelet=coffeeRing.w*(1.-smoothstep(.002,.036,travelled))*(1.-smoothstep(.65,.98,d));
+    vec2 gradient=fromLine/(travelled+.0004);
+    N=normalize(N+vec3(gradient.x,0.,gradient.y)*wavelet*radial*.34);
     float froth=smoothstep(.82,.95,d+.024*sin(17.*p.x+5.*p.y));
     float bubbles=smoothstep(.62,.98,sin(131.*p.x)*cos(87.*p.y));
     base=mix(vec3(.026,.005,.001),vec3(.42,.16,.028)*(1.+.42*bubbles),froth);
@@ -159,6 +166,7 @@ void main(){
     float meniscus=1.-smoothstep(.925,.998,d);
     vec3 reflection=spec*vec3(.145,.093,.052)*(.02+.98*highlight*highlight);
     rgb=(base*(.7+.43*sun)+reflection*(1.-.57*froth))*meniscus;
+    rgb+=vec3(.32,.217,.115)*wavelet*pow(max(0.,radial),5.);
     rgb+=smoothstep(.87,.96,d)*meniscus*vec3(.087,.033,.006)*sun;
   #endif
   #ifdef SCAN
@@ -379,10 +387,11 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
   const hearth=room.hearth={value:new T.Vector4(-.379,1.077,.143,0)};
   const light={value:lightMap},sunSide={value:1},phase={value:0},glint={value:0},ripple={value:0},tilt={value:0};
   const shadowMap=new T.WebGLRenderTarget(1152,480,{depthBuffer:false});
+  const coffeeRing={value:new T.Vector4(0,0,0,0)};
   function material(kind,color=0xffffff,textures=[]){
     const [albedo,arm,relief]=textures;
     return new T.ShaderMaterial({side:T.DoubleSide,defines:{[kind]:1},
-      uniforms:{room,hearth,glint,phase,ripple,sunSide,illumination:light,color:{value:new T.Color(color)},
+      uniforms:{room,hearth,glint,phase,ripple,coffeeRing,sunSide,illumination:light,color:{value:new T.Color(color)},
         albedo:{value:albedo},arm:{value:arm},relief:{value:relief}},
       vertexShader:vertex,fragmentShader:fragment});
   }
@@ -417,7 +426,7 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
   const cleanFloor={value:null},cleanShade={value:null},liveTable={value:true};
   const desk=movable(camera,controls,wake);
   writingTable(add,ground,vertex,{room,hearth,sunSide,phase,cleanFloor,illumination:light},kit.wood||[]);
-  const mate=seatMate({contacts,camera,scene,glass,tea,light,sunSide,room,desk,controls,wake});
+  const mate=seatMate({contacts,water:coffeeRing.value,camera,scene,glass,tea,light,sunSide,room,desk,controls,wake});
   const fixture=lamp(scene,add,room,phase);
   const pane=reflection(camera,scene,ground);
   const view=seating(camera,desk);

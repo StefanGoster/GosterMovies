@@ -1,6 +1,7 @@
 import * as T from './vendor/three.module.js';
 import {RoundedBoxGeometry} from './rounded.js';
-import {ease,scale} from './hero-marks.js';
+import {tackle} from './hero-rod.js';
+import {scale} from './hero-marks.js';
 const V=(...a)=>new T.Vector3(...a);
 const up=V(0,1,0),axis=V(0,0,1);
 function pigment(base,illumination,room){
@@ -25,7 +26,7 @@ function pigment(base,illumination,room){
       gl_FragColor=vec4(pow(c,vec3(.4545)),1.);
     }`});
 }
-export function props(scene,light,room,board){
+export function props(scene,light,room,board,fittings){
   const kit=new T.Group(),mats=new Map(),parts=[];
   scene.add(kit);
   function group(parent=kit){
@@ -46,23 +47,8 @@ export function props(scene,light,room,board){
     scratch.subVectors(b,a);o.scale.y=Math.max(.00001,scratch.length());
     o.quaternion.setFromUnitVectors(up,scratch.normalize());
   }
-  const iron=0x333134,gold=0xd19747,chalk=0xebdabe;
   if(board)kit.add(board);
-  const reel=group();
-  rod(reel,V(0,-.13,0),V(0,.115,0),.019,.019,0x9a6334);
-  rod(reel,V(0,.113,0),V(0,1.01,0),.012,.005,iron);
-  for(const h of [-.118,.086,.269,.478,.695,.914,1.006])
-    rod(reel,V(0,h,0),V(0,h+.019,0),h<.1?.021:.014,h<.1?.021:.014,gold);
-  rod(reel,V(-.027,-.06,.047),V(.028,-.06,.047),.048,.048,gold);
-  const line=rod(kit,V(),V(0,1,0),.00045,.00033,0xe9c797);
-  const lure=group();
-  mesh(lure,new T.SphereGeometry(.027,18,10),0xbe4724).scale.y=1.43;
-  rod(lure,V(0,.03,0),V(0,.086,0),.008,.005,chalk);
-  const bean=group();
-  for(const x of [-1,1]){
-    const m=mesh(bean,new T.SphereGeometry(.052,16,12),0x66321c,.021*x,0,.006*x);
-    m.scale.set(.34,.7,1.11);m.rotation.y=x*.078;
-  }
+  const angling=tackle(kit,mesh,light,room,fittings);
   const roll=group(),ash=new T.MeshBasicMaterial({color:0xf75822});
   rod(roll,V(),V(0,0,.146),.0082,.0101,0x8b5330);
   rod(roll,V(0,0,.143),V(0,0,.163),.0101,.0092,0x4c4341);
@@ -84,32 +70,14 @@ export function props(scene,light,room,board){
   mesh(disc,new RoundedBoxGeometry(.365,.532,.044,3,.012),0x18161b);
   const poster=new T.MeshBasicMaterial({color:0xffffff});
   mesh(disc,new T.PlaneGeometry(.342,.51),poster,0,0,.023);
-  const tip=V(),end=V(),b=V(),a=V(),c=V(),dir=V();
+  const a=V(),c=V();
   function hide(){
+    angling.water.set(0,0,0,0);
     for(const prop of kit.children)prop.visible=false;
   }
   hide();
   function photo(tex){
     poster.map?.dispose();poster.map=tex;poster.needsUpdate=true;
-  }
-  function fishing(grip,point,wave,t,s){
-    reel.visible=line.visible=bean.visible=lure.visible=s>=.01;
-    reel.scale.setScalar(scale*s);
-    reel.position.copy(grip);
-    dir.subVectors(point,grip);dir.y=0;dir.normalize();
-    dir.y=.24+.079*Math.sin(t*2.31)+wave*.988;dir.normalize();
-    if(s<.01)return dir;
-    reel.quaternion.setFromUnitVectors(up,dir);
-    tip.copy(grip).addScaledVector(dir,1.017*scale*s);
-    end.copy(point);end.y+=.002+.001*Math.sin(t*7.12);
-    end.lerp(b.copy(tip).addScaledVector(up,-.041*scale*7.6),wave);
-    end.x+=wave*.006*Math.sin(t*7.4);
-    end.lerp(tip,1-s);
-    fit(line,tip,end);
-    lure.scale.setScalar(scale*s);lure.position.copy(end);
-    bean.scale.setScalar(scale*s*ease(wave,.04,.28));
-    bean.position.copy(end);bean.position.y-=.008;bean.rotation.set(-.81,t*4.,.56);
-    return dir;
   }
   function ember(grip,mouth,q,drag,exhale,t,s){
     if(s<.01)return;
@@ -128,14 +96,14 @@ export function props(scene,light,room,board){
     }
     vaporData.needsUpdate=true;
   }
-  return {kit,board,disc,smoke,hide,photo,fishing,ember,
+  return {kit,board,disc,smoke,hide,photo,angling,fishing:angling.fishing,ember,
     present(a,b,q,size){
       if(!poster.map||size<=.004)return;
       disc.visible=true;disc.position.copy(a).lerp(b,.5);disc.quaternion.copy(q);
       disc.scale.setScalar(scale*size);
     },
     dispose(){
-      board?.dispose();kit.removeFromParent();for(const m of parts)m.geometry.dispose();
+      angling.dispose();board?.dispose();kit.removeFromParent();for(const m of parts)m.geometry.dispose();
       for(const mat of mats.values())mat.dispose();
       poster.map?.dispose();vapor.dispose();smokeMat.dispose();
     }
