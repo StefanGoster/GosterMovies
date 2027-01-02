@@ -1,0 +1,227 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readdir,readFile,writeFile,utimes} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {memoryAt} from '../server/hero-memory.mjs';
+import {prepareVoice,wav,transcribe,spokenLine,parseDraft} from '../server/hero-speech.mjs';
+import {offlineEnv,promptFor,cleanAnswer,askLocal,cleanupInputs} from '../server/hero-runtime.mjs';
+import {heroDesk,nextRemark} from '../server/hero.mjs';
+import {deskDefaults,slide} from '../tools/wallpaper/table-motion.js';
+import {marks,riding} from '../tools/wallpaper/hero-marks.js';
+
+async function work(t){
+  const root=await mkdtemp(join(tmpdir(),'desk-character-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  return root;
+}
+const second=1000;
+const local={file:async k=>k,available:()=>true};
+const pcm=Buffer.alloc(24000,33);
+
+test('no URL, selected model, question or memory in subprocess arguments, input removed even after error',async t=>{
+  const root=await work(t);
+  const env=offlineEnv();
+  assert.equal(env.HF_HUB_OFFLINE,'1');assert.equal(env.TRANSFORMERS_OFFLINE,'1');
+  assert.equal(env.NODE_OPTIONS,undefined);assert.equal(env.GITHUB_TOKEN,undefined);
+  const input={question:'Which manuscript? <|eot|>',context:'Private preference',history:[{text:'Earlier message',self:true}]};
+  for(const model of ['gemma','muse']){
+    const p=promptFor(model,input);
+    assert.ok(p.includes('Earlier message'));assert.ok(!p.includes('Which manuscript? <|'));
+    const run=async(k,args)=>{
+      assert.equal(k,'engine');assert.ok(args.includes('--offline'));
+      assert.ok(!args.some(a=>/Earlier|manuscript|preference|https?:/.test(a)));
+      assert.equal(await readFile(args[args.indexOf('-f')+1],'utf8'),p);
+      return {out:'A short answer. [end of text]'};
+    };
+    assert.equal(await askLocal({...local,root},model,input,undefined,run),'A short answer.');
+    await assert.rejects(askLocal({...local,root},model,input,null,async()=>{throw Error();}));
+  }
+  assert.throws(()=>cleanAnswer('analysis: test'));
+  assert.throws(()=>cleanAnswer('go to https://example.test/'));
+  assert.equal(cleanAnswer('<think>not for display</think>Answer.'),'Answer.');
+  await assert.rejects(askLocal({...local,root},'other',input));
+  assert.deepEqual(await readdir(root),[]);
+});
+test('stale input cleanup can only unlink old temporary drafts',async t=>{
+  const root=await work(t);
+  const stale='input-08853853-dac4-42fe-a9ff-728f127a8892.wav';
+  const fresh='input-10903853-dac4-42fe-a9ff-728f127a8892.txt';
+  for(const n of [stale,fresh,'memory.json','clip.wav'])await writeFile(join(root,n),'test');
+  await utimes(join(root,stale),1,1);
+  await cleanupInputs(root);
+  assert.deepEqual((await readdir(root)).sort(),['clip.wav',fresh,'memory.json'].sort());
+});
+test('desktop speech attenuates its own PCM, leaves input alone and animates the face at 25 Hz',()=>{
+  const raw=Buffer.alloc(48000);raw.writeInt16LE(32000,0);
+  const {audio,duration,voice}=prepareVoice(raw);
+  const data=Buffer.from(audio,'base64');
+  assert.equal(data.readUInt32LE(24),24000);assert.equal(data.readInt16LE(44),3360);
+  assert.equal(raw.readInt16LE(0),32000);assert.equal(duration,1000);assert.equal(voice.length,25);
+  assert.ok(voice[0]>0&&voice[1]===0);
+  assert.throws(()=>prepareVoice(raw,'off'));
+  assert.throws(()=>wav(Buffer.alloc(7488),22000));
+  assert.throws(()=>wav(Buffer.alloc(1440001),24000));
+  assert.doesNotMatch(spokenLine('Read this. https://example.org/demo'),/example/i);
+});
+test('dictation validates size and format and discards temporary audio',async t=>{
+  const root=await work(t);
+  const input=pcm.toString('base64');
+  const run=async(k,args)=>{
+    assert.equal(k,'whisper');assert.equal(args.includes(input),false);
+    const raw=await readFile(args.at(-1));
+    assert.equal(raw.readUInt32LE(24),16000);
+    assert.ok(raw.subarray(44).equals(pcm));
+    return {out:'',err:'[result] {"text":"review this"}\n'};
+  };
+  assert.equal(await transcribe({...local,root},input,null,run),'review this');
+  for(const value of [null,'wrong-','a'.repeat(640001),Buffer.alloc(16000).toString('base64')]){
+    await assert.rejects(transcribe({...local,root},value,null,run));
+  }
+  assert.throws(()=>parseDraft({out:'{"text":"[silence]"}'}));
+  assert.deepEqual(await readdir(root),[]);
+});
+test('seated and active positions stay clear after moving the camera, ticket and coffee',()=>{
+  const d=deskDefaults();
+  let n=77;
+  const random=()=>((n=(n*1664525+1013904223)>>>0)/4294967296);
+  for(let i=0;i<160;i++){
+    const name=['cup','ticket','camera'][i%3];
+    slide(d,name,random()-.36,random()*.26+.116);
+    const where=marks(d);
+    assert.ok(where.stand&&where.hop);
+    for(const p of Object.values(where).filter(Boolean)){
+      for(let j=0;j<=10;j++){
+        const x=p.x+(p.run||0)*j/10;
+        assert.ok(Math.hypot(x-d.camera.x,p.z-d.camera.z)>.123);
+        assert.ok(Math.hypot(x-d.cup.x,p.z-d.cup.z)>.11);
+        assert.ok(p.z>=.101&&p.z<.351);
+      }
+    }
+  }
+  assert.equal(riding([]),undefined);
+  const track=Array.from({length:88},(_,i)=>Array.from({length:37},(_,j)=>j===0?i/10:j===6?(i%2?-1:1):0));
+  const sample=riding(track);
+  assert.ok(Math.abs(sample(.5/60)[0]-.05)<.0001);
+  assert.equal(sample(.5/60)[6],1);
+  assert.ok(Math.abs(sample(3)[0]-8.7)<.0001);
+});
+
+async function scene(t,options={}){
+  const root=await work(t),memory=memoryAt(root);
+  const install={...local,root,cache:root,outfit:async look=>({version:1,look})};
+  let now=1e9,music=false,done=0;
+  const log=[];
+  const voice={stop(){},close(){},render:async()=>pcm};
+  const media=async()=>music;
+  const film={id:'disc',title:'Demo',year:2008,genres:['Comedy']};
+  const library={choices:async()=>({entries:[film],history:{},progress:[]}),cover:async()=>'data:image/jpeg;base64,YWJj',open:async()=>{done++;}};
+  const news={current:()=>[],refresh:async()=>[],status:()=>({}),stop(){},close(){}};
+  const actor=heroDesk({send:m=>log.push(m),install,voice,memory,schedule:false,
+    now:()=>now,media,news,library,random:()=>0,ai:async()=> 'Short answer.',...options});
+  t.after(()=>actor.close());
+  actor.attach();actor.presence('',true);
+  await actor.desk(0,{op:'hero',name:'shown',look:'cap'});
+  return {actor,log,memory,opened:()=>done,music(v){music=v;},advance(seconds){now+=seconds*second;},
+    chats:()=>log.filter(x=>x.cmd==='friend').map(x=>JSON.parse(x.json)),
+    wallpaper:()=>log.filter(x=>x.cmd==='send').map(x=>JSON.parse(x.json))};
+}
+
+test('only the main desk gets the selected outfit, disabling it removes hotkey and suppresses activity',async t=>{
+  const {actor,log,advance,wallpaper}=await scene(t);
+  assert.equal(actor.config().registered,true);
+  assert.equal((await actor.desk(0,{op:'hero',name:'asset',look:'cap'})).look,'cap');
+  await assert.rejects(actor.desk(1,{op:'hero',name:'asset',look:'cap'}));
+  await assert.rejects(actor.desk(0,{op:'hero',name:'asset',look:'hood'}));
+  await assert.rejects(actor.desk(0,{op:'hero',name:'asset',look:'cap',path:'no'}));
+  assert.throws(()=>actor.panel({op:'heroChange',name:'enabled',value:'on'}));
+  actor.panel({op:'heroChange',name:'enabled',value:false});
+  assert.equal(log.filter(x=>x.cmd==='character').at(-1).bar,false);
+  advance(900);await actor.ambient();
+  assert.ok(!wallpaper().some(x=>x.text));
+});
+test('scheduled remarks respect coverage, movie, music, quiet time and leaving chat without a burst',async t=>{
+  const {actor,advance,music,wallpaper,log}=await scene(t);
+  assert.equal(nextRemark('chatty',()=>0),300000);
+  assert.equal(nextRemark('chatty',()=>1),720000);
+  assert.equal(nextRemark('asked'),Infinity);
+  advance(298);await actor.ambient();assert.ok(!wallpaper().some(x=>x.text));
+  for(const reason of ['game','movie','fullscreen','away','paused','hidden']){
+    actor.presence(reason);advance(920);await actor.ambient();
+    actor.presence('');await actor.ambient();
+  }
+  music(true);advance(500);await actor.ambient();music(false);
+  await actor.chat({op:'ready'});advance(500);await actor.ambient();await actor.chat({op:'closed'});
+  await actor.ambient();
+  assert.ok(!wallpaper().some(x=>x.text));
+  advance(310);await actor.ambient();
+  assert.equal(wallpaper().filter(x=>x.text).length,1);
+  assert.equal(log.filter(x=>x.cmd==='speak').length,1);
+  actor.panel({op:'heroChange',name:'speech',value:'off'});
+  advance(310);await actor.ambient();
+  assert.equal(wallpaper().filter(x=>x.text).length,2);
+  assert.equal(log.filter(x=>x.cmd==='speak').length,1);
+  actor.panel({op:'heroChange',name:'mode',value:'asked'});
+  advance(3800);await actor.ambient();
+  assert.equal(wallpaper().filter(x=>x.text).length,2);
+});
+test('private text and drafts stay off the wallpaper pipe and opening a movie requires a separate action',async t=>{
+  let count=0;
+  const {actor,memory,chats,wallpaper,opened}=await scene(t,{decode:async()=>{count++;return 'Only a draft';}});
+  memory.configure('speech','off');
+  await actor.chat({op:'ready'});
+  const chat=(op,id,value)=>actor.chat({op,id,value});
+  await chat('note','','Private lighting idea.');
+  await chat('reply','type','A private question.');
+  await chat('draft',null,'test');
+  assert.equal(count,0);
+  await chat('listen');await chat('draft',null,'test');
+  assert.equal(count,1);
+  assert.ok(chats().some(x=>x.type==='draft'&&x.text==='Only a draft'));
+  await chat('reply','film');
+  const last=chats().at(-1);
+  assert.equal(last.focus.movie,'disc');
+  assert.ok(!JSON.stringify(last.lines).includes('Only a draft'));
+  assert.equal(last.chips.length,4);
+  assert.equal(opened(),0);
+  assert.ok(wallpaper().some(x=>x.cover&&x.pose==='dvd'));
+  assert.doesNotMatch(JSON.stringify(wallpaper()),/private|draft|lighting idea/i);
+  await chat('reply','open');assert.equal(opened(),1);
+  await chat('closed');await chat('reply','open');
+  assert.equal(opened(),1);
+});
+test('opening a bubble keeps its line, artwork and speech and repeated outfit events keep the actor present',async t=>{
+  const {actor,chats,log,advance,wallpaper,music}=await scene(t,{random:()=>.99999});
+  actor.panel({op:'heroChange',name:'look',value:'cap'});
+  assert.ok(actor.config().present);
+  advance(740);await actor.ambient();
+  assert.equal(wallpaper().filter(x=>x.cover).length,1);
+  assert.equal(log.filter(x=>x.cmd==='speak').length,1);
+  const stops=log.filter(x=>x.cmd==='silence').length;
+  await actor.chat({op:'ready'});
+  assert.equal(chats().at(-1).cover,'data:image/jpeg;base64,YWJj');
+  assert.equal(log.filter(x=>x.cmd==='silence').length,stops);
+  music(true);
+  await actor.chat({op:'repeat'});
+  assert.equal(log.filter(x=>x.cmd==='speak').length,2);
+  await actor.chat({op:'clear'});
+  await actor.chat({op:'closed'});
+  await actor.chat({op:'ready'});
+  assert.ok(!chats().at(-1).cover);
+  assert.deepEqual(chats().at(-1).lines,[]);
+});
+test('a delayed cover cannot land in a freshly opened chat',async t=>{
+  let started,finish;
+  const request=new Promise(resolve=>{started=resolve;});
+  const {actor,chats,wallpaper}=await scene(t,{library:{
+    choices:async()=>({entries:[{id:'late',title:'Slow DVD',year:2001}],history:{},progress:[]}),
+    cover:()=>new Promise(resolve=>{started();finish=resolve;})}});
+  await actor.chat({op:'ready'});
+  const pending=actor.chat({op:'reply',id:'film'});
+  await request;
+  await actor.chat({op:'closed'});await actor.chat({op:'ready'});
+  finish('data:image/jpeg;base64,YWJj');await pending;
+  assert.ok(!chats().at(-1).busy);
+  assert.ok(!wallpaper().some(x=>x.cover));
+  assert.ok(!chats().some(x=>x.focus?.movie));
+});

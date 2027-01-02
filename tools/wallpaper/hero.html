@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; connect-src 'none'">
+<title>Hero</title>
+<link rel="stylesheet" href="hero.css">
+</head>
+<body>
+<header>
+  <div id="portrait"><span>H</span><img id="face" alt="" hidden></div>
+  <div class="who"><h1>Hero</h1><p id="status" aria-live="polite">On this PC</p></div>
+  <button id="volume" title="Mute Hero" aria-label="Mute Hero"></button>
+  <button id="journal" title="Saved & memory" aria-label="Saved & memory"></button>
+  <button id="adjust" title="Settings" aria-label="Settings"></button>
+</header>
+<main>
+  <section id="thread" aria-label="Conversation" role="log" tabindex="0"></section>
+  <section id="focus" hidden></section>
+  <p id="notice" role="status" hidden></p>
+  <nav id="replies" aria-label="Suggested replies"></nav>
+  <form id="writer" autocomplete="off">
+    <button type="button" id="explore" aria-label="Explore" title="Discover & play"></button>
+    <textarea rows="1" id="entry" aria-label="Message" maxlength="630" spellcheck="false" placeholder="Ask me anything"></textarea>
+    <button type="button" id="mic" title="Dictate · Ctrl+5" aria-label="Dictate" aria-keyshortcuts="Control+5"></button>
+    <button id="submit" title="Send" aria-label="Send"></button>
+  </form>
+</main>
+<dialog id="drawer">
+  <div class="top"><h2 id="title"></h2><button id="back" aria-label="Back to chat" title="Back to chat"></button></div>
+  <nav id="tabs" aria-label="Sections"></nav>
+  <section id="body"></section>
+  <p id="result" role="status" hidden></p>
+</dialog>
+<script src="hero.js"></script>
+</body>
+</html>

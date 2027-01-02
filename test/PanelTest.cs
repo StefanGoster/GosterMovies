@@ -65,6 +65,26 @@ internal static class PanelTest {
             sheet.MessageFromSettings("library:games");Application.DoEvents();
             Assert(selected=="games"&&sheet.IsDisposed,"Settings did not release to foreground");
         }
+        // Validate the format gate without handing any data to Windows audio.
+        byte[] samples=new byte[1644];
+        using(var mem=new System.IO.MemoryStream(samples))
+        using(var file=new System.IO.BinaryWriter(mem)){
+            foreach(int part in new[]{0x46464952,1636,0x45564157,0x20746D66,16,0x00010001,
+                24000,48000,0x00100002,0x61746164,1600})file.Write(part);
+        }
+        Assert(HomeHero.ValidWave(samples),"Valid silent 24 kHz PCM rejected");
+        foreach(int position in new[]{0,4,8,12,16,20,22,24,28,32,34,36,40}){
+            samples[position]^=1;
+            Assert(!HomeHero.ValidWave(samples),"Bad PCM header passed at "+position);
+            samples[position]^=1;
+        }
+        Assert(!HomeHero.ValidWave(null)&&!HomeHero.ValidWave(new byte[64]),"Missing wave passed");
+        using(var chat=new HomePanel(Screen.PrimaryScreen,_=>{},()=>"{}",()=>{},null,true)){
+            var h=chat.Handle;
+            Assert(!IsWindowVisible(h)&&chat.Text=="Hero","Unexpected conversation window");
+            chat.Dismiss();Application.DoEvents();
+            Assert(chat.IsDisposed&&!chat.IsHandleCreated&&!chat.HasButton,"Conversation still present after dismissal");
+        }
         int requests=0,forwarded=0;
         foreach(bool minimized in new[]{true,false})
         foreach(string command in new[]{"close","system","done"})

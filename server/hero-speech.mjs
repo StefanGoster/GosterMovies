@@ -1,0 +1,156 @@
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {join} from 'node:path';
+import {lstat,readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {digest,saveFile} from './hero-files.mjs';
+import {offlineEnv,localRun,plain,withInput} from './hero-runtime.mjs';
+
+const program=fileURLToPath(new URL('../tools/hero-speech.py',import.meta.url));
+const invalid=()=>Error('Voice unavailable');
+const waveBytes=24000*2*30;
+export function wav(pcm,hz){
+  if(!Buffer.isBuffer(pcm)||pcm.length%2||pcm.length<1600||pcm.length>waveBytes||![16000,24000].includes(hz))throw invalid();
+  const b=Buffer.allocUnsafe(44+pcm.length);
+  b.write('RIFF');b.writeUInt32LE(36+pcm.length,4);b.write('WAVEfmt ',8);
+  b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);
+  b.writeUInt32LE(hz,24);b.writeUInt32LE(hz*2,28);b.writeUInt16LE(2,32);
+  b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(pcm.length,40);
+  pcm.copy(b,44);return b;
+}
+// Attenuate this take in memory. Never adjust a device, system or app slider.
+export function prepareVoice(pcm,level='soft'){
+  if(!['soft','regular','quiet'].includes(level))throw invalid();
+  const factor=level==='regular'?.27:level==='quiet'?.055:.105,voice=[];
+  const b=wav(pcm,24000),step=960*2;
+  for(let i=44;i<b.length;i+=step){
+    const limit=Math.min(b.length,i+step);
+    let total=0;
+    for(let j=i;j<limit;j+=2){
+      const s=b.readInt16LE(j);
+      total+=s*s;
+      b.writeInt16LE(Math.round(s*factor),j);
+    }
+    voice.push(Math.min(1,Math.round(Math.sqrt(total*2/(limit-i))/32)/100));
+  }
+  return {audio:b.toString('base64'),voice,duration:pcm.length/48};
+}
+export function spokenLine(value){
+  const text=plain(value,540).replace(/https?:\/\/\S+|www\.\S+|\S+@\S+/gi,'')
+    .replace(/[\u2022*_#]/g,' ').replace(/\s+/g,' ').trim();
+  if(text.length<=240)return text;
+  const first=text.slice(0,235);
+  const stop=Math.max(...['.', '?','!'].map(c=>first.lastIndexOf(c)));
+  return stop>16?first.slice(0,stop+1):first.slice(0,first.lastIndexOf(' '))+'.';
+}
+export const voicePath=(install,text)=>join(install.cache,digest('ryan-1\n'+spokenLine(text))+'.pcm');
+export async function recorded(install,text){
+  const path=voicePath(install,text);
+  try{
+    const f=await lstat(path);
+    if(f.isFile()&&f.size>=1600&&f.size<=waveBytes&&!(f.size%2))return await readFile(path);
+  }catch{}
+}
+
+export function voiceWorker(install,{idle=75000,launch=spawn}={}){
+  let worker,expires,closed=false;
+  function retire(w){
+    if(!w)return;
+    if(worker===w){clearTimeout(expires);worker=null;}
+    clearTimeout(w.timer);
+    w.reject?.(invalid());w.reject=w.resolve=null;
+    if(!w.child.killed&&w.child.exitCode===null)w.child.kill();
+  }
+  const stop=()=>retire(worker);
+  function request(w,msg){
+    return new Promise((resolve,reject)=>{
+      if(w!==worker||w.resolve||closed)return reject(invalid());
+      w.resolve=resolve;w.reject=reject;
+      w.timer=setTimeout(()=>retire(w),msg.line?43000:128000);
+      w.child.stdin.write(JSON.stringify(msg)+'\n');
+    });
+  }
+  async function start(signal){
+    const [python,wheel,filter]=await Promise.all(['python','wheel','filter','voice'].map(install.file));
+    signal?.throwIfAborted();
+    if(closed||worker)throw invalid();
+    const child=launch(python,['-I','-B','-u',program],{cwd:install.cache,windowsHide:true,
+      env:offlineEnv(),stdio:['pipe','pipe','ignore']});
+    const w=worker={child};
+    child.once('error',()=>retire(w));child.stdin.on('error',()=>retire(w));
+    child.once('close',()=>retire(w));
+    createInterface({input:child.stdout}).on('line',s=>{
+      if(w!==worker||!w.resolve)return;
+      try{
+        if(s.length>2000000)throw invalid();
+        const a=JSON.parse(s);
+        if(a.error)throw invalid();
+        if(a.ready!==true&&typeof a.pcm!=='string')return;
+        clearTimeout(w.timer);w.resolve(a);w.reject=w.resolve=null;
+      }catch{retire(w);}
+    });
+    const ready=await request(w,{torch:install.torch,collection:install.collection,wheel,filter});
+    if(!ready.ready){retire(w);throw invalid();}
+    return w;
+  }
+  return {
+    get busy(){return !!worker?.resolve;},
+    get loaded(){return !!worker;},
+    async render(value,{signal,keep=false}={}){
+      const line=spokenLine(value);
+      if(!line||closed)throw invalid();
+      const found=keep?await recorded(install,line):null;
+      signal?.throwIfAborted();
+      if(found)return found;
+      if(worker?.resolve)throw invalid();
+      clearTimeout(expires);
+      signal?.addEventListener('abort',stop,{once:true});
+      try{
+        const w=worker||await start(signal);
+        const result=await request(w,{line});
+        signal?.throwIfAborted();
+        const pcm=Buffer.from(result.pcm,'base64');
+        if(pcm.length<1600||pcm.length>waveBytes||pcm.length%2)throw invalid();
+        // Only explicitly selected, public script lines can be pre-rendered.
+        // Conversation, library choices and memory never enter this cache.
+        if(keep)saveFile(voicePath(install,line),pcm);
+        return pcm;
+      }finally{
+        signal?.removeEventListener('abort',stop);
+        if(worker&&!worker.resolve){expires=setTimeout(stop,idle);expires.unref?.();}
+      }
+    },
+    stop, close(){closed=true;stop();}
+  };
+}
+export function parseDraft(result){
+  for(const raw of [result.out,result.err]){
+    for(const line of (raw||'').split(/\r?\n/).reverse()){
+      const start=line.indexOf('{'),end=line.lastIndexOf('}');
+      if(start<0||end<=start)continue;
+      try{
+        const text=plain(JSON.parse(line.slice(start,end+1)).text,630);
+        if(text&&!/^\s*[\[(].*[\])]\s*$/.test(text))return text;
+      }catch{}
+    }
+  }
+  throw invalid();
+}
+export async function transcribe(install,encoded,signal,run=localRun){
+  // The panel records only raw mono 16 kHz PCM. Construct a fresh header
+  // here, so a webview cannot submit an arbitrary file type to the decoder.
+  if(typeof encoded!=='string'||encoded.length>640000||!/^[\w+/]+={0,2}$/.test(encoded)||encoded.includes('_'))throw invalid();
+  const pcm=Buffer.from(encoded,'base64');
+  if(pcm.length<6400||pcm.length>480000)throw invalid();
+  let total=0;
+  for(let i=0;i+1<pcm.length;i+=2)total+=pcm.readInt16LE(i)**2;
+  if(total<pcm.length*30**2)throw invalid();
+  const [exe,tokens,encoder,decoder]=await Promise.all(['whisper','tokens','encoder','decoder'].map(install.file));
+  signal?.throwIfAborted();
+  return withInput(install.root,'wav',wav(pcm,16000),async path=>{
+    const result=await run(exe,['--tokens='+tokens,'--whisper-encoder='+encoder,'--whisper-decoder='+decoder,
+      '--whisper-language=en','--whisper-task=transcribe','--num-threads=6',path],
+    {signal,ms:34000,stderr:true});
+    return parseDraft(result);
+  });
+}

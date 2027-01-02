@@ -80,6 +80,7 @@
     get primary(){return !screen?.number;},
     get projection(){return screen&&{relativeHeight:screen.relativeHeight,offsetTop:screen.offsetTop};},
     preferences:page=>host.postMessage('preferences:'+page),
+    hero:()=>host.postMessage('hero:open'),
     area:bounds=>{grip=bounds;shape();},
     request,
     decoded:(token,ok)=>host.postMessage('media:'+token+':'+(ok?'1':'0')),
@@ -112,6 +113,7 @@
     else if(data.type==='backdropState'){backdropState=data.state;emit(data.type,backdropState);}
     else if(data.type==='quiet'){phase=data.value;emit('quiet',phase);}
     else if(data.type==='screen'){screen=data;emit('screen',data);}
+    else if(data.type==='hero')emit('hero',data);
     else if(data.type==='settings')emit('settings',true);
   });
 })();

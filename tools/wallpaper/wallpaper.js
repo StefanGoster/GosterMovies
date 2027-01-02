@@ -283,6 +283,7 @@
       }
       if(link.panel)feedback?.postMessage({side:orientation.matches?'seat':'wide',mode:stats.mode,
         fps:Math.round(stats.rate||0),stop:document.body.dataset.stop,error:!!document.body.dataset.routeError});
+      if(document.body.dataset.guest)stats.figure=1;
       if(backdropMode==='video')stats.clip=backdrop.currentTime;
       const r=await link.request({op:'status',stats,...(!sleeping&&selection||{})});
       if(free())station?.peer(r.peer);

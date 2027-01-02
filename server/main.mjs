@@ -226,7 +226,7 @@ export async function startHost({ directory = join(root, '.private'), port = 808
     });
   } catch { /* Left as it is on disk. The page reports the notebook as unavailable. */ }
   const wall = home && (local || testing?.wallpaper)
-    ? wallpaperDesk({ directory, home, offline, db, player, updates, session: local ? exitMarker : null, ...testing?.wallpaper })
+    ? wallpaperDesk({ directory, home, offline, db, player, updates, companion: local, session: local ? exitMarker : null, ...testing?.wallpaper })
     : null;
   // This maintenance flag belongs to this host only. A subsequent in-app
   // update must honor the latest user choice even after a manual reopen.

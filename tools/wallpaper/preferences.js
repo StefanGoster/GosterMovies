@@ -162,6 +162,41 @@
       'Offline · Using a calm sky':site+' · '+c+' °C · '+(source==='cached'||age>85?'Last report · ':'')+
         (age<1?'Just now':age+' min ago');
   }
+  let actor={},updatingHero=false;
+  async function changeHero(name,value){
+    if(updatingHero)return;
+    updatingHero=true;
+    try{
+      actor=await request({op:'heroChange',name,value});
+      if(tab==='wide')redraw();
+    }catch{help('Couldn’t make that change. Your previous setting is still in use.',true);}
+    finally{updatingHero=false;}
+  }
+  async function readHero(){
+    if(info.standalone||updatingHero)return;
+    try{
+      const response=await request({op:'heroOptions'});
+      const changed=JSON.stringify(response)!==JSON.stringify(actor);
+      actor=response;
+      if(changed&&tab==='wide')redraw();
+    }catch{}
+  }
+  function character(){
+    if(!actor.cap&&!actor.hood)return;
+    const actions=legend('Hero',actor.problem||'');
+    const tip='Let Hero use the table on the train. Turn this off to release his voice, shortcut and local model.';
+    actions.append(toggle('Hero','hero',tip,actor.enabled,()=>changeHero('enabled',!actor.enabled)));
+    if(!actor.enabled)return;
+    const open=button('Talk','Open Hero’s conversation, voice, suggestions and editable memory.',()=>{
+      request({op:'heroChat'}).catch(()=>help('Hero could not open.',true));
+    },'conversation');
+    const looks=group('Outfit','hero-look',[
+      ['cap','Beanie','Wear the beanie and printed hoodie.'],['hood','Hood up','Switch to the original hood-up look.']
+    ],actor.look,v=>changeHero('look',v));
+    row('Outfit',looks,'Both character models stay on this PC.','',body);
+    const note=actor.shortcut&&actor.registered?'Ctrl + 5 for a voice draft':'Click Hero or his bubble';
+    row('Conversation',open,'Choose how often Hero talks, his volume and model, or edit what he remembers.',note);
+  }
   function cabin(){
     const actions=legend('Light & weather','');
     const note=el('span','detail');note.id='forecast';actions.parentNode.firstElementChild.append(note);
@@ -532,6 +567,7 @@
             list('Room','room',Object.entries(prefs.rooms),'Choose the background for the main display.');
           }
         }else legend('Main display');
+        character();
       }else left();
       speed();
     }
@@ -586,6 +622,7 @@
   document.addEventListener('focusin',explain);
   window.addEventListener('blur',()=>{if(armed){armed='';redraw();}});
   window.addEventListener('focus',()=>{if(tab==='apps'&&!busy&&!writing&&!reading)void windows();});
+  window.addEventListener('focus',()=>{if(tab==='wide')void readHero();});
   setInterval(forecast,60000);
   window.addEventListener('storage',e=>{if(e.key==='goster-observation')forecast();if(tab&&tab!=='apps'&&prefs.key(tab==='seat')===e.key)go(tab);});
   host.addEventListener('message',async({data})=>{
@@ -604,6 +641,7 @@
       $('version').dataset.help='This is the version of Goster Home running on both displays.';
     }
     go(data.page);
+    void readHero();
     try{options=await request({op:'options'});}catch{help('Add-ons are unavailable. Display settings still work.',true);}
     starting=false;redraw();
   });

@@ -204,6 +204,17 @@ body[data-main=yes] :is(#gear,#lamp,#portals),body[data-space=passage][data-side
 body:is(.inside,.peer,.returning,.fallback) #trainTools,body[data-video] #trainTools{display:none}
 #trainTools button{pointer-events:auto}
 #trainTools .object{position:absolute;isolation:isolate}
+#guest,#remark{position:absolute;top:0;left:0;z-index:5;will-change:transform}
+#trainTools.printing :is(#guest,#remark){display:none}
+#guest{width:max(26px,5.4vh);height:max(38px,8vh);background:none;cursor:pointer;border:none;border-radius:47%}
+#remark{background:linear-gradient(139deg,rgba(47,35,28,.957),rgba(26,21,18,.947));max-width:min(82vw,clamp(275px,22vw,920px));text-align:left;
+ color:#fff5e5;font:470 clamp(15px,.94vw,35px)/1.39 'Segoe UI Variable','Segoe UI',sans-serif;letter-spacing:.001em;
+ padding:.87em 1.07em .98em;border-radius:1.05em;border:1px solid #f8d7a763;backdrop-filter:blur(12px);cursor:pointer;
+ box-shadow:0 .46em 1.41em #1a0f0670,inset 0 1px #ffe1b414;overflow-wrap:anywhere}
+#remark:after{content:'';position:absolute;top:100%;left:var(--tail);width:.85em;height:.52em;background:#1f1814;
+ clip-path:polygon(0 0,100% 0,42% 100%);transform:translate(-50%,-1px)}
+#remark:is(:hover,[data-hot],:focus-visible){border-color:#ffe4b3ce;color:white}
+#guest[hidden],#remark[hidden]{display:none}
 #trainTools .object span{position:absolute;bottom:calc(100% + 1.7vh);left:50%;padding:.59em .97em;
  background:linear-gradient(160deg,#35261cfa,#1b1410f2);color:#fff0d8;box-shadow:0 .26em 1.1em #1b0c083a,inset 0 0 0 1px #ffe0ae30;
  white-space:nowrap;border-radius:3em;opacity:0;translate:-50% .53em;transition:opacity .18s,translate .24s;
@@ -250,6 +261,8 @@ body[data-table=live] #trainTools .object i{display:none}
 <video id="backdrop" muted loop playsinline hidden disablepictureinpicture></video>
 <canvas id="deck" aria-hidden="true"></canvas>
 <section id="trainTools" aria-label="Observation car" hidden>
+  <button id="guest" hidden aria-label="Talk to Hero" title="Talk to Hero"></button>
+  <button id="remark" hidden title="Reply to Hero"></button>
   <button id="boarding" class="object" aria-label="Next stop"><i></i><span>Next stop</span></button>
   <button id="takeTime" class="object" aria-pressed="false" aria-label="Slow the ride"><i></i><span>Slow the ride</span></button>
   <button id="camera" class="object" aria-label="Take a photo"><i></i><span>Take a photo</span></button>

@@ -8,6 +8,7 @@ import {windowsAppearance,startDesktopStyles} from '../tools/windows-look.mjs';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {backgrounds} from './backgrounds.mjs';
+import {heroDesk} from './hero.mjs';
 import {windowClimate,validClimate} from './climate.mjs';
 import {screenBuild} from '../tools/build-screen.mjs';
 import {movies} from './library.mjs';
@@ -51,7 +52,7 @@ async function openDesk(section,id){
 function stats(s){
   if(!s||!Number.isFinite(s.rate))return;
   const result={};
-  for(const k of ['rate','p95','max','width','height','limit','frames','calls','late','cpu','art','samples','objects','clip']){
+  for(const k of ['rate','p95','max','width','height','limit','frames','calls','late','cpu','art','samples','objects','clip','figure']){
     if(Number.isFinite(s[k]))result[k]=Math.min(20000,Math.max(0,Math.round(s[k]*10)/10));
   }
   if(['awake','paused','movie','game','static','hidden','away','fullscreen','resting','scene','poster','web','video'].includes(s.mode))result.mode=s.mode;
@@ -222,7 +223,32 @@ export function desktopContent({home,offline,db,updates,films=stock,open=openDes
     }
     return unavailable();
   }
-  return {action,close(){closed=true;cover=media=null;metrics.clear();displayed.clear();},snapshot(i){
+  // Keep watch state here. The character panel only receives a suggestion.
+  const companion={
+    async choices(){
+      const {movies,posters}=await list(),history={};
+      const seen=db.snapshot().entries;
+      const entries=[...films,...db.catalog()].map(m=>{
+        const value=seen[m.id]?.value;
+        if(value)history[m.id]={value:{rating:value.rating,status:value.status,inspo:value.inspo,watchlist:value.watchlist}};
+        return {id:m.id,ref:posterId(m),title:m.title,year:m.year,type:m.type,
+          category:m.category,shelf:m.shelf,genres:m.genres,cast:m.cast,
+          missing:!movies.has(m.id)||!posters.has(m.id)};
+      });
+      const progress=db.items().filter(x=>x.position>0&&x.position<x.duration).map(({id})=>({id,active:true}));
+      return {entries,history,progress};
+    },
+    async cover(id){
+      if(!(await list()).movies.has(id))return;
+      const art=offline.cover(inventory.posters.get(id));
+      if(safeArt(art)&&art.bytes.length<=1100000)return 'data:'+art.type+';base64,'+art.bytes.toString('base64');
+    },
+    async open(id){
+      if(!(await list()).movies.has(id))return unavailable();
+      return action(0,{op:'open',section:'movies',id});
+    }
+  };
+  return {action,companion,playing:async()=>!!(await mediaInfo(true))?.track?.playing,close(){closed=true;cover=media=null;metrics.clear();displayed.clear();},snapshot(i){
     if(!metrics.has(i))return {};
     const {at,...sample}=metrics.get(i);return {...sample,age:Math.round((now()-at)/1000)};
   }};
@@ -237,7 +263,7 @@ export function wallpaperDesk(options){
   const climate=options.climate||windowClimate();
   let stylesChecked=false;
   let surfaces,released=Promise.resolve();
-  let worker,retiring,content,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
+  let worker,retiring,content,guest,closing=false,working=false,active,watch,busy,startup,buildId,layout=[],dock,detail='';
   let attempt=0,resume=0,state='off',prior,identity,attachedAt;
   // Always honor Exit in memory, even if Windows session lookup or disk
   // access fails. Only the installed local host has a cross-restart latch.
@@ -264,6 +290,7 @@ export function wallpaperDesk(options){
     if(surfaces){released=surfaces.close().catch(()=>{});surfaces=null;}
     if(worker){
       const child=worker;
+      guest?.close();guest=null;
       worker=null;content?.close();content=null;
       // A failed view can still own the Windows lease during shutdown.
       // Do not try to launch another renderer while this one is unwinding.
@@ -310,11 +337,28 @@ export function wallpaperDesk(options){
     });
     const client=content=desktopContent({...options,open,preferences,climate,gamesChanged:info=>send(child,{cmd:'games',...info})});
     const gallery=surfaces=backgrounds({directory,send:message=>send(child,message)});
+    if(options.companion){
+      try{guest=heroDesk({send:message=>send(child,message),library:client.companion,media:client.playing});}catch{guest=null;}
+    }
+    const friend=guest;
     let pending=0;
     createInterface({input:child.stdout}).on('line',async line=>{
-      if(child!==worker||closing||line.length>6000)return;
+      if(child!==worker||closing||line.length>654000)return;
       let msg;
       try{msg=JSON.parse(line);}catch{return;}
+      if(msg?.kind==='hero'&&friend&&typeof msg.json==='string'&&pending<24){
+        let data;
+        try{data=JSON.parse(msg.json);}catch{return;}
+        if(line.length>6000&&data?.op!=='draft')return;
+        pending++;
+        try{await friend.chat(data);}finally{pending--;}
+        return;
+      }
+      if(line.length>6000)return;
+      if(msg?.kind==='presence'&&friend){
+        if(typeof msg.mode==='string')friend.presence(msg.mode,msg.flag===true);
+        return;
+      }
       if(msg?.kind==='exit'){
         if(state==='running'&&Object.keys(msg).length===1){
           leaveClosed(active,true);
@@ -333,6 +377,7 @@ export function wallpaperDesk(options){
         clearTimeout(startup);
         if(state!=='running')attachedAt=Date.now();
         state='running';layout=msg.screens;dock=msg.dock;
+        friend?.attach();
         identity={tray:msg.tray===true,button:msg.button===true,startedMinimized:msg.minimized===true};
         if(!stylesChecked&&options.session){stylesChecked=true;void startDesktopStyles(directory);}
         gallery.start(layout).then(()=>{
@@ -350,7 +395,8 @@ export function wallpaperDesk(options){
         if(!Number.isSafeInteger(seq))return;
         pending++;
         try{
-          const result=await panelAction(data,preferences,gallery,appearance);
+          const result=['heroOptions','heroChange','heroChat'].includes(data?.op)?
+            (friend?friend.panel(data):{available:false}):await panelAction(data,preferences,gallery,appearance);
           if(data.op==='change')reconcile();
           if(data.op==='background'){
             const snap=gallery.snapshot();
@@ -376,7 +422,7 @@ export function wallpaperDesk(options){
       pending++;
       try{
         const isPicker=['backdrops','star','background','preview'].includes(data?.op);
-        const result=await (isPicker?gallery.action(i,data):client.action(i,data));
+        const result=await (isPicker?gallery.action(i,data):data?.op==='hero'&&friend?friend.desk(i,data):client.action(i,data));
         if(data?.op==='change')reconcile();
         send(child,{cmd:'send',i,json:JSON.stringify({seq,result})});
       }catch{send(child,{cmd:'send',i,json:JSON.stringify({seq,error:true})});}

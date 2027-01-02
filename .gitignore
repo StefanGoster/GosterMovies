@@ -140,3 +140,22 @@ Shots/
 home-games.json
 torrent-shelf.json
 torrent-meta/
+
+# Private desktop companion state, model weights and voice inputs
+*-news-profile.json
+*-news-memory.md
+Hero export *.json
+**/GosterHome/Hero/
+**/Hero/memory.json
+**/Hero/headlines.json
+**/Hero/install.json
+cap.pack
+hood.pack
+hello-hood.webp
+hello-cap.webp
+face-hood.webp
+face-cap.webp
+*.pcm
+*.gguf
+*.onnx
+*.safetensors

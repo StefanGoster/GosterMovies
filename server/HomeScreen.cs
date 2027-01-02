@@ -24,6 +24,7 @@ internal sealed class HomeScreen : ApplicationContext {
     HomeDock dock,taskbar;
     CoreWebView2Environment environment;
     HomePanel panel;
+    HomeHero hero;
     HomeLibrary library;
     HomeActivation activation,windowsActivation;
     bool controlsOnly;
@@ -119,6 +120,23 @@ internal sealed class HomeScreen : ApplicationContext {
                 panel.Post(c.json);return;
             }
             if(controlsOnly)return;
+            if(c.cmd=="character"&&revealed){
+                try{
+                    if(hero==null)hero=new HomeHero(screens[0],environment,Send);
+                    hero.Setup(c.flag,c.bar,modes[0]);
+                }catch{}
+                return;
+            }
+            if(hero!=null){
+                try{
+                    if(c.cmd=="friend"){hero.Post(c.json);return;}
+                    if(c.cmd=="conversation"){hero.Open(false);return;}
+                    if(c.cmd=="speak"){hero.Speak(c.json);return;}
+                    if(c.cmd=="silence"){hero.StopAudio();return;}
+                    if(c.cmd=="source"){hero.OpenSource(c.json);return;}
+                    if(c.cmd=="heroFiles"){hero.OpenFolder();return;}
+                }catch{return;}
+            }
             if(c.cmd=="library"&&revealed){OpenLibrary(c.page,c.id);return;}
             if(c.cmd=="games"){ShellLayer.Games(c.folders,c.linked);return;}
             if(c.cmd=="activity"){owner=c.activity=="movie"?"movie":"";nextCheck=-1;return;}
@@ -400,6 +418,10 @@ internal sealed class HomeScreen : ApplicationContext {
                 return;
             }
             if(data.Length>2200)return;
+            if(data=="hero:open"){
+                if(i==0&&hero!=null)dispatch.BeginInvoke((Action)(()=>{if(!closing&&hero!=null)hero.Open(false);}));
+                return;
+            }
             if(data.StartsWith("rail:",StringComparison.Ordinal)&&data.Length<44){Rail(i,data.Substring(5));return;}
             if(data=="preferences:seat"||data=="preferences:wide"||data=="preferences:apps"){
                 OpenPanel(data.Substring(12));return;
@@ -459,6 +481,7 @@ internal sealed class HomeScreen : ApplicationContext {
                 if(mode==modes[i])continue;
                 modes[i]=mode;changed=true;Post(i,new {type="quiet",value=mode});
             }
+            if(hero!=null)hero.Activity(modes[0]);
             if(train.Update(t,modes)||changed)TrainState();
         }
         Point p=Point.Empty;bool valid=quiet!="away"&&ShellLayer.Cursor(out p);
@@ -509,6 +532,7 @@ internal sealed class HomeScreen : ApplicationContext {
         if(windowsActivation!=null)windowsActivation.Dispose();
         if(library!=null)library.Dispose();
         if(tray!=null)tray.Dispose();
+        if(hero!=null)hero.Dispose();
         if(panel!=null)panel.Dispose();
         if(dock!=null)dock.Dispose();
         if(taskbar!=null)taskbar.Dispose();

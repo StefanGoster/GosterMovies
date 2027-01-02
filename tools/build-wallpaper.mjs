@@ -12,7 +12,7 @@ import { withoutPads } from '../test/no-pad.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const template=join(root,'tools/wallpaper');
 export const output=join(root,'.runtime/GosterHomeWallpaper');
-const panel=['preferences.html','preferences.css','preferences.js','credits.json'];
+const panel=['preferences.html','preferences.css','preferences.js','credits.json','hero.html','hero.js','hero-pcm.js','hero.css'];
 const files=['index.html','wallpaper.js','project.json','scenes.js','still.jpg','preview.jpg','Three-LICENSE.txt'];
 
 // file: module imports in ordinary browsers require an HTTP origin. Supply
@@ -24,7 +24,7 @@ function scenes(pack,models,coach,native,folder){
     ...['set-art','release-scene','studio-light','room-layout','feature-rail','studio-sets','player-motion','listening-room','record','classic-face','classic-player','desktop-deck'].map(n=>['./'+n+'.js','dist/'+n+'.js']),
     ...(models.length||coach?[['./rounded.js','node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js']]:[]),
     ...(native?[['./projection.js','tools/wallpaper/projection.js'],['./coach-data.js','tools/wallpaper/coach-data.js']]:[]),
-    ...(coach?['journey','weather','scenery','tree-data','woodland','excursions','landmarks','vistas','plateau','balloons','rock-profiles','outcrops','coast','timepiece','linen','window-controls','table-motion','carriage','table-objects','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
+    ...(coach?['journey','weather','scenery','tree-data','woodland','excursions','landmarks','vistas','plateau','balloons','rock-profiles','outcrops','coast','timepiece','linen','window-controls','table-motion','carriage','hero-rig','hero-marks','hero-props','hero-action','hero-seat','table-objects','passage'].map(n=>['./'+n+'.js','tools/wallpaper/'+n+'.js']):[]),
     ...(models.length?[
       ['./geometry.js','node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'],
       ['./recess.js','tools/wallpaper/recess.js'],
@@ -98,7 +98,7 @@ export async function bundle(folder=output,{materials=false,native=false}={}){
     sums[name]=createHash('sha256').update(readFileSync(join(folder,'coach',name))).digest('base64');
   }
   if(native){
-    for(const n of panel.slice(0,2))copyFileSync(join(template,n),join(folder,n));
+    for(const n of panel.filter(n=>n!=='credits.json'&&n!=='preferences.js'))copyFileSync(join(template,n),join(folder,n));
     const world=plates.includes('vista-picchu.png');
     const credits=landscapeCredits(world,false,plates.includes('faces.png'));
     const sideCredits=Object.fromEntries(Object.entries(landscapeCredits(world,true))

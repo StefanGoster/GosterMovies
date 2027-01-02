@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.js';
+import {seatMate} from './hero-seat.js';
 import {reflection,writingTable,movable,veneers} from './carriage.js';
 import {coachData} from './coach-data.js';
 import {deskMotion,cameraPose,cupPose,curlTicket} from './table-motion.js';
@@ -181,10 +182,17 @@ void main(){
 }`;
 
 const projection=`
+#include <common>
+#include <skinning_pars_vertex>
+#include <morphtarget_pars_vertex>
 uniform float sunSide;
 varying float height;
 void main(){
-  vec3 w=(modelMatrix*vec4(position,1.)).xyz;
+  #include <skinbase_vertex>
+  #include <begin_vertex>
+  #include <morphtarget_vertex>
+  #include <skinning_vertex>
+  vec3 w=(modelMatrix*vec4(transformed,1.)).xyz;
   height=max(0.,w.y-.858);
   vec2 floorPoint=w.xz+vec2(-.326*sunSide,1.)*(height/.24);
   vec2 loc=(floorPoint-vec2(.178,.301))/vec2(.65,.27);
@@ -386,6 +394,7 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
   const cleanFloor={value:null},cleanShade={value:null},liveTable={value:true};
   const desk=movable(camera,controls,wake);
   writingTable(add,ground,vertex,{room,sunSide,phase,cleanFloor,illumination:light},kit.wood||[]);
+  const mate=seatMate({camera,scene,glass,tea,light,sunSide,room,desk,controls,wake});
   const pane=reflection(camera,scene,ground);
   return {uniforms:{cleanFloor,cleanShade,liveTable,brew},pane,
     update(state,direct,shade,reverse,t,still){
@@ -418,7 +427,8 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
       }
       glint.value=p.glint;ripple.value=p.ripple;phase.value=t*tau/144;tilt.value=p.tilt;
       sunSide.value=reverse?-1:1;
-      const dirty=desk.change()||flex||Math.abs(p.lift-oldLift)>.000025||Math.abs(p.height-oldHeight)>.000025||
+      const guestMotion=mate?.update(still||state?.reduced);
+      const dirty=desk.change()||guestMotion||flex||Math.abs(p.lift-oldLift)>.000025||Math.abs(p.height-oldHeight)>.000025||
         Math.abs(p.tilt-oldTilt)>.0001||Math.abs(pose.roll-oldRoll)>.001||
         Math.abs(p.lens-oldLens)>.0003||sunSide.value!==oldSide;
       if(dirty){
@@ -432,12 +442,15 @@ export function tableScene(kit,lightMap,controls,wake,room={value:new T.Vector4(
       try{
         if(dirty){
           const alpha=renderer.getClearAlpha();renderer.getClearColor(bg);
+          const vapour=mate?.smoke,show=vapour?.visible;
+          if(vapour)vapour.visible=false;
           scene.overrideMaterial=cast;
           try{
             renderer.setRenderTarget(shadowMap);renderer.setClearColor(0,0);renderer.clear(true,false,false);
             renderer.render(scene,camera);
           }finally{
             scene.overrideMaterial=null;
+            if(vapour)vapour.visible=show;
             renderer.setRenderTarget(current);renderer.setClearColor(bg,alpha);
           }
         }

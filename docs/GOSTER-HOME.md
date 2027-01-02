@@ -37,6 +37,10 @@ Choose **Windows & dock** in Settings or right-click the sunset in the tray. Hol
 
 The settings panel uses a local pipe. The web library and paired devices cannot issue Windows appearance requests. User preferences and recovery records stay in `.private`. The launcher and WebView profiles stay in `.runtime`.
 
+### Hero on the train
+
+With the private desktop character installed, open **Main display → Hero** or click him on the camera. Use **Ctrl+5** for a voice draft. The journal keeps your notes, interest controls and saved finds together. See [Hero on the train](HERO.md) for the two outfits, microphone controls, source checks, memory and installation details.
+
 ### Using the players
 
 Choose **Classic**, **Tape** or **Vinyl** on the desk. Flip Classic to see the polished back, turn over the tape or spin the record. Drag around the click wheel or click **Wheel** to use the keyboard or a controller. Up and down scroll, the centre or A selects and Menu or B goes back. **Cover Flow** changes the room. Select **Settings** on Classic to choose a silver or black finish.

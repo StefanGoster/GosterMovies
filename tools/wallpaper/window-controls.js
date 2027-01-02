@@ -81,6 +81,7 @@ export function tableControls(wake,clock){
   let developing;
   function setArea(){
     const active=print.hidden?[cup,ticket,shutter]:[keep,close];
+    if(print.hidden)for(const key of ['guest','remark']){const node=el(key);if(node&&!node.hidden)active.push(node);}
     const zones=[];
     for(const control of active){
       const r=control.getBoundingClientRect();

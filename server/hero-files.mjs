@@ -1,0 +1,91 @@
+// The installed desktop has one private, owner-provisioned manifest. No path
+// or executable can be submitted by the wallpaper, chat or an online source.
+import {readFileSync,lstatSync,writeFileSync,renameSync,mkdirSync,unlinkSync} from 'node:fs';
+import {readFile,lstat} from 'node:fs/promises';
+import {isAbsolute,join,basename,resolve} from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
+
+export function heroRoot(base=process.env.LOCALAPPDATA){
+  return base&&isAbsolute(base)?join(base,'GosterHome','Hero'):undefined;
+}
+export const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+export function readText(path,limit=128*1024){
+  try{
+    const f=lstatSync(path);
+    if(f.isFile()&&f.size<=limit)return readFileSync(path,'utf8').replace(/^\uFEFF/,'');
+  }catch{}
+  return '';
+}
+export function loadJSON(path,limit){
+  try{return JSON.parse(readText(path,limit));}catch{}
+}
+export function saveFile(path,data,once=false){
+  const temp=path+'.'+randomUUID()+'.new';
+  if(once){writeFileSync(path,data,{flag:'wx',mode:0o600,flush:true});return;}
+  try{
+    writeFileSync(temp,data,{flag:'wx',mode:0o600,flush:true});
+    renameSync(temp,path);
+  }finally{try{unlinkSync(temp);}catch{}}
+}
+export function saveJSON(path,data,once=false){
+  saveFile(path,JSON.stringify(data,null,2)+'\n',once);
+}
+const types={cap:'cap.pack',hood:'hood.pack',engine:'llama-completion.exe',
+  whisper:'sherpa-onnx-offline.exe',python:'python.exe',wheel:'.whl',filter:'ffmpeg.exe',
+  gemma:'.gguf',muse:'.gguf',encoder:'.onnx',decoder:'.onnx',tokens:'.txt',voice:'.safetensors'};
+
+export function installation(root=heroRoot()){
+  if(!root)return;
+  const config=loadJSON(join(root,'install.json'),24576);
+  if(config?.version!==1||!config.files||!lstatSync(root).isDirectory())return;
+  const known=new Map();
+  for(const [name,suffix] of Object.entries(types)){
+    const f=config.files[name];
+    if(!f||typeof f.path!=='string'||!isAbsolute(f.path)||/^[/\\]{2}/.test(f.path)||
+       !/^[a-f0-9]{64}$/.test(f.sha)||!(f.size>0))continue;
+    const base=basename(f.path).toLowerCase();
+    if(suffix.startsWith('.')?!base.endsWith(suffix):base!==suffix)continue;
+    if(suffix.endsWith('.pack')&&(f.size>9*1024*1024||resolve(f.path)!==resolve(root,suffix)))continue;
+    try{
+      const st=lstatSync(f.path);
+      if(st.isFile()&&st.size===f.size&&st.mtimeMs===f.mtime)known.set(name,f);
+    }catch{}
+  }
+  const available=(...keys)=>keys.every(k=>known.has(k));
+  const checked=new Map();
+  async function file(name){
+    const f=known.get(name);
+    if(!f)throw Error('Missing local file');
+    const st=await lstat(f.path);
+    if(!st.isFile()||st.size!==f.size||st.mtimeMs!==f.mtime)throw Error('Local file changed');
+    // Large models were hashed at provisioning. Check their fingerprints
+    // again without paging many gigabytes off disk before every answer.
+    if(!checked.has(name)&&!['muse','gemma','voice'].includes(name)){
+      if(f.size>320*1024*1024||digest(await readFile(f.path))!==f.sha)throw Error('Verify the local installation');
+      checked.set(name,true);
+    }
+    return f.path;
+  }
+  const cache=join(root,'Voice');
+  if(available('python','voice')){
+    mkdirSync(cache,{recursive:true});
+    if(!lstatSync(cache).isDirectory())throw Error('Unexpected voice folder');
+  }
+  return {root,cache,available,file,collection:config.collection,torch:config.torch,
+    portrait(look,wide=false){
+      if(!['hood','cap'].includes(look))return;
+      const path=join(root,(wide?'hello-':'face-')+look+'.webp');
+      try{
+        const st=lstatSync(path);
+        if(st.isFile()&&st.size<(wide?220000:44000))return 'data:image/webp;base64,'+readFileSync(path).toString('base64');
+      }catch{}
+    },
+    async outfit(look){
+      if(!['hood','cap'].includes(look))throw Error('Unknown look');
+      const bytes=await readFile(await file(look));
+      if(digest(bytes)!==known.get(look).sha)throw Error('Verify this look');
+      const data=JSON.parse(bytes);
+      if(data.version!==1||data.look!==look)throw Error('Unknown character format');
+      return data;
+    }};
+}

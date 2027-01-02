@@ -23,7 +23,7 @@ try{
   await run(join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
     ['/nologo','/target:exe','/platform:x64','/out:'+app,'/reference:'+join(folder,core),
       ...['System.Windows.Forms','System.Drawing','Accessibility'].map(item=>'/reference:'+item+'.dll'),
-      ...['server/ScreenWindows.cs','server/HomeTray.cs','server/HomePanel.cs','server/HomeActivation.cs','server/HomeLibrary.cs','test/LibraryTest.cs','test/PanelTest.cs']
+      ...['server/ScreenWindows.cs','server/HomeTray.cs','server/HomePanel.cs','server/HomeHero.cs','server/HomeActivation.cs','server/HomeLibrary.cs','test/LibraryTest.cs','test/PanelTest.cs']
         .map(item=>resolve(item))],options);
   console.log((await run(app,[],options)).stdout.trim());
   console.log((await run(app,['--library',join(folder,'library-profile')],{...options,timeout:41000})).stdout.trim());

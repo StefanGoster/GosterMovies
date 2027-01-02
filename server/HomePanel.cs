@@ -28,7 +28,8 @@ internal sealed class HomePanel : Form {
             return true;
         }catch{return false;}
     }
-    const string Site="https://desktop.goster.invalid/preferences.html";
+    readonly string Site;
+    readonly bool conversation;
     CoreWebView2Controller controller;
     readonly double scale;
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
@@ -39,13 +40,15 @@ internal sealed class HomePanel : Form {
     readonly Icon artwork;
     readonly Action<string> send;
     readonly Func<string> init;
-    public HomePanel(Screen monitor,Action<string> message,Func<string> boot,Action onExit,Action<string> onLibrary=null){
+    public HomePanel(Screen monitor,Action<string> message,Func<string> boot,Action onExit,Action<string> onLibrary=null,bool chat=false){
+        conversation=chat;
+        Site=chat?"https://desktop.goster.invalid/hero.html":"https://desktop.goster.invalid/preferences.html";
         library=onLibrary;
         send=message;init=boot;exit=onExit;
         var area=monitor.WorkingArea;
         scale=Math.Min(2.25,Math.Max(1,Math.Min(area.Height/1140.0,area.Width/1610.0)));
         AutoScaleMode=AutoScaleMode.None;
-        Text="Goster Home Settings";
+        Text=chat?"Hero":"Goster Home Settings";
         StartPosition=FormStartPosition.Manual;
         BackColor=Color.FromArgb(28,26,23);
         artwork=HomeTray.Artwork(48);
@@ -53,7 +56,13 @@ internal sealed class HomePanel : Form {
         MinimumSize=new Size(Math.Min(742,area.Width),Math.Min(552,area.Height));
         int w=Math.Min((int)Math.Round(1192*scale),(int)(area.Width*.94));
         int h=Math.Min((int)Math.Round(878*scale),(int)(area.Height*.93));
-        Bounds=new Rectangle(area.Left+(area.Width-w)/2,area.Top+(area.Height-h)/2,w,h);
+        if(chat){
+            MinimumSize=new Size(Math.Min(353,area.Width),Math.Min(453,area.Height));
+            w=Math.Min((int)Math.Round(456*scale),(int)(area.Width*.95));
+            h=Math.Min((int)Math.Round(640*scale),(int)(area.Height*.88));
+            Bounds=new Rectangle(area.Right-w-Math.Min(area.Width-w,Math.Max(12,area.Width/10)),
+                area.Bottom-h-Math.Min(area.Height-h,Math.Max(16,area.Height/7)),w,h);
+        }else Bounds=new Rectangle(area.Left+(area.Width-w)/2,area.Top+(area.Height-h)/2,w,h);
         Resize+=delegate{Fit();};
         Move+=delegate{if(controller!=null)controller.NotifyParentWindowPositionChanged();};
         FormClosed+=delegate{Release();};
@@ -90,7 +99,9 @@ internal sealed class HomePanel : Form {
         if(controller==null||finished)return;
         controller.IsVisible=WindowState!=FormWindowState.Minimized;
         if(!controller.IsVisible)return;
-        controller.RasterizationScale=Math.Min(scale,Math.Max(1,Math.Min(ClientSize.Width/930.0,ClientSize.Height/675.0)));
+        controller.RasterizationScale=conversation?
+            Math.Min(scale,Math.Max(1,Math.Min(ClientSize.Width/392.0,ClientSize.Height/510.0))):
+            Math.Min(scale,Math.Max(1,Math.Min(ClientSize.Width/930.0,ClientSize.Height/675.0)));
         controller.Bounds=new Rectangle(Point.Empty,ClientSize);
     }
     void ReleaseView(){
@@ -157,7 +168,16 @@ internal sealed class HomePanel : Form {
         web.SetVirtualHostNameToFolderMapping("desktop.goster.invalid",Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"scene"),CoreWebView2HostResourceAccessKind.DenyCors);
         web.NavigationStarting+=(s,e)=>{if(loaded||e.Uri!=Site)e.Cancel=true;};
         web.NewWindowRequested+=(s,e)=>{e.Handled=true;};
-        web.PermissionRequested+=(s,e)=>{e.State=CoreWebView2PermissionState.Deny;};
+        web.PermissionRequested+=(s,e)=>{
+            // A visible owner action is the only way to reach getUserMedia.
+            // Leave any actual microphone permission decision to the user.
+            Uri origin;
+            bool mic=conversation&&loaded&&!finished&&Visible&&WindowState!=FormWindowState.Minimized&&
+                (ContainsFocus||Form.ActiveForm==this)&&web.Source==Site&&
+                Uri.TryCreate(e.Uri,UriKind.Absolute,out origin)&&origin.GetLeftPart(UriPartial.Authority)=="https://desktop.goster.invalid"&&
+                e.PermissionKind==CoreWebView2PermissionKind.Microphone;
+            e.State=mic?CoreWebView2PermissionState.Default:CoreWebView2PermissionState.Deny;
+        };
         web.DownloadStarting+=(s,e)=>{e.Cancel=true;e.Handled=true;};
         web.ProcessFailed+=(s,e)=>{if(!finished&&number==generation)Dismiss();};
         web.NavigationCompleted+=(s,e)=>{
@@ -174,6 +194,8 @@ internal sealed class HomePanel : Form {
             // Unwind the WebView callback before closing its controller.
             if(data=="close"){
                 BeginInvoke((Action)(()=>{if(!finished&&number==generation)Dismiss();}));
+            }else if(conversation){
+                if(data!=null&&data.Length<=641000)send(data);
             }else MessageFromSettings(data);
         };
         web.Navigate(Site);

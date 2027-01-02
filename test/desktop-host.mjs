@@ -1,7 +1,7 @@
 // Headless fixture. Serve the isolated public bundle over loopback.
 // Large binary responses must not travel through test-control messages.
 // The production WebView origin check stays in place, with its exact origin
-// substituted in the two in-memory test scripts for this random port.
+// substituted in the in-memory test scripts for this random port.
 import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {lstat,readFile,readdir} from 'node:fs/promises';
@@ -40,7 +40,7 @@ export async function desktopHost(folder){
       const asset=assets.get(name);
       if(!asset)return fail();
       let body=await readFile(asset.path);
-      if(name==='/wallpaper.js'||name==='/preferences.js'){
+      if(name==='/wallpaper.js'||name==='/preferences.js'||name==='/hero.js'){
         const check="location.origin==='https://desktop.goster.invalid'";
         const text=body.toString('utf8');
         if(!text.includes(check))return fail();
