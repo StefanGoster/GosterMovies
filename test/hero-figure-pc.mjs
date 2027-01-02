@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 
 export async function checkFigure({cover,shot=async()=>{},long=false}={}){
   const privateFiles=installation();
-  assert.ok(privateFiles?.available('cap','hood'),'Install both local character packs first.');
+  assert.ok(privateFiles?.available('cap','spine','hero101','herooxblood'),'Install both local rigs and the Downline wardrobe first.');
   const build=await screenBuild();
   const host=await desktopHost(join(build.dir,'scene'));
   const root=await mkdtemp(join(tmpdir(),'gm-guest-'));
@@ -22,7 +22,7 @@ export async function checkFigure({cover,shot=async()=>{},long=false}={}){
   try{
     const memory=memoryAt(root);
     memory.configure('speech','off');memory.configure('online',false);
-    const errors=[],outbound=[],answers=[],figures=[],looks=[],modes=[];
+    const errors=[],outbound=[],answers=[],figures=[],looks=[],maps=[],modes=[];
     let now=1e9,clicked=0;
     browser=withoutPads(await chromium.launch({channel:'chrome',headless:true,args:[
       ...host.args,'--mute-audio','--enable-unsafe-swiftshader']}));
@@ -57,6 +57,7 @@ export async function checkFigure({cover,shot=async()=>{},long=false}={}){
       let result={};
       if(data.op==='hero'){
         if(data.name==='asset')looks.push(data.look);
+        if(data.name==='fabric')maps.push(data.look);
         if(data.name==='problem')errors.push('Character did not load.');
         result=await actor.desk(0,data);
       }
@@ -124,8 +125,13 @@ export async function checkFigure({cover,shot=async()=>{},long=false}={}){
     assert.ok(answers.some(item=>item.cover?.startsWith('data:image/')));
     await actor.chat({op:'closed'});
     assert.equal(clicked,2);
-    change('look','hood');actor.attach();await wait('hood');
-    change('look','hood');assert.ok(mounts());
+    change('look','hero101');actor.attach();await wait('hero101');
+    change('look','hero101');assert.ok(mounts());
+    const before=await page.evaluate(()=>document.body.dataset.pose);
+    change('look','herooxblood');await wait('herooxblood');
+    assert.equal(await page.evaluate(()=>document.body.dataset.pose),before);
+    change('look','hero101');await wait('hero101');
+    assert.deepEqual(maps,['herooxblood','hero101']);
     await page.setViewportSize({width:1920,height:1080});
     await page.waitForTimeout(740);
     await click('guest');
@@ -144,9 +150,9 @@ export async function checkFigure({cover,shot=async()=>{},long=false}={}){
     change('enabled',false);
     await page.waitForFunction(()=>!document.body.dataset.guest&&document.getElementById('guest').hidden);
     assert.equal(mounts(),false);
-    change('enabled',true);await wait('hood');
+    change('enabled',true);await wait('hero101');
     change('look','cap');await wait('cap');
-    assert.deepEqual(looks,['cap','hood','hood','cap']);
+    assert.deepEqual(looks,['cap','hero101','hero101','cap']);
     assert.deepEqual(outbound,[]);assert.deepEqual(errors,[]);
     assert.ok(figures.length);
     const history=await page.evaluate(()=>poses);

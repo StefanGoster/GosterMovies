@@ -4,12 +4,12 @@ import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {installation,loadJSON} from '../server/hero-files.mjs';
+import {fabrics,installation,loadJSON} from '../server/hero-files.mjs';
 import {memoryAt} from '../server/hero-memory.mjs';
 import {cues} from '../server/hero-lines.mjs';
 import {recorded} from '../server/hero-speech.mjs';
 
-const parts=['cap','hood','engine','gemma','muse','whisper','encoder','decoder','tokens','python','wheel','filter','voice'];
+const parts=['cap','spine',...fabrics,'engine','gemma','muse','whisper','encoder','decoder','tokens','python','wheel','filter','voice'];
 export async function verifyDesk(install,{deep=false}={}){
   if(!install)return {installed:false};
   const data=loadJSON(join(install.root,'install.json'),24576);
@@ -28,7 +28,7 @@ export async function verifyDesk(install,{deep=false}={}){
     }catch{mismatches.push(name);}
   }
   const outfits=[];
-  for(const look of ['cap','hood']){
+  for(const look of ['cap',...fabrics]){
     if(mismatches.includes(look))continue;
     const pack=await install.outfit(look);
     const portrait=!!install.portrait(look)&&!!install.portrait(look,true);

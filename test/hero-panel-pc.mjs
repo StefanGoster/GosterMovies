@@ -88,8 +88,10 @@ export async function checkPanel({portrait,shot=async()=>{}}={}){
     await click('Interests');await has('Learn from feedback');
     await shot(page,'topics');await click('Back to chat');
     await click('Settings');await has('Ctrl + 5');
-    await page.locator('#opt-look').selectOption('hood');
-    await page.waitForFunction(()=>document.querySelector('#opt-look').value==='hood');
+    assert.equal(await page.locator('#opt-look option').count(),20);
+    assert.equal(await page.locator('#opt-look option[value=hood]').count(),0);
+    await page.locator('#opt-look').selectOption('herooxblood');
+    await page.waitForFunction(()=>document.querySelector('#opt-look').value==='herooxblood');
     await shot(page,'settings');
     await click('Back to chat');await click('Explore');await has('Opportunities');
     await shot(page,'explore');await click('Kickflip');
@@ -126,7 +128,7 @@ export async function checkPanel({portrait,shot=async()=>{}}={}){
     assert.equal(drafts,1);
     assert.equal(asks,1);
     assert.equal(memory.inspect().notes[0].text,'Try the shot before lunch');
-    assert.equal(memory.settings().look,'hood');
+    assert.equal(memory.settings().look,'herooxblood');
     assert.equal(memory.inspect().saved.length,1);
     assert.equal(calls.filter(c=>c.op==='draft').length,1);
     await chain;

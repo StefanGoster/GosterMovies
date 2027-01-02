@@ -182,7 +182,7 @@
     }catch{}
   }
   function character(){
-    if(!actor.cap&&!actor.hood)return;
+    if(!actor.cap&&!Object.keys(actor.looks||{}).length)return;
     const actions=legend('Hero',actor.problem||'');
     const tip='Let Hero use the table on the train. Turn this off to release his voice, shortcut and local model.';
     actions.append(toggle('Hero','hero',tip,actor.enabled,()=>changeHero('enabled',!actor.enabled)));
@@ -190,10 +190,18 @@
     const open=button('Talk','Open Hero’s conversation, voice, suggestions and editable memory.',()=>{
       request({op:'heroChat'}).catch(()=>help('Hero could not open.',true));
     },'conversation');
-    const looks=group('Outfit','hero-look',[
-      ['cap','Beanie','Wear the beanie and printed hoodie.'],['hood','Hood up','Switch to the original hood-up look.']
-    ],actor.look,v=>changeHero('look',v));
-    row('Outfit',looks,'Both character models stay on this PC.','',body);
+    const looks=el('select');
+    looks.id='hero-look';looks.setAttribute('aria-label','Outfit');
+    looks.dataset.help='Switch between Cinema and the newer Spine rig. Downline looks share one model and change in place.';
+    const line=el('optgroup');line.label='Spine 29 · ReSkate';
+    for(const [key,title] of Object.entries(actor.looks||{cap:'Beanie'})){
+      const option=new Option(title,key);
+      (key==='cap'?looks:line).append(option);
+    }
+    if(line.children.length)looks.append(line);
+    looks.value=actor.look;
+    looks.onchange=()=>changeHero('look',looks.value);
+    row('Outfit',looks,looks.dataset.help);
     const note=actor.shortcut&&actor.registered?'Ctrl + 5 for a voice draft':'Click Hero or his bubble';
     row('Conversation',open,'Choose how often Hero talks, his volume and model, or edit what he remembers.',note);
   }

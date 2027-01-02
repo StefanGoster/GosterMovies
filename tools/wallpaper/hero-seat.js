@@ -52,7 +52,8 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
     if(signal.aborted||!config||!Object.hasOwn(config,'enabled'))return;
     options=config;
     if(!config.available||!config.enabled){++serial;loading='';stop();return;}
-    const outfit=config.look==='hood'?'hood':'cap';
+    const outfit=config.look;
+    if(!Object.hasOwn(config.looks||{cap:true},outfit))return;
     if(loading===outfit)return;
     const n=++serial;
     loading='';
@@ -62,6 +63,17 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
     }
     loading=outfit;
     try{
+      // Once the newer rig is present, only the selected local fabric changes.
+      // Preserve movement, the board, the caption and speech in progress.
+      if(guest?.dress&&look!=='cap'&&outfit!=='cap'){
+        const current=guest;
+        const map=await ask('fabric',{look:outfit});
+        const valid=()=>current===guest&&n===serial&&!signal.aborted;
+        if(!valid()||!await current.dress(map,valid)||!valid())return;
+        look=outfit;document.body.dataset.guest=look;paint();
+        ask('shown',{look,board:!!guest.gear.board}).catch(()=>{});
+        return;
+      }
       const data=await ask('asset',{look:outfit});
       if(n!==serial||signal.aborted)return;
       if(data?.version!==1||data.look!==outfit)throw Error('Missing outfit');
@@ -143,7 +155,9 @@ export function seatMate({camera,scene,glass,tea,light,sunSide,room,desk,control
     const now=performance.now();
     if(!bubble.hidden&&now>expires&&!bubble.matches(':hover,[data-hot]'))changeNote('');
     const dt=previous?Math.min(.06,(now-previous)*.001):0;previous=now;
-    const sample=talk[Math.floor((now-spoken)*.025)]||0;
+    const frame=Math.max(0,(now-spoken)*.025),i=Math.floor(frame);
+    const a=talk[i]||0,b=talk[i+1]||0;
+    const sample=a+(b-a)*(frame-i);
     const moved=guest.tick(still?0:dt,desk.layout,glass,tea,{talk:sample,still,drag:desk.dragging,
       smoke:options.smoke!==false,eye:button.matches('[data-hot],:hover')||!!sample});
     if(document.body.dataset.pose!==guest.name)document.body.dataset.pose=guest.name;

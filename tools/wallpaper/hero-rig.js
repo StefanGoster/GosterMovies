@@ -6,8 +6,13 @@ const quat=()=>new T.Quaternion();
 const check=v=>{if(!v)throw Error('Incomplete character');};
 function array(Type,s,length){
   check(typeof s==='string'&&s.length>0&&s.length<=2600000);
-  const source=atob(s),bytes=new Uint8Array(source.length);
-  for(let k=0;k<source.length;k++)bytes[k]=source.charCodeAt(k);
+  let bytes;
+  if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(s);
+  else{
+    const source=atob(s);bytes=new Uint8Array(source.length);
+    for(let k=0;k<source.length;k++)bytes[k]=source.charCodeAt(k);
+  }
+  check(bytes.byteLength%Type.BYTES_PER_ELEMENT===0);
   const a=new Type(bytes.buffer);
   check((!length||a.length===length)&&(Type!==Float32Array||a.every(Number.isFinite)));
   return a;
@@ -117,6 +122,27 @@ const skinVertex=`
 #include <skinning_pars_vertex>
 #include <morphtarget_pars_vertex>
 attribute vec2 backArt;
+#ifdef OCULAR
+  uniform vec2 glance;
+  vec3 sight(vec3 p){
+    vec2 c=cos(glance),s=sin(glance);
+    p.xz=mat2(c.x,-s.x,s.x,c.x)*p.xz;
+    p.yz=mat2(c.y,-s.y,s.y,c.y)*p.yz;
+    return p;
+  }
+#endif
+#ifdef LIDS
+  attribute vec4 lids;
+  varying vec4 socket;
+  varying float closure;
+#endif
+#ifdef PIGMENT
+  attribute vec3 pigment;
+  varying vec3 tissue;
+#endif
+#ifdef LINING
+  attribute float lining;
+#endif
 #ifdef PRINT
   attribute float panel;
 #endif
@@ -130,25 +156,51 @@ varying vec4 cp;
 void main(){
   #include <skinbase_vertex>
   #include <beginnormal_vertex>
+  #ifdef OCULAR
+    objectNormal=sight(objectNormal);
+  #endif
   #include <skinnormal_vertex>
   #include <begin_vertex>
   #include <morphtarget_vertex>
+  #ifdef OCULAR
+    // Spine's eye centres in the undeformed film rig. Turn the shell,
+    // pupil well, iris and sclera together inside the stationary lids.
+    vec3 centre=vec3(sign(position.x)*.03245,1.6464,.07285);
+    transformed=centre+sight(transformed-centre);
+  #endif
   #include <skinning_vertex>
   vec4 world=modelMatrix*vec4(transformed,1.);
   localPos=transformed;
   P=world.xyz;
   N=mat3(modelMatrix)*objectNormal;
   coord=uv;
+  #ifdef LIDS
+    socket=lids;
+    closure=morphTargetInfluences[0];
+  #endif
+  #ifdef PIGMENT
+    tissue=pigment*pigment;
+  #endif
   rear=backArt;
   plane=0.;
   #ifdef PRINT
     plane=panel;
+  #endif
+  #ifdef LINING
+    plane=lining;
   #endif
   cp=projectionMatrix*viewMatrix*world;
   gl_Position=cp;
 }`;
 const skinFragment=`
 uniform vec3 colour;
+#ifdef LIDS
+  varying vec4 socket;
+  varying float closure;
+#endif
+#ifdef PIGMENT
+  varying vec3 tissue;
+#endif
 uniform float sideLight;
 uniform sampler2D illumination;
 uniform sampler2D weave;
@@ -179,9 +231,31 @@ void main(){
   #ifdef IMAGE
     base*=texture2D(weave,coord).rgb;
   #endif
+  #ifdef LIDS
+    // The original rig describes both rims in millimetres. Most of the
+    // blink belongs to the upper lid. Seal the slit on the last frame.
+    float band=socket.y-socket.z;
+    float top=socket.y-socket.x;
+    float bottom=socket.x-socket.z;
+    float inner=min(top-.79*band*closure,bottom-.21*band*closure);
+    float tissueMask=clamp((1.48+closure*1.8+min(top,bottom))*.92,0.,1.)*socket.w;
+    if(closure<.902&&tissueMask*clamp(4.*inner,0.,1.)>.24)discard;
+    // Skin covers the painted eye on the original face map as it shuts.
+    float lid=smoothstep(-1.15,.06,min(top,bottom))*socket.w;
+    base=mix(base,vec3(.427,.223,.15)*(.83-.18*exp(-abs(inner)*3.)),lid);
+    base*=1.-.31*tissueMask*exp(-abs(inner)*4.4);
+  #endif
+  #ifdef PIGMENT
+    base=tissue*.69;
+  #endif
   #ifdef PRINT
     base=mix(base,ink(base,coord,facePrint),smoothstep(.24,.50,plane));
     base=mix(base,ink(base,rear,backPrint),smoothstep(.24,.50,-plane));
+  #endif
+  #ifdef LINING
+    // The lips meet at rest. Interior rings darken away from the edge.
+    base=mix(base,vec3(.056,.006,.007),smoothstep(0.,.54,plane));
+    base*=1.-.83*smoothstep(.29,1.,plane);
   #endif
   // Broad warm bounce from the oak below, with a thin gold sun rim.
   vec3 fill=mix(vec3(.95,.66,.47),vec3(.83,.88,.98),.5+.5*n.y);
@@ -213,9 +287,16 @@ void main(){
   c=pow(max(c/(1.+.37*c),vec3(0.)),vec3(.45455));
   c*=mix(vec3(.95,.772,.608),vec3(1.),room.x)*mix(vec3(1.),vec3(.707,.632,.519),light.g);
   c+=light.b*vec3(.148,.08,.038);
-  gl_FragColor=vec4(c,1.);
+  #ifdef CORNEA
+    float catchLight=pow(max(dot(n,normalize(key+eye)),0.),360.);
+    float reflected=pow(max(dot(n,normalize(sun+eye)),0.),110.)*keySun;
+    gl_FragColor=vec4(1.,.923,.817,clamp(.022+grazing*.035+catchLight*.85+reflected*.25,0.,1.));
+  #else
+    gl_FragColor=vec4(c,1.);
+  #endif
 }`;
 const palette={skin:0xffffff,hoodie:0x29282b,hood:0x2b292c,textile:0x252429,denim:0xffffff,
+  fleece:0xffffff,sclera:0x9b8777,tear:0x9a5242,iris:0x523a26,pupil:0x0e0907,cornea:0xffffff,
   shoe:0xffffff,rubber:0x262629,tee:0xebdfc8,teeth:0xbaa695,tongue:0x672929};
 function skinGeometry(g,part,jointCount){
   const xyz=array(Float32Array,part.pos),count=xyz.length/3;
@@ -228,6 +309,13 @@ function skinGeometry(g,part,jointCount){
   g.setAttribute('position',new T.BufferAttribute(xyz,3));
   attr('normal',Int8Array,part.nrm,3,true);
   attr('uv',Float32Array,part.uv,2);
+  if(part.lids){
+    check(!!part.morph);
+    const lids=array(Int16Array,part.lids,count*4);
+    g.setAttribute('lids',new T.BufferAttribute(Float32Array.from(lids,n=>n/160),4));
+  }
+  if(part.tint)attr('pigment',Uint8Array,part.tint,3,true);
+  if(part.lining)attr('lining',Uint8Array,part.lining,1,true);
   if(part.kind==='hoodie')attr('panel',Int8Array,part.panel,1,true);
   if(part.back)attr('backArt',Float32Array,part.back,2);
   else g.setAttribute('backArt',g.getAttribute('uv'));
@@ -248,7 +336,7 @@ async function texture(s){
   const raw=array(Uint8Array,s);
   const img=await createImageBitmap(new Blob([raw]),{imageOrientation:'flipY',
     colorSpaceConversion:'none',premultiplyAlpha:'none'});
-  if(img.width>1536||img.height>1536){img.close();throw Error('Oversize map');}
+  if(img.width>2048||img.height>2048){img.close();throw Error('Oversize map');}
   const t=new T.Texture(img);
   t.flipY=false;t.anisotropy=4;t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;
   return t;
@@ -258,6 +346,7 @@ export async function actor(data,light,sun,room={value:new T.Vector4(1,0,0,1)}){
   const {parts,images}=data;
   const rig=motion(data.rig);
   const root=new T.Group(),textures=new Map(),materials=new Map(),meshes=new Map();
+  const glance=new T.Vector2();
   let face;
   function dispose(){
     root.removeFromParent();
@@ -267,9 +356,9 @@ export async function actor(data,light,sun,room={value:new T.Vector4(1,0,0,1)}){
     rig.finish();
   }
   try{
-    const hood=data.look==='hood';
-    check(hood?parts.length===1:parts.length<38&&parts.length>=5);
-    for(const name of hood?['hoodup']:['head','cap','pants','foot','hands','back','chest']){
+    check(parts.length<38&&parts.length>=5&&parts.some(p=>p.name==='head_high'));
+    const maps=images.fabric?['head','hands','fabric']:['head','cap','pants','foot','hands','back','chest'];
+    for(const name of maps){
       textures.set(name,await texture(images[name]));
     }
     for(const part of parts){
@@ -281,9 +370,15 @@ export async function actor(data,light,sun,room={value:new T.Vector4(1,0,0,1)}){
         if(weave)defines.IMAGE=1;
         if(kind==='hoodie')defines.PRINT=1;
         if(kind==='skin')defines.SKIN=1;
-        if(['hoodie','textile','denim','hood'].includes(kind))defines.CLOTH=1;
-        const m=new T.ShaderMaterial({side:T.DoubleSide,vertexShader:skinVertex,fragmentShader:skinFragment,
-          defines,uniforms:{room,hearth:room.hearth||{value:new T.Vector4(0,0,0,0)},illumination:light,sideLight:sun,colour:{value:new T.Color(key?0xffffff:palette[kind])},
+        if(part.lining)defines.LINING=1;
+        if(part.lids)defines.LIDS=1;
+        if(part.tint)defines.PIGMENT=1;
+        if(kind==='cornea')defines.CORNEA=1;
+        if(['cornea','iris','sclera','pupil'].includes(kind))defines.OCULAR=1;
+        if(['hoodie','textile','denim','hood','fleece'].includes(kind))defines.CLOTH=1;
+        const shell=kind==='cornea';
+        const m=new T.ShaderMaterial({side:shell?T.FrontSide:T.DoubleSide,transparent:shell,depthWrite:!shell,vertexShader:skinVertex,fragmentShader:skinFragment,
+          defines,uniforms:{room,glance:{value:glance},hearth:room.hearth||{value:new T.Vector4(0,0,0,0)},illumination:light,sideLight:sun,colour:{value:new T.Color(key?0xffffff:palette[kind])},
             weave:{value:weave||null},facePrint:{value:textures.get('chest')},backPrint:{value:textures.get('back')}}});
         materials.set(id,m);
       }
@@ -294,10 +389,21 @@ export async function actor(data,light,sun,room={value:new T.Vector4(1,0,0,1)}){
       mesh.bindMode=T.DetachedBindMode;
       mesh.bind(rig.skeleton,new T.Matrix4());
       root.add(mesh);meshes.set(name,mesh);
-      if(part.morph)face=mesh.morphTargetInfluences;
+      if(name==='head_high'&&part.morph)face=mesh.morphTargetInfluences;
     }
-    if(hood&&!face)face=new Float32Array(5);
     check(face?.length===5);
-    return {rig,root,meshes,face,dispose};
+    // Teeth, tongue and lips share one set of speech controls.
+    for(const mesh of meshes.values()){
+      if(mesh.morphTargetInfluences)mesh.morphTargetInfluences=face;
+    }
+    async function dress(source,current){
+      const fresh=await texture(source);
+      if(!current()){fresh.image.close();fresh.dispose();return false;}
+      const old=textures.get('fabric');
+      for(const m of materials.values())if(m.uniforms.weave.value===old)m.uniforms.weave.value=fresh;
+      textures.set('fabric',fresh);old.image.close();old.dispose();
+      return true;
+    }
+    return {rig,root,meshes,face,glance,dispose,dress:images.fabric?dress:undefined};
   }catch(e){dispose();throw e;}
 }

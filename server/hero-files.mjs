@@ -30,7 +30,34 @@ export function saveFile(path,data,once=false){
 export function saveJSON(path,data,once=false){
   saveFile(path,JSON.stringify(data,null,2)+'\n',once);
 }
-const types={cap:'cap.pack',hood:'hood.pack',board:'aperture.pack',rides:'rides.pack',engine:'llama-completion.exe',
+// These IDs come from the owner's Downline 1.3 collection. A look selects
+// an existing private map. It can never supply its own path or model.
+export const looks=Object.freeze({
+  cap:'Cinema 16 · Beanie',
+  hero101:'Spine 29 · 101',
+  hero:'Graphite',
+  herostack:'Goster',
+  herowhite:'Winter White',
+  hero101bred:'101 Bred',
+  herogosterolive:'Goster Olive',
+  herojade:'Jade',
+  heronight:'Night',
+  herooxblood:'Oxblood',
+  herobone:'Bone',
+  heroindigo:'Indigo',
+  hero8ball:'8 Ball',
+  heroserpent:'Serpent',
+  herocamo:'Orbit Camo',
+  heroheat:'Heat',
+  herocobalt:'Cobalt',
+  herosplit:'Split',
+  herosteps:'Steps',
+  heroacid:'Acid'
+});
+export const fabrics=Object.freeze(Object.keys(looks).filter(id=>id!=='cap'));
+const types={cap:'cap.pack',spine:'spine.pack',
+  ...Object.fromEntries(fabrics.map(id=>[id,id+'.webp'])),
+  board:'aperture.pack',rides:'rides.pack',engine:'llama-completion.exe',
   whisper:'sherpa-onnx-offline.exe',python:'python.exe',wheel:'.whl',filter:'ffmpeg.exe',
   gemma:'.gguf',muse:'.gguf',encoder:'.onnx',decoder:'.onnx',tokens:'.txt',voice:'.safetensors'};
 
@@ -46,12 +73,13 @@ export function installation(root=heroRoot()){
     const base=basename(f.path).toLowerCase();
     if(suffix.startsWith('.')?!base.endsWith(suffix):base!==suffix)continue;
     if(suffix.endsWith('.pack')&&(f.size>9*1024*1024||resolve(f.path)!==resolve(root,suffix)))continue;
+    if(fabrics.includes(name)&&(f.size>1600*1024||resolve(f.path)!==resolve(root,suffix)))continue;
     try{
       const st=lstatSync(f.path);
       if(st.isFile()&&st.size===f.size&&st.mtimeMs===f.mtime)known.set(name,f);
     }catch{}
   }
-  const available=(...keys)=>keys.every(k=>known.has(k));
+  const available=(...keys)=>keys.every(k=>known.has(k)&&(!fabrics.includes(k)||known.has('spine')));
   const checked=new Map();
   async function file(name){
     const f=known.get(name);
@@ -71,9 +99,15 @@ export function installation(root=heroRoot()){
     mkdirSync(cache,{recursive:true});
     if(!lstatSync(cache).isDirectory())throw Error('Unexpected voice folder');
   }
-  return {root,cache,available,file,collection:config.collection,torch:config.torch,
+  async function cloth(id){
+    if(!fabrics.includes(id)||!available(id))throw Error('Unknown outfit');
+    const map=await readFile(await file(id));
+    if(digest(map)!==known.get(id).sha||map.toString('ascii',8,12)!=='WEBP')throw Error('Check this outfit');
+    return map.toString('base64');
+  }
+  return {root,cache,available,file,cloth,collection:config.collection,torch:config.torch,
     portrait(look,wide=false){
-      if(!['hood','cap'].includes(look))return;
+      if(!Object.hasOwn(looks,look))return;
       const path=join(root,(wide?'hello-':'face-')+look+'.webp');
       try{
         const st=lstatSync(path);
@@ -81,11 +115,16 @@ export function installation(root=heroRoot()){
       }catch{}
     },
     async outfit(look){
-      if(!['hood','cap'].includes(look))throw Error('Unknown look');
-      const bytes=await readFile(await file(look));
-      if(digest(bytes)!==known.get(look).sha)throw Error('Verify this look');
+      if(!Object.hasOwn(looks,look)||!available(look))throw Error('Unknown look');
+      const model=look==='cap'?'cap':'spine';
+      const bytes=await readFile(await file(model));
+      if(digest(bytes)!==known.get(model).sha)throw Error('Verify this look');
       const data=JSON.parse(bytes);
-      if(data.version!==1||data.look!==look)throw Error('Unknown character format');
+      if(data.version!==1||data.look!==model)throw Error('Unknown character format');
+      if(model==='spine'){
+        data.look=look;
+        data.images.fabric=await cloth(look);
+      }
       // The film board is provisioned separately. Outfits still work if
       // that optional pack is absent, incomplete or needs re-verification.
       delete data.board;

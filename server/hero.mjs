@@ -2,7 +2,7 @@
 // bubbles and a real movie cover. Memory and conversation live on the
 // private panel pipe and are never registered as web routes.
 import {setTimeout as waitFor} from 'node:timers/promises';
-import {installation} from './hero-files.mjs';
+import {installation,looks,fabrics} from './hero-files.mjs';
 import {askLocal,cleanupInputs,plain} from './hero-runtime.mjs';
 import {memoryAt} from './hero-memory.mjs';
 import {newsAt} from './hero-discovery.mjs';
@@ -80,7 +80,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
       canSpeak:install.available('python','voice','filter','wheel'),
       canListen:install.available('whisper','encoder','decoder','tokens'),
       gemma:install.available('engine','gemma'),muse:install.available('engine','muse'),
-      cap:install.available('cap'),hood:install.available('hood')};
+      cap:install.available('cap'),looks:Object.fromEntries(Object.entries(looks).filter(([id])=>install.available(id)))};
   };
   const config=()=>({...capability(),...get(),registered:shortcut,paused:quiet});
   function status(extra={}){
@@ -106,7 +106,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
   }
   function configure(name,value){
     if(name==='model'&&!['muse','gemma'].includes(value))return unavailable();
-    if(name==='model'&&!install.available('engine',value)||name==='look'&&!install.available(value))return unavailable();
+    if(name==='model'&&!install.available('engine',value)||name==='look'&&(!Object.hasOwn(looks,value)||!install.available(value)))return unavailable();
     const before=get()[name];
     memory.configure(name,value);
     if(!get().online)news.stop();
@@ -135,6 +135,7 @@ export function heroDesk({send,install=installation(),now=Date.now,random=Math.r
     if(data.name==='gone'){present=false;arm();if(!opened)cancel();return {};}
     if(!allowed()||!c.available||data.look!==c.look)return unavailable();
     if(data.name==='asset')return install.outfit(c.look);
+    if(data.name==='fabric'&&fabrics.includes(c.look)&&install.cloth)return install.cloth(c.look);
     if(data.name==='shown'){
       if(!present)arm(firstRemark&&overWork());
       boardReady=install.available('board')&&data.board!==false;

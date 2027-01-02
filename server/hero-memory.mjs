@@ -4,7 +4,7 @@
 import {join} from 'node:path';
 import {existsSync,readdirSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {loadJSON,readText,saveJSON,digest} from './hero-files.mjs';
+import {looks,loadJSON,readText,saveJSON,digest} from './hero-files.mjs';
 import {plain} from './hero-runtime.mjs';
 
 const array=x=>Array.isArray(x)?x:[];
@@ -64,7 +64,7 @@ export function profileFrom(raw={},md=''){
 }
 export const defaults=Object.freeze({enabled:true,look:'cap',smoke:true,mode:'chatty',
   ambient:'desk',style:'loose',speech:'soft',focusVoice:true,model:'gemma',shortcut:true,online:true,learn:true,profile:true,library:true});
-const variants={style:['loose','bold','plain'],look:['hood','cap'],mode:['lively','chatty','easy','occasional','asked'],ambient:['desk','work','music'],speech:['off','quiet','soft','regular'],model:['gemma','muse']};
+const variants={style:['loose','bold','plain'],look:Object.keys(looks),mode:['lively','chatty','easy','occasional','asked'],ambient:['desk','work','music'],speech:['off','quiet','soft','regular'],model:['gemma','muse']};
 const setting=(key,value)=>Object.hasOwn(defaults,key)&&(Object.hasOwn(variants,key)?
   variants[key].includes(value):typeof value==='boolean');
 const empty=()=>({version:1,settings:{},notes:[],priorities:{},signals:[],saved:[],hidden:[],recent:[]});

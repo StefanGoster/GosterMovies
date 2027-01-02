@@ -108,7 +108,7 @@
     thread.replaceChildren();
     if(!last){
       if(photo){
-        const frame=el('img','postcard');frame.src=photo;frame.alt='Hero fishing from the train table';thread.append(frame);
+        const frame=el('img','postcard');frame.src=photo;frame.alt='Hero by the train window';thread.append(frame);
       }
       thread.append(el('p','welcome','What’s on your mind?'));
     }
@@ -306,7 +306,7 @@
     }
     if(page==='settings'){
       h('By the window');
-      control('Outfit','look','Change how I look on the desk.',{cap:'Beanie',hood:'Hood up'});
+      control('Outfit','look','Choose the original Cinema beanie or the newer Spine rig with a ReSkate outfit.',full.config.looks||{cap:'Beanie'});
       control('Smoking prop','smoke','Include a smoke break in the idle routine.');
       h('Conversation');
       control('Voice','speech','Reads my replies and spontaneous remarks. Changes only my voice.',{off:'Off',quiet:'Whisper',soft:'Soft',regular:'Regular'});

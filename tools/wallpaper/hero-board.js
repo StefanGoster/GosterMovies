@@ -4,6 +4,7 @@ import * as T from './vendor/three.module.js';
 const check=v=>{if(!v)throw Error('Invalid board pack');};
 function bytes(s,Type=Uint8Array){
   check(typeof s==='string'&&s.length>0&&s.length<1200000);
+  if(Uint8Array.fromBase64)return new Type(Uint8Array.fromBase64(s).buffer);
   const b=atob(s),a=new Uint8Array(b.length);
   for(let j=0;j<b.length;j++)a[j]=b.charCodeAt(j);
   return new Type(a.buffer);

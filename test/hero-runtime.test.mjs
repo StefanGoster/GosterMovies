@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm,readdir,readFile,writeFile,utimes} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {looks,fabrics} from '../server/hero-files.mjs';
 import {memoryAt} from '../server/hero-memory.mjs';
 import {cues} from '../server/hero-lines.mjs';
 import {explainStory} from '../server/hero-clarity.mjs';
@@ -130,6 +131,32 @@ async function scene(t,options={}){
     chats:()=>log.filter(x=>x.cmd==='friend').map(x=>JSON.parse(x.json)),
     wallpaper:()=>log.filter(x=>x.cmd==='send').map(x=>JSON.parse(x.json))};
 }
+
+test('only known outfits can be selected and a stale map request cannot change a later pick',async t=>{
+  const {actor,memory}=await scene(t);
+  const cfg=actor.config();
+  assert.deepEqual(cfg.looks,looks);assert.equal(fabrics.length,19);
+  for(const value of ['hood','spine','engine','constructor','../cap']){
+    assert.throws(()=>actor.panel({op:'heroChange',name:'look',value}));
+  }
+  assert.equal(memory.settings().look,'cap');
+  const fabric=look=>actor.desk(0,{op:'hero',name:'fabric',look});
+  await assert.rejects(fabric('cap'));
+  actor.panel({op:'heroChange',name:'look',value:'hero101'});
+  assert.equal(memory.settings().look,'hero101');
+  await assert.rejects(fabric('herojade'));
+  await assert.rejects(actor.desk(0,{op:'hero',name:'fabric',look:'hero101',path:'x'}));
+  const root=await work(t);
+  const file=join(root,'memory.json');
+  const m=memoryAt(root);
+  m.configure('look','herooxblood');m.configure('style','plain');
+  const before=JSON.parse(await readFile(file,'utf8'));
+  before.settings.look='hood';
+  await writeFile(file,JSON.stringify(before));
+  const migrated=memoryAt(root);
+  assert.equal(migrated.settings().look,'cap');
+  assert.equal(migrated.settings().style,'plain');
+});
 
 test('only the main desk gets the selected outfit, disabling it removes hotkey and suppresses activity',async t=>{
   const {actor,log,advance,wallpaper}=await scene(t);

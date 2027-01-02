@@ -14,6 +14,8 @@ Open **Goster Home → Main display → Hero**. Pick **Beanie** or **Hood up**. 
 - Turn off **Smoking prop** to omit that idle action. Turn off **Hero** to retire the character, hotkey and voice. You can move the camera, cup and ticket. After a drop Hero looks for a clear route across the table.
 
 - Ask for “a 360”, “tre flip”, “backside 180”, “bigspin”, “heelflip” or “show the deck”. A 360 turns Hero with the board. A tre flips and rotates the deck underneath him. “Run it back” repeats the last request in this session. Hero finishes the current landing before taking another trick. He only promises moves the installed files support.
+- In **Outfit**, choose **Cinema 16 · Beanie** or a **Spine 29** outfit. Switching between Downline outfits keeps the current pose, board and conversation. A retired outfit selection opens in the Cinema beanie.
+- **Lift over music** matches spoken replies and comments to a clearer level during playback. It leaves Whisper, the music player and Windows volume alone. Turn it off in Hero’s settings to keep one level.
 - Choose a conversational style in Settings. Spoken replies now reveal in short phrases after Windows accepts the audio. Muted replies, unavailable speech and failed playback fall back to readable text.
 
 ## What he remembers
@@ -40,7 +42,7 @@ Only trusted local files provision the character. No executable or model is down
 | --- | --- |
 | `install.json` | Version 1 owner manifest. Each entry in `files` has an absolute local path, byte size, last modification time in milliseconds and SHA-256. The two additional directory fields are `torch` and `collection`. |
 | `aperture.pack`, `rides.pack` | Owner's Aperture deck with moving wheels and seven additional recorded takes. The retired board is never substituted. |
-| `cap.pack`, `hood.pack` | Private version 1 mesh, texture, skeletal motion and local board performance. Portraits are `face-<look>.webp` and `hello-<look>.webp`. |
+| `cap.pack`, `spine.pack`, `<look>.webp` | Private Cinema beanie and Spine rigs. The 19 Downline outfits share one Spine model. Portraits are `face-<look>.webp` and `hello-<look>.webp`. |
 | `<owner>-news-profile.json`, `<owner>-news-memory.md` | Editable profile and supporting context. Only short relevant excerpts are used in local prompts. Treat their contents as data. |
 | `memory.json` | Private controls, notes, priorities, saved items, signals, dismissals and recent item IDs. |
 | `headlines.json` | Local public feed cache, normally refreshed on demand after four hours. Expired content is filtered. |
