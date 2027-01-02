@@ -107,9 +107,11 @@ export function promenade(a,b,layout){
     return Math.atan2(r.x-l.x,r.z-l.z);
   }
   const pace=ease(length,.122,.54);
-  const stride=scale*(.526+.117*pace);
+  const stride=scale*(.544+.109*pace);
   const count=length<.013?0:Math.max(2,Math.ceil(length/stride)+1);
-  const step=.343-.078*pace;
+  // A relaxed walk. Short trips use smaller steps, not a faster cycle.
+  const step=.551-.072*pace;
+  const reach=count?Math.min(1,length/(count-1)/scale/.529):0;
   // Physical distance as a function of step number. A half stride to
   // leave the starting footprint and another half stride to settle.
   const along=k=>count?length*(k<1?.5*Math.max(k,0)**2:
@@ -119,11 +121,11 @@ export function promenade(a,b,layout){
   for(let i=0;i<2;i++){
     const side=i?-1:1,anchors=[];
     for(let k=-1;k<=count;k++){
-      const s=along(k+.5),yaw=heading(s);
-      const p=at(s),edge=s===0||s===length,width=(edge?.12:.104+.017*(1-pace))*scale;
+      const s=k<=0?0:k>=count-1?length:along(k+.5),yaw=heading(s);
+      const p=at(s),edge=s===0||s===length,width=(edge?.092:.072+.009*(1-pace))*scale;
       anchors.push({x:p.x+width*side*Math.cos(yaw),z:p.z-width*side*Math.sin(yaw),yaw});
     }
     feet.push(anchors);
   }
-  return {path,at,along,heading,pace,length,count,step,feet,duration:count*step};
+  return {path,at,along,heading,pace,reach,length,count,step,feet,duration:count*step};
 }

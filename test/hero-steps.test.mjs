@@ -71,3 +71,22 @@ test('Clear routes after moving objects keep both endpoint poses reachable',()=>
   }
   assert.ok(checked>250);
 });
+
+test('A relaxed crossing starts and ends with both shoes together and time for the heel to roll',()=>{
+  const layout=deskDefaults(),p=marks(layout);
+  for(const [from,to] of [[p.fish,p.stand],[p.stand,p.mat],[p.hop,p.mat]]){
+    const route=promenade(from,to,layout);
+    const {count,length,duration,step,feet,reach}=route;
+    assert.ok(60/step>=108&&60/step<=126);
+    assert.ok(length/scale/duration<1.43);
+    assert.ok(reach>0&&reach<=1);
+    for(const track of feet){
+      assert.deepEqual(track[0],track[1]);
+      assert.deepEqual(track[count],track[count+1]);
+    }
+    for(const k of [0,count]){
+      const center={x:(feet[0][k].x+feet[1][k].x)/2,z:(feet[0][k].z+feet[1][k].z)/2};
+      assert.ok(apart(center,k?to:from)<1e-6);
+    }
+  }
+});

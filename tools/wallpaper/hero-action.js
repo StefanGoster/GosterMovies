@@ -84,6 +84,11 @@ export function perform(scene,character,track,lighting,room,board,tackle){
   const seated=name=>name==='seat'||name==='smoke';
   let travel,inAir=false;
   const takeOff=v();
+  const turnSteps=angle=>Math.abs(angle)>2.12?4:Math.abs(angle)>1.29?3:2;
+  function turnTime(a,b){
+    const delta=angle(a,b,1)-a;
+    return abs(delta)<.584?0:.318*turnSteps(delta);
+  }
   function start(item,span){
     let name=item;
     if(name==='fish'&&!plan.fish||wheelsUp(name)&&(!skate||!plan.board)||name==='push'&&!plan.mat)name='stand';
@@ -109,7 +114,14 @@ export function perform(scene,character,track,lighting,room,board,tackle){
         const lead=depart?1.426:onBoard(key)?.54:.45;
         const end=sit?1.525:jump?1.558:onBoard(name)?.54:.475;
         const heading=depart?directionFor(original,from.x,from.z):angles.setFromQuaternion(prev,'YXZ').y;
-        travel={route,lead,end,depart,sit,jump,from,to,heading};
+        const first=route.count?route.heading(0):heading;
+        const final=route.count?route.heading(route.length):first;
+        const aim=directionFor(where,desk.cup.x,desk.cup.z);
+        const goal=name==='fish'?aim-.154*Math.sign(aim):name==='stand'?-.232:
+          name==='dvd'||name==='display'?0:final;
+        const before=depart||onBoard(key)?0:turnTime(heading,first);
+        const after=turnTime(final,goal);
+        travel={route,lead:lead+before,end:end+after,depart,sit,jump,from,to,heading,before,after,goal};
       }else{
         // A very tight user layout can isolate part of the table. Stay
         // put instead of crossing a solid object to reach that activity.
@@ -380,44 +392,86 @@ export function perform(scene,character,track,lighting,room,board,tackle){
     joint.updateMatrixWorld(true);
     plant(side,i,1,lift);
   }
+  // Roll about the toe on departure and the heel at contact. A foot's
+  // horizontal mark stays fixed throughout the flat part of the stance.
+  function walkingFoot(i,route,k,f){
+    const moving=i===(k&1),anchors=route.feet[i];
+    const a=anchors[k+(moving?0:1)],b=anchors[k+(moving?2:1)];
+    const first=k===0,last=k===route.count-1;
+    const pass=moving?ease(f,.084,.93):0;
+    const heading=angle(a.yaw,b.yaw,pass);
+    const strength=route.reach;
+    const trail=first?0:1,lead=last?0:1;
+    const toe=moving?(trail*.23+(trail?.388:.20)*ease(f,0,.245))*(1-ease(f,.242,.611)):
+      (last?0:.23*ease(f,.67,1));
+    const heel=moving?lead*.172*ease(f,.53,.875):(first?0:.172*(1-ease(f,0,.227)));
+    const pitch=(toe-heel)*strength;
+    const pivot=pitch>=0?.179:-.071;
+    const ahead=scale*(.099*Math.sin(pitch)+pivot*(1-Math.cos(pitch)));
+    const rise=moving?Math.sin(Math.PI*ease(f,.102,.919)):0;
+    // The heel is highest before the ankles pass. The toe then clears
+    // the surface by a small amount, and the knee opens before landing.
+    const lift=rise*(.013+.028*(1-f))*(.53+.47*strength);
+    placeAnkle(i,mix(a.x,b.x,pass)+ahead*Math.sin(heading),
+      mix(a.z,b.z,pass)+ahead*Math.cos(heading),heading,pitch,lift);
+  }
   function walk(route,time){
-    const {count,step,feet,pace}=route;
+    const {count,step,pace}=route;
     const phase=Math.max(0,Math.min(count,time/step)),stride=Math.min(count-1,Math.floor(phase));
     const f=phase-stride,swing=wrap(phase,2);
     const s=route.along(phase),heading=route.heading(s);
-    const weight=ease(phase,0,.86)*(1-ease(phase,count-.86,count));
-    const bob=Math.sin(pi*f)**2,side=-Math.sin(phase*pi)*weight;
-    const stridePose=Math.cos(phase*pi)*weight;
-    // Blend the usable middle of the owner's walk, crossfading before
-    // the capture resets. Vertical motion is tied to each weight transfer.
-    const frame=swing*10.8;
-    rig.sample('walk',frame,weight*.58);
-    if(frame>18.6)rig.sample('walk',0,weight*.58*ease(frame,18.6,21.6));
+    const weight=ease(phase,0,.76)*(1-ease(phase,count-.77,count))*route.reach;
+    const side=-Math.sin(phase*pi)*weight;
+    const reach=Math.cos((phase-.059)*pi)*weight;
+    const look=angle(heading,route.heading(s+.062),1)-heading;
+    const ahead=Math.max(-.49,Math.min(.49,look))*weight;
+    // Use the shoulders from the walk take at the same phase as the
+    // planted feet. Fade out its root lean and avoid the loop seam.
+    const frame=10.8*swing;
+    rig.sample('walk',frame,.169*weight*(1-ease(frame,18.4,21.6)));
+    if(frame>18.4)rig.sample('walk',0,.169*weight*ease(frame,18.4,21.6));
     rig.refresh();
-    const swingYaw=(.12+.043*pace)*stridePose;
-    rig.tilt('Hips',.018*weight,-swingYaw,.043*side);
-    rig.tilt('Spine',.1+weight*(-.045+.066*pace),swingYaw*1.43,-.061*side);
-    rig.tilt('Spine2',-.056*weight,.063*stridePose,.023*side);
-    rig.tilt('Head',-.104+(.011-.036*pace)*weight,-.14*stridePose,.018*side);
-    const height=.851+weight*(-.028-.011*pace+.034*bob);
+    rig.tilt('Hips',.006*weight,-.119*reach,.029*side);
+    rig.tilt('Spine',.061+weight*(-.027+.018*pace),.168*reach+.24*ahead,-.046*side);
+    rig.tilt('Spine2',-.023*weight,.042*reach,.014*side);
+    rig.tilt('Head',-.061+.012*weight,-.084*reach+.54*ahead,.01*side);
+    const height=.877+weight*(-.044+.047*Math.sin(pi*(f-.063))**2);
     route.at(s,walkingPoint);
     body.set(walkingPoint.x,table+scale*height,walkingPoint.z);
     set(facing,0,heading,0);
-    body.add(offset.set(.023*side*scale,0,0).applyQuaternion(facing));
+    body.add(offset.set(.032*side*scale,0,0).applyQuaternion(facing));
     for(let i=0;i<2;i++){
-      const sign=sides(i),name=runners[i],move=i===(stride&1);
-      const anchors=feet[i],a=anchors[stride+(move?0:1)],b=anchors[stride+(move?2:1)];
-      const t=move?ease(f,.044,.963):0;
-      const yaw=angle(a.yaw,b.yaw,t);
-      const rise=move?Math.sin(pi*t):0;
-      const lift=(.069+.029*pace)*rise;
-      placeAnkle(i,mix(a.x,b.x,t),mix(a.z,b.z,t),yaw,rise*(.44-.72*t),lift);
-      const reach=sign*stridePose;
-      hand.set(sign*(.327+.014*side),.057+(.05+.022*pace)*weight+.077*Math.max(0,reach),.123+.242*reach);
-      elbow.set(sign*.426,.19,-.33+.056*reach);
+      const sign=sides(i),name=runners[i];
+      walkingFoot(i,route,stride,f);
+      const drive=sign*reach;
+      hand.set(sign*(.305+.011*side),.033+.042*weight+.064*drive**2+.045*drive,.09+.224*drive);
+      elbow.set(sign*.387,.181,-.33+.111*drive);
       rig.reach(name,false,hand,elbow,1,.53);
-      aimWrist(name,along.set(-sign*.082,-1,.29+.39*reach),normal.set(-sign,.084,.23));
-      grip(name,sign,.13+.08*weight);
+      aimWrist(name,along.set(-sign*.093,-1,.163+.42*drive),normal.set(-sign,.037,.037));
+      grip(name,sign,.167+.044*weight);
+    }
+  }
+  // Lead with the head. Replant the foot on the inside of the turn,
+  // transfer weight to it, then bring the trailing shoe around.
+  function pivot(pos,a,b,time,span){
+    const delta=angle(a,b,1)-a;
+    const count=turnSteps(delta);
+    const phase=Math.min(count,Math.max(0,time/span)*count),k=Math.min(count-1,Math.floor(phase));
+    const f=phase-k,lead=delta>0?0:1,move=(lead+k)%2;
+    const yaw=a+delta*ease(phase/count);
+    const lean=(move?1:-1)*Math.sin(f*pi)**2;
+    const look=Math.sin(phase/count*pi)*Math.sign(delta);
+    body.set(pos.x,table+scale*(.873-.009*lean**2),pos.z);
+    set(facing,0,yaw,0);body.add(offset.set(.026*lean*scale,0,0).applyQuaternion(facing));
+    rig.tilt('Spine',.067,.147*look,-.022*lean);
+    rig.tilt('Head',-.065,.24*look,.01*lean);
+    for(let i=0;i<2;i++){
+      const j=k+(move===i?2*ease(f,.05,.96)-1:0);
+      const angle=a+delta*Math.max(0,Math.min(1,j/(count-1)));
+      const s=sides(i),d=.092*s*scale;
+      placeAnkle(i,pos.x+d*Math.cos(angle),pos.z-d*Math.sin(angle),angle,0,
+        i===move?.039*Math.sin(Math.PI*f)**2:0);
+      arms(i,0,-.11*s*look,0);
     }
   }
   const launchBase=v(),touchdown=v();
@@ -500,7 +554,7 @@ export function perform(scene,character,track,lighting,room,board,tackle){
     plant('Left',0,strength);plant('Right',1,strength);
   }
   function travelPose(t){
-    const {route,lead,end,depart,sit,jump,from,to,heading}=travel;
+    const {route,lead,end,depart,sit,jump,from,to,heading,before,after,goal}=travel;
     const start=t<lead,last=t-lead-route.duration;
     const onFoot=route.count>0;
     const entryYaw=onFoot?route.heading(0):heading;
@@ -530,7 +584,23 @@ export function perform(scene,character,track,lighting,room,board,tackle){
         if(f>.888)solesDown(ease(f,.888,1));
       }else{
         groundPose(from,yaw,absorb(t-hi,lead-hi),0,base);
+        if(onFoot){
+          const w=ease(t,hi+.16,lead);
+          if(w){
+            destination.copy(body);endRotation.copy(facing);
+            for(let i=0;i<saved.length;i++)saved[i].copy(rig.skeleton.bones[i].quaternion);
+            rig.sample('idle',wrap(clock*24,83));rig.refresh();
+            walk(route,0);mixPose(saved,destination,endRotation,1-w);
+          }
+        }
       }
+    }else if(start&&before){
+      const k=t-lead+before;
+      pivot(from,heading,entryYaw,k,before);
+      if(k<0)mixPose(prior,original,prev,1-ease(t,0,lead-before));
+    }else if(last>=0&&after){
+      pivot(to,exitYaw,goal,last,after);
+      if(last>=after)mixPose(saved,destination,endRotation,ease(last,after,end));
     }else if(last>=0&&(sit||jump)){
       const lo=.525,span=sit?.632:.577,hi=lo+span;
       const f=Math.max(0,Math.min(1,(last-lo)/span));
